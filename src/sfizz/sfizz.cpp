@@ -56,6 +56,11 @@ bool sfz::Sfizz::loadSfzString(const std::string& path, const std::string& text)
     return synth->synth.loadSfzString(u8Path(path), text);
 }
 
+bool sfz::Sfizz::addSfzString(const std::string& text)
+{
+    return synth->synth.addSfzString(text);
+}
+
 static sfz::SfzExportMode synthExportMode(sfz::Sfizz::ExportMode mode)
 {
     switch (mode) {

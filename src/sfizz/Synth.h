@@ -137,6 +137,20 @@ public:
     bool loadSfzString(const fs::path& path, absl::string_view text);
 
     /**
+     * @brief Adds the regions specified in a block of SFZ headers and opcodes.
+     *
+     * This is similar to loadSfzString() in functionality, except it doesn't clear the existing
+     * regions. It uses the same path or virtual path of the previously loaded SFZ. The internal group and
+     * master header states are cleared before parsing this.
+     *
+     * @param text The contents of the portion of virtual SFZ file to add
+     *
+     * @return @false if no regions were added,
+     *         @true otherwise.
+     */
+    bool addSfzString(absl::string_view text);
+
+    /**
      * @brief Save the loaded instrument to an SFZ file.
      *
      * The file is written from the regions as they are now, including the

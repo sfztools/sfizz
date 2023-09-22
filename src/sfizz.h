@@ -165,6 +165,25 @@ SFIZZ_EXPORTED_API bool sfizz_load_file(sfizz_synth_t* synth, const char* path);
 SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text);
 
 /**
+ * @brief Adds the regions specified in a block of SFZ headers and opcodes.
+ *
+ * This is similar to loadSfzString() in functionality, except it doesn't clear the existing
+ * regions. It uses the same path or virtual path of the previously loaded SFZ. The internal group and
+ * master header states are cleared before parsing this.
+ *
+ * @param synth  The synth.
+ * @param text The contents of the portion of virtual SFZ file to add
+ *
+ * @return @false if no regions were added,
+ *         @true otherwise.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ */
+SFIZZ_EXPORTED_API bool sfizz_add_string(sfizz_synth_t* synth, const char* text);
+
+/**
  * @brief Saves the loaded instrument to an SFZ file.
  *
  * The file is written from the regions as they are now, including the changes

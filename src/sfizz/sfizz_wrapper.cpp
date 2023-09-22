@@ -57,6 +57,11 @@ bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text)
     return synth->synth.loadSfzString(u8Path(path), text);
 }
 
+bool sfizz_add_string(sfizz_synth_t* synth, const char* text)
+{
+    return synth->synth.addSfzString(text);
+}
+
 bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
 {
     const absl::optional<sfz::SfzExportMode> synthMode = synthExportMode(mode);

@@ -325,6 +325,7 @@ void Synth::Impl::clear()
     numGroups_ = 0;
     numMasters_ = 0;
     numOutputs_ = 1;
+    nextRegionNumber_ = 0;
     noteOffset_ = 0;
     octaveOffset_ = 0;
     transposeKeyswitches_ = Default::transposeKeyswitches;
@@ -793,6 +794,37 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
     return true;
 }
 
+bool Synth::addSfzString(absl::string_view text)
+{
+    Impl& impl = *impl_;
+
+    impl.reloading = true;
+    size_t startIdx = getNumRegions();
+
+    // clear global opcodes too?
+    impl.masterOpcodes_.clear();
+    impl.groupOpcodes_.clear();
+
+    bool success = true;
+    Parser& parser = impl.parser_;
+    parser.parseString(impl.lastPath_, text);
+
+    // permissive parsing for compatibility
+    if (!loaderParsesPermissively)
+        success = parser.getErrorCount() == 0;
+
+    success = success && !impl.layers_.empty();
+
+    if (!success) {
+        DBG("[sfizz] Adding SFZ string failed");
+        parser.clear();
+        return false;
+    }
+
+    impl.finalizeSfzLoad(startIdx);
+    return true;
+}
+
 void Synth::Impl::sendLoadedEvent(const fs::path& path)
 {
     Logger& logger = resources_.getLogger();
@@ -811,7 +843,7 @@ void Synth::Impl::setCurrentSwitch(uint8_t noteValue)
         currentSwitch_ = noteValue;
 }
 
-void Synth::Impl::finalizeSfzLoad()
+void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
 {
     FilePool& filePool = resources_.getFilePool();
     WavetablePool& wavePool = resources_.getWavePool();
@@ -822,7 +854,7 @@ void Synth::Impl::finalizeSfzLoad()
     // a string representation used for OSC purposes
     rootPath_ = u8EncodedString(rootDirectory);
 
-    size_t currentRegionIndex = 0;
+    size_t currentRegionIndex = startRegionIdx;
     size_t currentRegionCount = layers_.size();
 
     absl::flat_hash_map<sfz::FileId, int64_t> filesToLoad;
@@ -1024,8 +1056,8 @@ void Synth::Impl::finalizeSfzLoad()
     }
 
     // Reset the preload call count to check for unused preloaded samples
-    // when reloading
-    if (reloading)
+    // when reloading, but only when it's a full reload
+    if (reloading && startRegionIdx == 0)
         filePool.resetPreloadCallCounts();
 
     for (const auto& toLoad: filesToLoad)
@@ -1034,7 +1066,7 @@ void Synth::Impl::finalizeSfzLoad()
     filePool.forgetReadFileInformation();
 
     // Remove preloaded data with no linked regions
-    if (reloading)
+    if (reloading && startRegionIdx == 0)
         filePool.removeUnusedPreloadedData();
 
     // Remove bad regions with unknown files
@@ -1048,8 +1080,8 @@ void Synth::Impl::finalizeSfzLoad()
 
     // collect all CCs used in regions, with matrix not yet connected
     BitArray<config::numCCs> usedCCs;
-    for (const LayerPtr& layerPtr : layers_) {
-        const Region& region = layerPtr->getRegion();
+    for (auto iter = layers_.cbegin()+startRegionIdx ; iter != layers_.cend(); ++iter) {
+        const Region& region = (*iter)->getRegion();
         collectUsedCCsFromRegion(usedCCs, region);
         for (const Region::Connection& connection : region.connections) {
             if (connection.sourceDepthSet && connection.source.id() == ModId::Controller)
@@ -1057,8 +1089,8 @@ void Synth::Impl::finalizeSfzLoad()
         }
     }
     // connect default controllers, except if these CC are already used
-    for (const LayerPtr& layerPtr : layers_) {
-        Region& region = layerPtr->getRegion();
+    for (auto iter = layers_.cbegin()+startRegionIdx ; iter != layers_.cend(); ++iter) {
+        Region& region = (*iter)->getRegion();
         constexpr unsigned defaultSmoothness = 10;
         if (!usedCCs.test(7)) {
             region.getOrCreateConnection(
@@ -2323,12 +2355,12 @@ void Synth::Impl::applySettingsPerVoice()
     }
 }
 
-void Synth::Impl::setupModMatrix()
+void Synth::Impl::setupModMatrix(size_t startRegionIdx)
 {
     ModMatrix& mm = resources_.getModMatrix();
 
-    for (const LayerPtr& layerPtr : layers_) {
-        const Region& region = layerPtr->getRegion();
+    for (auto iter = layers_.cbegin()+startRegionIdx ; iter != layers_.cend(); ++iter) {
+        const Region& region = (*iter)->getRegion();
 
         for (const Region::Connection& conn : region.connections) {
             // skip CC connections which only carry smoothcc/stepcc/curvecc

@@ -118,7 +118,7 @@ struct Synth::Impl final: public Parser::Listener {
     /**
      * @brief Establish all connections of the modulation matrix.
      */
-    void setupModMatrix();
+    void setupModMatrix(size_t startRegionIdx=0);
 
     /**
      * @brief Check all regions and start voices for note on events
@@ -205,7 +205,7 @@ struct Synth::Impl final: public Parser::Listener {
      * parsing step. The behavior of this function is changed by the reloading
      * state.
      */
-    void finalizeSfzLoad();
+    void finalizeSfzLoad(size_t startRegionIdx=0);
 
     /**
      * @brief Set the oversampling factor of the voices from the sample rate
@@ -387,6 +387,7 @@ struct Synth::Impl final: public Parser::Listener {
     float sampleRate_ { config::defaultSampleRate };
     float volume_ { Default::globalVolume };
     int numVoices_ { config::numVoices };
+    int nextRegionNumber_ { 0 };
 
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
