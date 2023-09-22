@@ -265,6 +265,14 @@ struct Synth::Impl final: public Parser::Listener {
     void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false);
 
     /**
+     * @brief Remove any references to this region in the mod matrix, etc. called before
+     * a region is removed from the instrument.
+     *
+     * @param region
+     */
+    void cleanupRegionReferences(const Region* region);
+
+    /**
      * @brief Resets the callback duration breakdown to 0
      */
     void resetCallbackBreakdown();

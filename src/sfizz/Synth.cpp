@@ -273,6 +273,18 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     lastLayer->initializeActivations();
 }
 
+void Synth::Impl::cleanupRegionReferences(const Region* region)
+{
+    for (auto& voice : voiceManager_) {
+        if (voice.getRegion() == region)
+            voice.reset();
+    }
+
+    // unfortunately the mod matrix is not set up to easily remove things
+    // because all its ids are indexes
+    // so a full clear and setup of the MM is probably a good idea upstream
+}
+
 void Synth::Impl::addEffectBusesIfNecessary(uint16_t output)
 {
     while (effectBuses_.size() <= output) {
@@ -1927,10 +1939,19 @@ const PolyphonyGroup* Synth::getPolyphonyGroupView(int idx) const noexcept
 Layer* Synth::getLayerById(NumericId<Region> id) noexcept
 {
     Impl& impl = *impl_;
+
+    auto index = getLayerIndexById(id);
+    return index.has_value() ? impl.layers_[*index].get() : nullptr;
+}
+
+absl::optional<size_t> Synth::getLayerIndexById(NumericId<Region> id) const noexcept
+{
+    Impl& impl = *impl_;
     const size_t size = impl.layers_.size();
+    absl::optional<size_t> ret;
 
     if (size == 0 || !id.valid())
-        return nullptr;
+        return ret;
 
     // search a sequence of ordered identifiers with potential gaps
     size_t index = static_cast<size_t>(id.number());
@@ -1939,14 +1960,53 @@ Layer* Synth::getLayerById(NumericId<Region> id) noexcept
     while (index > 0 && impl.layers_[index]->getRegion().getId().number() > id.number())
         --index;
 
-    return (impl.layers_[index]->getRegion().getId() == id) ?
-        impl.layers_[index].get() : nullptr;
+    if (impl.layers_[index]->getRegion().getId() == id)
+        ret = index;
+
+    return ret;
 }
 
 const Region* Synth::getRegionById(NumericId<Region> id) const noexcept
 {
     Layer* layer = const_cast<Synth*>(this)->getLayerById(id);
     return layer ? &layer->getRegion() : nullptr;
+}
+
+bool Synth::removeRegionById(NumericId<Region> id, bool rebuildModMatrix) noexcept
+{
+    Impl& impl = *impl_;
+    auto index = getLayerIndexById(id);
+    if (index.has_value()) {
+        const Region& region = impl.layers_[*index]->getRegion();
+        // clean up any references in mod matrix, etc
+        impl.cleanupRegionReferences(&region);
+
+        impl.layers_.erase(impl.layers_.begin() + *index);
+        if (rebuildModMatrix) {
+            impl.resources_.getModMatrix().clear();
+            impl.setupModMatrix();
+        }
+        return true;
+    }
+    return false;
+}
+
+bool Synth::removeRegionsById(const std::vector<NumericId<Region>> & regionIds, bool rebuildModMatrix) noexcept
+{
+    Impl& impl = *impl_;
+    bool removedSome = false;
+
+    for (const auto & rid : regionIds) {
+        auto ret = removeRegionById(rid, false);
+        removedSome = removedSome || ret;
+    }
+
+    if (rebuildModMatrix) {
+        impl.resources_.getModMatrix().clear();
+        impl.setupModMatrix();
+    }
+
+    return removedSome;
 }
 
 const Voice* Synth::getVoiceView(int idx) const noexcept
