@@ -48,6 +48,50 @@ TEST_CASE("[AudioFiles] Compare WV and WAV")
 }
 #endif
 
+#if !defined(SFIZZ_USE_SNDFILE)
+static int fileType(const fs::path& path)
+{
+    auto file = ST_AudioFile();
+#if defined(_WIN32)
+    file.open_file_w(path.wstring().c_str());
+#else
+    file.open_file(path.string().c_str());
+#endif
+    return file ? file.get_type() : -1;
+}
+
+TEST_CASE("[AudioFiles] Files open whatever their extension")
+{
+    const fs::path dir = fs::temp_directory_path() / "sfizz_audiofile_extension_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+
+    struct Case { const char* source; const char* name; int type; };
+    const Case cases[] = {
+        { "kick.wav", "kick.wav", st_audio_file_wav },
+        { "kick.flac", "kick.FLAC", st_audio_file_flac },
+        { "kick.wv", "kick.Wv", st_audio_file_wv },
+        // Mismatched or missing extensions fall back to probing all formats
+        { "kick.flac", "kick_flac.wav", st_audio_file_flac },
+        { "kick.wav", "kick_wav.flac", st_audio_file_wav },
+        { "kick.wv", "kick_wv.aiff", st_audio_file_wv },
+        { "kick.wav", "kick_wav", st_audio_file_wav },
+        { "kick.flac", "kick.d/flac", st_audio_file_flac },
+    };
+    fs::create_directories(dir / "kick.d");
+    for (const Case& c : cases) {
+        INFO(c.name);
+        const fs::path copy = dir / fs::u8path(c.name);
+        fs::copy_file(testFile(c.source), copy, fs::copy_options::overwrite_existing);
+        REQUIRE( fileType(copy) == c.type );
+        compareFiles(testFile("kick.wav"), copy);
+    }
+
+    fs::remove_all(dir, ec);
+}
+#endif
+
 struct CompareOutputOpts
 {
     int note { 60 };
