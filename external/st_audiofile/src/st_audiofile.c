@@ -8,6 +8,8 @@
 #if !defined(ST_AUDIO_FILE_USE_SNDFILE)
 #include "st_audiofile_libs.h"
 #include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -23,6 +25,7 @@ struct st_audio_file {
         drmp3 *mp3;
         stb_vorbis* ogg;
         WavpackContext* wv;
+        FILE* raw;
     };
 
     union {
@@ -30,6 +33,7 @@ struct st_audio_file {
         struct { uint64_t frames; } mp3;
         struct { uint32_t channels; float sample_rate; uint64_t frames; } ogg;
         struct { uint32_t channels; float sample_rate; uint64_t frames; int bitrate; int mode; } wv;
+        struct { uint32_t channels; float sample_rate; uint64_t frames; uint32_t bytes_per_sample; } raw;
     } cache;
 
     union {
@@ -208,6 +212,165 @@ static int st_open_file_wv(const void* filename, int widepath, st_audio_file* af
     return ST_OPEN_OK;
 }
 
+/*
+ * ARIA raw audio: headerless little-endian PCM, whose format is encoded in
+ * the file name as `<name>_CCCCBBRR.audio`, with 8 hexadecimal digits:
+ * CCCC the channel count (1 or 2), BB the bit depth (16 or 24) and RR the
+ * sample rate in kHz (44, 48, 88, 96 or 192).
+ */
+static int st_parse_raw_pcm_name(const void* filename, int widepath,
+    uint32_t* channels, uint32_t* bytes_per_sample, float* sample_rate)
+{
+    size_t length = 0;
+#if defined(_WIN32)
+    if (widepath)
+        length = wcslen((const wchar_t*)filename);
+    else
+#endif
+    length = strlen((const char*)filename);
+
+    // "_" + 8 hex digits + ".audio"
+    const size_t suffix_length = 15;
+    if (length < suffix_length)
+        return 0;
+
+    char suffix[16];
+    for (size_t i = 0; i < suffix_length; ++i) {
+        int c;
+#if defined(_WIN32)
+        if (widepath) {
+            wchar_t wc = ((const wchar_t*)filename)[length - suffix_length + i];
+            c = (wc < 128) ? (int)wc : '?';
+        }
+        else
+#endif
+        c = (unsigned char)((const char*)filename)[length - suffix_length + i];
+        suffix[i] = (char)((c >= 'A' && c <= 'Z') ? (c - 'A' + 'a') : c);
+    }
+    suffix[suffix_length] = '\0';
+
+    if (suffix[0] != '_' || strcmp(&suffix[9], ".audio") != 0)
+        return 0;
+
+    uint32_t code = 0;
+    for (size_t i = 1; i < 9; ++i) {
+        char c = suffix[i];
+        uint32_t digit;
+        if (c >= '0' && c <= '9')
+            digit = (uint32_t)(c - '0');
+        else if (c >= 'a' && c <= 'f')
+            digit = (uint32_t)(c - 'a' + 10);
+        else
+            return 0;
+        code = (code << 4) | digit;
+    }
+
+    switch (code & 0xff) {
+    case 44: *sample_rate = 44100.0f; break;
+    case 48: *sample_rate = 48000.0f; break;
+    case 88: *sample_rate = 88200.0f; break;
+    case 96: *sample_rate = 96000.0f; break;
+    case 192: *sample_rate = 192000.0f; break;
+    default: return 0;
+    }
+
+    switch ((code >> 8) & 0xff) {
+    case 16: *bytes_per_sample = 2; break;
+    case 24: *bytes_per_sample = 3; break;
+    default: return 0;
+    }
+
+    switch (code >> 16) {
+    case 1: *channels = 1; break;
+    case 2: *channels = 2; break;
+    default: return 0;
+    }
+
+    return 1;
+}
+
+static int st_raw_seek_bytes(FILE* fp, uint64_t offset, int origin)
+{
+#if defined(_WIN32)
+    return _fseeki64(fp, (__int64)offset, origin);
+#else
+    return fseeko(fp, (off_t)offset, origin);
+#endif
+}
+
+static int st_open_file_raw_pcm(const void* filename, int widepath, st_audio_file* af)
+{
+    uint32_t channels;
+    uint32_t bytes_per_sample;
+    float sample_rate;
+    if (!st_parse_raw_pcm_name(filename, widepath, &channels, &bytes_per_sample, &sample_rate))
+        return ST_OPEN_NOT_THIS_FORMAT;
+
+    FILE* fp =
+#if defined(_WIN32)
+        widepath ? _wfopen((const wchar_t*)filename, L"rb") :
+#endif
+        fopen((const char*)filename, "rb");
+    if (!fp)
+        return ST_OPEN_NOT_THIS_FORMAT;
+
+    int64_t size = -1;
+    if (st_raw_seek_bytes(fp, 0, SEEK_END) == 0) {
+#if defined(_WIN32)
+        size = (int64_t)_ftelli64(fp);
+#else
+        size = (int64_t)ftello(fp);
+#endif
+    }
+    const uint64_t frame_size = (uint64_t)channels * bytes_per_sample;
+    if (size <= 0 || (uint64_t)size % frame_size != 0 || st_raw_seek_bytes(fp, 0, SEEK_SET) != 0) {
+        fclose(fp);
+        return ST_OPEN_FAILED;
+    }
+
+    af->raw = fp;
+    af->cache.raw.channels = channels;
+    af->cache.raw.sample_rate = sample_rate;
+    af->cache.raw.frames = (uint64_t)size / frame_size;
+    af->cache.raw.bytes_per_sample = bytes_per_sample;
+    af->type = st_audio_file_raw_pcm;
+    return ST_OPEN_OK;
+}
+
+/*
+ * Read up to `count` frames of raw PCM and convert each sample to a 32-bit
+ * signed integer, left-aligned. Returns the number of frames read.
+ */
+static uint64_t st_read_raw_pcm_s32(st_audio_file* af, int32_t* buffer, uint64_t count)
+{
+    const uint32_t channels = af->cache.raw.channels;
+    const uint32_t bytes_per_sample = af->cache.raw.bytes_per_sample;
+    const uint32_t frame_size = channels * bytes_per_sample;
+    unsigned char chunk[4096];
+    const uint64_t frames_per_chunk = sizeof(chunk) / frame_size;
+
+    uint64_t frames_read = 0;
+    while (frames_read < count) {
+        uint64_t frames = count - frames_read;
+        if (frames > frames_per_chunk)
+            frames = frames_per_chunk;
+        const size_t got = fread(chunk, frame_size, (size_t)frames, af->raw);
+        const size_t samples = got * channels;
+        int32_t* out = buffer + frames_read * channels;
+        for (size_t i = 0; i < samples; ++i) {
+            const unsigned char* b = &chunk[i * bytes_per_sample];
+            uint32_t value = (bytes_per_sample == 2) ?
+                ((uint32_t)b[0] << 16) | ((uint32_t)b[1] << 24) :
+                ((uint32_t)b[0] << 8) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 24);
+            out[i] = (int32_t)value;
+        }
+        frames_read += got;
+        if (got < frames)
+            break;
+    }
+    return frames_read;
+}
+
 typedef int (*st_file_opener)(const void* filename, int widepath, st_audio_file* af);
 
 /*
@@ -224,6 +387,7 @@ static const struct {
     { st_audio_file_ogg, &st_open_file_ogg },
     { st_audio_file_mp3, &st_open_file_mp3 },
     { st_audio_file_wv, &st_open_file_wv },
+    { st_audio_file_raw_pcm, &st_open_file_raw_pcm },
 };
 
 static int st_ascii_tolower(int c)
@@ -299,6 +463,7 @@ static int st_type_from_extension(const void* filename, int widepath)
         { "ogg", st_audio_file_ogg },
         { "mp3", st_audio_file_mp3 },
         { "wv", st_audio_file_wv },
+        { "audio", st_audio_file_raw_pcm },
     };
     for (size_t i = 0; i < sizeof(known_extensions) / sizeof(known_extensions[0]); ++i) {
         if (st_extension_equals(ext, widepath, known_extensions[i].ext))
@@ -500,6 +665,9 @@ void st_close(st_audio_file* af)
     case st_audio_file_wv:
         WavpackCloseFile(af->wv);
         break;
+    case st_audio_file_raw_pcm:
+        fclose(af->raw);
+        break;
     }
 
     free(af);
@@ -533,6 +701,9 @@ uint32_t st_get_channels(st_audio_file* af)
     case st_audio_file_wv:
         channels = af->cache.wv.channels;
         break;
+    case st_audio_file_raw_pcm:
+        channels = af->cache.raw.channels;
+        break;
     }
 
     return channels;
@@ -560,6 +731,9 @@ float st_get_sample_rate(st_audio_file* af)
         break;
     case st_audio_file_wv:
         sample_rate = af->cache.wv.sample_rate;
+        break;
+    case st_audio_file_raw_pcm:
+        sample_rate = af->cache.raw.sample_rate;
         break;
     }
 
@@ -589,6 +763,9 @@ uint64_t st_get_frame_count(st_audio_file* af)
     case st_audio_file_wv:
         frames = af->cache.wv.frames;
         break;
+    case st_audio_file_raw_pcm:
+        frames = af->cache.raw.frames;
+        break;
     }
 
     return frames;
@@ -616,6 +793,11 @@ bool st_seek(st_audio_file* af, uint64_t frame)
         break;
     case st_audio_file_wv:
         success = WavpackSeekSample64(af->wv, (int64_t)frame);
+        break;
+    case st_audio_file_raw_pcm:
+        success = frame <= af->cache.raw.frames &&
+            st_raw_seek_bytes(af->raw,
+                frame * af->cache.raw.channels * af->cache.raw.bytes_per_sample, SEEK_SET) == 0;
         break;
     }
 
@@ -664,6 +846,27 @@ uint64_t st_read_s16(st_audio_file* af, int16_t* buffer, uint64_t count)
                 }
             }
             free(buf_i32);
+        }
+        break;
+    case st_audio_file_raw_pcm:
+        {
+            const uint32_t channels = af->cache.raw.channels;
+            int32_t chunk[1024];
+            const uint64_t frames_per_chunk = 1024 / channels;
+            uint64_t frames_read = 0;
+            while (frames_read < count) {
+                uint64_t frames = count - frames_read;
+                if (frames > frames_per_chunk)
+                    frames = frames_per_chunk;
+                const uint64_t got = st_read_raw_pcm_s32(af, chunk, frames);
+                int16_t* out = buffer + frames_read * channels;
+                for (uint64_t i = 0; i < got * channels; ++i)
+                    out[i] = (int16_t)(chunk[i] >> 16);
+                frames_read += got;
+                if (got < frames)
+                    break;
+            }
+            count = frames_read;
         }
         break;
     }
@@ -716,6 +919,15 @@ uint64_t st_read_f32(st_audio_file* af, float* buffer, uint64_t count)
                 drwav_s32_to_f32(buffer, (drwav_int32*)buf_i32, (size_t)buf_size);
             }
             free(buf_i32);
+        }
+        break;
+    case st_audio_file_raw_pcm:
+        {
+            // Convert in place: each float takes the slot of its int32 sample
+            const uint32_t channels = af->cache.raw.channels;
+            int32_t* samples = (int32_t*)buffer;
+            count = st_read_raw_pcm_s32(af, samples, count);
+            drwav_s32_to_f32(buffer, (drwav_int32*)samples, (size_t)(count * channels));
         }
         break;
     }
