@@ -457,3 +457,39 @@ TEST_CASE("[FlexEG] Modulation of time and level")
     state.ccEvent(0, 2, 1.0f);
     REQUIRE( desc.points[2].getLevel(state) == Approx(1.0f) );
 }
+
+TEST_CASE("[FlexEG] Segment curves with egN_curveX")
+{
+    sfz::Synth synth;
+
+    synth.loadSfzString(testFilesDir(), R"(
+        <curve> curve_index=7 v000=0 v063=0 v127=1
+        <region> sample=*sine
+        eg1_time1=1 eg1_level1=1 eg1_curve1=7
+        eg1_time2=1 eg1_level2=0
+        eg1_sustain=1
+    )");
+    REQUIRE(synth.getNumRegions() == 1);
+    const auto* region = synth.getRegionView(0);
+    REQUIRE( region->flexEGs.size() == 1 );
+    const auto& egDescription = region->flexEGs[0];
+    REQUIRE( egDescription.points.size() == 3 );
+    REQUIRE( egDescription.points[1].curveIndex == 7 );
+    REQUIRE( egDescription.points[2].curveIndex == 0 );
+
+    sfz::FlexEnvelope envelope(synth.getResources());
+    envelope.configure(&egDescription);
+    std::vector<float> output(24);
+    envelope.setSampleRate(10);
+    envelope.start(1);
+    envelope.release(12);
+    envelope.process(absl::MakeSpan(output));
+    REQUIRE( output[0] == 0.0_a ); // Trigger delay
+    // Curve 7 stays low for the first half of the segment, where a linear
+    // segment would already be at 0.5
+    REQUIRE( output[3] < 0.1f );
+    REQUIRE( output[6] < 0.3f );
+    REQUIRE( output[11] == 1.0_a ); // sustaining
+    // The release segment uses the default linear curve
+    REQUIRE( output[17] == Approx(0.5f).margin(0.1f) );
+}
