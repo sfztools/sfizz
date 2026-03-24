@@ -36,5 +36,11 @@ struct SynthConfig
      * Set by the host, kept across file loads.
      */
     bool legacyLevels { Default::legacyLevels };
+    /**
+     * Minimum duration of a note, in seconds. A note released earlier has
+     * its release postponed until it has played this long. Set by the host,
+     * kept across file loads. 0 disables it.
+     */
+    float minimumNoteDuration { Default::minimumNoteDuration };
 };
 }

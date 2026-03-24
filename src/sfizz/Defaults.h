@@ -372,6 +372,7 @@ namespace Default
     extern const OpcodeSpec<bool> ramBased;
     extern const OpcodeSpec<bool> transposeKeyswitches;
     extern const OpcodeSpec<bool> legacyLevels;
+    extern const OpcodeSpec<float> minimumNoteDuration;
 
     // Default/max count for objects
     constexpr int numEQs { 3 };

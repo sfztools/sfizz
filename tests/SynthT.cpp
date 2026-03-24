@@ -3311,3 +3311,42 @@ TEST_CASE("[Synth] Looped sample with offset at or past mid-file end stays silen
         checkSilent();
     }
 }
+
+static int blocksUntilSilent(float minimumNoteDuration)
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(480);
+    synth.setMinimumNoteDuration(minimumNoteDuration);
+    synth.loadSfzString(fs::current_path() / "tests/TestFiles/min_note.sfz",
+        "<region> sample=*sine ampeg_release=0");
+    sfz::AudioBuffer<float> buffer { 2, 480 };
+    synth.noteOn(0, 60, 100);
+    synth.noteOff(10, 60, 0);
+    for (int i = 0; i < 100; ++i) {
+        synth.renderBlock(buffer);
+        if (synth.getNumActiveVoices() == 0)
+            return i;
+    }
+    return -1;
+}
+
+TEST_CASE("[Synth] Minimum note duration")
+{
+    sfz::Synth synth;
+    REQUIRE( synth.getMinimumNoteDuration() == 0.0f );
+    synth.setMinimumNoteDuration(-1.0f);
+    REQUIRE( synth.getMinimumNoteDuration() == 0.0f );
+    synth.setMinimumNoteDuration(0.1f);
+    REQUIRE( synth.getMinimumNoteDuration() == 0.1f );
+
+    // With 100 ms at 48 kHz, a note released after 10 samples has its
+    // release postponed by about 10 blocks of 480 samples
+    const int baseline = blocksUntilSilent(0.0f);
+    REQUIRE( baseline >= 0 );
+    const int postponed = blocksUntilSilent(0.1f);
+    REQUIRE( postponed - baseline >= 8 );
+    REQUIRE( postponed - baseline <= 11 );
+    // A note longer than the minimum is not affected
+    REQUIRE( blocksUntilSilent(0.0001f) == baseline );
+}

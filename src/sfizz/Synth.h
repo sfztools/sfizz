@@ -369,6 +369,18 @@ public:
      */
     bool getLegacyLevels() const noexcept;
     /**
+     * @brief Set the minimum duration of a note, in seconds. A note released
+     * earlier has its release postponed until it has played this long.
+     * 0 (the default) disables it.
+     *
+     * @param duration
+     */
+    void setMinimumNoteDuration(float duration) noexcept;
+    /**
+     * @brief Get the minimum duration of a note, in seconds.
+     */
+    float getMinimumNoteDuration() const noexcept;
+    /**
      * @brief Get the current value for the volume, in dB.
      *
      * @return float

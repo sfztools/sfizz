@@ -176,6 +176,16 @@ bool sfz::Sfizz::getLegacyLevels() const noexcept
     return synth->synth.getLegacyLevels();
 }
 
+void sfz::Sfizz::setMinimumNoteDuration(float duration) noexcept
+{
+    synth->synth.setMinimumNoteDuration(duration);
+}
+
+float sfz::Sfizz::getMinimumNoteDuration() const noexcept
+{
+    return synth->synth.getMinimumNoteDuration();
+}
+
 float sfz::Sfizz::getVolume() const noexcept
 {
     return synth->synth.getVolume();
