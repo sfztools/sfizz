@@ -1,14 +1,11 @@
 /*****************************************************************************
 
         Upsampler2xSse.h
-        Author: Laurent de Soras, 2005
+        Author: Laurent de Soras, 2020
 
 Upsamples by a factor 2 the input signal, using SSE instruction set.
 
 This object must be aligned on a 16-byte boundary!
-
-If the number of coefficients is 2 or 3 modulo 4, the output is delayed from
-1 sample, compared to the theoretical formula (or FPU implementation).
 
 Template parameters:
 	- NC: number of coefficients, > 0
@@ -19,24 +16,21 @@ This program is free software. It comes without any warranty, to
 the extent permitted by applicable law. You can redistribute it
 and/or modify it under the terms of the Do What The Fuck You Want
 To Public License, Version 2, as published by Sam Hocevar. See
-http://sam.zoy.org/wtfpl/COPYING for more details.
+http://www.wtfpl.net/ for more details.
 
 *Tab=3***********************************************************************/
 
 
 
+#pragma once
 #if ! defined (hiir_Upsampler2xSse_HEADER_INCLUDED)
 #define hiir_Upsampler2xSse_HEADER_INCLUDED
-
-#if defined (_MSC_VER)
-	#pragma once
-	#pragma warning (4 : 4250) // "Inherits via dominance."
-#endif
 
 
 
 /*\\\ INCLUDE FILES \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\*/
 
+#include "hiir/def.h"
 #include "hiir/StageDataSse.h"
 
 #include <xmmintrin.h>
@@ -60,17 +54,28 @@ class Upsampler2xSse
 
 public:
 
-	enum {         NBR_COEFS = NC };
+	typedef float DataType;
+	static constexpr int _nbr_chn  = 1;
+	static constexpr int NBR_COEFS = NC;
+	static constexpr double _delay = 0;
 
-	               Upsampler2xSse ();
-	               Upsampler2xSse (const Upsampler2xSse &other)   = default;
+	               Upsampler2xSse () noexcept;
+	               Upsampler2xSse (const Upsampler2xSse &other)    = default;
+	               Upsampler2xSse (Upsampler2xSse &&other)         = default;
+	               ~Upsampler2xSse ()                              = default;
+
 	Upsampler2xSse &
-	               operator = (const Upsampler2xSse &other)       = default;
+	               operator = (const Upsampler2xSse &other)        = default;
+	Upsampler2xSse &
+	               operator = (Upsampler2xSse &&other)             = default;
 
-	void           set_coefs (const double coef_arr [NBR_COEFS]);
-	inline void    process_sample (float &out_0, float &out_1, float input);
-	void           process_block (float out_ptr [], const float in_ptr [], long nbr_spl);
-	void           clear_buffers ();
+	void           set_coefs (const double coef_arr [NBR_COEFS]) noexcept;
+
+	hiir_FORCEINLINE void
+	               process_sample (float &out_0, float &out_1, float input) noexcept;
+	void           process_block (float out_ptr [], const float in_ptr [], long nbr_spl) noexcept;
+
+	void           clear_buffers () noexcept;
 
 
 
@@ -84,12 +89,15 @@ protected:
 
 private:
 
-	enum {         STAGE_WIDTH = 4 };
-	enum {         NBR_STAGES  = (NBR_COEFS + STAGE_WIDTH - 1) / STAGE_WIDTH };
+	static constexpr int _stage_width = 2;
+	static constexpr int _nbr_stages  =
+		(NBR_COEFS + _stage_width - 1) / _stage_width;
 
-	typedef std::array <StageDataSse, NBR_STAGES + 1> Filter;   // Stage 0 contains only input memory
+	// Stage 0 contains only input memory
+	typedef std::array <StageDataSse, _nbr_stages + 1> Filter;
 
-	Filter         _filter;    // Should be the first member (thus easier to align)
+	// Should be the first member (thus easier to align)
+	Filter         _filter;
 
 
 
@@ -97,14 +105,14 @@ private:
 
 private:
 
-	bool           operator == (const Upsampler2xSse <NC> &other) const = delete;
-	bool           operator != (const Upsampler2xSse <NC> &other) const = delete;
+	bool           operator == (const Upsampler2xSse &other) const = delete;
+	bool           operator != (const Upsampler2xSse &other) const = delete;
 
-};	// class Upsampler2xSse
+}; // class Upsampler2xSse
 
 
 
-} // namespace hiir
+}  // namespace hiir
 
 
 
@@ -112,7 +120,7 @@ private:
 
 
 
-#endif // hiir_Upsampler2xSse_HEADER_INCLUDED
+#endif   // hiir_Upsampler2xSse_HEADER_INCLUDED
 
 
 
