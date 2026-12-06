@@ -82,7 +82,7 @@ Copyright 1984, 1987, 2000 by Stephen L. Moshier
  * lim(x->0){ exp(-x) I0(x) } = 1.
  */
 
-static double A[] =
+static const double A[] =
 {
 -4.41534164647933937950E-18,
  3.33079451882223809783E-17,
@@ -123,7 +123,7 @@ static double A[] =
  * lim(x->inf){ exp(-x) sqrt(x) I0(x) } = 1/sqrt(2pi).
  */
 
-static double B[] =
+static const double B[] =
 {
 -7.23318048787475395456E-18,
 -4.83050448594418207126E-18,
@@ -153,10 +153,9 @@ static double B[] =
 };
 
 
-extern double chbevl ( double, void *, int );
+extern double chbevl ( double, const double *, int );
 
-double i0(x)
-double x;
+double i0( double x )
 {
 double y;
 
@@ -168,6 +167,14 @@ if( x <= 8.0 )
 	return( exp(x) * chbevl( y, A, 30 ) );
 	}
 
+if( x > 7.09782712893383996732E2 )
+	{
+	/* exp(x) overflows here even though i0(x) is still finite up to x ~ 713.99,
+	 * so evaluate the exponential in two halves. */
+	double e = exp( x / 2.0 );
+	return( e * chbevl( 32.0/x - 2.0, B, 25 ) / sqrt(x) * e );
+	}
+
 return(  exp(x) * chbevl( 32.0/x - 2.0, B, 25 ) / sqrt(x) );
 
 }
@@ -175,8 +182,7 @@ return(  exp(x) * chbevl( 32.0/x - 2.0, B, 25 ) / sqrt(x) );
 
 
 
-double i0e( x )
-double x;
+double i0e( double x )
 {
 double y;
 
