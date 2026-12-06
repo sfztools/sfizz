@@ -6,7 +6,7 @@
  *  See COPYING file for more information.
  */
 
-
+#include <stdint.h>
 #include "_kiss_fft_guts.h"
 /* The guts header contains all the multiplication and addition macros that are defined for
  fixed or floating point complex numbers.  It also delares the kf_ internal functions.
@@ -339,6 +339,10 @@ kiss_fft_cfg kiss_fft_alloc(int nfft,int inverse_fft,void * mem,size_t * lenmem 
     KISS_FFT_ALIGN_CHECK(mem)
 
     kiss_fft_cfg st=NULL;
+    // reject empty/negative sizes and the overflow condition {memneeded > SIZE_MAX}.
+    if (nfft <= 0 || (size_t)nfft >= (SIZE_MAX - 2*sizeof(struct kiss_fft_state))/sizeof(kiss_fft_cpx))
+        return NULL;
+
     size_t memneeded = KISS_FFT_ALIGN_SIZE_UP(sizeof(struct kiss_fft_state)
         + sizeof(kiss_fft_cpx)*(nfft-1)); /* twiddle factors*/
 
@@ -407,6 +411,10 @@ void kiss_fft_cleanup(void)
 
 int kiss_fft_next_fast_size(int n)
 {
+    if (n <= 0) /* nothing to factor; avoid infinite loop for n<=0 */
+        return 1;
+    if (n > 2125764000) /* 2^5 * 3^12 * 5^3 is the largest 2,3,5-smooth int; n++ would overflow */
+        return n;
     while(1) {
         int m=n;
         while ( (m%2) == 0 ) m/=2;

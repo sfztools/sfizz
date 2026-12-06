@@ -26,14 +26,14 @@ kiss_fftr_cfg kiss_fftr_alloc(int nfft,int inverse_fft,void * mem,size_t * lenme
     kiss_fftr_cfg st = NULL;
     size_t subsize = 0, memneeded;
 
-    if (nfft & 1) {
-        KISS_FFT_ERROR("Real FFT optimization must be even.");
+    if (nfft <= 0 || (nfft & 1)) {
+        KISS_FFT_ERROR("Real FFT optimization must be even and positive.");
         return NULL;
     }
     nfft >>= 1;
 
     kiss_fft_alloc (nfft, inverse_fft, NULL, &subsize);
-    memneeded = sizeof(struct kiss_fftr_state) + subsize + sizeof(kiss_fft_cpx) * ( nfft * 3 / 2);
+    memneeded = sizeof(struct kiss_fftr_state) + subsize + sizeof(kiss_fft_cpx) * ( (size_t)nfft * 3 / 2);
 
     if (lenmem == NULL) {
         st = (kiss_fftr_cfg) KISS_FFT_MALLOC (memneeded);
@@ -93,7 +93,15 @@ void kiss_fftr(kiss_fftr_cfg st,const kiss_fft_scalar *timedata,kiss_fft_cpx *fr
     freqdata[0].r = tdc.r + tdc.i;
     freqdata[ncfft].r = tdc.r - tdc.i;
 #ifdef USE_SIMD
+#ifdef HAVE_LASX
+    freqdata[0].i = (__m256)(__lasx_xvreplgr2vr_w(0));
+    freqdata[ncfft].i = freqdata[0].i;
+#elif defined(HAVE_LSX)
+    freqdata[0].i = (__m128)(__lsx_vreplgr2vr_w(0));
+    freqdata[ncfft].i = freqdata[0].i;
+#else
     freqdata[ncfft].i = freqdata[0].i = _mm_set1_ps(0);
+#endif
 #else
     freqdata[ncfft].i = freqdata[0].i = 0;
 #endif
@@ -146,7 +154,15 @@ void kiss_fftri(kiss_fftr_cfg st,const kiss_fft_cpx *freqdata,kiss_fft_scalar *t
         C_ADD (st->tmpbuf[k],     fek, fok);
         C_SUB (st->tmpbuf[ncfft - k], fek, fok);
 #ifdef USE_SIMD
+#ifdef HAVE_LASX
+        __m256 neg_one = (__m256)__lasx_xvreplgr2vr_w(0xBF800000); // -1.0f
+        st->tmpbuf[ncfft - k].i = __lasx_xvfmul_s(st->tmpbuf[ncfft - k].i, neg_one);
+#elif defined(HAVE_LSX)
+        __m128 neg_one = (__m128)__lsx_vreplgr2vr_w(0xBF800000); // -1.0f
+        st->tmpbuf[ncfft - k].i = __lsx_vfmul_s(st->tmpbuf[ncfft - k].i, neg_one);
+#else
         st->tmpbuf[ncfft - k].i *= _mm_set1_ps(-1.0);
+#endif
 #else
         st->tmpbuf[ncfft - k].i *= -1;
 #endif
