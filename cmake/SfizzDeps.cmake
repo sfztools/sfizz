@@ -78,6 +78,7 @@ if(SFIZZ_USE_SYSTEM_ABSEIL)
 else()
     function(sfizz_add_vendor_abseil)
         set(BUILD_SHARED_LIBS OFF) # only changed at local scope
+        set(ABSL_MSVC_STATIC_RUNTIME ON) # match SfizzConfig.cmake static MSVC runtime
         add_subdirectory("external/abseil-cpp" EXCLUDE_FROM_ALL)
     endfunction()
     sfizz_add_vendor_abseil()
