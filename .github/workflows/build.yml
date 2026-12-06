@@ -11,8 +11,6 @@ on:
       - '*'
   # Manual builds in all branches
   workflow_dispatch:
-    branches:
-      - '*'
 env:
   build_type: Release
 
@@ -24,21 +22,21 @@ jobs:
   clang_tidy:
     name: Clang Tidy
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: Install dependencies
-      run: sudo apt-get update && sudo apt-get install clang-tidy
+      run: sudo apt-get update && sudo apt-get install -y clang-tidy
     - name: Run
       run: ./scripts/run_clang_tidy.sh
 
   test_with_asan:
     name: ASAN
-    runs-on: ubuntu-22.04 # abseil (libabsl) is not available in 20.04 repository
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
       install_name: sfizz-${{ github.ref_name }}-linux
@@ -47,16 +45,15 @@ jobs:
         build_type: [Debug, RelWithDebInfo]
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: Install dependencies
       run: |
-        sudo apt-get update && sudo apt-get install \
+        sudo apt-get update && sudo apt-get install -y \
           ninja-build \
           libjack-jackd2-dev \
-          libabsl-dev \
-          libabsl20210324
+          libabsl-dev
     - name: Configure CMake
       run: |
         options=(
@@ -64,6 +61,7 @@ jobs:
           -B build
           -S .
           -D CMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -D CMAKE_CXX_STANDARD=17
           -D SFIZZ_TESTS=ON
           -D SFIZZ_USE_SYSTEM_ABSEIL=ON
           -D SFIZZ_ASAN=ON
@@ -89,27 +87,26 @@ jobs:
         ctest "${options[@]}"
 
   build_for_linux:
-    name: Linux Ubuntu 22.04
-    runs-on: ubuntu-22.04 # abseil (libabsl) is not available in 20.04 repository
+    name: Linux Ubuntu 26.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
       install_name: sfizz-${{ github.ref_name }}-linux
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: Install dependencies
       run: |
-        sudo apt-get update && sudo apt-get install \
+        sudo apt-get update && sudo apt-get install -y \
           ninja-build \
           libjack-jackd2-dev
     - name: Install abseil
       if: github.ref_type == 'branch'
       run: |
-        sudo apt-get install \
-          libabsl-dev \
-          libabsl20210324
+        sudo apt-get install -y \
+          libabsl-dev
     - name: Configure CMake
       run: |
         options=(
@@ -122,9 +119,9 @@ jobs:
           -D SFIZZ_SHARED=ON
           -D SFIZZ_TESTS=ON
         )
-        if [[ ${{ github.ref_type }} == 'branch' ]]; then
-          options=(
-            ${options[@]}
+        if [[ "${{ github.ref_type }}" == 'branch' ]]; then
+          options+=(
+            -D CMAKE_CXX_STANDARD=17
             -D SFIZZ_USE_SYSTEM_ABSEIL=ON
           )
         fi
@@ -167,20 +164,20 @@ jobs:
         tar czvf "${{ env.install_name }}".tar.gz "${{ env.install_name }}"
     - name: Upload
       if: github.ref_type == 'tag' || github.ref_name == 'release-test'
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v7
       with:
         name: Linux tarball
         path: "${{ github.workspace }}/${{ env.install_name }}.tar.gz"
 
   build_for_macos:
-    name: macOS 11
-    runs-on: macos-11
+    name: macOS 26
+    runs-on: macos-26
     timeout-minutes: 15
     env:
       install_name: "sfizz-${{ github.ref_name }}-macos"
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: Install dependencies
@@ -195,9 +192,10 @@ jobs:
           -D SFIZZ_SHARED=ON
           -D SFIZZ_TESTS=ON
         )
-        if [[ ${{ github.ref_type }} == 'branch' ]]; then
-          options=(
-            ${options[@]}
+        if [[ "${{ github.ref_type }}" == 'branch' ]]; then
+          options+=(
+            -D CMAKE_CXX_STANDARD=17
+            -D CMAKE_PREFIX_PATH="$(brew --prefix)"
             -D SFIZZ_USE_SYSTEM_ABSEIL=ON
           )
         fi
@@ -240,14 +238,14 @@ jobs:
         tar czvf "${{ env.install_name }}".tar.gz "${{ env.install_name }}"
     - name: Upload
       if: github.ref_type == 'tag' || github.ref_name == 'release-test'
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v7
       with:
         name: macOS tarball
         path: "${{ github.workspace }}/${{ env.install_name }}.tar.gz"
 
   build_for_windows:
-    name: Windows 2019
-    runs-on: windows-2019
+    name: Windows 2025
+    runs-on: windows-2025
     timeout-minutes: 15
     strategy:
       matrix:
@@ -264,13 +262,13 @@ jobs:
       install_name: sfizz-${{ github.ref_name }}-win${{ matrix.bits }}
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: Configure CMake
       run: |
         cmake `
-          -G "Visual Studio 16 2019" `
+          -G "Visual Studio 18 2026" `
           -A "${{ matrix.release_arch }}" `
           -B build `
           -S . `
@@ -284,26 +282,26 @@ jobs:
           --config ${{ env.build_type }} `
           --parallel 2 `
           --target sfizz_tests `
-          --verbose `
+          --verbose
     - name: Run tests
       run: |
         ctest `
           --build-config ${{ env.build_type }} `
           --output-on-failure `
-          --test-dir build `
+          --test-dir build
     - name: Build all
       run: |
         cmake `
           --build build `
           --config ${{ env.build_type }} `
           --parallel 2 `
-          --verbose `
+          --verbose
     - name: Create zip package
       if: github.ref_type == 'tag' || github.ref_name == 'release-test'
       run: 7z a "${{ env.install_name }}.zip" ".\build\library\*"
     - name: Upload
       if: github.ref_type == 'tag' || github.ref_name == 'release-test'
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ matrix.pkg_platform }} zip package
         path: "${{ github.workspace }}/${{ env.install_name }}.zip"
@@ -311,42 +309,38 @@ jobs:
   archive_source_code:
     if: github.ref_type == 'tag' || github.ref_name == 'release-test'
     name: Source code archive
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 2
     env:
       install_name: sfizz-${{ github.ref_name }}
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         submodules: recursive
-    - name: Install dependencies
-      run: |
-        sudo apt-get update && sudo apt-get install python3-pip
-        sudo pip install git-archive-all
     - name: Archive source code
       run: |
-        git-archive-all \
+        pipx run git-archive-all \
           --prefix="${{ env.install_name }}/" \
           -9 "${{ github.workspace }}/${{ env.install_name }}.tar.gz"
     - name: Upload
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v7
       with:
         name: Source code tarball
         path: "${{ github.workspace }}/${{ env.install_name }}.tar.gz"
 
   build_with_libsndfile:
     name: Linux libsndfile
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: Install dependencies
       run: |
-        sudo apt-get update && sudo apt-get install \
+        sudo apt-get update && sudo apt-get install -y \
           ninja-build \
           libsndfile1-dev
     - name: Configure CMake
@@ -385,11 +379,11 @@ jobs:
 
   build_with_makefile:
     name: Linux makefile
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
       with:
         submodules: recursive
     - name: Build with GNU make
@@ -416,7 +410,9 @@ jobs:
 
   deploy:
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
     needs:
       - build_for_linux
       - build_for_macos
@@ -425,22 +421,22 @@ jobs:
       - archive_source_code
     steps:
       - name: macOS download
-        uses: actions/download-artifact@v4.1.7
+        uses: actions/download-artifact@v8
         with:
           name: macOS tarball
 
       - name: Windows 32 download
-        uses: actions/download-artifact@v4.1.7
+        uses: actions/download-artifact@v8
         with:
           name: Win32 zip package
 
       - name: Windows 64 download
-        uses: actions/download-artifact@v4.1.7
+        uses: actions/download-artifact@v8
         with:
           name: Win64 zip package
 
       - name: Source code download
-        uses: actions/download-artifact@v4.1.7
+        uses: actions/download-artifact@v8
         with:
           name: Source code tarball
 
@@ -448,7 +444,7 @@ jobs:
         run: ls -lR
 
       - name: Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
