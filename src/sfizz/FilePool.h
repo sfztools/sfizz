@@ -95,6 +95,7 @@ struct FileData
         availableFrames = other.availableFrames.load();
         lastViewerLeftAt = other.lastViewerLeftAt;
         status = other.status.load();
+        fullyLoaded = other.fullyLoaded;
     }
     FileData& operator=(FileData&& other)
     {
@@ -106,6 +107,7 @@ struct FileData
         availableFrames = other.availableFrames.load();
         lastViewerLeftAt = other.lastViewerLeftAt;
         status = other.status.load();
+        fullyLoaded = other.fullyLoaded;
         return *this;
     }
 
