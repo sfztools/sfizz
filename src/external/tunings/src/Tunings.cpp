@@ -11,6 +11,7 @@
  */
 
 #include "Tunings.h"
+#include <algorithm>
 #include <iostream>
 #include <iomanip>
 #include <fstream>
@@ -21,6 +22,43 @@
 
 namespace Tunings
 {
+    // Thank you to: https://gist.github.com/josephwb/df09e3a71679461fc104
+    static std::istream& getlineEndingIndependent(std::istream &is, std::string &t)
+    {
+        t.clear();
+
+        std::istream::sentry se(is, true);
+        if (!se)
+            return is;
+
+        std::streambuf *sb = is.rdbuf();
+
+        for (;;)
+        {
+            int c = sb->sbumpc();
+            switch (c)
+            {
+            case '\n':
+                return is;
+            case '\r':
+                if (sb->sgetc() == '\n')
+                {
+                    sb->sbumpc();
+                }
+                return is;
+            case std::char_traits<char>::eof():
+                is.setstate(std::ios::eofbit);
+                if (t.empty())
+                {
+                    is.setstate(std::ios::badbit);
+                }
+                return is;
+            default:
+                t += static_cast<char>(c);
+            }
+        }
+    }
+
     static double locale_atof(const char* s)
     {
         double result = 0;
@@ -30,10 +68,23 @@ namespace Tunings
         return result;
     }
 
-    Tone toneFromString(const std::string &line, int lineno)
+    static unsigned positive_mod(int v, unsigned m)
+    {
+        int mod = v % static_cast<int>(m);
+        if (mod < 0)
+            mod += static_cast<int>(m);
+        return static_cast<unsigned>(mod);
+    }
+
+    Tone toneFromString(const std::string &fullLine, int lineno)
     {
         Tone t;
-        if (line.find(".") != std::string::npos)
+        t.lineno = lineno;
+
+        // Allow end-of-line comments, e.g. "555/524 ! c# 138.75 Hz"
+        std::string line = fullLine.substr(0, fullLine.find('!', 0));
+
+        if (line.find('.') != std::string::npos)
         {
             t.type = Tone::kToneCents;
             t.cents = locale_atof(line.c_str());
@@ -41,16 +92,16 @@ namespace Tunings
         else
         {
             t.type = Tone::kToneRatio;
-            auto slashPos = line.find("/");
+            auto slashPos = line.find('/');
             if (slashPos == std::string::npos)
             {
-                t.ratio_n = atoi(line.c_str());
+                t.ratio_n = std::atoll(line.c_str());
                 t.ratio_d = 1;
             }
             else
             {
-                t.ratio_n = atoi(line.substr(0, slashPos).c_str());
-                t.ratio_d = atoi(line.substr(slashPos + 1).c_str());
+                t.ratio_n = std::atoll(line.substr(0, slashPos).c_str());
+                t.ratio_d = std::atoll(line.substr(slashPos + 1).c_str());
             }
 
             if( t.ratio_n == 0 || t.ratio_d == 0 )
@@ -79,11 +130,11 @@ namespace Tunings
 
         Scale res;
         int lineno = 0;
-        while (std::getline(inf, line))
+        while (getlineEndingIndependent(inf, line))
         {
             lineno ++;
 
-            if ((state == read_note && line.empty()) || line[0] == '!')
+            if ((state == read_note && line.empty()) || (!line.empty() && line[0] == '!'))
             {
                 continue;
             }
@@ -112,7 +163,22 @@ namespace Tunings
 
         if( ! ( state == read_note || state == trailing ) )
         {
-            throw TuningError( "Incomplete SCL file. Found no notes section in the file." );
+            std::ostringstream oss;
+            oss << "Incomplete SCL content. Only able to read " << lineno
+                << " lines of data. Found content up to ";
+            switch (state)
+            {
+            case read_header:
+                oss << "reading header.";
+                break;
+            case read_count:
+                oss << "reading scale count.";
+                break;
+            default:
+                oss << "unknown state.";
+                break;
+            }
+            throw TuningError(oss.str());
         }
 
         if( tone_index != res.count )
@@ -206,7 +272,7 @@ namespace Tunings
         int key_index = 0;
 
         int lineno  = 0;
-        while (std::getline(inf, line))
+        while (getlineEndingIndependent(inf, line))
         {
             lineno ++;
             if (!line.empty() && line[0] == '!')
@@ -222,7 +288,7 @@ namespace Tunings
                 char badChar = '\0';
                 while( validLine && *lc != '\0' )
                 {
-                    if( ! ( *lc == ' ' || std::isdigit( *lc ) || *lc == '.'  || *lc == (char)13 || *lc == '\n' ) )
+                    if( ! ( *lc == ' ' || std::isdigit( static_cast<unsigned char>(*lc) ) || *lc == '.'  || *lc == (char)13 || *lc == '\n' ) )
                     {
                         validLine = false;
                         badChar = *lc;
@@ -262,7 +328,7 @@ namespace Tunings
                 break;
             case freq:
                 res.tuningFrequency = v;
-                res.tuningPitch = res.tuningFrequency / 8.17579891564371;
+                res.tuningPitch = res.tuningFrequency / MIDI_0_FREQ;
                 break;
             case degree:
                 res.octaveDegrees = i;
@@ -281,7 +347,36 @@ namespace Tunings
 
         if( ! ( state == keys || state == trailing ) )
         {
-            throw TuningError( "Incomplete KBM file. Unable to get to keys section of file." );
+            std::ostringstream oss;
+            oss << "Incomplete KBM stream. Only able to read " << lineno << " lines. Read up to ";
+            switch (state)
+            {
+            case map_size:
+                oss << "map size.";
+                break;
+            case first_midi:
+                oss << "first midi note.";
+                break;
+            case last_midi:
+                oss << "last midi note.";
+                break;
+            case middle:
+                oss << "scale zero note.";
+                break;
+            case reference:
+                oss << "scale reference note.";
+                break;
+            case freq:
+                oss << "scale reference frequency.";
+                break;
+            case degree:
+                oss << "scale degree.";
+                break;
+            default:
+                oss << "unknown state";
+                break;
+            }
+            throw TuningError(oss.str());
         }
 
         if( key_index != res.count )
@@ -320,29 +415,212 @@ namespace Tunings
     Tuning::Tuning(const Scale &s ) : Tuning( s, KeyboardMapping() ) {}
     Tuning::Tuning(const KeyboardMapping &k ) : Tuning( evenTemperament12NoteScale(), k ) {}
 
-    Tuning::Tuning(const Scale& s, const KeyboardMapping &k)
+    Tuning::Tuning(const Scale& s_, const KeyboardMapping &k_, bool allowTuningCenterOnUnmapped_)
+        : allowTuningCenterOnUnmapped(allowTuningCenterOnUnmapped_)
     {
-        scale = s;
-        keyboardMapping = k;
+        this->scale = s_;
+        this->keyboardMapping = k_;
 
-        if( s.count <= 0 )
-            throw TuningError( "Unable to tune to a scale with no notes. Your scale provided " + std::to_string( s.count ) + " notes." );
+        if( s_.count <= 0 )
+            throw TuningError( "Unable to tune to a scale with no notes. Your scale provided " + std::to_string( s_.count ) + " notes." );
 
+        if( s_.count > MAX_CAPACITY )
+            throw TuningError( "Tone count too large in scale. Your scale provided " + std::to_string( s_.count ) + " notes." );
 
-        double pitches[N];
+        if( k_.count < 0 || k_.count > MAX_CAPACITY )
+            throw TuningError( "Key count invalid or too large in KBM mapping." );
+
+        int useMiddleNote = k_.middleNote;
+        if( k_.count > 0 )
+        {
+            constexpr int maxWindowShifts = 1024;
+            int shifts = 0;
+
+            auto tooFar = [&k_]()
+            {
+                return TuningError(
+                    "Keyboard mapping cannot reach the tuning constant note. The mapping has " +
+                    std::to_string(k_.count) + " keys starting at " + std::to_string(k_.middleNote) +
+                    ", and the tuning constant note is " + std::to_string(k_.tuningConstantNote) +
+                    ", which is too far away to map.");
+            };
+
+            // Is the KBM not spanning the tuning note
+            auto mapStart = useMiddleNote;
+            auto mapEnd = useMiddleNote + k_.count;
+            while( mapStart > k_.tuningConstantNote )
+            {
+                if( ++shifts > maxWindowShifts )
+                    throw tooFar();
+
+                useMiddleNote -= k_.count;
+                mapStart = useMiddleNote;
+                mapEnd = useMiddleNote + k_.count;
+            }
+            while( mapEnd < k_.tuningConstantNote )
+            {
+                if( ++shifts > maxWindowShifts )
+                    throw tooFar();
+
+                useMiddleNote += k_.count;
+                mapStart = useMiddleNote;
+                mapEnd = useMiddleNote + k_.count;
+            }
+        }
+
+        const Scale *sPtr = &s_;
+        Scale unwrappedScale;
+        int octaveDegrees = k_.octaveDegrees;
+
+        int kbmRotations = 1;
+        for( int i = 0; i < k_.count; ++i )
+        {
+            int kv = k_.keys[i];
+            if( kv > 0 )
+            {
+                int rot = static_cast<int>(std::ceil(1.0 * kv / s_.count));
+                if( rot > kbmRotations )
+                    kbmRotations = rot;
+            }
+        }
+
+        if( kbmRotations > 1 )
+        {
+            // This means the KBM has mapped note 5 in a 4 note scale or some such
+            // which implies an 'unwrap' operation. So what we are going to do is
+            // create a new scale which is extended then update the kbm octave position
+            // accordingly.
+            if( kbmRotations > MAX_CAPACITY / s_.count )
+            {
+                throw TuningError( "Unable to unwrap scale of size " + std::to_string( s_.count ) +
+                                   " by " + std::to_string( kbmRotations ) + " rotations." );
+            }
+            unwrappedScale = s_;
+            unwrappedScale.count = s_.count * kbmRotations;
+            double backCents = s_.tones[s_.count - 1].cents;
+            double pushOff = backCents;
+            int outIdx = s_.count;
+            for( int i = 1; i < kbmRotations; ++i )
+            {
+                for( int j = 0; j < s_.count; ++j )
+                {
+                    Tone tCopy = s_.tones[j];
+                    tCopy.type = Tone::kToneCents;
+                    tCopy.cents += pushOff;
+                    tCopy.floatValue = tCopy.cents / 1200.0 + 1.0;
+
+                    unwrappedScale.tones[outIdx++] = tCopy;
+                }
+                pushOff += backCents;
+            }
+            sPtr = &unwrappedScale;
+            octaveDegrees *= kbmRotations;
+            if( octaveDegrees == 0 )
+                octaveDegrees = unwrappedScale.count;
+        }
+
+        const Scale &s = *sPtr;
+        const KeyboardMapping &k = k_;
+
+        // From the KBM Spec: When not all scale degrees need to be mapped, the size of the map can be
+        // smaller than the size of the scale.
+        if( octaveDegrees > s.count )
+        {
+            throw TuningError( "Unable to apply mapping of size " + std::to_string( octaveDegrees ) +
+                               " to smaller scale of size " + std::to_string( s.count ) );
+        }
 
         int posPitch0 = 256 + k.tuningConstantNote;
-        int posScale0 = 256 + k.middleNote;
+        int posScale0 = 256 + useMiddleNote;
 
         double pitchMod = log2(k.tuningPitch) - 1;
 
-        int scalePositionOfTuningNote = k.tuningConstantNote - k.middleNote;
+        int oSP = 0;
+        int scalePositionOfTuningNote = k.tuningConstantNote - useMiddleNote;
         if( k.count > 0 )
+        {
+            while( scalePositionOfTuningNote >= k.count )
+            {
+                scalePositionOfTuningNote -= k.count;
+            }
+            while( scalePositionOfTuningNote < 0 )
+            {
+                scalePositionOfTuningNote += k.count;
+            }
+            oSP = scalePositionOfTuningNote;
             scalePositionOfTuningNote = k.keys[scalePositionOfTuningNote];
+            if( scalePositionOfTuningNote == -1 && !allowTuningCenterOnUnmapped )
+            {
+                std::string message = "Keyboard mapping is tuning an unmapped key. ";
+                message += "Your tuning mapping is mapping key " +
+                           std::to_string( k.tuningConstantNote ) + " as " +
+                           "the tuning constant note, but that is scale note " + std::to_string( oSP ) +
+                           " given your scale root of " + std::to_string( k.middleNote ) +
+                           " which your mapping does not assign. Please set your tuning constant "
+                           "note to a mapped key.";
+                throw TuningError( message );
+            }
+        }
 
         double tuningCenterPitchOffset;
         if( scalePositionOfTuningNote == 0 )
             tuningCenterPitchOffset = 0;
+        else if( scalePositionOfTuningNote == -1 && allowTuningCenterOnUnmapped )
+        {
+            bool hasLow = false, hasHigh = false;
+            int low = -1, high = -1;
+            bool octave_up = false;
+            bool octave_down = false;
+            // find next closest mapped note
+            for( int i = static_cast<int>(positive_mod(oSP - 1, static_cast<unsigned>(k.count)));
+                 i != oSP;
+                 i = static_cast<int>(positive_mod(i - 1, static_cast<unsigned>(k.count))) )
+            {
+                if( k.keys[i] != -1 )
+                {
+                    low = k.keys[i];
+                    hasLow = true;
+                    break;
+                }
+
+                if( i > oSP )
+                {
+                    octave_down = true;
+                }
+            }
+            for( int i = static_cast<int>(positive_mod(oSP + 1, static_cast<unsigned>(k.count)));
+                 i != oSP;
+                 i = static_cast<int>(positive_mod(i + 1, static_cast<unsigned>(k.count))) )
+            {
+                if( k.keys[i] != -1 )
+                {
+                    high = k.keys[i];
+                    hasHigh = true;
+                    break;
+                }
+
+                if( i < oSP )
+                {
+                    octave_up = true;
+                }
+            }
+
+            if( !hasLow || !hasHigh )
+            {
+                throw TuningError( "Keyboard mapping is tuning an unmapped key, but no other key "
+                                   "of the mapping is mapped." );
+            }
+
+            // determine high and low pitches
+            double dt = s.tones[s.count - 1].cents;
+            float pitch_low = static_cast<float>(
+                octave_down ? (low > 0 ? s.tones[low - 1].cents : 0.0) - dt
+                            : (low > 0 ? s.tones[low - 1].floatValue - 1.0 : 0.0));
+            float pitch_high = static_cast<float>(
+                octave_up ? (high > 0 ? s.tones[high - 1].cents : 0.0) + dt
+                          : (high > 0 ? s.tones[high - 1].floatValue - 1.0 : 0.0));
+            tuningCenterPitchOffset = (pitch_high + pitch_low) / 2.f;
+        }
         else
         {
             double tshift = 0;
@@ -364,6 +642,8 @@ namespace Tunings
                 tuningCenterPitchOffset = s.tones[scalePositionOfTuningNote-1].floatValue - 1.0 - tshift;
         }
 
+        double pitches[N];
+
         for (int i=0; i<N; ++i)
         {
             // TODO: ScaleCenter and PitchCenter are now two different notes.
@@ -375,6 +655,27 @@ namespace Tunings
                 pitches[i] = 1;
                 lptable[i] = pitches[i] + pitchMod;
                 ptable[i] = pow( 2.0, lptable[i] );
+
+                if( k.count > 0 )
+                {
+                    int mappingKey = distanceFromScale0 % k.count;
+                    if( mappingKey < 0 )
+                        mappingKey += k.count;
+
+                    int cm = k.keys[mappingKey];
+                    if( !allowTuningCenterOnUnmapped && cm < 0 )
+                    {
+                        std::string message = "Keyboard mapping is tuning an unmapped key. ";
+                        message += "Your tuning mapping is mapping key " +
+                                   std::to_string( posPitch0 - 256 ) + " as " +
+                                   "the tuning constant note, but that is scale note " +
+                                   std::to_string( mappingKey ) + " given your scale root of " +
+                                   std::to_string( k.middleNote ) +
+                                   " which your mapping does not assign. Please set your tuning constant "
+                                   "note to a mapped key.";
+                        throw TuningError( message );
+                    }
+                }
                 scalepositiontable[i] = scalePositionOfTuningNote % s.count;
 #if DEBUG_SCALES
                 std::cout << "PITCH: i=" << i << " n=" << i - 256
@@ -398,7 +699,7 @@ namespace Tunings
                 int rounds;
                 int thisRound;
                 int disable = false;
-                if( ( k.count == 0 ) )
+                if( k.count == 0 )
                 {
                     rounds = (distanceFromScale0-1) / s.count;
                     thisRound = (distanceFromScale0-1) % s.count;
@@ -412,10 +713,10 @@ namespace Tunings
                     ** If we mod that by the mapping size we know which note we are on
                     */
                     int mappingKey = distanceFromScale0 % k.count;
+                    int rotations = 0;
                     if( mappingKey < 0 )
                         mappingKey += k.count;
                     // Now have we gone off the end
-                    int rotations = 0;
                     int dt = distanceFromScale0;
                     if( dt > 0 )
                     {
@@ -433,7 +734,7 @@ namespace Tunings
                             rotations --;
                         }
                     }
-                    
+
                     int cm = k.keys[mappingKey];
                     int push = 0;
                     if( cm < 0 )
@@ -442,14 +743,20 @@ namespace Tunings
                     }
                     else
                     {
+                        if( cm > s.count )
+                        {
+                            throw TuningError( std::string(
+                                "Mapping KBM note longer than scale; key=" + std::to_string( cm ) +
+                                " scale count=" + std::to_string( s.count ) ) );
+                        }
                         push = mappingKey - cm;
                     }
 
-                    if( k.octaveDegrees > 0 && k.octaveDegrees != k.count )
+                    if( octaveDegrees > 0 && octaveDegrees != k.count )
                     {
                         rounds = rotations;
                         thisRound = cm-1;
-                        if( thisRound < 0 ) { thisRound = k.octaveDegrees - 1; rounds--; }
+                        if( thisRound < 0 ) { thisRound = octaveDegrees - 1; rounds--; }
                     }
                     else
                     {
@@ -459,7 +766,7 @@ namespace Tunings
 
 #ifdef DEBUG_SCALES
                     if( i > 256+53 && i < 265+85 )
-                        std::cout << "MAPPING n=" << i - 256 << " pushes ds0=" << distanceFromScale0 << " cmc=" << k.count << " tr=" << thisRound << " r=" << rounds << " mk=" << mappingKey << " cm=" << cm << " push=" << push << " dis=" << disable << " mk-p-1=" << mappingKey - push - 1 << " rotations=" << rotations << " od=" << k.octaveDegrees << std::endl;
+                        std::cout << "MAPPING n=" << i - 256 << " pushes ds0=" << distanceFromScale0 << " cmc=" << k.count << " tr=" << thisRound << " r=" << rounds << " mk=" << mappingKey << " cm=" << cm << " push=" << push << " dis=" << disable << " mk-p-1=" << mappingKey - push - 1 << " rotations=" << rotations << " od=" << octaveDegrees << std::endl;
 #endif
 
 
@@ -492,7 +799,7 @@ namespace Tunings
                               << " dp0=" << distanceFromPitch0
                               << " r=" << rounds << " t=" << thisRound
                               << " p=" << pitches[i]
-                              << " t=" << s.tones[thisRound].floatValue << " " << s.tones[thisRound ].cents
+                              << " t=" << s.tones[thisRound].floatValue << " c=" << s.tones[thisRound ].cents
                               << " dis=" << disable
                               << " tp=" << ptable[i]
                               << " fr=" << ptable[i] * 8.175798915
@@ -521,9 +828,60 @@ namespace Tunings
         return lptable[ mni ];
     }
 
+    double Tuning::retuningFromEqualInCentsForMidiNote( int mn ) const {
+        return retuningFromEqualInSemitonesForMidiNote( mn ) * 100.0;
+    }
+
+    double Tuning::retuningFromEqualInSemitonesForMidiNote( int mn ) const {
+        return logScaledFrequencyForMidiNote( mn ) * 12 - mn;
+    }
+
     int Tuning::scalePositionForMidiNote( int mn ) const {
         auto mni = std::min( std::max( 0, mn + 256 ), N-1 );
         return scalepositiontable[ mni ];
+    }
+
+    bool Tuning::isMidiNoteMapped( int mn ) const {
+        auto mni = std::min( std::max( 0, mn + 256 ), N-1 );
+        return scalepositiontable[ mni ] >= 0;
+    }
+
+    Tuning Tuning::withSkippedNotesInterpolated() const {
+        Tuning res = *this;
+        for (int i = 1; i < N - 1; ++i)
+        {
+            if (scalepositiontable[i] < 0)
+            {
+                int nxt = i + 1;
+                int prv = i - 1;
+                while (prv >= 0 && scalepositiontable[prv] < 0)
+                    prv--;
+                while (nxt < N && scalepositiontable[nxt] < 0)
+                    nxt++;
+
+                // clamp to whichever neighbour exists
+                if (prv < 0 && nxt >= N)
+                {
+                    continue;
+                }
+                else if (prv < 0)
+                {
+                    res.lptable[i] = lptable[nxt];
+                }
+                else if (nxt >= N)
+                {
+                    res.lptable[i] = lptable[prv];
+                }
+                else
+                {
+                    float dist = static_cast<float>(nxt - prv);
+                    float frac = static_cast<float>(i - prv) / dist;
+                    res.lptable[i] = (1.0 - frac) * lptable[prv] + frac * lptable[nxt];
+                }
+                res.ptable[i] = pow(2.0, res.lptable[i]);
+            }
+        }
+        return res;
     }
 
     KeyboardMapping tuneA69To(double freq)

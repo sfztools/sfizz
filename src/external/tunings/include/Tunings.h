@@ -31,6 +31,7 @@
  */
 
 #pragma once
+#include <cstdint>
 #include <string>
 #include <memory>
 #include <array>
@@ -57,8 +58,9 @@ namespace Tunings
 
         Type type = kToneRatio;
         double cents = 0;
-        int ratio_d = 1, ratio_n = 1;
+        int64_t ratio_d = 1, ratio_n = 1;
         double floatValue = 1.0; // cents / 1200 + 1.
+        int lineno = -1; // which line of the SCL does this tone appear on?
     };
 
     /**
@@ -97,7 +99,7 @@ namespace Tunings
         int tuningConstantNote = 60;
         double tuningFrequency = MIDI_0_FREQ * 32.0, tuningPitch = 32.0; // pitch = frequency / MIDI_0_FREQ
         int octaveDegrees = 0;
-        int keys[MAX_CAPACITY]; // rather than an 'x' we use a '-1' for skipped keys
+        int keys[MAX_CAPACITY] = {}; // rather than an 'x' we use a '-1' for skipped keys
     };
 
     /**
@@ -200,7 +202,15 @@ namespace Tunings
          */
         explicit Tuning( const Scale &s );
         explicit Tuning( const KeyboardMapping &k );
-        Tuning( const Scale &s, const KeyboardMapping &k );
+        Tuning( const Scale &s, const KeyboardMapping &k, bool allowTuningCenterOnUnmapped = false );
+
+        /*
+         * Skipped notes can either have nonsense values or interpolated values.
+         * The old API made the bad choice to have nonsense values which we retain
+         * for compatibility, but this method will return a new tuning with correctly
+         * interpolated skipped notes.
+         */
+        Tuning withSkippedNotesInterpolated() const;
 
         /**
          * These three related functions provide you the information you
@@ -232,7 +242,11 @@ namespace Tunings
         double frequencyForMidiNote( int mn ) const;
         double frequencyForMidiNoteScaledByMidi0( int mn ) const;
         double logScaledFrequencyForMidiNote( int mn ) const;
+        double retuningFromEqualInCentsForMidiNote( int mn ) const;
+        double retuningFromEqualInSemitonesForMidiNote( int mn ) const;
+
         int scalePositionForMidiNote( int mn ) const;
+        bool isMidiNoteMapped( int mn ) const;
 
         // For convenience, the scale and mapping used to construct this are kept as public copies
         Scale scale;
@@ -240,6 +254,7 @@ namespace Tunings
     private:
         std::array<double, N> ptable, lptable;
         std::array<int, N> scalepositiontable;
+        bool allowTuningCenterOnUnmapped = false;
     };
 
 } // namespace Tunings
