@@ -269,6 +269,9 @@ SFIZZ_SOURCES += \
 # absl::throw_delegate
 SFIZZ_SOURCES += \
 	external/abseil-cpp/absl/base/internal/throw_delegate.cc
+# absl::tracing_internal
+SFIZZ_SOURCES += \
+	external/abseil-cpp/absl/base/internal/tracing.cc
 # absl::strings
 SFIZZ_SOURCES += \
 	external/abseil-cpp/absl/strings/ascii.cc \
@@ -333,7 +336,10 @@ SFIZZ_SOURCES += \
 	external/abseil-cpp/absl/debugging/symbolize.cc
 # absl::demangle_internal
 SFIZZ_SOURCES += \
-	external/abseil-cpp/absl/debugging/internal/demangle.cc
+	external/abseil-cpp/absl/debugging/internal/demangle.cc \
+	external/abseil-cpp/absl/debugging/internal/demangle_rust.cc \
+	external/abseil-cpp/absl/debugging/internal/decode_rust_punycode.cc \
+	external/abseil-cpp/absl/debugging/internal/utf8_for_code_point.cc
 # absl::debugging_internal
 SFIZZ_SOURCES += \
 	external/abseil-cpp/absl/debugging/internal/address_is_readable.cc \
