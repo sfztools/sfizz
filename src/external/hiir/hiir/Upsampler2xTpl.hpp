@@ -1,6 +1,6 @@
 /*****************************************************************************
 
-        Upsampler2xFpu.hpp
+        Upsampler2xTpl.hpp
         Author: Laurent de Soras, 2005
 
 --- Legal stuff ---
@@ -15,19 +15,19 @@ http://sam.zoy.org/wtfpl/COPYING for more details.
 
 
 
-#if defined (hiir_Upsampler2xFpu_CURRENT_CODEHEADER)
-	#error Recursive inclusion of Upsampler2xFpu code header.
+#if defined (hiir_Upsampler2xTpl_CURRENT_CODEHEADER)
+	#error Recursive inclusion of Upsampler2xTpl code header.
 #endif
-#define	hiir_Upsampler2xFpu_CURRENT_CODEHEADER
+#define	hiir_Upsampler2xTpl_CURRENT_CODEHEADER
 
-#if ! defined (hiir_Upsampler2xFpu_CODEHEADER_INCLUDED)
-#define	hiir_Upsampler2xFpu_CODEHEADER_INCLUDED
+#if ! defined (hiir_Upsampler2xTpl_CODEHEADER_INCLUDED)
+#define	hiir_Upsampler2xTpl_CODEHEADER_INCLUDED
 
 
 
 /*\\\ INCLUDE FILES \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\*/
 
-#include "hiir/StageProcFpu.h"
+#include "hiir/StageProcTpl.h"
 
 #include <cassert>
 
@@ -44,48 +44,26 @@ namespace hiir
 
 /*
 ==============================================================================
-Name: ctor
-Throws: Nothing
-==============================================================================
-*/
-
-template <int NC>
-Upsampler2xFpu <NC>::Upsampler2xFpu ()
-:	_coef ()
-,	_x ()
-,	_y ()
-{
-	for (int i = 0; i < NBR_COEFS; ++i)
-	{
-		_coef [i] = 0;
-	}
-	clear_buffers ();
-}
-
-
-
-/*
-==============================================================================
 Name: set_coefs
 Description:
-   Sets filter coefficients. Generate them with the PolyphaseIir2Designer
-   class.
-   Call this function before doing any processing.
+	Sets filter coefficients. Generate them with the PolyphaseIir2Designer
+	class.
+	Call this function before doing any processing.
 Input parameters:
 	- coef_arr: Array of coefficients. There should be as many coefficients as
-      mentioned in the class template parameter.
+		mentioned in the class template parameter.
 Throws: Nothing
 ==============================================================================
 */
 
-template <int NC>
-void	Upsampler2xFpu <NC>::set_coefs (const double coef_arr [NBR_COEFS])
+template <int NC, typename DT, int NCHN>
+void	Upsampler2xTpl <NC, DT, NCHN>::set_coefs (const double coef_arr [NBR_COEFS]) noexcept
 {
-	assert (coef_arr != 0);
+	assert (coef_arr != nullptr);
 
 	for (int i = 0; i < NBR_COEFS; ++i)
 	{
-		_coef [i] = float (coef_arr [i]);
+		_filter [i + 2]._coef = DataType (coef_arr [i]);
 	}
 }
 
@@ -105,18 +83,16 @@ Throws: Nothing
 ==============================================================================
 */
 
-template <int NC>
-void	Upsampler2xFpu <NC>::process_sample (float &out_0, float &out_1, float input)
+template <int NC, typename DT, int NCHN>
+void	Upsampler2xTpl <NC, DT, NCHN>::process_sample (DataType &out_0, DataType &out_1, DataType input) noexcept
 {
-	float          even = input;
-	float          odd  = input;
-	StageProcFpu <NBR_COEFS>::process_sample_pos (
+	DataType       even = input;
+	DataType       odd  = input;
+	StageProcTpl <NBR_COEFS, DataType>::process_sample_pos (
 		NBR_COEFS,
 		even,
 		odd,
-		&_coef [0],
-		&_x [0],
-		&_y [0]
+		_filter.data ()
 	);
 	out_0 = even;
 	out_1 = odd;
@@ -139,11 +115,11 @@ Throws: Nothing
 ==============================================================================
 */
 
-template <int NC>
-void	Upsampler2xFpu <NC>::process_block (float out_ptr [], const float in_ptr [], long nbr_spl)
+template <int NC, typename DT, int NCHN>
+void	Upsampler2xTpl <NC, DT, NCHN>::process_block (DataType out_ptr [], const DataType in_ptr [], long nbr_spl) noexcept
 {
-	assert (out_ptr != 0);
-	assert (in_ptr != 0);
+	assert (out_ptr != nullptr);
+	assert (in_ptr  != nullptr);
 	assert (out_ptr >= in_ptr + nbr_spl || in_ptr >= out_ptr + nbr_spl);
 	assert (nbr_spl > 0);
 
@@ -172,13 +148,12 @@ Throws: Nothing
 ==============================================================================
 */
 
-template <int NC>
-void	Upsampler2xFpu <NC>::clear_buffers ()
+template <int NC, typename DT, int NCHN>
+void	Upsampler2xTpl <NC, DT, NCHN>::clear_buffers () noexcept
 {
-	for (int i = 0; i < NBR_COEFS; ++i)
+	for (int i = 0; i < NBR_COEFS + 2; ++i)
 	{
-		_x [i] = 0;
-		_y [i] = 0;
+		_filter [i]._mem = DataType (0.f);
 	}
 }
 
@@ -196,9 +171,9 @@ void	Upsampler2xFpu <NC>::clear_buffers ()
 
 
 
-#endif   // hiir_Upsampler2xFpu_CODEHEADER_INCLUDED
+#endif   // hiir_Upsampler2xTpl_CODEHEADER_INCLUDED
 
-#undef hiir_Upsampler2xFpu_CURRENT_CODEHEADER
+#undef hiir_Upsampler2xTpl_CURRENT_CODEHEADER
 
 
 
