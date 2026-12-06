@@ -8,6 +8,7 @@
 #include "sfizz/Synth.h"
 #include "sfizz/Voice.h"
 #include "sfizz/SfzHelpers.h"
+#include "sfizz/FilePool.h"
 #include "sfizz/parser/Parser.h"
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
@@ -817,4 +818,15 @@ TEST_CASE("[Files] NewDrums: disappearing CCs (#1077)")
     }
 
     REQUIRE( used == expected );
+}
+
+TEST_CASE("[Files] FileData keeps fullyLoaded when moved")
+{
+    sfz::FileData a;
+    a.fullyLoaded = true;
+    sfz::FileData b { std::move(a) };
+    REQUIRE(b.fullyLoaded);
+    sfz::FileData c;
+    c = std::move(b);
+    REQUIRE(c.fullyLoaded);
 }
