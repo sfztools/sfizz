@@ -52,8 +52,7 @@ jobs:
       run: |
         sudo apt-get update && sudo apt-get install -y \
           ninja-build \
-          libjack-jackd2-dev \
-          libabsl-dev
+          libjack-jackd2-dev
     - name: Configure CMake
       run: |
         options=(
@@ -63,7 +62,7 @@ jobs:
           -D CMAKE_BUILD_TYPE=${{ matrix.build_type }}
           -D CMAKE_CXX_STANDARD=17
           -D SFIZZ_TESTS=ON
-          -D SFIZZ_USE_SYSTEM_ABSEIL=ON
+          -D SFIZZ_USE_SYSTEM_ABSEIL=OFF
           -D SFIZZ_ASAN=ON
         )
         cmake "${options[@]}"
