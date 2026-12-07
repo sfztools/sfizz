@@ -43,6 +43,12 @@
 #include <mutex>
 #include <algorithm>
 #include <vector>
+#ifdef _WIN32
+#include <io.h>
+#include <cstdio>
+#else
+#include <unistd.h>
+#endif
 
 sfz::Sfizz synth;
 
@@ -219,14 +225,29 @@ std::vector<std::string> stringTokenize(const std::string& str)
     return tokens;
 }
 
+static bool isStdinTty()
+{
+#ifdef _WIN32
+    return _isatty(_fileno(stdin)) != 0;
+#else
+    return isatty(STDIN_FILENO) != 0;
+#endif
+}
+
 void cliThreadProc()
 {
     const std::string whitespace = " \t";
+    const bool isInteractive = isStdinTty();
     while (!shouldClose) {
-        std::cout << "\n> ";
+        if (isInteractive)
+            std::cout << "\n> " << std::flush;
 
         std::string command;
-        std::getline(std::cin, command);
+        if (!std::getline(std::cin, command)) {
+            if (isInteractive)
+                shouldClose = true;
+            break;
+        }
         std::size_t start = command.length()? command.find_first_not_of(whitespace): 0;
         std::size_t pos = command.find_first_of(whitespace, start);
         std::string kw = command.substr(start, pos - start);
@@ -261,7 +282,7 @@ void cliThreadProc()
             } catch (...) {
                 std::cout << "ERROR: Can't set num of voices!\n";
             }
-        } else if (kw == "quit" || !std::cin) {
+        } else if (kw == "quit") {
             shouldClose = true;
         } else if (kw.size() > 0) {
             std::cout << "ERROR: Unknown command '" << kw << "'!\n";
