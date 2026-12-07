@@ -22,6 +22,7 @@
 // SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "sfizz.hpp"
+#include "sfizz/Config.h"
 #include "sfizz/import/sfizz_import.h"
 #include "MidiHelpers.h"
 #include <absl/flags/parse.h>
@@ -43,17 +44,19 @@
 #include <thread>
 #include <mutex>
 #include <algorithm>
+#include <array>
 #include <vector>
 
-#define MAX_NUM_OUTPUTS 1024
+static constexpr uint32_t maxChannels = static_cast<uint32_t>(sfz::config::maxChannels);
+static constexpr uint32_t maxStereoOutputs = maxChannels / 2;
 
 sfz::Sfizz synth;
 
 static jack_port_t* midiInputPort;
-static jack_port_t* outputPort[MAX_NUM_OUTPUTS];
+static std::array<jack_port_t*, maxChannels> outputPort {};
 static jack_client_t* client;
 static SpinMutex processMutex;
-static uint32_t numOutputs;
+static uint32_t numOutputs { 0 };
 
 int process(jack_nframes_t numFrames, void* arg)
 {
@@ -62,7 +65,7 @@ int process(jack_nframes_t numFrames, void* arg)
     auto* buffer = jack_port_get_buffer(midiInputPort, numFrames);
     assert(buffer);
 
-    float* output[numOutputs];
+    std::array<float*, maxChannels> output;
     for (uint32_t i = 0; i < numOutputs; ++i) {
         output[i] = reinterpret_cast<float*>(jack_port_get_buffer(outputPort[i], numFrames));
     }
@@ -116,7 +119,7 @@ int process(jack_nframes_t numFrames, void* arg)
         }
     }
 
-    synth->renderBlock(output, numFrames, numOutputs / 2);
+    synth->renderBlock(output.data(), numFrames, static_cast<int>(numOutputs / 2));
 
     return 0;
 }
@@ -294,6 +297,12 @@ int main(int argc, char** argv)
     const uint32_t num_outputs = absl::GetFlag(FLAGS_num_outputs);
     const bool jack_autoconnect = absl::GetFlag(FLAGS_jack_autoconnect);
     const bool verboseState = absl::GetFlag(FLAGS_state);
+
+    if (num_outputs == 0 || num_outputs > maxStereoOutputs) {
+        std::cerr << "Invalid number of stereo outputs: " << num_outputs
+                  << " (must be between 1 and " << maxStereoOutputs << ")\n";
+        return 1;
+    }
 
     std::cout << "Flags" << '\n';
     std::cout << "- Client name: " << clientName << '\n';
