@@ -112,7 +112,7 @@ endif()
 
 function(sfizz_enable_fast_math NAME)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options("${NAME}" PRIVATE "-ffast-math")
+        target_compile_options("${NAME}" PRIVATE "-ffast-math" "-fno-finite-math-only")
     elseif(MSVC)
         target_compile_options("${NAME}" PRIVATE "/fp:fast")
     endif()
