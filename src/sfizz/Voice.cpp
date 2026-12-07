@@ -1162,14 +1162,14 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         numPartitions = 1;
     }
 
-    const auto sampleEnd = min( int(sampleEnd_), int(currentPromise_->information.end), int(source.getNumFrames())) - 1;
+    const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), int(source.getNumFrames()) - 1));
 
     int blockRestarts { 0 };
     int oldIndex {};
     int oldPartitionType {};
 
-    const auto addPartitionIfNecessary = [&] (unsigned blockIndex, int wrappedIndex, bool wrapped) {
-        const bool xfading = wrappedIndex >= loop.start && wrappedIndex >= loop.xfOutStart;
+    const auto addPartitionIfNecessary = [&] (unsigned blockIndex, int wrappedIndex, bool wrapped, bool allowXfade = true) {
+        const bool xfading = allowXfade && wrappedIndex >= loop.start && wrappedIndex >= loop.xfOutStart;
         const int partitionType = xfading ? kPartitionLoopXfade : kPartitionNormal;
 
         // if looping or entering a different type, start a new partition
@@ -1205,6 +1205,9 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
                 break;
         }
 
+        if (i < numSamples)
+            addPartitionIfNecessary(i, 0, false, false);
+
         while (i < numSamples) { // In case we released within the block, continue as if it were a one-shot
             (*indices)[i] -= loop.size * blockRestarts;
             if ((*indices)[i] >= sampleEnd) {
@@ -1215,17 +1218,18 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
             i++;
         }
     } else { // One shots and loops that have released (for loop sustain) or ended (with loop counts)
+        const bool canRestartCount = region_->sampleCount && !region_->shouldLoop()
+            && sampleSize_ > 0 && static_cast<size_t>(sampleEnd_) < source.getNumFrames();
         for (unsigned i = 0; i < numSamples; ++i) {
             (*indices)[i] -= sampleSize_ * blockRestarts;
 
-            if ((*indices)[i] >= sampleEnd) {
-                if (region_->sampleCount && count_ < *region_->sampleCount && !region_->shouldLoop()) {
-                    (*indices)[i] -= sampleSize_;
-                    blockRestarts += 1;
-                    count_ += 1;
-                    continue;
-                }
+            while ((*indices)[i] >= sampleEnd && canRestartCount && count_ < *region_->sampleCount) {
+                (*indices)[i] -= sampleSize_;
+                blockRestarts += 1;
+                count_ += 1;
+            }
 
+            if ((*indices)[i] >= sampleEnd) {
                 off(int(i), true);
                 fill<int>(indices->subspan(i), sampleEnd);
                 fill<float>(coeffs->subspan(i), 0x1.fffffep-1);
@@ -1753,8 +1757,8 @@ void Voice::Impl::updateLoopInformation() noexcept
     loop_.end = max(static_cast<int>(loopEnd(region, midiState)), loop_.start);
     loop_.size = loop_.end + 1 - loop_.start;
     loop_.xfSize = static_cast<int>(lroundPositive(region.loopCrossfade * rate));
-    // Clamp the crossfade to the part available before the loop starts
-    loop_.xfSize = min(loop_.start, loop_.xfSize);
+    // Clamp the crossfade to the loop size and the part available before the loop starts
+    loop_.xfSize = min(loop_.xfSize, loop_.start, loop_.size);
     loop_.xfOutStart = loop_.end + 1 - loop_.xfSize;
     loop_.xfInStart = loop_.start - loop_.xfSize;
 }

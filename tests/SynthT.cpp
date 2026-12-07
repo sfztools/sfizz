@@ -2203,3 +2203,72 @@ TEST_CASE("[Synth] Note on and off with delay")
         synth.renderBlock(buffer);
     CHECK(synth.getNumActiveVoices() == 0);
 }
+
+TEST_CASE("[Synth] Sample end modulated to zero does not crash")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(128);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(fs::current_path() / "tests/TestFiles/sample_end_zero.sfz", R"(
+        <region> sample=kick.wav ampeg_release=0.001 end_cc1=-1000000
+    )");
+    synth.cc(0, 1, 127);
+    synth.noteOn(0, 60, 100);
+    CHECK(synth.getNumActiveVoices() == 1);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    CHECK(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Synth] Sample count with high pitch or invalid size does not crash")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(128);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    SECTION("High pitch over short range")
+    {
+        synth.loadSfzString(fs::current_path() / "tests/TestFiles/sample_count_fast.sfz", R"(
+            <region> sample=kick.wav ampeg_release=0.001 offset=10 end=14 count=4 pitch_keycenter=12
+        )");
+        synth.noteOn(0, 120, 100);
+        CHECK(synth.getNumActiveVoices() == 1);
+        for (int i = 0; i < 100; ++i)
+            synth.renderBlock(buffer);
+        CHECK(synth.getNumActiveVoices() == 0);
+    }
+
+    SECTION("Offset past end with count")
+    {
+        synth.loadSfzString(fs::current_path() / "tests/TestFiles/sample_count_invalid.sfz", R"(
+            <region> sample=kick.wav ampeg_release=0.001 offset=100 end=50 count=4
+        )");
+        synth.noteOn(0, 60, 100);
+        CHECK(synth.getNumActiveVoices() == 1);
+        for (int i = 0; i < 100; ++i)
+            synth.renderBlock(buffer);
+        CHECK(synth.getNumActiveVoices() == 0);
+    }
+}
+
+TEST_CASE("[Synth] Loop count exit with large crossfade does not crash")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(128);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(fs::current_path() / "tests/TestFiles/loop_count_xfade.sfz", R"(
+        <region> sample=looped_flute.wav ampeg_release=0.001 loop_mode=loop_continuous loop_start=100 loop_end=105 loop_count=1 loop_crossfade=1.0 end_cc1=-1000000
+    )");
+    synth.cc(0, 1, 127);
+    synth.noteOn(0, 60, 100);
+    CHECK(synth.getNumActiveVoices() == 1);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOff(0, 60, 0);
+    for (int i = 0; i < 100; ++i)
+        synth.renderBlock(buffer);
+    CHECK(synth.getNumActiveVoices() == 0);
+}
