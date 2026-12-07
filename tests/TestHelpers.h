@@ -12,6 +12,8 @@
 #include "sfizz/Messaging.h"
 #include "catch2/catch.hpp"
 #include "sfizz/modulations/ModKey.h"
+#include <absl/strings/string_view.h>
+#include <ghc/fs_std.hpp>
 #include <iostream>
 #include <iomanip>
 
@@ -204,3 +206,23 @@ bool approxEqual(absl::Span<const Type> lhs, absl::Span<const Type> rhs, Type ep
  * @brief Simple helper function that feeds all received messages into a std::vector<std::string>* in data.
  */
 void simpleMessageReceiver(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
+
+/**
+ * @brief Return the root tests directory (honors SFIZZ_TEST_DIR env var if set).
+ */
+fs::path testDir();
+
+/**
+ * @brief Return a path relative to the root tests directory.
+ */
+fs::path testDir(absl::string_view relativePath);
+
+/**
+ * @brief Return the TestFiles directory (honors SFIZZ_TEST_FILES env var if set).
+ */
+fs::path testFilesDir();
+
+/**
+ * @brief Return a path relative to the TestFiles directory.
+ */
+fs::path testFile(absl::string_view relativePath);
