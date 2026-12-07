@@ -4,6 +4,7 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
+#include "TestHelpers.h"
 #include "sfizz/SfzHelpers.h"
 #include "sfizz/parser/Parser.h"
 #include "sfizz/parser/ParserListener.h"
@@ -651,7 +652,7 @@ TEST_CASE("[Parsing] Expanded value of #include")
         sfz::Parser parser;
         ParsingMocker mock;
         parser.setListener(&mock);
-        parser.parseFile(fs::current_path() / "tests/TestFiles/dollar_include_main.sfz");
+        parser.parseFile(testFile("dollar_include_main.sfz"));
 
         std::vector<std::vector<sfz::Opcode>> expectedMembers = {
             {{"sample", "*sine"}},

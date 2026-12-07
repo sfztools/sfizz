@@ -236,7 +236,7 @@ TEST_CASE("[Modulations] FlexEG Ampeg target")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=0  eg1_level1=1
         eg1_time2=1  eg1_level2=0
@@ -258,7 +258,7 @@ TEST_CASE("[Modulations] FlexEG Ampeg target with 2 FlexEGs")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=0  eg1_level1=1
         eg1_time2=1  eg1_level2=0
@@ -284,7 +284,7 @@ TEST_CASE("[Modulations] FlexEG Ampeg target with multiple EGs targeting ampeg")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=0  eg1_level1=1
         eg1_time2=1  eg1_level2=0
@@ -310,7 +310,7 @@ TEST_CASE("[Modulations] Override the default volume controller")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine tune_oncc7=1200
     )");
 
@@ -327,7 +327,7 @@ TEST_CASE("[Modulations] Override the default pan controller")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine on_locc10=127 on_hicc10=127
     )");
 
