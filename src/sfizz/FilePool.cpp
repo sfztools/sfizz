@@ -44,6 +44,9 @@
 #include <windows.h>
 #elif defined(__ANDROID__)
 #include <sys/resource.h>
+#include <unistd.h>
+#include <cerrno>
+#include <cstring>
 #else
 #include <pthread.h>
 #endif
@@ -616,7 +619,7 @@ void sfz::FilePool::raiseCurrentThreadPriority() noexcept
     int priority = -2;  // android.os.Process.THREAD_PRIORITY_FOREGROUND
     if (setpriority(PRIO_PROCESS, tid, priority) != 0) {
         // setpriority sets errno on failure
-        DBG("[sfizz] Cannot set current thread priority: " << strerror(errno));
+        DBG("[sfizz] Cannot set current thread priority: " << std::strerror(errno));
     }
 #else
     pthread_t thread = pthread_self();
