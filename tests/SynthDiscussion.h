@@ -9,6 +9,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/types/variant.h>
 #include "absl/strings/string_view.h"
+#include "TestHelpers.h"
 #include "sfizz/Synth.h"
 #include "sfizz_message.h"
 #include "catch2/catch.hpp"
@@ -65,7 +66,7 @@ struct SynthDiscussion
 
     void load(absl::string_view sfz)
     {
-        synth.loadSfzString(fs::current_path() / "tests/TestFiles/discussion.sfz", sfz);
+        synth.loadSfzString(testFile("discussion.sfz"), sfz);
     }
 
     void send(absl::string_view path, int32_t value)

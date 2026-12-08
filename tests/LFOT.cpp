@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "DataHelpers.h"
+#include "TestHelpers.h"
 #include "sfizz/Synth.h"
 #include "sfizz/LFO.h"
 #include "sfizz/Region.h"
@@ -77,10 +78,10 @@ static constexpr double mseThreshold = 1e-3;
 TEST_CASE("[LFO] Waves")
 {
     DataPoints ref;
-    REQUIRE(load_txt_file(ref, "tests/lfo/lfo_waves_reference.dat"));
+    REQUIRE(load_txt_file(ref, testDir("lfo/lfo_waves_reference.dat")));
 
     DataPoints cur;
-    REQUIRE(computeLFO(cur, "tests/lfo/lfo_waves.sfz", 100.0, ref.rows));
+    REQUIRE(computeLFO(cur, testDir("lfo/lfo_waves.sfz"), 100.0, ref.rows));
 
     REQUIRE(ref.rows == cur.rows);
     REQUIRE(ref.cols == cur.cols);
@@ -94,10 +95,10 @@ TEST_CASE("[LFO] Waves")
 TEST_CASE("[LFO] Subwave")
 {
     DataPoints ref;
-    REQUIRE(load_txt_file(ref, "tests/lfo/lfo_subwave_reference.dat"));
+    REQUIRE(load_txt_file(ref, testDir("lfo/lfo_subwave_reference.dat")));
 
     DataPoints cur;
-    REQUIRE(computeLFO(cur, "tests/lfo/lfo_subwave.sfz", 100.0, ref.rows));
+    REQUIRE(computeLFO(cur, testDir("lfo/lfo_subwave.sfz"), 100.0, ref.rows));
 
     REQUIRE(ref.rows == cur.rows);
     REQUIRE(ref.cols == cur.cols);
@@ -111,10 +112,10 @@ TEST_CASE("[LFO] Subwave")
 TEST_CASE("[LFO] Fade and delay")
 {
     DataPoints ref;
-    REQUIRE(load_txt_file(ref, "tests/lfo/lfo_fade_and_delay_reference.dat"));
+    REQUIRE(load_txt_file(ref, testDir("lfo/lfo_fade_and_delay_reference.dat")));
 
     DataPoints cur;
-    REQUIRE(computeLFO(cur, "tests/lfo/lfo_fade_and_delay.sfz", 100.0, ref.rows));
+    REQUIRE(computeLFO(cur, testDir("lfo/lfo_fade_and_delay.sfz"), 100.0, ref.rows));
 
     REQUIRE(ref.rows == cur.rows);
     REQUIRE(ref.cols == cur.cols);

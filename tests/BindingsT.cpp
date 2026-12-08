@@ -4,6 +4,7 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
+#include "TestHelpers.h"
 #include "sfizz.h"
 #include "sfizz.hpp"
 #include "catch2/catch.hpp"
@@ -12,7 +13,7 @@
 TEST_CASE("[Bindings] Midnam C++")
 {
     sfz::Sfizz synth;
-    const auto path = fs::current_path() / "tests/TestFiles/labels.sfz";
+    const auto path = testFile("labels.sfz");
     synth.loadSfzFile(path.string());
     const std::string xmlMidnam = synth.exportMidnam("");
     REQUIRE(xmlMidnam.find("<Note Number=\"12\" Name=\"Cymbals\" />") != xmlMidnam.npos);
@@ -24,7 +25,7 @@ TEST_CASE("[Bindings] Midnam C++")
 TEST_CASE("[Bindings] Midnam C")
 {
     sfizz_synth_t* synth = sfizz_create_synth();
-    const auto path = fs::current_path() / "tests/TestFiles/labels.sfz";
+    const auto path = testFile("labels.sfz");
     const auto strPath = path.string();
     sfizz_load_file(synth, strPath.c_str());
     char* midnamChar = sfizz_export_midnam(synth, "");

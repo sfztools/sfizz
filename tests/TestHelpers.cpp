@@ -7,6 +7,7 @@
 #include "TestHelpers.h"
 #include "sfizz/modulations/ModId.h"
 #include <absl/strings/str_cat.h>
+#include <cstdlib>
 
 size_t RegionCCView::size() const
 {
@@ -236,4 +237,36 @@ void simpleMessageReceiver(void* data, int delay, const char* path, const char* 
     }
 
     messageList.push_back(std::move(newMessage));
+}
+
+fs::path testDir()
+{
+    if (const char* envDir = std::getenv("SFIZZ_TEST_DIR")) {
+        if (envDir[0] != '\0')
+            return fs::u8path(envDir);
+    }
+    return fs::u8path(SFIZZ_TEST_DIR);
+}
+
+fs::path testDir(absl::string_view relativePath)
+{
+    return testDir() / fs::u8path(std::string(relativePath));
+}
+
+fs::path testFilesDir()
+{
+    if (const char* envFiles = std::getenv("SFIZZ_TEST_FILES")) {
+        if (envFiles[0] != '\0')
+            return fs::u8path(envFiles);
+    }
+    if (const char* envDir = std::getenv("SFIZZ_TEST_DIR")) {
+        if (envDir[0] != '\0')
+            return fs::u8path(envDir) / "TestFiles";
+    }
+    return fs::u8path(SFIZZ_TEST_FILES);
+}
+
+fs::path testFile(absl::string_view relativePath)
+{
+    return testFilesDir() / fs::u8path(std::string(relativePath));
 }

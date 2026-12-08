@@ -2,29 +2,17 @@
 
 #define CATCH_CONFIG_RUNNER
 #include "catch2/catch.hpp"
+#include "TestHelpers.h"
 
-#include <ghc/fs_std.hpp>
-
-static bool moveToTestsDirectory(const fs::path& searchedPath);
+#include <iostream>
 
 int main(int argc, char* argv[])
 {
-    if (!moveToTestsDirectory(fs::u8path("tests/TestFiles"))) {
-        std::cerr << "Failed to locate test files\n";
+    const fs::path dir = testDir();
+    const fs::path files = testFilesDir();
+    if (!fs::exists(dir) || !fs::exists(files)) {
+        std::cerr << "Failed to locate test files (dir=" << dir << ", files=" << files << ")\n";
         return 1;
     }
-    int result = Catch::Session().run(argc, argv);
-    return result;
-}
-
-static bool moveToTestsDirectory(const fs::path& searchedPath)
-{
-    while (!fs::exists(searchedPath)) {
-        fs::path cwdPath = fs::current_path();
-        fs::path newPath = cwdPath.parent_path();
-        if (cwdPath == newPath)
-            return false;
-        fs::current_path(newPath);
-    }
-    return true;
+    return Catch::Session().run(argc, argv);
 }

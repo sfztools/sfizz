@@ -19,7 +19,7 @@ TEST_CASE("[FlexEG] Values")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_amplitude=1
         eg1_time1=.1  eg1_level1=.25
@@ -52,7 +52,7 @@ TEST_CASE("[FlexEG] Default values")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg3_time2=.1  eg3_level2=.25
     )");
@@ -76,7 +76,7 @@ TEST_CASE("[FlexEG] Connections")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine eg1_amplitude=1 eg1_time1=.1  eg1_level1=.25
         <region> sample=*sine eg1_pan=1 eg1_time1=.1  eg1_level1=.25
         <region> sample=*sine eg1_width=1 eg1_time1=.1  eg1_level1=.25
@@ -101,7 +101,7 @@ TEST_CASE("[FlexEG] Coarse numerical envelope test (No release)")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=.5  eg1_level1=.25
         eg1_time2=0.5  eg1_level2=1
@@ -126,7 +126,7 @@ TEST_CASE("[FlexEG] Detailed numerical envelope test")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=.5  eg1_level1=.25
         eg1_time2=0.5  eg1_level2=1
@@ -149,7 +149,7 @@ TEST_CASE("[FlexEG] Coarse numerical envelope test (with release)")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=.5  eg1_level1=.25
         eg1_time2=0.5  eg1_level2=1
@@ -177,7 +177,7 @@ TEST_CASE("[FlexEG] Detailed numerical envelope test (with release and release r
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=.5  eg1_level1=.25
         eg1_time2=0.5  eg1_level2=1
@@ -209,7 +209,7 @@ TEST_CASE("[FlexEG] Coarse numerical envelope test (with shapes)")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=.5  eg1_level1=.25 eg1_shape1=2
         eg1_time2=0.5  eg1_level2=1 eg1_shape2=0.5
@@ -237,7 +237,7 @@ TEST_CASE("[FlexEG] Detailed numerical envelope test (with shapes)")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=.5  eg1_level1=.25 eg1_shape1=2
         eg1_time2=0.5  eg1_level2=1 eg1_shape2=0.5
@@ -269,7 +269,7 @@ TEST_CASE("[FlexEG] Zero delay transitions")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_time1=0  eg1_level1=1
         eg1_time2=1  eg1_level2=0
@@ -296,7 +296,7 @@ TEST_CASE("[FlexEG] Early release")
     for (int i = 0; i < 3; ++i) {
         sfz::Synth synth;
 
-        synth.loadSfzString(fs::current_path(), R"(
+        synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*sine
         eg1_ampeg=1
         eg1_time1=1.0  eg1_level1=1.0
@@ -364,7 +364,7 @@ TEST_CASE("[FlexEG] Free-running flex AmpEG (no sustain)")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*noise
             key=60
             loop_mode=one_shot
@@ -422,7 +422,7 @@ TEST_CASE("[FlexEG] Modulation of time and level")
 {
     sfz::Synth synth;
 
-    synth.loadSfzString(fs::current_path(), R"(
+    synth.loadSfzString(testFilesDir(), R"(
         <region> sample=*noise
             eg1_time1=0           eg1_level1=1
             eg1_time2=0.7         eg1_level2=0.5
