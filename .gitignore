@@ -1,4 +1,6 @@
 build*/*
+generic-build/
+dpf-build/
 docs
 .vscode
 perf.data
