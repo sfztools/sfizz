@@ -1,0 +1,36 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(Threads)
+
+if(@SFIZZ_CONFIG_NEED_SNDFILE@)
+    if(MSVC)
+        find_dependency(SndFile CONFIG)
+    else()
+        find_dependency(PkgConfig)
+        pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET GLOBAL sndfile)
+    endif()
+endif()
+
+if(@SFIZZ_CONFIG_NEED_SYSTEM_STATIC_DEPS@)
+    find_dependency(absl CONFIG)
+    find_dependency(pugixml)
+    if(NOT @SFIZZ_CONFIG_NEED_SNDFILE@)
+        find_package(PkgConfig QUIET)
+        if(PKG_CONFIG_FOUND)
+            pkg_check_modules(PC_WAVPACK QUIET IMPORTED_TARGET GLOBAL wavpack)
+        endif()
+        find_package(WavPack CONFIG QUIET)
+    endif()
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/sfizzTargets.cmake")
+
+if(NOT TARGET sfizz::sfizz)
+    if(TARGET sfizz::shared)
+        add_library(sfizz::sfizz ALIAS sfizz::shared)
+    elseif(TARGET sfizz::static)
+        add_library(sfizz::sfizz ALIAS sfizz::static)
+    endif()
+endif()
