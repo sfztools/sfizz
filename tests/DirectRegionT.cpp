@@ -11,7 +11,7 @@
 #include "sfizz/SfzHelpers.h"
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <stdexcept>
 using namespace Catch::literals;
 using namespace sfz::literals;

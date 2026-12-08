@@ -8,7 +8,7 @@
 #include "sfizz/SIMDHelpers.h"
 #include "sfizz/Panning.h"
 #include "TestHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <absl/algorithm/container.h>
 #include <absl/types/span.h>
 #include <algorithm>
@@ -859,8 +859,8 @@ void panTest(float leftValue, float rightValue, float panValue, float expectedLe
     auto left = absl::MakeSpan(leftChannel);
     auto right = absl::MakeSpan(rightChannel);
     sfz::pan(pan, left, right);
-    REQUIRE_THAT( leftChannel, Catch::Approx(expectedLeftChannel).margin(0.001) );
-    REQUIRE_THAT( rightChannel, Catch::Approx(expectedRightChannel).margin(0.001) );
+    REQUIRE_THAT( leftChannel, Catch::Matchers::Approx(expectedLeftChannel).margin(0.001) );
+    REQUIRE_THAT( rightChannel, Catch::Matchers::Approx(expectedRightChannel).margin(0.001) );
 }
 
 template<unsigned N>
@@ -879,8 +879,8 @@ void widthTest(float leftValue, float rightValue, float widthValue, float expect
     auto left = absl::MakeSpan(leftChannel);
     auto right = absl::MakeSpan(rightChannel);
     sfz::width(width, left, right);
-    REQUIRE_THAT( leftChannel, Catch::Approx(expectedLeftChannel).margin(0.001) );
-    REQUIRE_THAT( rightChannel, Catch::Approx(expectedRightChannel).margin(0.001) );
+    REQUIRE_THAT( leftChannel, Catch::Matchers::Approx(expectedLeftChannel).margin(0.001) );
+    REQUIRE_THAT( rightChannel, Catch::Matchers::Approx(expectedRightChannel).margin(0.001) );
 }
 
 TEST_CASE("[Helpers] Pan tests")

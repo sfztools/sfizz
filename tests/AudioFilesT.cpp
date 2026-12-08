@@ -8,7 +8,7 @@
 #include "absl/types/span.h"
 #include "sfizz/Synth.h"
 #include "TestHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include "st_audiofile.hpp"
 #include <algorithm>
 #include <vector>

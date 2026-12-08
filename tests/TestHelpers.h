@@ -10,10 +10,10 @@
 #include "sfizz/Voice.h"
 #include "sfizz/Range.h"
 #include "sfizz/Messaging.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include "sfizz/modulations/ModKey.h"
 #include <absl/strings/string_view.h>
-#include <ghc/fs_std.hpp>
+#include "sfizz/Filesystem.h"
 #include <iostream>
 #include <iomanip>
 

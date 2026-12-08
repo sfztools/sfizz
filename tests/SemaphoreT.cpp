@@ -5,7 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/RTSemaphore.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <thread>
 
 TEST_CASE("[Semaphore] Basic operations")

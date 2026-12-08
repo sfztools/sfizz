@@ -5,7 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Buffer.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <algorithm>
 using namespace Catch::literals;
 

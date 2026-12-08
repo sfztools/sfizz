@@ -13,8 +13,8 @@
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
 #include "sfizz/utility/bit_array/BitArray.h"
-#include "catch2/catch.hpp"
-#include "ghc/fs_std.hpp"
+#include "Catch.h"
+#include "sfizz/Filesystem.h"
 #if defined(__APPLE__)
 #include <unistd.h> // pathconf
 #endif

@@ -8,7 +8,7 @@
 #include "sfizz/SfzHelpers.h"
 #include "TestHelpers.h"
 #include <absl/algorithm/container.h>
-#include "catch2/catch.hpp"
+#include "Catch.h"
 
 // Need these for the introspection of Synth
 #include "sfizz/PolyphonyGroup.h"

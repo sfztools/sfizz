@@ -6,7 +6,7 @@
 
 #include "sfizz/ModifierHelpers.h"
 #include "sfizz/Buffer.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include "TestHelpers.h"
 #include <absl/algorithm/container.h>
 #include <absl/types/span.h>

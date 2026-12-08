@@ -5,7 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Range.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 using namespace Catch::literals;
 
 TEST_CASE("[Range] Equality operators")

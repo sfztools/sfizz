@@ -6,7 +6,7 @@
 
 #include "sfizz/Tuning.h"
 #include "sfizz/MathHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 
 TEST_CASE("[Tuning] Default tuning")
 {

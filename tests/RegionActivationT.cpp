@@ -9,7 +9,7 @@
 #include "sfizz/Synth.h"
 #include "sfizz/SfzHelpers.h"
 #include "TestHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 using namespace Catch::literals;
 using namespace sfz::literals;
 

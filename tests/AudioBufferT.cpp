@@ -6,7 +6,7 @@
 
 #include "sfizz/AudioBuffer.h"
 #include "sfizz/AudioSpan.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <algorithm>
 using namespace Catch::literals;
 

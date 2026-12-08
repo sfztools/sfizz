@@ -13,7 +13,7 @@
 #include "sfizz/MidiState.h"
 #include "sfizz/Synth.h"
 #include "sfizz/SfzHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include "absl/strings/string_view.h"
 #include "TestHelpers.h"
 using namespace Catch::literals;

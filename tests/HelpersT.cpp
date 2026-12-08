@@ -6,7 +6,7 @@
 
 #include "sfizz/utility/StringViewHelpers.h"
 #include "sfizz/utility/Base64.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include "absl/strings/string_view.h"
 using namespace Catch::literals;
 

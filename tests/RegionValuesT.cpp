@@ -6,7 +6,7 @@
 
 #include "TestHelpers.h"
 #include "sfizz/Synth.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <stdexcept>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -191,10 +191,10 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav loopstart=10 loopend=100
             <region> sample=kick.wav loop_start=-1 loopend=-100
         )");
-        REQUIRE_THAT(d.readAll<int64_t>("/region0/loop_range"), Catch::Approx(std::vector<int64_t>{ 0, 44011 }));
-        REQUIRE_THAT(d.readAll<int64_t>("/region1/loop_range"), Catch::Approx(std::vector<int64_t>{ 10, 100 }));
-        REQUIRE_THAT(d.readAll<int64_t>("/region2/loop_range"), Catch::Approx(std::vector<int64_t>{ 10, 100 }));
-        REQUIRE_THAT(d.readAll<int64_t>("/region3/loop_range"), Catch::Approx(std::vector<int64_t>{ 0, 44011 }));
+        REQUIRE_THAT(d.readAll<int64_t>("/region0/loop_range"), Catch::Matchers::Approx(std::vector<int64_t>{ 0, 44011 }));
+        REQUIRE_THAT(d.readAll<int64_t>("/region1/loop_range"), Catch::Matchers::Approx(std::vector<int64_t>{ 10, 100 }));
+        REQUIRE_THAT(d.readAll<int64_t>("/region2/loop_range"), Catch::Matchers::Approx(std::vector<int64_t>{ 10, 100 }));
+        REQUIRE_THAT(d.readAll<int64_t>("/region3/loop_range"), Catch::Matchers::Approx(std::vector<int64_t>{ 0, 44011 }));
     }
 
     SECTION("Loop range CC")
@@ -339,15 +339,15 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav pitch_keycenter=-1
             <region> sample=kick.wav key=26
         )");
-        REQUIRE_THAT( d.readAll<int32_t>("/region0/key_range"), Catch::Approx(std::vector<int32_t>{ 0, 127 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region1/key_range"), Catch::Approx(std::vector<int32_t>{ 34, 60 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region2/key_range"), Catch::Approx(std::vector<int32_t>{ 60, 83 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region3/key_range"), Catch::Approx(std::vector<int32_t>{ 0, 60 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region4/key_range"), Catch::Approx(std::vector<int32_t>{ 0, 127 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region0/key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 0, 127 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region1/key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 34, 60 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region2/key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 60, 83 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region3/key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 0, 60 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region4/key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 0, 127 }));
         REQUIRE( d.read<int32_t>("/region0/pitch_keycenter") == 60);
         REQUIRE( d.read<int32_t>("/region5/pitch_keycenter") == 32);
         REQUIRE( d.read<int32_t>("/region6/pitch_keycenter") == 60);
-        REQUIRE_THAT( d.readAll<int32_t>("/region7/key_range"), Catch::Approx(std::vector<int32_t>{ 26, 26 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region7/key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 26, 26 }));
         REQUIRE( d.read<int32_t>("/region7/pitch_keycenter") == 26);
     }
 
@@ -378,10 +378,10 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lovel=-3 hivel=60
             <region> sample=kick.wav hivel=-1
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/vel_range"), Catch::Approx(std::vector<float>{ 0.0f, 1.0f }));
-        REQUIRE_THAT( d.readAll<float>("/region1/vel_range"), Catch::Approx(std::vector<float>{ 34_norm, 61_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/vel_range"), Catch::Approx(std::vector<float>{ -3_norm, 61_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/vel_range"), Catch::Approx(std::vector<float>{ 0.0f, -1_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region0/vel_range"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 1.0f }));
+        REQUIRE_THAT( d.readAll<float>("/region1/vel_range"), Catch::Matchers::Approx(std::vector<float>{ 34_norm, 61_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/vel_range"), Catch::Matchers::Approx(std::vector<float>{ -3_norm, 61_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/vel_range"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, -1_norm }));
     }
 
     SECTION("Bend range")
@@ -392,10 +392,10 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lobend=-891 hibend=891
             <region> sample=kick.wav hibend=-10000
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/bend_range"), Catch::Approx(std::vector<float>{ -1.0f, 1.0f }));
-        REQUIRE_THAT( d.readAll<float>("/region1/bend_range"), Catch::Approx(std::vector<float>{ 891.0_bend, 2000.0_bend }));
-        REQUIRE_THAT( d.readAll<float>("/region2/bend_range"), Catch::Approx(std::vector<float>{ -891.0_bend, 891.0_bend }));
-        REQUIRE_THAT( d.readAll<float>("/region3/bend_range"), Catch::Approx(std::vector<float>{ -1.0f, -10000.0_bend }));
+        REQUIRE_THAT( d.readAll<float>("/region0/bend_range"), Catch::Matchers::Approx(std::vector<float>{ -1.0f, 1.0f }));
+        REQUIRE_THAT( d.readAll<float>("/region1/bend_range"), Catch::Matchers::Approx(std::vector<float>{ 891.0_bend, 2000.0_bend }));
+        REQUIRE_THAT( d.readAll<float>("/region2/bend_range"), Catch::Matchers::Approx(std::vector<float>{ -891.0_bend, 891.0_bend }));
+        REQUIRE_THAT( d.readAll<float>("/region3/bend_range"), Catch::Matchers::Approx(std::vector<float>{ -1.0f, -10000.0_bend }));
     }
 
     SECTION("Program range")
@@ -406,10 +406,10 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav loprog=-1 hiprog=555
             <region> sample=kick.wav hiprog=-1
         )");
-        REQUIRE_THAT( d.readAll<int32_t>("/region0/program_range"), Catch::Approx(std::vector<int32_t>{ 0, 127 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region1/program_range"), Catch::Approx(std::vector<int32_t>{ 1, 45 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region2/program_range"), Catch::Approx(std::vector<int32_t>{ 0, 127 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region3/program_range"), Catch::Approx(std::vector<int32_t>{ 0, 127 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region0/program_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 0, 127 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region1/program_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 1, 45 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region2/program_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 0, 127 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region3/program_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 0, 127 }));
     }
 
     SECTION("CC condition basic")
@@ -420,11 +420,11 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav locc1=0 hicc1=54 locc2=2 hicc2=10
             <region> sample=kick.wav locc1=10 hicc1=-1
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 1.0f }));
-        REQUIRE_THAT( d.readAll<float>("/region1/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 55_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 55_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/cc_range2"), Catch::Approx(std::vector<float>{ 2_norm, 11_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/cc_range1"), Catch::Approx(std::vector<float>{ 10_norm, -1_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region0/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 1.0f }));
+        REQUIRE_THAT( d.readAll<float>("/region1/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 55_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 55_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/cc_range2"), Catch::Matchers::Approx(std::vector<float>{ 2_norm, 11_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, -1_norm }));
     }
 
     SECTION("HDCC conditions")
@@ -435,11 +435,11 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lohdcc1=0 hihdcc1=0.1 lohdcc2=0.1 hihdcc2=0.2
             <region> sample=kick.wav lohdcc1=0.1 hihdcc1=-0.1
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 1.0f }));
-        REQUIRE_THAT( d.readAll<float>("/region1/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 0.1f }));
-        REQUIRE_THAT( d.readAll<float>("/region2/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 0.1f }));
-        REQUIRE_THAT( d.readAll<float>("/region2/cc_range2"), Catch::Approx(std::vector<float>{ 0.1f, 0.2f }));
-        REQUIRE_THAT( d.readAll<float>("/region3/cc_range1"), Catch::Approx(std::vector<float>{ 0.1f, -0.1f }));
+        REQUIRE_THAT( d.readAll<float>("/region0/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 1.0f }));
+        REQUIRE_THAT( d.readAll<float>("/region1/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 0.1f }));
+        REQUIRE_THAT( d.readAll<float>("/region2/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 0.1f }));
+        REQUIRE_THAT( d.readAll<float>("/region2/cc_range2"), Catch::Matchers::Approx(std::vector<float>{ 0.1f, 0.2f }));
+        REQUIRE_THAT( d.readAll<float>("/region3/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.1f, -0.1f }));
     }
 
     SECTION("RealCC conditions ")
@@ -450,11 +450,11 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lorealcc1=0 hirealcc1=0.1 lorealcc2=0.1 hirealcc2=0.2
             <region> sample=kick.wav lorealcc1=0.1 hirealcc1=-0.1
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 1.0f }));
-        REQUIRE_THAT( d.readAll<float>("/region1/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 0.1f }));
-        REQUIRE_THAT( d.readAll<float>("/region2/cc_range1"), Catch::Approx(std::vector<float>{ 0.0f, 0.1f }));
-        REQUIRE_THAT( d.readAll<float>("/region2/cc_range2"), Catch::Approx(std::vector<float>{ 0.1f, 0.2f }));
-        REQUIRE_THAT( d.readAll<float>("/region3/cc_range1"), Catch::Approx(std::vector<float>{ 0.1f, -0.1f }));
+        REQUIRE_THAT( d.readAll<float>("/region0/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 1.0f }));
+        REQUIRE_THAT( d.readAll<float>("/region1/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 0.1f }));
+        REQUIRE_THAT( d.readAll<float>("/region2/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.0f, 0.1f }));
+        REQUIRE_THAT( d.readAll<float>("/region2/cc_range2"), Catch::Matchers::Approx(std::vector<float>{ 0.1f, 0.2f }));
+        REQUIRE_THAT( d.readAll<float>("/region3/cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0.1f, -0.1f }));
     }
 
     SECTION("Last keyswitch basic")
@@ -470,7 +470,7 @@ TEST_CASE("Read values", "[parsing][OSC]")
         REQUIRE( d.read<OSC>("/region0/sw_last") == OSC::None);
         REQUIRE( d.read<int32_t>("/region1/sw_last") == 12);
         REQUIRE( d.read<int32_t>("/region2/sw_last") == 60);
-        REQUIRE_THAT( d.readAll<int32_t>("/region3/sw_last"), Catch::Approx(std::vector<int32_t>{14, 16} ));
+        REQUIRE_THAT( d.readAll<int32_t>("/region3/sw_last"), Catch::Matchers::Approx(std::vector<int32_t>{14, 16} ));
         // TODO: activate for the new region parser ; can handle note names
         // REQUIRE( d.readAll<int32_t>("/region4/sw_last") == );
         // TODO: activate for the new region parser ; ignore the second value
@@ -482,7 +482,7 @@ TEST_CASE("Read values", "[parsing][OSC]")
         d.load(R"(
             <region> sample=kick.wav sw_last=12 sw_lolast=14 sw_last=16
         )");
-        REQUIRE_THAT( d.readAll<int32_t>("/region0/sw_last"), Catch::Approx(std::vector<int32_t>{14, 14} ));
+        REQUIRE_THAT( d.readAll<int32_t>("/region0/sw_last"), Catch::Matchers::Approx(std::vector<int32_t>{14, 14} ));
         std::vector<std::string> expected {
             "/region0/sw_last,ii : { 14, 14 }",
         };
@@ -575,11 +575,11 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lochanaft=20 hichanaft=-1
             <region> sample=kick.wav lochanaft=20 hichanaft=10
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/chanaft_range"), Catch::Approx(std::vector<float>{ 0, 1 }));
-        REQUIRE_THAT( d.readAll<float>("/region1/chanaft_range"), Catch::Approx(std::vector<float>{ 34_norm, 61_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/chanaft_range"), Catch::Approx(std::vector<float>{ -3_norm, 61_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/chanaft_range"), Catch::Approx(std::vector<float>{ 20_norm, -1_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region4/chanaft_range"), Catch::Approx(std::vector<float>{ 20_norm, 11_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region0/chanaft_range"), Catch::Matchers::Approx(std::vector<float>{ 0, 1 }));
+        REQUIRE_THAT( d.readAll<float>("/region1/chanaft_range"), Catch::Matchers::Approx(std::vector<float>{ 34_norm, 61_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/chanaft_range"), Catch::Matchers::Approx(std::vector<float>{ -3_norm, 61_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/chanaft_range"), Catch::Matchers::Approx(std::vector<float>{ 20_norm, -1_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region4/chanaft_range"), Catch::Matchers::Approx(std::vector<float>{ 20_norm, 11_norm }));
     }
 
     SECTION("Polyaftertouch range")
@@ -591,11 +591,11 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lopolyaft=20 hipolyaft=-1
             <region> sample=kick.wav lopolyaft=20 hipolyaft=10
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/polyaft_range"), Catch::Approx(std::vector<float>{ 0, 1 }));
-        REQUIRE_THAT( d.readAll<float>("/region1/polyaft_range"), Catch::Approx(std::vector<float>{ 34_norm, 61_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/polyaft_range"), Catch::Approx(std::vector<float>{ -3_norm, 61_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/polyaft_range"), Catch::Approx(std::vector<float>{ 20_norm, -1_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region4/polyaft_range"), Catch::Approx(std::vector<float>{ 20_norm, 11_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region0/polyaft_range"), Catch::Matchers::Approx(std::vector<float>{ 0, 1 }));
+        REQUIRE_THAT( d.readAll<float>("/region1/polyaft_range"), Catch::Matchers::Approx(std::vector<float>{ 34_norm, 61_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/polyaft_range"), Catch::Matchers::Approx(std::vector<float>{ -3_norm, 61_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/polyaft_range"), Catch::Matchers::Approx(std::vector<float>{ 20_norm, -1_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region4/polyaft_range"), Catch::Matchers::Approx(std::vector<float>{ 20_norm, 11_norm }));
     }
 
     SECTION("BPM range")
@@ -607,11 +607,11 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lobpm=20 hibpm=-1
             <region> sample=kick.wav lobpm=20 hibpm=10
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/bpm_range"), Catch::Approx(std::vector<float>{ 0, 500 }));
-        REQUIRE_THAT( d.readAll<float>("/region1/bpm_range"), Catch::Approx(std::vector<float>{ 34.1, 60.2 }));
-        REQUIRE_THAT( d.readAll<float>("/region2/bpm_range"), Catch::Approx(std::vector<float>{ -3, 60 }));
-        REQUIRE_THAT( d.readAll<float>("/region3/bpm_range"), Catch::Approx(std::vector<float>{ 20, -1 }));
-        REQUIRE_THAT( d.readAll<float>("/region4/bpm_range"), Catch::Approx(std::vector<float>{ 20, 10 }));
+        REQUIRE_THAT( d.readAll<float>("/region0/bpm_range"), Catch::Matchers::Approx(std::vector<float>{ 0, 500 }));
+        REQUIRE_THAT( d.readAll<float>("/region1/bpm_range"), Catch::Matchers::Approx(std::vector<float>{ 34.1, 60.2 }));
+        REQUIRE_THAT( d.readAll<float>("/region2/bpm_range"), Catch::Matchers::Approx(std::vector<float>{ -3, 60 }));
+        REQUIRE_THAT( d.readAll<float>("/region3/bpm_range"), Catch::Matchers::Approx(std::vector<float>{ 20, -1 }));
+        REQUIRE_THAT( d.readAll<float>("/region4/bpm_range"), Catch::Matchers::Approx(std::vector<float>{ 20, 10 }));
     }
 
     SECTION("Rand range")
@@ -624,11 +624,11 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lorand=0.2 hirand=0.1
         )");
 
-        REQUIRE_THAT( d.readAll<float>("/region0/rand_range"), Catch::Approx(std::vector<float>{ 0, 1 }));
-        REQUIRE_THAT( d.readAll<float>("/region1/rand_range"), Catch::Approx(std::vector<float>{ 0.2, 0.4 }));
-        REQUIRE_THAT( d.readAll<float>("/region2/rand_range"), Catch::Approx(std::vector<float>{ -0.1, 0.4 }));
-        REQUIRE_THAT( d.readAll<float>("/region3/rand_range"), Catch::Approx(std::vector<float>{ 0.2, -0.1 }));
-        REQUIRE_THAT( d.readAll<float>("/region4/rand_range"), Catch::Approx(std::vector<float>{ 0.2, 0.1 }));
+        REQUIRE_THAT( d.readAll<float>("/region0/rand_range"), Catch::Matchers::Approx(std::vector<float>{ 0, 1 }));
+        REQUIRE_THAT( d.readAll<float>("/region1/rand_range"), Catch::Matchers::Approx(std::vector<float>{ 0.2, 0.4 }));
+        REQUIRE_THAT( d.readAll<float>("/region2/rand_range"), Catch::Matchers::Approx(std::vector<float>{ -0.1, 0.4 }));
+        REQUIRE_THAT( d.readAll<float>("/region3/rand_range"), Catch::Matchers::Approx(std::vector<float>{ 0.2, -0.1 }));
+        REQUIRE_THAT( d.readAll<float>("/region4/rand_range"), Catch::Matchers::Approx(std::vector<float>{ 0.2, 0.1 }));
     }
 
     SECTION("Timer range")
@@ -639,10 +639,10 @@ TEST_CASE("Read values", "[parsing][OSC]")
             <region> sample=kick.wav lotimer=-0.1 hitimer=0.4
             <region> sample=kick.wav lotimer=0.2 hitimer=-0.1
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/timer_range"), Catch::Approx(std::vector<float>{ 0, 3.40282e+38 }));
-        REQUIRE_THAT( d.readAll<float>("/region1/timer_range"), Catch::Approx(std::vector<float>{ 0.2, 0.4 }));
-        REQUIRE_THAT( d.readAll<float>("/region2/timer_range"), Catch::Approx(std::vector<float>{ 0, 0.4 }));
-        REQUIRE_THAT( d.readAll<float>("/region3/timer_range"), Catch::Approx(std::vector<float>{ 0.2, 3.40282e+38 }));
+        REQUIRE_THAT( d.readAll<float>("/region0/timer_range"), Catch::Matchers::Approx(std::vector<float>{ 0, 3.40282e+38 }));
+        REQUIRE_THAT( d.readAll<float>("/region1/timer_range"), Catch::Matchers::Approx(std::vector<float>{ 0.2, 0.4 }));
+        REQUIRE_THAT( d.readAll<float>("/region2/timer_range"), Catch::Matchers::Approx(std::vector<float>{ 0, 0.4 }));
+        REQUIRE_THAT( d.readAll<float>("/region3/timer_range"), Catch::Matchers::Approx(std::vector<float>{ 0.2, 3.40282e+38 }));
         REQUIRE( d.read<OSC>("/region0/use_timer_range") == OSC::False);
         REQUIRE( d.read<OSC>("/region1/use_timer_range") == OSC::True);
         REQUIRE( d.read<OSC>("/region2/use_timer_range") == OSC::True);
@@ -712,12 +712,12 @@ TEST_CASE("Read values", "[parsing][OSC]")
         )");
         REQUIRE( d.read<OSC>("/region0/start_cc_range1") == OSC::None);
         REQUIRE( d.read<OSC>("/region0/start_cc_range2") == OSC::None);
-        REQUIRE_THAT( d.readAll<float>("/region1/start_cc_range1"), Catch::Approx(std::vector<float>{ 15_norm, 1 }));
-        REQUIRE_THAT( d.readAll<float>("/region2/start_cc_range1"), Catch::Approx(std::vector<float>{ 0, 85_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/start_cc_range1"), Catch::Approx(std::vector<float>{ 15_norm, 85_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region4/start_cc_range2"), Catch::Approx(std::vector<float>{ 0.1, 1 }));
-        REQUIRE_THAT( d.readAll<float>("/region5/start_cc_range2"), Catch::Approx(std::vector<float>{ 0, 0.4f }));
-        REQUIRE_THAT( d.readAll<float>("/region6/start_cc_range2"), Catch::Approx(std::vector<float>{ 0.1, 0.4f }));
+        REQUIRE_THAT( d.readAll<float>("/region1/start_cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 15_norm, 1 }));
+        REQUIRE_THAT( d.readAll<float>("/region2/start_cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 0, 85_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/start_cc_range1"), Catch::Matchers::Approx(std::vector<float>{ 15_norm, 85_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region4/start_cc_range2"), Catch::Matchers::Approx(std::vector<float>{ 0.1, 1 }));
+        REQUIRE_THAT( d.readAll<float>("/region5/start_cc_range2"), Catch::Matchers::Approx(std::vector<float>{ 0, 0.4f }));
+        REQUIRE_THAT( d.readAll<float>("/region6/start_cc_range2"), Catch::Matchers::Approx(std::vector<float>{ 0.1, 0.4f }));
     }
 
     SECTION("Volume Basic")
@@ -1063,11 +1063,11 @@ SECTION("Amp Veltrack")
             <region> sample=kick.wav xfin_lokey=-10 xfin_hikey=40
             <region> sample=kick.wav xfin_lokey=10 xfin_hikey=140
         )");
-        REQUIRE_THAT( d.readAll<int32_t>("/region0/xfin_key_range"), Catch::Approx(std::vector<int32_t>{ 0, 0 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region1/xfin_key_range"), Catch::Approx(std::vector<int32_t>{ 10, 40 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region2/xfin_key_range"), Catch::Approx(std::vector<int32_t>{ 60, 83 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region3/xfin_key_range"), Catch::Approx(std::vector<int32_t>{ 0, 40 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region4/xfin_key_range"), Catch::Approx(std::vector<int32_t>{ 10, 0 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region0/xfin_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 0, 0 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region1/xfin_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 10, 40 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region2/xfin_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 60, 83 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region3/xfin_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 0, 40 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region4/xfin_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 10, 0 }));
     }
 
     SECTION("Key Xfout")
@@ -1079,11 +1079,11 @@ SECTION("Amp Veltrack")
             <region> sample=kick.wav xfout_lokey=-10 xfout_hikey=40
             <region> sample=kick.wav xfout_lokey=10 xfout_hikey=140
         )");
-        REQUIRE_THAT( d.readAll<int32_t>("/region0/xfout_key_range"), Catch::Approx(std::vector<int32_t>{ 127, 127 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region1/xfout_key_range"), Catch::Approx(std::vector<int32_t>{ 10, 40 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region2/xfout_key_range"), Catch::Approx(std::vector<int32_t>{ 60, 83 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region3/xfout_key_range"), Catch::Approx(std::vector<int32_t>{ 127, 40 }));
-        REQUIRE_THAT( d.readAll<int32_t>("/region4/xfout_key_range"), Catch::Approx(std::vector<int32_t>{ 10, 127 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region0/xfout_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 127, 127 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region1/xfout_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 10, 40 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region2/xfout_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 60, 83 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region3/xfout_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 127, 40 }));
+        REQUIRE_THAT( d.readAll<int32_t>("/region4/xfout_key_range"), Catch::Matchers::Approx(std::vector<int32_t>{ 10, 127 }));
     }
 }
     SECTION("Velocity Xfin")
@@ -1094,10 +1094,10 @@ SECTION("Amp Veltrack")
             <region> sample=kick.wav xfin_lovel=-10 xfin_hivel=40
             <region> sample=kick.wav xfin_lovel=10 xfin_hivel=140
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/xfin_vel_range"), Catch::Approx(std::vector<float>{ 0, 0 }));
-        REQUIRE_THAT( d.readAll<float>("/region1/xfin_vel_range"), Catch::Approx(std::vector<float>{ 10_norm, 41_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/xfin_vel_range"), Catch::Approx(std::vector<float>{ -10_norm, 41_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/xfin_vel_range"), Catch::Approx(std::vector<float>{ 10_norm, 140_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region0/xfin_vel_range"), Catch::Matchers::Approx(std::vector<float>{ 0, 0 }));
+        REQUIRE_THAT( d.readAll<float>("/region1/xfin_vel_range"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, 41_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/xfin_vel_range"), Catch::Matchers::Approx(std::vector<float>{ -10_norm, 41_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/xfin_vel_range"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, 140_norm }));
     }
 
     SECTION("Velocity Xfout")
@@ -1108,10 +1108,10 @@ SECTION("Amp Veltrack")
             <region> sample=kick.wav xfout_lovel=-10 xfout_hivel=40
             <region> sample=kick.wav xfout_lovel=10 xfout_hivel=140
         )");
-        REQUIRE_THAT( d.readAll<float>("/region0/xfout_vel_range"), Catch::Approx(std::vector<float>{ 1, 1 }));
-        REQUIRE_THAT( d.readAll<float>("/region1/xfout_vel_range"), Catch::Approx(std::vector<float>{ 10_norm, 41_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/xfout_vel_range"), Catch::Approx(std::vector<float>{ -10_norm, 41_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/xfout_vel_range"), Catch::Approx(std::vector<float>{ 10_norm, 140_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region0/xfout_vel_range"), Catch::Matchers::Approx(std::vector<float>{ 1, 1 }));
+        REQUIRE_THAT( d.readAll<float>("/region1/xfout_vel_range"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, 41_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/xfout_vel_range"), Catch::Matchers::Approx(std::vector<float>{ -10_norm, 41_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/xfout_vel_range"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, 140_norm }));
     }
 
     SECTION("Crossfade key curve")
@@ -1165,9 +1165,9 @@ SECTION("Amp Veltrack")
             <region> sample=kick.wav xfin_locc4=10 xfin_hicc4=140
         )");
         REQUIRE( d.read<OSC>("/region0/xfin_cc_range4") == OSC::None );
-        REQUIRE_THAT( d.readAll<float>("/region1/xfin_cc_range4"), Catch::Approx(std::vector<float>{ 10_norm, 41_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/xfin_cc_range4"), Catch::Approx(std::vector<float>{ -10_norm, 41_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/xfin_cc_range4"), Catch::Approx(std::vector<float>{ 10_norm, 140_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region1/xfin_cc_range4"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, 41_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/xfin_cc_range4"), Catch::Matchers::Approx(std::vector<float>{ -10_norm, 41_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/xfin_cc_range4"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, 140_norm }));
     }
 
     SECTION("CC Xfout")
@@ -1179,9 +1179,9 @@ SECTION("Amp Veltrack")
             <region> sample=kick.wav xfout_locc4=10 xfout_hicc4=140
         )");
         REQUIRE( d.read<OSC>("/region0/xfout_cc_range4") == OSC::None );
-        REQUIRE_THAT( d.readAll<float>("/region1/xfout_cc_range4"), Catch::Approx(std::vector<float>{ 10_norm, 41_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region2/xfout_cc_range4"), Catch::Approx(std::vector<float>{ -10_norm, 41_norm }));
-        REQUIRE_THAT( d.readAll<float>("/region3/xfout_cc_range4"), Catch::Approx(std::vector<float>{ 10_norm, 140_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region1/xfout_cc_range4"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, 41_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region2/xfout_cc_range4"), Catch::Matchers::Approx(std::vector<float>{ -10_norm, 41_norm }));
+        REQUIRE_THAT( d.readAll<float>("/region3/xfout_cc_range4"), Catch::Matchers::Approx(std::vector<float>{ 10_norm, 140_norm }));
     }
 
     SECTION("Global Volume")
@@ -1570,8 +1570,8 @@ SECTION("Amp Veltrack")
             <region> sample=kick.wav oscillator_phase=-1.2
         )");
         REQUIRE( d.read<float>("/region0/oscillator_phase") == 0.0f);
-        REQUIRE_THAT( d.read<float>("/region1/oscillator_phase"), Catch::WithinRel(0.1f));
-        REQUIRE_THAT( d.read<float>("/region2/oscillator_phase"), Catch::WithinRel(0.1f));
+        REQUIRE_THAT( d.read<float>("/region1/oscillator_phase"), Catch::Matchers::WithinRel(0.1f));
+        REQUIRE_THAT( d.read<float>("/region2/oscillator_phase"), Catch::Matchers::WithinRel(0.1f));
         REQUIRE( d.read<float>("/region3/oscillator_phase") == -1.0f);
     }
 

@@ -1,7 +1,6 @@
 #include "sfizz/SIMDHelpers.h"
 
-#define CATCH_CONFIG_RUNNER
-#include "catch2/catch.hpp"
+#include <catch2/catch_session.hpp>
 #include "TestHelpers.h"
 
 #include <iostream>

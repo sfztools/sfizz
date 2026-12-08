@@ -8,7 +8,7 @@
 #include "sfizz/Wavetables.h"
 #include "sfizz/FileMetadata.h"
 #include "sfizz/MathHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <iostream>
 #include <fstream>
 #include <algorithm>

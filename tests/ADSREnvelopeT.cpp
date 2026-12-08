@@ -6,7 +6,7 @@
 
 #include "sfizz/ADSREnvelope.h"
 #include "TestHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <absl/algorithm/container.h>
 #include <absl/types/span.h>
 #include <algorithm>

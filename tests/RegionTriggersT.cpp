@@ -9,7 +9,7 @@
 #include "sfizz/Region.h"
 #include "sfizz/Layer.h"
 #include "sfizz/SfzHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 using namespace Catch::literals;
 using namespace sfz::literals;
 using namespace sfz;

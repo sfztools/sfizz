@@ -7,8 +7,8 @@
 #include "TestHelpers.h"
 #include "sfizz.h"
 #include "sfizz.hpp"
-#include "catch2/catch.hpp"
-#include "ghc/fs_std.hpp"
+#include "Catch.h"
+#include "sfizz/Filesystem.h"
 
 TEST_CASE("[Bindings] Midnam C++")
 {
