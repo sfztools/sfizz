@@ -16,6 +16,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#ifndef SFIZZ_MIDI_CC_COUNT
+#define SFIZZ_MIDI_CC_COUNT 512
+#endif
+
 namespace sfz {
 
 namespace config {
@@ -55,7 +59,7 @@ namespace config {
     constexpr size_t powerFollowerStep { 512 };
     constexpr float powerFollowerAttackTime { 5e-3f };
     constexpr float powerFollowerReleaseTime { 200e-3f };
-    constexpr uint16_t numCCs { 512 };
+    constexpr uint16_t numCCs { SFIZZ_MIDI_CC_COUNT };
     constexpr int maxCurves { 256 };
     constexpr int fileChunkSize { 1024 };
     constexpr int processChunkSize { 16 };

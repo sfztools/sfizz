@@ -36,7 +36,7 @@
 #include "utility/Timing.h"
 #include "utility/LeakDetector.h"
 #include "utility/MemoryHelpers.h"
-#include <ghc/fs_std.hpp>
+#include "Filesystem.h"
 #include <absl/container/flat_hash_map.h>
 #include <absl/types/optional.h>
 #include <absl/strings/string_view.h>

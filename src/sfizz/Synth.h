@@ -10,7 +10,7 @@
 #include "Messaging.h"
 #include "utility/NumericId.h"
 #include "utility/LeakDetector.h"
-#include <ghc/fs_std.hpp>
+#include "Filesystem.h"
 #include <absl/strings/string_view.h>
 #include <memory>
 #include <bitset>
