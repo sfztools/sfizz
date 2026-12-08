@@ -1,0 +1,441 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 21,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "displayName": "Base Configuration",
+            "description": "Default build using Ninja Multi-Config generator",
+            "generator": "Ninja Multi-Config",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "SFIZZ_TESTS": "OFF",
+                "SFIZZ_JACK": "OFF",
+                "SFIZZ_RENDER": "ON"
+            }
+        },
+        {
+            "name": "ci",
+            "hidden": true,
+            "displayName": "CI Configuration",
+            "description": "Common CI configuration using system Abseil",
+            "cacheVariables": {
+                "SFIZZ_USE_SYSTEM_ABSEIL": "ON"
+            }
+        },
+        {
+            "name": "system-deps",
+            "hidden": true,
+            "displayName": "System Dependencies Configuration",
+            "description": "Use system packages for packaged external dependencies",
+            "cacheVariables": {
+                "SFIZZ_USE_SYSTEM_DEPS": "ON",
+                "SFIZZ_USE_SYSTEM_ABSEIL": "ON",
+                "SFIZZ_USE_SYSTEM_CXXOPTS": "ON",
+                "SFIZZ_USE_SYSTEM_PUGIXML": "ON",
+                "SFIZZ_USE_SYSTEM_SIMDE": "ON",
+                "SFIZZ_USE_SYSTEM_WAVPACK": "ON",
+                "SFIZZ_USE_SYSTEM_CATCH": "ON"
+            }
+        },
+        {
+            "name": "windows-x64",
+            "displayName": "Windows (x64)",
+            "description": "Windows MSVC x64 + Ninja builds",
+            "inherits": "base",
+            "architecture": {
+                "value": "x64",
+                "strategy": "external"
+            },
+            "toolset": {
+                "value": "host=x64",
+                "strategy": "external"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "windows-x64-test",
+            "displayName": "Windows Tests (x64)",
+            "description": "Windows x64 builds with tests",
+            "inherits": "windows-x64",
+            "cacheVariables": {
+                "SFIZZ_TESTS": "ON"
+            }
+        },
+        {
+            "name": "windows-x86",
+            "displayName": "Windows (x86)",
+            "description": "Windows MSVC x86 + Ninja builds",
+            "inherits": "base",
+            "architecture": {
+                "value": "x86",
+                "strategy": "external"
+            },
+            "toolset": {
+                "value": "host=x64",
+                "strategy": "external"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "windows-x86-test",
+            "displayName": "Windows Tests (x86)",
+            "description": "Windows x86 builds with tests",
+            "inherits": "windows-x86",
+            "cacheVariables": {
+                "SFIZZ_TESTS": "ON"
+            }
+        },
+        {
+            "name": "linux",
+            "displayName": "Linux",
+            "description": "Linux builds",
+            "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-test",
+            "displayName": "Linux Tests",
+            "description": "Linux builds with tests",
+            "inherits": "linux",
+            "cacheVariables": {
+                "SFIZZ_TESTS": "ON"
+            }
+        },
+        {
+            "name": "linux-ci",
+            "displayName": "Linux CI",
+            "description": "Linux CI builds with tests and system Abseil",
+            "inherits": ["linux-test", "ci"]
+        },
+        {
+            "name": "linux-system-deps",
+            "displayName": "Linux System Deps",
+            "description": "Linux builds with tests and system dependencies",
+            "inherits": ["linux-test", "system-deps"]
+        },
+        {
+            "name": "macos",
+            "displayName": "macOS",
+            "description": "macOS native builds",
+            "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "macos-universal",
+            "displayName": "macOS Universal (arm64 + x86_64)",
+            "description": "macOS Universal Binary builds",
+            "inherits": "macos",
+            "cacheVariables": {
+                "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64"
+            }
+        },
+        {
+            "name": "macos-test",
+            "displayName": "macOS Tests",
+            "description": "macOS Universal Binary builds with tests",
+            "inherits": "macos-universal",
+            "cacheVariables": {
+                "SFIZZ_TESTS": "ON"
+            }
+        },
+        {
+            "name": "ios",
+            "displayName": "iOS (arm64)",
+            "description": "iOS arm64 static library cross-compile",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_SYSTEM_NAME": "iOS",
+                "CMAKE_OSX_ARCHITECTURES": "arm64",
+                "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+                "CMAKE_TRY_COMPILE_TARGET_TYPE": "STATIC_LIBRARY",
+                "SFIZZ_SHARED": "OFF",
+                "SFIZZ_STATIC": "ON",
+                "SFIZZ_BUNDLED_STATIC": "ON",
+                "SFIZZ_RENDER": "OFF",
+                "SFIZZ_JACK": "OFF"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "android-arm64",
+            "displayName": "Android (arm64-v8a)",
+            "description": "Android NDK arm64-v8a cross-compile (pass -DCMAKE_TOOLCHAIN_FILE=<ndk>/build/cmake/android.toolchain.cmake)",
+            "inherits": "base",
+            "cacheVariables": {
+                "ANDROID_ABI": "arm64-v8a",
+                "ANDROID_PLATFORM": "24",
+                "SFIZZ_SHARED": "ON",
+                "SFIZZ_STATIC": "ON",
+                "SFIZZ_BUNDLED_STATIC": "ON",
+                "SFIZZ_RENDER": "OFF",
+                "SFIZZ_JACK": "OFF"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "linux-debug",
+            "configurePreset": "linux",
+            "configuration": "Debug",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-release",
+            "configurePreset": "linux",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-test-debug",
+            "configurePreset": "linux-test",
+            "configuration": "Debug",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-test-release",
+            "configurePreset": "linux-test",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-ci-release",
+            "configurePreset": "linux-ci",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-system-deps-release",
+            "configurePreset": "linux-system-deps",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "windows-x64-release",
+            "configurePreset": "windows-x64",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "windows-x64-test-release",
+            "configurePreset": "windows-x64-test",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "windows-x86-release",
+            "configurePreset": "windows-x86",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "windows-x86-test-release",
+            "configurePreset": "windows-x86-test",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "macos-release",
+            "configurePreset": "macos",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "macos-universal-release",
+            "configurePreset": "macos-universal",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "macos-test-release",
+            "configurePreset": "macos-test",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "ios-release",
+            "configurePreset": "ios",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "android-arm64-release",
+            "configurePreset": "android-arm64",
+            "configuration": "Release"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "linux-test-debug",
+            "configurePreset": "linux-test",
+            "configuration": "Debug",
+            "output": {
+                "outputOnFailure": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-test-release",
+            "configurePreset": "linux-test",
+            "configuration": "Release",
+            "output": {
+                "outputOnFailure": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-ci-release",
+            "configurePreset": "linux-ci",
+            "configuration": "Release",
+            "output": {
+                "outputOnFailure": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-system-deps-release",
+            "configurePreset": "linux-system-deps",
+            "configuration": "Release",
+            "output": {
+                "outputOnFailure": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "windows-x64-test-release",
+            "configurePreset": "windows-x64-test",
+            "configuration": "Release",
+            "output": {
+                "outputOnFailure": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "windows-x86-test-release",
+            "configurePreset": "windows-x86-test",
+            "configuration": "Release",
+            "output": {
+                "outputOnFailure": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "macos-test-release",
+            "configurePreset": "macos-test",
+            "configuration": "Release",
+            "output": {
+                "outputOnFailure": true
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        }
+    ]
+}
