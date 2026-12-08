@@ -1,372 +1,436 @@
+include(CheckCXXCompilerFlag)
 include(CheckCXXSourceCompiles)
 
-# Find system threads
-find_package(Threads REQUIRED)
-
-# Find OpenMP
-find_package(OpenMP)
-if(OPENMP_FOUND)
-    add_library(sfizz_openmp INTERFACE)
-    add_library(sfizz::openmp ALIAS sfizz_openmp)
-
-    # OpenMP flags are provided as a space-separated string, we need a list
-    if(NOT CMAKE_VERSION VERSION_LESS 3.9)
-        separate_arguments(SFIZZ_OpenMP_C_OPTIONS NATIVE_COMMAND "${OpenMP_C_FLAGS}")
-        separate_arguments(SFIZZ_OpenMP_CXX_OPTIONS NATIVE_COMMAND "${OpenMP_CXX_FLAGS}")
-    elseif(CMAKE_HOST_WIN32)
-        separate_arguments(SFIZZ_OpenMP_C_OPTIONS WINDOWS_COMMAND "${OpenMP_C_FLAGS}")
-        separate_arguments(SFIZZ_OpenMP_CXX_OPTIONS WINDOWS_COMMAND "${OpenMP_CXX_FLAGS}")
-    else()
-        separate_arguments(SFIZZ_OpenMP_C_OPTIONS UNIX_COMMAND "${OpenMP_C_FLAGS}")
-        separate_arguments(SFIZZ_OpenMP_CXX_OPTIONS UNIX_COMMAND "${OpenMP_CXX_FLAGS}")
+# Automatically pick up bundled offline CPM cache in release tarballs if present
+if(NOT CPM_SOURCE_CACHE AND NOT DEFINED ENV{CPM_SOURCE_CACHE})
+    if(EXISTS "${PROJECT_SOURCE_DIR}/external/cpm-cache")
+        set(CPM_SOURCE_CACHE "${PROJECT_SOURCE_DIR}/external/cpm-cache" CACHE PATH "Bundled CPM source cache")
+        message(STATUS "Using bundled CPM source cache: ${CPM_SOURCE_CACHE}")
     endif()
-
-    target_compile_options(sfizz_openmp INTERFACE
-        $<$<COMPILE_LANGUAGE:C>:${SFIZZ_OpenMP_C_OPTIONS}>
-        $<$<COMPILE_LANGUAGE:CXX>:${SFIZZ_OpenMP_CXX_OPTIONS}>)
 endif()
 
-# FIXME: remove UI libs which was used by plugins only
-# Find macOS system libraries
-if(APPLE)
-    find_library(APPLE_COREFOUNDATION_LIBRARY "CoreFoundation")
-    find_library(APPLE_FOUNDATION_LIBRARY "Foundation")
-    find_library(APPLE_COCOA_LIBRARY "Cocoa")
-    find_library(APPLE_CARBON_LIBRARY "Carbon")
-    find_library(APPLE_OPENGL_LIBRARY "OpenGL")
-    find_library(APPLE_ACCELERATE_LIBRARY "Accelerate")
-    find_library(APPLE_QUARTZCORE_LIBRARY "QuartzCore")
-    find_library(APPLE_AUDIOTOOLBOX_LIBRARY "AudioToolbox")
-    find_library(APPLE_AUDIOUNIT_LIBRARY "AudioUnit")
-    find_library(APPLE_COREAUDIO_LIBRARY "CoreAudio")
-    find_library(APPLE_COREMIDI_LIBRARY "CoreMIDI")
+include(CPM)
+
+if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY)
+    if(NOT CPM_SOURCE_CACHE AND NOT DEFINED ENV{CPM_SOURCE_CACHE})
+        message(WARNING "SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY is ON, but CPM_SOURCE_CACHE is not set.")
+    endif()
+    set(CPM_USE_LOCAL_PACKAGES OFF)
+    set(CPM_LOCAL_PACKAGES_ONLY OFF)
+elseif(SFIZZ_USE_SYSTEM_DEPS)
+    set(CPM_USE_LOCAL_PACKAGES ON)
 endif()
 
-# Set up macOS library paths
-if(APPLE)
-    # See https://stackoverflow.com/a/54103956
-    # and https://stackoverflow.com/a/21692023
-    # Apparently this is not needed in Travis CI using addons
-    # but it is in Appveyor instead
-    list(APPEND CMAKE_PREFIX_PATH /usr/local)
+if(SFIZZ_USE_SYSTEM_GHC_FS)
+    message(STATUS "SFIZZ_USE_SYSTEM_GHC_FS is deprecated and ignored (using C++17 std::filesystem).")
 endif()
 
-# Add Abseil
+set(_sfizz_need_cli_deps FALSE)
+if(SFIZZ_RENDER OR SFIZZ_DEMOS OR SFIZZ_DEVTOOLS)
+    set(_sfizz_need_cli_deps TRUE)
+endif()
 
-# WARNING: When enabling SFIZZ_USE_SYSTEM_ABSEIL and the installed
-# library was built with C++17, the build fails if CMAKE_CXX_STANDARD
-# is set to 14. This happens at least with Archlinux and FreeBSD.
-# We'll need also to check if to set ABSL_PROPAGATE_CXX_STD=OFF in future versions.
-if(SFIZZ_USE_SYSTEM_ABSEIL)
-    find_package(absl REQUIRED)
-    if(absl_FOUND)
-        # Workaround for silent Abseil module, see #1117
-        message(STATUS "Found system Abseil libraries, version ${absl_VERSION}")
+# CMake 3.24+ supports find_package(... GLOBAL); on 3.19-3.23 promote imported targets manually
+set(_sfizz_fp_global "")
+set(_sfizz_fp_config_global "CONFIG")
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
+    set(_sfizz_fp_global "GLOBAL")
+    set(_sfizz_fp_config_global "CONFIG GLOBAL")
+endif()
 
-        # Make Abseil to be usable globally also for plugins project:
-        # in CMake 3.24+ we can use `find_package(absl REQUIRED GLOBAL)`,
-        # this requires CMake 3.11+ instead.
-        # For older versions compatibility see
-        # https://stackoverflow.com/questions/45401212/how-to-make-imported-target-global-afterwards
-        set_target_properties(
-            absl::strings
-            absl::optional
-            absl::container_common
-                PROPERTIES IMPORTED_GLOBAL TRUE
+function(_sfizz_promote_imported_global)
+    if(CMAKE_VERSION VERSION_LESS "3.24")
+        foreach(_tgt IN LISTS ARGN)
+            if(TARGET "${_tgt}")
+                get_target_property(_imp "${_tgt}" IMPORTED)
+                if(_imp)
+                    set_target_properties("${_tgt}" PROPERTIES IMPORTED_GLOBAL TRUE)
+                endif()
+            endif()
+        endforeach()
+    endif()
+endfunction()
+
+# 1. Abseil
+if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY AND SFIZZ_USE_SYSTEM_ABSEIL)
+    find_package(absl CONFIG REQUIRED ${_sfizz_fp_global})
+    message(STATUS "Found system Abseil libraries, version ${absl_VERSION}")
+else()
+    CPMAddPackage(
+        NAME absl
+        VERSION ""
+        GITHUB_REPOSITORY abseil/abseil-cpp
+        GIT_TAG 20260817.0
+        FIND_PACKAGE_ARGUMENTS "${_sfizz_fp_config_global}"
+        EXCLUDE_FROM_ALL YES
+        SYSTEM YES
+        DOWNLOAD_ONLY ${SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY}
+        OPTIONS
+            "BUILD_SHARED_LIBS OFF"
+            "ABSL_PROPAGATE_CXX_STD ON"
+            "ABSL_ENABLE_INSTALL OFF"
+    )
+endif()
+if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY)
+    _sfizz_promote_imported_global(
+        absl::algorithm
+        absl::container_common
+        absl::flags_parse
+        absl::flat_hash_map
+        absl::flat_hash_set
+        absl::memory
+        absl::optional
+        absl::span
+        absl::strings
+    )
+endif()
+
+# 2. cxxopts (only needed for CLI tools/demos/devtools)
+if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY OR _sfizz_need_cli_deps)
+    if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY AND SFIZZ_USE_SYSTEM_CXXOPTS)
+        find_package(cxxopts REQUIRED)
+    else()
+        CPMAddPackage(
+            NAME cxxopts
+            VERSION ""
+            GITHUB_REPOSITORY jarro2783/cxxopts
+            GIT_TAG v3.3.1
+            EXCLUDE_FROM_ALL YES
+            SYSTEM YES
+            DOWNLOAD_ONLY ${SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY}
+            OPTIONS
+                "CXXOPTS_BUILD_EXAMPLES OFF"
+                "CXXOPTS_BUILD_TESTS OFF"
+                "CXXOPTS_ENABLE_INSTALL OFF"
         )
     endif()
-else()
-    function(sfizz_add_vendor_abseil)
-        set(BUILD_SHARED_LIBS OFF) # only changed at local scope
-        set(ABSL_MSVC_STATIC_RUNTIME ON) # match SfizzConfig.cmake static MSVC runtime
-        add_subdirectory("external/abseil-cpp" EXCLUDE_FROM_ALL)
-    endfunction()
-    sfizz_add_vendor_abseil()
 endif()
 
-# C++14 std::invoke
-# add_subdirectory("external/invoke.hpp")
-add_library(invoke_hpp INTERFACE)
-target_include_directories(invoke_hpp INTERFACE "external/invoke.hpp/headers")
-
-# The jsl utility library for C++
-add_library(sfizz_jsl INTERFACE)
-add_library(sfizz::jsl ALIAS sfizz_jsl)
-target_include_directories(sfizz_jsl INTERFACE "external/jsl/include")
-
-# The cxxopts library
-if(SFIZZ_USE_SYSTEM_CXXOPTS)
-    find_path(CXXOPTS_INCLUDE_DIR "cxxopts.hpp")
-    if(NOT CXXOPTS_INCLUDE_DIR)
-        message(FATAL_ERROR "Cannot find cxxopts")
-    else()
-        message(STATUS "Found system cxxopts")
+# 3. SIMDe
+if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY AND SFIZZ_USE_SYSTEM_SIMDE)
+    find_package(SIMDE REQUIRED)
+else()
+    CPMAddPackage(
+        NAME SIMDE
+        VERSION ""
+        GITHUB_REPOSITORY simd-everywhere/simde
+        GIT_TAG v0.8.2
+        GIT_SUBMODULES ""
+        DOWNLOAD_ONLY YES
+    )
+    if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY AND NOT TARGET SIMDE::SIMDE)
+        add_library(SIMDE::SIMDE INTERFACE IMPORTED GLOBAL)
+        set_target_properties(SIMDE::SIMDE PROPERTIES
+            INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${SIMDE_SOURCE_DIR}"
+            INTERFACE_INCLUDE_DIRECTORIES "${SIMDE_SOURCE_DIR}"
+        )
     endif()
-    add_library(sfizz_cxxopts INTERFACE)
-    target_include_directories(sfizz_cxxopts INTERFACE "${CXXOPTS_INCLUDE_DIR}")
-else()
-    add_library(sfizz_cxxopts INTERFACE)
-    add_library(sfizz::cxxopts ALIAS sfizz_cxxopts)
-    target_include_directories(sfizz_cxxopts INTERFACE "external/cxxopts")
 endif()
-add_library(sfizz::cxxopts ALIAS sfizz_cxxopts)
 
-# The sndfile library
-if(SFIZZ_USE_SNDFILE OR SFIZZ_DEMOS OR SFIZZ_DEVTOOLS OR SFIZZ_BENCHMARKS)
+# 4. pugixml
+if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY AND SFIZZ_USE_SYSTEM_PUGIXML)
+    find_package(pugixml QUIET ${_sfizz_fp_global})
+    if(NOT TARGET pugixml::pugixml)
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(PUGIXML REQUIRED IMPORTED_TARGET GLOBAL pugixml)
+        add_library(pugixml::pugixml ALIAS PkgConfig::PUGIXML)
+    endif()
+else()
+    CPMAddPackage(
+        NAME pugixml
+        VERSION ""
+        GITHUB_REPOSITORY zeux/pugixml
+        GIT_TAG v1.15
+        FIND_PACKAGE_ARGUMENTS "${_sfizz_fp_global}"
+        EXCLUDE_FROM_ALL YES
+        SYSTEM YES
+        DOWNLOAD_ONLY ${SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY}
+        OPTIONS
+            "PUGIXML_BUILD_SHARED_LIBS OFF"
+            "PUGIXML_INSTALL OFF"
+    )
+endif()
+if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY)
+    _sfizz_promote_imported_global(pugixml::pugixml)
+endif()
+
+# 5. Catch2 v3 (only needed when tests are enabled)
+if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY OR SFIZZ_TESTS)
+    if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY AND SFIZZ_USE_SYSTEM_CATCH)
+        find_package(Catch2 3 REQUIRED ${_sfizz_fp_global})
+    else()
+        CPMAddPackage(
+            NAME Catch2
+            VERSION 3.0.0
+            GITHUB_REPOSITORY catchorg/Catch2
+            GIT_TAG v3.8.0
+            FIND_PACKAGE_ARGUMENTS "${_sfizz_fp_global}"
+            EXCLUDE_FROM_ALL YES
+            SYSTEM YES
+            DOWNLOAD_ONLY ${SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY}
+            OPTIONS
+                "CATCH_INSTALL_DOCS OFF"
+                "CATCH_INSTALL_EXTRAS OFF"
+                "CATCH_BUILD_TESTING OFF"
+        )
+    endif()
+    if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY)
+        if(Catch2_SOURCE_DIR)
+            list(APPEND CMAKE_MODULE_PATH "${Catch2_SOURCE_DIR}/extras")
+        elseif(Catch2_DIR)
+            list(APPEND CMAKE_MODULE_PATH "${Catch2_DIR}")
+        endif()
+        _sfizz_promote_imported_global(Catch2::Catch2 Catch2::Catch2WithMain)
+    endif()
+endif()
+
+# 6. Google Benchmark (only needed when benchmarks are enabled)
+if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY OR SFIZZ_BENCHMARKS)
+    CPMAddPackage(
+        NAME benchmark
+        VERSION ""
+        GITHUB_REPOSITORY google/benchmark
+        GIT_TAG v1.9.5
+        FIND_PACKAGE_ARGUMENTS "${_sfizz_fp_global}"
+        EXCLUDE_FROM_ALL YES
+        SYSTEM YES
+        DOWNLOAD_ONLY ${SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY}
+        OPTIONS
+            "BENCHMARK_ENABLE_TESTING OFF"
+            "BENCHMARK_ENABLE_INSTALL OFF"
+            "BENCHMARK_ENABLE_GTEST_TESTS OFF"
+    )
+    if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY)
+        _sfizz_promote_imported_global(benchmark::benchmark benchmark::benchmark_main)
+    endif()
+endif()
+
+# 7. libsndfile (optional)
+if(NOT SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY AND (SFIZZ_USE_SNDFILE OR SFIZZ_DEMOS OR SFIZZ_DEVTOOLS OR SFIZZ_BENCHMARKS))
     add_library(sfizz_sndfile INTERFACE)
     add_library(sfizz::sndfile ALIAS sfizz_sndfile)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+    if(MSVC)
         find_package(SndFile CONFIG REQUIRED)
         find_path(SNDFILE_INCLUDE_DIR "sndfile.hh")
-        target_include_directories(sfizz_sndfile INTERFACE "${SNDFILE_INCLUDE_DIR}")
+        if(SNDFILE_INCLUDE_DIR)
+            target_include_directories(sfizz_sndfile SYSTEM INTERFACE "${SNDFILE_INCLUDE_DIR}")
+        endif()
         target_link_libraries(sfizz_sndfile INTERFACE SndFile::sndfile)
     else()
         find_package(PkgConfig REQUIRED)
-        pkg_check_modules(SNDFILE "sndfile" REQUIRED)
-        target_include_directories(sfizz_sndfile INTERFACE ${SNDFILE_INCLUDE_DIRS})
         if(SFIZZ_SNDFILE_STATIC)
-            target_link_libraries(sfizz_sndfile INTERFACE ${SNDFILE_STATIC_LIBRARIES})
+            pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET GLOBAL sndfile)
+            target_include_directories(sfizz_sndfile SYSTEM INTERFACE ${SNDFILE_STATIC_INCLUDE_DIRS})
+            target_link_libraries(sfizz_sndfile INTERFACE ${SNDFILE_STATIC_LDFLAGS})
         else()
-            target_link_libraries(sfizz_sndfile INTERFACE ${SNDFILE_LIBRARIES})
+            pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET GLOBAL sndfile)
+            target_link_libraries(sfizz_sndfile INTERFACE PkgConfig::SNDFILE)
         endif()
-        link_directories(${SNDFILE_LIBRARY_DIRS})
     endif()
 endif()
 
-# The st_audiofile library
+# 8. st_audiofile
 if(SFIZZ_USE_SNDFILE)
     set(ST_AUDIO_FILE_USE_SNDFILE ON CACHE BOOL "" FORCE)
-    set(ST_AUDIO_FILE_EXTERNAL_SNDFILE "sfizz::sndfile" CACHE STRING ""  FORCE)
+    set(ST_AUDIO_FILE_EXTERNAL_SNDFILE "sfizz::sndfile" CACHE STRING "" FORCE)
 else()
     set(ST_AUDIO_FILE_USE_SNDFILE OFF CACHE BOOL "" FORCE)
-    set(ST_AUDIO_FILE_EXTERNAL_SNDFILE "" CACHE STRING ""  FORCE)
+    set(ST_AUDIO_FILE_EXTERNAL_SNDFILE "" CACHE STRING "" FORCE)
 endif()
+if(NOT SFIZZ_USE_SNDFILE OR SFIZZ_RENDER)
+    set(ST_AUDIO_FILE_NEED_FORMATS ON CACHE BOOL "" FORCE)
+else()
+    set(ST_AUDIO_FILE_NEED_FORMATS OFF CACHE BOOL "" FORCE)
+endif()
+set(ST_AUDIO_FILE_USE_SYSTEM_WAVPACK "${SFIZZ_USE_SYSTEM_WAVPACK}" CACHE BOOL "" FORCE)
 add_subdirectory("external/st_audiofile" EXCLUDE_FROM_ALL)
 
-# The simde library
+if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY)
+    return()
+endif()
+
+# System threads
+find_package(Threads REQUIRED)
+
+# SIMDe + optional OpenMP SIMD pragma support (without linking libomp/libgomp runtime)
 add_library(sfizz_simde INTERFACE)
 add_library(sfizz::simde ALIAS sfizz_simde)
-if(SFIZZ_USE_SYSTEM_SIMDE)
-    find_path(SIMDE_INCLUDE_DIR "simde/simde-features.h")
-    if(NOT SIMDE_INCLUDE_DIR)
-        message(FATAL_ERROR "Cannot find simde")
+target_link_libraries(sfizz_simde INTERFACE SIMDE::SIMDE)
+
+if(SFIZZ_OPENMP_SIMD AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    check_cxx_compiler_flag("-fopenmp-simd" SFIZZ_HAVE_OPENMP_SIMD)
+    if(SFIZZ_HAVE_OPENMP_SIMD)
+        target_compile_options(sfizz_simde INTERFACE
+            $<$<COMPILE_LANGUAGE:C,CXX>:-fopenmp-simd>
+        )
     endif()
-    target_include_directories(sfizz_simde INTERFACE "${SIMDE_INCLUDE_DIR}")
-
-    function(sfizz_ensure_simde_version result major minor micro)
-        set(CMAKE_REQUIRED_INCLUDES "${SIMDE_INCLUDE_DIR}")
-        check_cxx_source_compiles(
-            "#include <simde/simde-common.h>
-#if SIMDE_VERSION < HEDLEY_VERSION_ENCODE(${major}, ${minor}, ${micro})
-#   error Version check failed
-#endif
-int main() { return 0; }"
-            "${result}")
-    endfunction()
-
-    sfizz_ensure_simde_version(SFIZZ_SIMDE_AT_LEAST_0_7_3 0 7 3)
-    if(NOT SFIZZ_SIMDE_AT_LEAST_0_7_3)
-        message(WARNING "The version of SIMDe on this system has known issues. \
-It is recommended to either update if a newer version is available, or use the \
-version bundled with this package. Refer to following issues: \
-simd-everywhere/simde#704, simd-everywhere/simde#706")
-    endif()
-else()
-    target_include_directories(sfizz_simde INTERFACE "external/simde")
-endif()
-if(TARGET sfizz::openmp)
-    target_link_libraries(sfizz_simde INTERFACE sfizz::openmp)
 endif()
 
-# The pugixml library
-if(SFIZZ_USE_SYSTEM_PUGIXML)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(PUGIXML "pugixml" REQUIRED)
-    add_library(sfizz_pugixml INTERFACE)
-    target_include_directories(sfizz_pugixml INTERFACE ${PUGIXML_INCLUDE_DIRS})
-    target_link_libraries(sfizz_pugixml INTERFACE ${PUGIXML_LIBRARIES})
-    link_directories(${PUGIXML_LIBRARY_DIRS})
-else()
-    add_library(sfizz_pugixml STATIC "src/external/pugixml/src/pugixml.cpp")
-    target_include_directories(sfizz_pugixml PUBLIC "src/external/pugixml/src")
-endif()
-add_library(sfizz::pugixml ALIAS sfizz_pugixml)
+# Internal object-library list archived directly into sfizz_static and sfizz_shared
+set(SFIZZ_INTERNAL_OBJECT_TARGETS st_audiofile)
 
-# The spline library
-add_library(sfizz_spline STATIC "src/external/spline/spline/spline.cpp")
+# jsl utility library
+add_library(sfizz_jsl INTERFACE)
+add_library(sfizz::jsl ALIAS sfizz_jsl)
+target_include_directories(sfizz_jsl SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/external/jsl/include")
+
+# spline library
+add_library(sfizz_spline OBJECT "${PROJECT_SOURCE_DIR}/external/spline/spline/spline.cpp")
 add_library(sfizz::spline ALIAS sfizz_spline)
-target_include_directories(sfizz_spline PUBLIC "src/external/spline")
+target_include_directories(sfizz_spline SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/external/spline")
+list(APPEND SFIZZ_INTERNAL_OBJECT_TARGETS sfizz_spline)
 
-# The tunings library
-add_library(sfizz_tunings STATIC "src/external/tunings/src/Tunings.cpp")
+# tunings library
+add_library(sfizz_tunings OBJECT "${PROJECT_SOURCE_DIR}/external/tunings/src/Tunings.cpp")
 add_library(sfizz::tunings ALIAS sfizz_tunings)
-target_include_directories(sfizz_tunings PUBLIC "src/external/tunings/include")
+target_include_directories(sfizz_tunings SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/external/tunings/include")
+list(APPEND SFIZZ_INTERNAL_OBJECT_TARGETS sfizz_tunings)
 
-# The hiir library
+# hiir library
 add_library(sfizz_hiir INTERFACE)
 add_library(sfizz::hiir ALIAS sfizz_hiir)
-target_include_directories(sfizz_hiir INTERFACE "src/external/hiir")
+target_include_directories(sfizz_hiir SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/external/hiir")
 
-# The hiir filter designer
-add_library(sfizz_hiir_polyphase_iir2designer STATIC
-    "src/external/hiir/hiir/PolyphaseIir2Designer.cpp")
-add_library(sfizz::hiir_polyphase_iir2designer ALIAS sfizz_hiir_polyphase_iir2designer)
-target_link_libraries(sfizz_hiir_polyphase_iir2designer PUBLIC sfizz::hiir)
+if(SFIZZ_DEVTOOLS)
+    add_library(sfizz_hiir_polyphase_iir2designer STATIC EXCLUDE_FROM_ALL
+        "${PROJECT_SOURCE_DIR}/external/hiir/hiir/PolyphaseIir2Designer.cpp"
+    )
+    add_library(sfizz::hiir_polyphase_iir2designer ALIAS sfizz_hiir_polyphase_iir2designer)
+    target_link_libraries(sfizz_hiir_polyphase_iir2designer PUBLIC sfizz::hiir)
+endif()
 
-# The kissfft library
+# kissfft library
 if(SFIZZ_USE_SYSTEM_KISS_FFT)
     find_path(KISSFFT_INCLUDE_DIR "kiss_fft.h" PATH_SUFFIXES "kissfft")
     find_path(KISSFFTR_INCLUDE_DIR "kiss_fftr.h" PATH_SUFFIXES "kissfft")
-    find_library(KISSFFT_FFTR_LIBRARY "kiss_fftr_float" KISSFFTR_INCLUDE_DIR)
-    find_library(KISSFFT_FFT_LIBRARY "kiss_fft_float" KISSFFT_INCLUDE_DIR)
+    find_library(KISSFFT_FFTR_LIBRARY NAMES "kiss_fftr_float" "kissfft-float")
+    find_library(KISSFFT_FFT_LIBRARY NAMES "kiss_fft_float" "kissfft-float")
+    if(NOT KISSFFT_FFT_LIBRARY OR NOT KISSFFT_INCLUDE_DIR)
+        message(FATAL_ERROR "Cannot find system kissfft")
+    endif()
     add_library(sfizz_kissfft INTERFACE)
-    if(NOT KISSFFT_FFT_LIBRARY)
-        message(FATAL_ERROR "Cannot find kiss fft")
-    endif()
-    if(NOT KISSFFT_FFTR_LIBRARY)
-        message(FATAL_ERROR "Cannot find kiss fftr")
-    endif()
-    target_include_directories(sfizz_kissfft INTERFACE "${KISSFFTR_INCLUDE_DIR}")
-    target_include_directories(sfizz_kissfft INTERFACE "${KISSFFT_INCLUDE_DIR}")
-    target_link_libraries(sfizz_kissfft INTERFACE "${KISSFFT_FFTR_LIBRARY}")
+    target_include_directories(sfizz_kissfft SYSTEM INTERFACE "${KISSFFTR_INCLUDE_DIR}" "${KISSFFT_INCLUDE_DIR}")
     target_link_libraries(sfizz_kissfft INTERFACE "${KISSFFT_FFT_LIBRARY}")
+    if(KISSFFT_FFTR_LIBRARY AND NOT KISSFFT_FFTR_LIBRARY STREQUAL KISSFFT_FFT_LIBRARY)
+        target_link_libraries(sfizz_kissfft INTERFACE "${KISSFFT_FFTR_LIBRARY}")
+    endif()
 else()
-    add_library(sfizz_kissfft STATIC
-        "src/external/kiss_fft/kiss_fft.c"
-        "src/external/kiss_fft/kiss_fftr.c")
-    target_include_directories(sfizz_kissfft PUBLIC "src/external/kiss_fft")
+    add_library(sfizz_kissfft OBJECT
+        "${PROJECT_SOURCE_DIR}/external/kiss_fft/kiss_fft.c"
+        "${PROJECT_SOURCE_DIR}/external/kiss_fft/kiss_fftr.c"
+    )
+    target_include_directories(sfizz_kissfft SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/external/kiss_fft")
+    list(APPEND SFIZZ_INTERNAL_OBJECT_TARGETS sfizz_kissfft)
 endif()
 add_library(sfizz::kissfft ALIAS sfizz_kissfft)
 
-# The cephes library
-add_library(sfizz_cephes STATIC
-    "external/cephes/src/chbevl.c"
-    "external/cephes/src/i0.c")
+# cephes library
+add_library(sfizz_cephes OBJECT
+    "${PROJECT_SOURCE_DIR}/external/cephes/src/chbevl.c"
+    "${PROJECT_SOURCE_DIR}/external/cephes/src/i0.c"
+)
 add_library(sfizz::cephes ALIAS sfizz_cephes)
+list(APPEND SFIZZ_INTERNAL_OBJECT_TARGETS sfizz_cephes)
 
-# The cpuid library
-add_library(sfizz_cpuid STATIC
-    "src/external/cpuid/src/cpuid/cpuinfo.cpp"
-    "src/external/cpuid/src/cpuid/version.cpp")
+# cpuid library
+add_library(sfizz_cpuid OBJECT
+    "${PROJECT_SOURCE_DIR}/external/cpuid/src/cpuid/cpuinfo.cpp"
+    "${PROJECT_SOURCE_DIR}/external/cpuid/src/cpuid/version.cpp"
+)
 add_library(sfizz::cpuid ALIAS sfizz_cpuid)
-set_property(TARGET sfizz_cpuid PROPERTY CXX_STANDARD 11)
 target_include_directories(sfizz_cpuid
-    PUBLIC "src/external/cpuid/src"
-    PRIVATE "src/external/cpuid/platform/src")
+    SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/external/cpuid/src"
+    PRIVATE "${PROJECT_SOURCE_DIR}/external/cpuid/platform/src"
+)
+list(APPEND SFIZZ_INTERNAL_OBJECT_TARGETS sfizz_cpuid)
 
-# The threadpool library
+# threadpool library
 add_library(sfizz_threadpool INTERFACE)
 add_library(sfizz::threadpool ALIAS sfizz_threadpool)
-target_include_directories(sfizz_threadpool INTERFACE "external/threadpool")
+target_include_directories(sfizz_threadpool SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/external/threadpool")
 
-# The atomic_queue library
+# atomic_queue library
 add_library(sfizz_atomic_queue INTERFACE)
 add_library(sfizz::atomic_queue ALIAS sfizz_atomic_queue)
-target_include_directories(sfizz_atomic_queue INTERFACE "external/atomic_queue/include")
+target_include_directories(sfizz_atomic_queue SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/external/atomic_queue/include")
 
-# The ghc::filesystem library
-if(FALSE)
-    # header-only
-    add_library(sfizz_filesystem INTERFACE)
-    target_include_directories(sfizz_filesystem INTERFACE "external/filesystem/include")
-else()
-    # static library
-    if(SFIZZ_USE_SYSTEM_GHC_FS)
-        find_path(GHC_INCLUDE_DIR "ghc/fs_std.hpp")
-        if(NOT GHC_INCLUDE_DIR)
-            message(FATAL_ERROR "Cannot find ghc-filesystem")
-        else()
-            message(STATUS "Found system ghc-filesystem")
-        endif()
-        set(SFIZZ_FILESYSTEM_INCLUDE_DIR "${GHC_INCLUDE_DIR}")
-    else()
-        set(SFIZZ_FILESYSTEM_INCLUDE_DIR "external/filesystem/include")
-    endif()
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/fs_std_impl.cpp" "#include <ghc/fs_std_impl.hpp>")
-    add_library(sfizz_filesystem_impl STATIC "${CMAKE_CURRENT_BINARY_DIR}/fs_std_impl.cpp")
-    target_include_directories(sfizz_filesystem_impl PUBLIC ${SFIZZ_FILESYSTEM_INCLUDE_DIR})
-    # Add the needed linker option for GCC 8
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU"
-        AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER 8.0
-        AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.0)
-        target_link_libraries(sfizz_filesystem_impl PUBLIC stdc++fs)
-    endif()
-    #
-    add_library(sfizz_filesystem INTERFACE)
-    target_compile_definitions(sfizz_filesystem INTERFACE "GHC_FILESYSTEM_FWD")
-    target_link_libraries(sfizz_filesystem INTERFACE sfizz_filesystem_impl)
-endif()
+# C++17 std::filesystem wrapper (only GCC < 9 needs -lstdc++fs)
+add_library(sfizz_filesystem INTERFACE)
 add_library(sfizz::filesystem ALIAS sfizz_filesystem)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.0)
+    target_link_libraries(sfizz_filesystem INTERFACE stdc++fs)
+endif()
 
-# The atomic library
+# libatomic (only link -latomic on non-Apple/non-Android UNIX when 64-bit atomics require it)
 add_library(sfizz_atomic INTERFACE)
 add_library(sfizz::atomic ALIAS sfizz_atomic)
-if(UNIX AND NOT APPLE)
-    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/check_libatomic")
-    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/check_libatomic/check_libatomic.c" "int main() { return 0; }")
-    try_compile(SFIZZ_LINK_LIBATOMIC "${CMAKE_CURRENT_BINARY_DIR}/check_libatomic"
-        SOURCES "${CMAKE_CURRENT_BINARY_DIR}/check_libatomic/check_libatomic.c"
-        LINK_LIBRARIES "atomic")
-    if(SFIZZ_LINK_LIBATOMIC)
-        target_link_libraries(sfizz_atomic INTERFACE "atomic")
+if(UNIX AND NOT APPLE AND NOT ANDROID)
+    set(_atomic_test_src "
+        #include <atomic>
+        #include <cstdint>
+        int main() {
+            std::atomic<std::uint64_t> a{0};
+            std::atomic<double> b{0.0};
+            return static_cast<int>(a.load() + static_cast<std::uint64_t>(b.load()));
+        }
+    ")
+    check_cxx_source_compiles("${_atomic_test_src}" SFIZZ_ATOMICS_WITHOUT_LIBATOMIC)
+    if(NOT SFIZZ_ATOMICS_WITHOUT_LIBATOMIC)
+        target_link_libraries(sfizz_atomic INTERFACE atomic)
     endif()
+    unset(_atomic_test_src)
 endif()
 
-# The jack library
+# JACK (only checked when needed)
 if(SFIZZ_JACK)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(JACK "jack" REQUIRED)
-elseif()
-    find_package(PkgConfig)
-    if(PKGCONFIG_FOUND)
-        pkg_check_modules(JACK "jack")
+    pkg_check_modules(JACK REQUIRED IMPORTED_TARGET GLOBAL jack)
+elseif(SFIZZ_DEMOS OR SFIZZ_DEVTOOLS)
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(JACK QUIET IMPORTED_TARGET GLOBAL jack)
     endif()
 endif()
-if(JACK_FOUND)
+if(TARGET PkgConfig::JACK)
     add_library(sfizz_jacklib INTERFACE)
     add_library(sfizz::jack ALIAS sfizz_jacklib)
-    target_include_directories(sfizz_jacklib INTERFACE ${JACK_INCLUDE_DIRS})
-    target_link_libraries(sfizz_jacklib INTERFACE ${JACK_LIBRARIES})
-    link_directories(${JACK_LIBRARY_DIRS})
+    target_link_libraries(sfizz_jacklib INTERFACE PkgConfig::JACK)
 endif()
 
-# The Qt library (CaptureEG devtool)
-find_package(Qt5 COMPONENTS Widgets)
-
-# The fmidi library
-add_library(sfizz_fmidi STATIC
-    "external/fmidi/sources/fmidi/fmidi.h"
-    "external/fmidi/sources/fmidi/fmidi_mini.cpp")
-add_library(sfizz::fmidi ALIAS sfizz_fmidi)
-target_include_directories(sfizz_fmidi PUBLIC "external/fmidi/sources")
-target_compile_definitions(sfizz_fmidi PUBLIC "FMIDI_STATIC=1" "FMIDI_DISABLE_DESCRIBE_API=1")
-
-# The samplerate library
-find_package(PkgConfig)
-if(PKGCONFIG_FOUND)
-    pkg_check_modules(SAMPLERATE "samplerate")
-    if(SAMPLERATE_FOUND)
-        add_library(sfizz_samplerate INTERFACE)
-        add_library(sfizz::samplerate ALIAS sfizz_samplerate)
-        target_include_directories(sfizz_samplerate INTERFACE ${SAMPLERATE_INCLUDE_DIRS})
-        target_link_libraries(sfizz_samplerate INTERFACE ${SAMPLERATE_LIBRARIES})
-        link_directories(${SAMPLERATE_LIBRARY_DIRS})
-    endif()
-endif()
-if(NOT TARGET sfizz::samplerate)
-    find_library(SAMPLERATE_LIBRARY "samplerate")
-    find_path(SAMPLERATE_INCLUDE_DIR "samplerate.h")
-    message(STATUS "Checking samplerate library: ${SAMPLERATE_LIBRARY}")
-    message(STATUS "Checking samplerate includes: ${SAMPLERATE_INCLUDE_DIR}")
-    if(SAMPLERATE_LIBRARY AND SAMPLERATE_INCLUDE_DIR)
-        add_library(sfizz_samplerate INTERFACE)
-        add_library(sfizz::samplerate ALIAS sfizz_samplerate)
-        target_include_directories(sfizz_samplerate INTERFACE "${SAMPLERATE_INCLUDE_DIR}")
-        target_link_libraries(sfizz_samplerate INTERFACE "${SAMPLERATE_LIBRARY}")
-    endif()
+# Qt5 (optional, only for CaptureEG devtool & GUI demos)
+if(SFIZZ_DEVTOOLS OR SFIZZ_DEMOS)
+    find_package(Qt5 COMPONENTS Widgets QUIET)
 endif()
 
-# The benchmark library
+# fmidi (only needed for sfizz_render)
+if(SFIZZ_RENDER)
+    add_library(sfizz_fmidi STATIC EXCLUDE_FROM_ALL
+        "${PROJECT_SOURCE_DIR}/external/fmidi/sources/fmidi/fmidi.h"
+        "${PROJECT_SOURCE_DIR}/external/fmidi/sources/fmidi/fmidi_mini.cpp"
+    )
+    add_library(sfizz::fmidi ALIAS sfizz_fmidi)
+    target_include_directories(sfizz_fmidi SYSTEM PUBLIC "${PROJECT_SOURCE_DIR}/external/fmidi/sources")
+    target_compile_definitions(sfizz_fmidi PUBLIC "FMIDI_STATIC=1" "FMIDI_DISABLE_DESCRIBE_API=1")
+endif()
+
+# libsamplerate (optional, only used by benchmarks)
 if(SFIZZ_BENCHMARKS)
-    find_package(benchmark CONFIG REQUIRED)
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(SAMPLERATE QUIET IMPORTED_TARGET GLOBAL samplerate)
+    endif()
+    if(TARGET PkgConfig::SAMPLERATE)
+        add_library(sfizz_samplerate INTERFACE)
+        add_library(sfizz::samplerate ALIAS sfizz_samplerate)
+        target_link_libraries(sfizz_samplerate INTERFACE PkgConfig::SAMPLERATE)
+    else()
+        find_library(SAMPLERATE_LIBRARY "samplerate")
+        find_path(SAMPLERATE_INCLUDE_DIR "samplerate.h")
+        if(SAMPLERATE_LIBRARY AND SAMPLERATE_INCLUDE_DIR)
+            add_library(sfizz_samplerate INTERFACE)
+            add_library(sfizz::samplerate ALIAS sfizz_samplerate)
+            target_include_directories(sfizz_samplerate SYSTEM INTERFACE "${SAMPLERATE_INCLUDE_DIR}")
+            target_link_libraries(sfizz_samplerate INTERFACE "${SAMPLERATE_LIBRARY}")
+        endif()
+    endif()
 endif()

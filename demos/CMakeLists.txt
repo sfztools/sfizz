@@ -29,14 +29,14 @@ endif()
 if(SFIZZ_USE_SNDFILE)
     add_executable(eq_apply EQ.cpp)
     target_link_libraries(eq_apply PRIVATE
-        sfizz::cxxopts
+        cxxopts::cxxopts
         sfizz::filesystem
         sfizz::internal
         sfizz::sndfile
     )
     add_executable(filter_apply Filter.cpp)
     target_link_libraries(filter_apply PRIVATE
-        sfizz::cxxopts
+        cxxopts::cxxopts
         sfizz::filesystem
         sfizz::internal
         sfizz::sndfile
@@ -52,7 +52,7 @@ target_link_libraries(sfizz_plot_wavetables PRIVATE sfizz::internal)
 if(SFIZZ_USE_SNDFILE)
     add_executable(sfizz_plot_lfo PlotLFO.cpp)
     target_link_libraries(sfizz_plot_lfo PRIVATE
-        sfizz::cxxopts
+        cxxopts::cxxopts
         sfizz::internal
         sfizz::sndfile
     )
@@ -67,4 +67,4 @@ add_executable(sfizz_file_wavetable FileWavetable.cpp)
 target_link_libraries(sfizz_file_wavetable PRIVATE sfizz::internal)
 
 add_executable(sfizz_tuning Tuning.cpp)
-target_link_libraries(sfizz_tuning PRIVATE sfizz::internal sfizz::cxxopts)
+target_link_libraries(sfizz_tuning PRIVATE sfizz::internal cxxopts::cxxopts)
