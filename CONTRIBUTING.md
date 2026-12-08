@@ -45,64 +45,15 @@ Sfizz is still very much alpha, and we're refactoring large parts of the code on
 We try to keep the public API documented, and most of the internal APIs are also documented, but this can be in flux from time to time.
 If you want to add things we encourage you to ask around through an issue, on Discord, IRC, or by email, so that we may be able to guide you and discuss about how and what to implement.
 
-### Handling the repository and its submodules
+### Building sfizz and managing dependencies
 
-Sfizz uses a number of submodules, namely abseil, ghc::filesystem and simde.
-These submodules are purely consumed by sfizz, and the maintainers will manage updating them when needed.
-As such, they should *not* pose too much issues.
-They are all pinned to specific branches or commits in their original repository.
+Sfizz requires a C++17 compiler and CMake 3.19+. External dependencies are fetched and cached automatically at configure time via `CPM.cmake` (no `git submodule` initialization is required), or resolved from system packages when requested.
 
-To clone the sfizz repository, the recommended way is to do
-
-```bash
-git clone https://github.com/sfztools/sfizz.git --recursive
-# Other possibility
-git clone https://github.com/sfztools/sfizz.git
-cd sfizz
-git submodule update --init
-```
-
-If after some time you happen to see something like this:
-
-```
-❯ git status
-On branch develop
-Your branch is up to date with 'origin/develop'.
-
-Changes not staged for commit:
-  (use "git add <file>..." to update what will be committed)
-  (use "git checkout -- <file>..." to discard changes in working directory)
-
-	modified:   external/abseil-cpp (new commits)
-
-no changes added to commit (use "git add" and/or "git commit -a")
-```
-
-Then it means that the abseil submodule *on your disk* differs from the one expected by sfizz.
-This usually happens if i) you modified one of abseil's files, in which case the repository will be dirty, or ii) sfizz updated abseil's and pinned it to another commit.
-Assuming you were not adding relevant changes to abseil in order to push them upstream, you can usually resolve this issue through
-
-```bash
-git submodule update
-```
-
-**All changes in the submodule will be lost**.
-
-If you were in fact modifying abseil for some reason, then consider either pushing your changes upstream or find an alternative.
-
-### Building sfizz from source
-
-For details on the dependencies and platform-specific information for building sfizz, please refer to the [build] page.
-Note that for development you will probably want all dependencies, which means using debian's lingo:
-
-- `cmake`
-- `g++` or `clang++`
-- `clang-format`
-- `libjack-jackd2-dev`
-- `libsndfile-dev`
-
-We also recommend building [benchmark] from source and installing it as a static library.
-You will also want to configure using the `-DSFIZZ_TESTS=ON` flag and `-DSFIZZ_BENCHMARKS=ON` flag to be able to run the tests and possibly the micro-benchmarks.
+See **[BUILDING.md](BUILDING.md)** for full instructions covering:
+- Desktop development presets (`Ninja Multi-Config`, ASan, benchmarks, `clang-tidy`)
+- Embedding via `add_subdirectory()`, `find_package(sfizz)`, `pkg-config`, or `generic.mk` / `dpf.mk` / `rack.mk`
+- Offline Linux distribution packaging and `libsndfile` builds
+- Cross-compiling for Android, iOS, and macOS Universal Binaries
 
 ### Forking and creating pull requests
 
@@ -153,8 +104,7 @@ In particular if you add a new `.cpp` file to sfizz, you should add it to the `S
 
 ### Coding style and guidelines
 
-We have continuous integration targets down to gcc 4.9, so the code has to be fully C++11 compliant.
-Sadly this means some bonuses from C++14 are not available, although `absl` compensates many things from a standard library point of view.
+The codebase targets **C++17** (see [BUILDING.md](BUILDING.md) for minimum compiler and OS versions).
 All modern C++ guidelines apply, as well as rules related to audio programming:
 
 - Raw pointers are non-owning observers; use `unique_ptr` and `shared_ptr` for owning references, and `absl::optional` for nullable/optional/maybe values returned from functions.

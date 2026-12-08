@@ -30,7 +30,34 @@ Sfizz can be used most easily within an LV2 host such as [Carla] or [Ardour].
 It can also be integrated as a library within your own program; check out our [API] bindings for C and C++.
 Our [releases] are an immediate way to get a working library for Windows and Mac.
 Linux builds are available over at [OBS].
-On any operating system, you might prefer to [build from source]!
+On any operating system, you might prefer to [build from source] (see [BUILDING.md](BUILDING.md) for CMake presets, mobile cross-compilation, distro packaging, and embedding).
+
+### Consuming `libsfizz` in a CMake project
+
+The public headers (`sfizz.h`, `sfizz.hpp`, `sfizz_message.h`) have zero third-party header dependencies, and `sfizz` requires **CMake 3.19+** and **C++17** with **no Git submodules**.
+
+**Recommended — via [`CPM.cmake`](cmake/CPM.cmake)** (builds statically from source by default; packagers can pass `-DCPM_USE_LOCAL_PACKAGES=ON` to use a pre-installed `sfizz` instead):
+
+```cmake
+project(my_plugin LANGUAGES C CXX) # Enable CXX even if your sources are C-only
+
+include(cmake/CPM.cmake)
+CPMAddPackage(
+    NAME sfizz
+    VERSION 1.2.3
+    GITHUB_REPOSITORY sfztools/sfizz
+    GIT_TAG v1.2.3 # or a commit SHA / branch
+    FIND_PACKAGE_ARGUMENTS "CONFIG"
+    EXCLUDE_FROM_ALL YES
+)
+
+target_link_libraries(my_plugin PRIVATE sfizz::static)
+```
+
+Other supported integration paths (documented in detail in [BUILDING.md](BUILDING.md#3-consuming-sfizz-in-another-cmake-project)):
+- **CMake `FetchContent` or `add_subdirectory()`** (vendored / Git submodule): link `sfizz::static` (or `sfizz::sfizz`).
+- **Pre-installed `libsfizz`**: `find_package(sfizz 1.2 CONFIG REQUIRED)` and link `sfizz::static` (bundled static archive), `sfizz::shared`, or `sfizz::sfizz` (shared when installed, static when in-tree); or use `pkg-config` (`sfizz.pc`).
+- **Audio plugins (LV2 / VST3 / AU / CLAP):** link `sfizz::static` explicitly for self-contained binaries, enable `CXX` in `project(...)` even for C-only targets, and restrict exported symbols to your plugin entry points (e.g. `-Wl,--exclude-libs,ALL` on Linux).
 
 ## Contributing to sfizz
 
@@ -67,7 +94,6 @@ The sfizz library makes primary use of:
 
 - [Abseil], licensed under the Apache License 2.0
 - [atomic_queue] by Maxim Egorushkin, licensed under the MIT license
-- [filesystem] by Steffen Schümann, licensed under the BSD 3-Clause license
 - [hiir] by Laurent de Soras, licensed under the WTFPL v2 license
 - [KISS FFT] by Mark Borgerding, licensed under the BSD 3-Clause license
 - [Surge tuning] by Paul Walker, licensed under the MIT license
