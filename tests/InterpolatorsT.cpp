@@ -5,7 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Interpolators.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <array>
 #include <numeric>
 using namespace Catch::literals;

@@ -6,7 +6,7 @@
 
 #include "sfizz/Curve.h"
 #include "sfizz/Opcode.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <algorithm>
 using namespace Catch::literals;
 using namespace sfz::literals;

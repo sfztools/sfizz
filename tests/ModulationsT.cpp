@@ -9,7 +9,7 @@
 #include "sfizz/modulations/ModKey.h"
 #include "sfizz/Synth.h"
 #include "TestHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 
 TEST_CASE("[Modulations] Identifiers")
 {

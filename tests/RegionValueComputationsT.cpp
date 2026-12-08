@@ -9,7 +9,7 @@
 #include "sfizz/RegionStateful.h"
 #include "sfizz/MidiState.h"
 #include "sfizz/SfzHelpers.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include <chrono>
 #include <thread>
 using namespace Catch::literals;

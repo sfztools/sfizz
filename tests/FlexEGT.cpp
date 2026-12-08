@@ -9,7 +9,7 @@
 #include "sfizz/AudioBuffer.h"
 #include "sfizz/FlexEnvelope.h"
 #include "sfizz/modulations/ModMatrix.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include "TestHelpers.h"
 #include <array>
 using namespace Catch::literals;

@@ -9,7 +9,7 @@
 #include "sfizz/Synth.h"
 #include "sfizz/LFO.h"
 #include "sfizz/Region.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 
 static bool computeLFO(DataPoints& dp, const fs::path& sfzPath, double sampleRate, size_t numFrames)
 {

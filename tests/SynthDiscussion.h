@@ -12,7 +12,7 @@
 #include "TestHelpers.h"
 #include "sfizz/Synth.h"
 #include "sfizz_message.h"
-#include "catch2/catch.hpp"
+#include "Catch.h"
 #include "utility/Size.h"
 
 using namespace sfz;
