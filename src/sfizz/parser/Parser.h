@@ -6,7 +6,7 @@
 
 #pragma once
 #include "../Opcode.h"
-#include <ghc/fs_std.hpp>
+#include "../Filesystem.h"
 #include <absl/types/optional.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
