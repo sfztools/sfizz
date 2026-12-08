@@ -1,3 +1,6 @@
+include(CMakePackageConfigHelpers)
+include(BundleStaticLibrary)
+
 set(FAUST_FILES
     sfizz/dsp/filters/filters_modulable.dsp
     sfizz/dsp/filters/rbj_filters.dsp
@@ -11,11 +14,6 @@ set(FAUST_FILES
     sfizz/effects/dsp/fverb.dsp)
 source_group("Faust Files" FILES ${FAUST_FILES})
 
-# Generate Config.h
-# Currently required only to customize the MIDI_CC_COUNT
-configure_file("${PROJECT_SOURCE_DIR}/src/Config.h.in"
-    "${PROJECT_SOURCE_DIR}/src/sfizz/Config.h" @ONLY)
-
 set(SFIZZ_HEADERS
     sfizz/ADSREnvelope.h
     sfizz/AudioBuffer.h
@@ -27,6 +25,7 @@ set(SFIZZ_HEADERS
     sfizz/CCMap.h
     sfizz/Config.h
     sfizz/Curve.h
+    sfizz/Filesystem.h
     sfizz/utility/Debug.h
     sfizz/utility/LeakDetector.h
     sfizz/utility/Macros.h
@@ -195,13 +194,12 @@ set(SFIZZ_SOURCES
     sfizz/effects/impl/ResonantStringAVX.cpp
     sfizz/effects/impl/ResonantArray.cpp
     sfizz/effects/impl/ResonantArraySSE.cpp
-    sfizz/effects/impl/ResonantArrayAVX.cpp
-    sfizz/utility/c++17/AlignedMemorySupport.cpp)
+    sfizz/effects/impl/ResonantArrayAVX.cpp)
 
 include(SfizzSIMDSourceFiles)
 sfizz_add_simd_sources(SFIZZ_SOURCES ".")
 
-# Parser core library
+# Parser core object library
 set(SFIZZ_PARSER_HEADERS
     sfizz/Defaults.h
     sfizz/Range.h
@@ -222,18 +220,16 @@ set(SFIZZ_PARSER_SOURCES
 set(SFIZZ_PARSER_OTHER sfizz/OpcodeCleanup.re)
 source_group("Other Files" FILES ${SFIZZ_PARSER_OTHER})
 
-# Sfizz parser library
-add_library(sfizz_parser STATIC)
-add_library(sfizz::parser ALIAS sfizz_parser)
-target_sources(sfizz_parser PRIVATE
+add_library(sfizz_parser OBJECT
     ${SFIZZ_PARSER_HEADERS} ${SFIZZ_PARSER_SOURCES} ${SFIZZ_PARSER_OTHER})
-target_include_directories(sfizz_parser PUBLIC sfizz)
+add_library(sfizz::parser ALIAS sfizz_parser)
+target_include_directories(sfizz_parser PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/sfizz")
 target_link_libraries(sfizz_parser
     PUBLIC sfizz::filesystem sfizz::simde absl::strings
-    PRIVATE absl::flat_hash_map)
+    PRIVATE absl::flat_hash_map sfizz_compile_options)
 sfizz_enable_release_asserts(sfizz_parser)
 
-# OSC messaging library
+# OSC messaging object library
 set(SFIZZ_MESSAGING_HEADERS
     sfizz/Messaging.h
     sfizz/Messaging.hpp
@@ -242,133 +238,76 @@ set(SFIZZ_MESSAGING_HEADERS
 set(SFIZZ_MESSAGING_SOURCES
     sfizz/Messaging.cpp)
 
-add_library(sfizz_messaging STATIC)
-add_library(sfizz::messaging ALIAS sfizz_messaging)
-target_sources(sfizz_messaging PRIVATE
+add_library(sfizz_messaging OBJECT
     ${SFIZZ_MESSAGING_HEADERS} ${SFIZZ_MESSAGING_SOURCES})
-target_include_directories(sfizz_messaging PUBLIC ".")
-target_link_libraries(sfizz_messaging PUBLIC absl::strings)
+add_library(sfizz::messaging ALIAS sfizz_messaging)
+target_include_directories(sfizz_messaging PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(sfizz_messaging
+    PUBLIC absl::strings
+    PRIVATE sfizz_compile_options)
 sfizz_enable_release_asserts(sfizz_messaging)
 
-
-# Import library
-set(SFIZZ_IMPORT_HEADERS
-    sfizz/import/sfizz_import.h
-    sfizz/import/ForeignInstrument.h
-    sfizz/import/foreign_instruments/AudioFile.h
-    sfizz/import/foreign_instruments/DecentSampler.h)
-
-set(SFIZZ_IMPORT_SOURCES
-    sfizz/import/sfizz_import.cpp
-    sfizz/import/ForeignInstrument.cpp
-    sfizz/import/foreign_instruments/AudioFile.cpp
-    sfizz/import/foreign_instruments/DecentSampler.cpp)
-
-add_library(sfizz_import STATIC)
-add_library(sfizz::import ALIAS sfizz_import)
-target_sources(sfizz_import PRIVATE
-    ${SFIZZ_IMPORT_HEADERS} ${SFIZZ_IMPORT_SOURCES})
-target_include_directories(sfizz_import PUBLIC ".")
-target_link_libraries(sfizz_import
-    PUBLIC absl::strings absl::memory sfizz::filesystem
-    PRIVATE sfizz::internal sfizz::pugixml)
-
-# Sfizz spinlock mutex
-add_library(sfizz_spin_mutex STATIC
+# Sfizz spinlock mutex object library
+add_library(sfizz_spin_mutex OBJECT
     sfizz/utility/spin_mutex/spin_mutex.h
     sfizz/utility/spin_mutex/spin_mutex.cpp
     sfizz/utility/spin_mutex/SpinMutex.h
     sfizz/utility/spin_mutex/SpinMutex.cpp)
-target_include_directories(sfizz_spin_mutex PUBLIC sfizz/utility/spin_mutex)
-target_link_libraries(sfizz_spin_mutex PRIVATE sfizz::atomic_queue)
+target_include_directories(sfizz_spin_mutex PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/sfizz/utility/spin_mutex")
+target_link_libraries(sfizz_spin_mutex PRIVATE sfizz::atomic_queue sfizz_compile_options)
 add_library(sfizz::spin_mutex ALIAS sfizz_spin_mutex)
 
 # Sfizz bit array
 add_library(sfizz_bit_array INTERFACE)
-target_include_directories(sfizz_bit_array INTERFACE sfizz/utility/bit_array)
+target_include_directories(sfizz_bit_array INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/sfizz/utility/bit_array")
 add_library(sfizz::bit_array ALIAS sfizz_bit_array)
 
-# Sfizz internals (use this for testing)
-add_library(sfizz_internal STATIC)
-add_library(sfizz::internal ALIAS sfizz_internal)
-target_sources(sfizz_internal PRIVATE ${SFIZZ_HEADERS} ${SFIZZ_SOURCES} ${FAUST_FILES})
-target_include_directories(sfizz_internal PUBLIC "." "sfizz")
-target_link_libraries(sfizz_internal
-    PUBLIC absl::strings absl::span sfizz::filesystem sfizz::atomic_queue sfizz::spin_mutex sfizz::bit_array sfizz::simde sfizz::hiir sfizz::jsl
-    PRIVATE sfizz::parser sfizz::messaging absl::flat_hash_map Threads::Threads st_audiofile sfizz::pugixml sfizz::spline sfizz::tunings sfizz::kissfft sfizz::cephes sfizz::cpuid sfizz::threadpool sfizz::atomic invoke_hpp)
+# Shared interface headers required by sfizz_core_objects, sfizz_static, and sfizz_shared
+add_library(sfizz_core_includes INTERFACE)
+target_include_directories(sfizz_core_includes INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sfizz"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sfizz/utility/spin_mutex"
+)
+target_link_libraries(sfizz_core_includes INTERFACE
+    absl::memory
+    absl::strings
+    absl::span
+    sfizz::filesystem
+    sfizz::atomic_queue
+    sfizz::bit_array
+    sfizz::simde
+    sfizz::hiir
+    sfizz::jsl
+)
+
+# Core synth implementation object library (compiled once, reused across static & shared)
+add_library(sfizz_core_objects OBJECT
+    ${SFIZZ_HEADERS} ${SFIZZ_SOURCES} ${FAUST_FILES})
+target_link_libraries(sfizz_core_objects
+    PUBLIC
+        sfizz_core_includes
+    PRIVATE
+        sfizz_parser
+        sfizz_messaging
+        sfizz_spin_mutex
+        absl::flat_hash_map
+        Threads::Threads
+        st_audiofile
+        pugixml::pugixml
+        sfizz::spline
+        sfizz::tunings
+        sfizz::kissfft
+        sfizz::cephes
+        sfizz::cpuid
+        sfizz::threadpool
+        sfizz::atomic
+        sfizz_compile_options)
 if(SFIZZ_USE_SNDFILE)
-    target_compile_definitions(sfizz_internal PUBLIC "SFIZZ_USE_SNDFILE=1")
-    target_link_libraries(sfizz_internal PUBLIC st_audiofile)
+    target_compile_definitions(sfizz_core_objects PUBLIC "SFIZZ_USE_SNDFILE=1")
 endif()
-sfizz_enable_release_asserts(sfizz_internal)
-
-if(SFIZZ_IMPLEMENT_CXX17_ALIGNED_NEW_SUPPORT)
-    target_compile_definitions(sfizz_internal PRIVATE "SFIZZ_IMPLEMENT_CXX17_ALIGNED_NEW_SUPPORT=1")
-endif()
-sfizz_enable_fast_math(sfizz_internal)
-
-# Sfizz static library
-add_library(sfizz_static STATIC sfizz/sfizz_wrapper.cpp sfizz/sfizz.cpp sfizz/sfizz_private.hpp)
-add_library(sfizz::static ALIAS sfizz_static)
-target_include_directories(sfizz_static PUBLIC .)
-target_link_libraries(sfizz_static PRIVATE sfizz::internal)
-set_target_properties(sfizz_static PROPERTIES PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h")
-if(MSVC)
-    set_target_properties(sfizz_static PROPERTIES OUTPUT_NAME "sfizz_static")
-else()
-    set_target_properties(sfizz_static PROPERTIES OUTPUT_NAME "sfizz")
-endif()
-
-# Shared library and installation target
-if(SFIZZ_SHARED)
-    add_library(sfizz_shared SHARED sfizz/sfizz_wrapper.cpp sfizz/sfizz.cpp)
-    add_library(sfizz::shared ALIAS sfizz_shared)
-    target_include_directories(sfizz_shared PUBLIC .)
-    target_link_libraries(sfizz_shared PRIVATE sfizz::internal)
-    target_compile_definitions(sfizz_shared PRIVATE SFIZZ_EXPORT_SYMBOLS)
-    set_target_properties(sfizz_shared PROPERTIES
-        VERSION "${PROJECT_VERSION}"
-        SOVERSION "${PROJECT_VERSION_MAJOR}"
-        OUTPUT_NAME "sfizz"
-        PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h"
-    )
-    sfizz_enable_lto_if_needed(sfizz_shared)
-
-    if(NOT MSVC)
-        install(TARGETS sfizz_shared
-            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT "runtime"
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT "runtime"
-            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT "development"
-            PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} COMPONENT "development")
-        set(SFIZZ_PC_REQUIRES "")
-        if(SFIZZ_USE_SNDFILE)
-            set(SFIZZ_PC_REQUIRES "${SFIZZ_PC_REQUIRES} sndfile")
-        endif()
-        configure_file(${PROJECT_SOURCE_DIR}/scripts/sfizz.pc.in
-            ${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/pkgconfig/sfizz.pc @ONLY
-        )
-        install(FILES ${CMAKE_LIBRARY_OUTPUT_DIRECTORY}/pkgconfig/sfizz.pc
-            DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
-            COMPONENT "development"
-        )
-    endif()
-endif()
-
-# Generic library alias
-add_library(sfizz::sfizz ALIAS sfizz_static)
-
-# Git build identifier
-add_custom_target(sfizz-generate-git-build-id
-    COMMAND "${CMAKE_COMMAND}"
-            "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-            "-DOUTPUT_FILE=${PROJECT_BINARY_DIR}/git-build-id/GitBuildId.c"
-            "-P" "${PROJECT_SOURCE_DIR}/cmake/GitBuildID.cmake"
-    BYPRODUCTS "${PROJECT_BINARY_DIR}/git-build-id/GitBuildId.c")
-add_library(sfizz-git-build-id STATIC EXCLUDE_FROM_ALL
-    "sfizz/git-build-id/GitBuildId.h"
-    "${PROJECT_BINARY_DIR}/git-build-id/GitBuildId.c")
-target_include_directories(sfizz-git-build-id PUBLIC "sfizz/git-build-id")
-add_dependencies(sfizz-git-build-id sfizz-generate-git-build-id)
+sfizz_enable_release_asserts(sfizz_core_objects)
+sfizz_enable_fast_math(sfizz_core_objects)
 
 # Preserve generated files (Faust)
 set_directory_properties(PROPERTIES CLEAN_NO_CUSTOM TRUE)
@@ -395,7 +334,7 @@ foreach(filter_type
         CLASS_NAME "faust2ch${filter_type}"
         SUPERCLASS_NAME "sfzFilterDsp"
         IMPORT_DIRS "sfizz/dsp")
-    target_sources(sfizz_internal PRIVATE
+    target_sources(sfizz_core_objects PRIVATE
         "sfizz/gen/filters/sfz${filter_type}.hxx"
         "sfizz/gen/filters/sfz2ch${filter_type}.hxx")
 endforeach()
@@ -431,12 +370,331 @@ add_faust_command(
     IN_PLACE
     CLASS_NAME "faustLimiter"
     IMPORT_DIRS "sfizz/dsp")
-target_sources(sfizz_internal PRIVATE
+target_sources(sfizz_core_objects PRIVATE
     "sfizz/effects/gen/compressor.hxx"
     "sfizz/effects/gen/disto_stage.hxx"
     "sfizz/effects/gen/fverb.hxx"
     "sfizz/effects/gen/gate.hxx"
     "sfizz/effects/gen/limiter.hxx")
 
-# Doxygen
-configure_file(${PROJECT_SOURCE_DIR}/scripts/doxygen/Doxyfile.in ${PROJECT_SOURCE_DIR}/Doxyfile @ONLY)
+# Collect all object targets to archive directly into sfizz_static and sfizz_shared
+set(_sfizz_all_object_targets
+    sfizz_core_objects
+    sfizz_parser
+    sfizz_messaging
+    sfizz_spin_mutex
+    ${SFIZZ_INTERNAL_OBJECT_TARGETS}
+)
+set(_sfizz_all_object_exprs)
+foreach(_obj_tgt IN LISTS _sfizz_all_object_targets)
+    list(APPEND _sfizz_all_object_exprs "$<TARGET_OBJECTS:${_obj_tgt}>")
+endforeach()
+
+# Determine external/link dependencies of sfizz core
+set(_sfizz_third_party_deps
+    absl::strings
+    absl::span
+    absl::flat_hash_map
+    pugixml::pugixml
+)
+if(NOT SFIZZ_USE_SNDFILE)
+    list(APPEND _sfizz_third_party_deps st_audiofile_formats)
+endif()
+if(SFIZZ_USE_SYSTEM_KISS_FFT)
+    list(APPEND _sfizz_third_party_deps sfizz_kissfft)
+endif()
+
+# System / OS link dependencies safe for install(EXPORT)
+set(_sfizz_system_link_deps Threads::Threads)
+if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT SFIZZ_ATOMICS_WITHOUT_LIBATOMIC)
+    list(APPEND _sfizz_system_link_deps atomic)
+endif()
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.0)
+    list(APPEND _sfizz_system_link_deps stdc++fs)
+endif()
+if(SFIZZ_USE_SNDFILE)
+    if(MSVC)
+        list(APPEND _sfizz_system_link_deps SndFile::sndfile)
+    elseif(SFIZZ_SNDFILE_STATIC)
+        list(APPEND _sfizz_system_link_deps ${SNDFILE_STATIC_LDFLAGS})
+    else()
+        list(APPEND _sfizz_system_link_deps PkgConfig::SNDFILE)
+    endif()
+endif()
+
+# Decide whether to bundle in-tree non-imported static libraries into sfizz_static
+set(_sfizz_do_bundle_static FALSE)
+if(SFIZZ_BUNDLED_STATIC OR (SFIZZ_INSTALL AND SFIZZ_STATIC))
+    set(_sfizz_do_bundle_static TRUE)
+endif()
+
+# Separate third-party deps into IMPORTED (system) vs in-tree (CPM) targets for clean install(EXPORT)
+set(_sfizz_imported_third_party_deps)
+set(_sfizz_intree_third_party_deps)
+foreach(_dep IN LISTS _sfizz_third_party_deps)
+    set(_real_dep "${_dep}")
+    if(TARGET "${_dep}")
+        get_target_property(_aliased "${_dep}" ALIASED_TARGET)
+        if(_aliased)
+            set(_real_dep "${_aliased}")
+        endif()
+        get_target_property(_is_imp "${_real_dep}" IMPORTED)
+        if(_is_imp)
+            list(APPEND _sfizz_imported_third_party_deps "${_dep}")
+        else()
+            list(APPEND _sfizz_intree_third_party_deps "${_dep}")
+        endif()
+    endif()
+endforeach()
+
+# Sfizz static library (always defined so internal targets/tests can link it; EXCLUDE_FROM_ALL if SFIZZ_STATIC=OFF)
+set(_sfizz_static_exclude)
+if(NOT SFIZZ_STATIC)
+    set(_sfizz_static_exclude EXCLUDE_FROM_ALL)
+endif()
+
+add_library(sfizz_static STATIC ${_sfizz_static_exclude}
+    sfizz/sfizz_wrapper.cpp
+    sfizz/sfizz.cpp
+    sfizz/sfizz_private.hpp
+    ${_sfizz_all_object_exprs}
+)
+add_library(sfizz::static ALIAS sfizz_static)
+target_include_directories(sfizz_static PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+)
+target_include_directories(sfizz_static PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sfizz")
+target_link_libraries(sfizz_static PRIVATE
+    $<BUILD_INTERFACE:sfizz_compile_options>
+    $<BUILD_INTERFACE:sfizz_core_includes>
+    ${_sfizz_system_link_deps}
+    ${_sfizz_imported_third_party_deps}
+)
+if(_sfizz_do_bundle_static)
+    foreach(_intree_dep IN LISTS _sfizz_intree_third_party_deps)
+        target_link_libraries(sfizz_static PRIVATE "$<BUILD_INTERFACE:${_intree_dep}>")
+    endforeach()
+    sfizz_bundle_static_library(sfizz_static ${_sfizz_intree_third_party_deps})
+else()
+    target_link_libraries(sfizz_static PRIVATE ${_sfizz_intree_third_party_deps})
+endif()
+
+set_target_properties(sfizz_static PROPERTIES
+    EXPORT_NAME static
+    PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h"
+)
+if(MSVC)
+    set_target_properties(sfizz_static PROPERTIES OUTPUT_NAME "sfizz_static")
+else()
+    set_target_properties(sfizz_static PROPERTIES OUTPUT_NAME "sfizz")
+endif()
+
+# Sfizz internals interface target (for tests, benchmarks, demos, sfizz_render, sfizz_import)
+add_library(sfizz_internal INTERFACE)
+add_library(sfizz::internal ALIAS sfizz_internal)
+target_include_directories(sfizz_internal INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sfizz"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sfizz/utility/spin_mutex"
+)
+target_link_libraries(sfizz_internal INTERFACE
+    sfizz_static
+    absl::strings
+    absl::span
+    absl::flat_hash_map
+    sfizz::filesystem
+    sfizz::atomic_queue
+    sfizz::bit_array
+    sfizz::simde
+    sfizz::hiir
+    sfizz::jsl
+)
+if(SFIZZ_USE_SNDFILE)
+    target_compile_definitions(sfizz_internal INTERFACE "SFIZZ_USE_SNDFILE=1")
+    target_link_libraries(sfizz_internal INTERFACE sfizz::sndfile)
+endif()
+if(NOT SFIZZ_USE_SNDFILE OR SFIZZ_RENDER)
+    target_include_directories(sfizz_internal INTERFACE "${PROJECT_SOURCE_DIR}/external/st_audiofile/src")
+elseif(SFIZZ_USE_SNDFILE)
+    target_include_directories(sfizz_internal INTERFACE "${PROJECT_SOURCE_DIR}/external/st_audiofile/src")
+endif()
+
+# Import library (used by sfizz_jack & sfizz_importer devtool)
+set(SFIZZ_IMPORT_HEADERS
+    sfizz/import/sfizz_import.h
+    sfizz/import/ForeignInstrument.h
+    sfizz/import/foreign_instruments/AudioFile.h
+    sfizz/import/foreign_instruments/DecentSampler.h)
+
+set(SFIZZ_IMPORT_SOURCES
+    sfizz/import/sfizz_import.cpp
+    sfizz/import/ForeignInstrument.cpp
+    sfizz/import/foreign_instruments/AudioFile.cpp
+    sfizz/import/foreign_instruments/DecentSampler.cpp)
+
+add_library(sfizz_import STATIC EXCLUDE_FROM_ALL
+    ${SFIZZ_IMPORT_HEADERS} ${SFIZZ_IMPORT_SOURCES})
+add_library(sfizz::import ALIAS sfizz_import)
+target_include_directories(sfizz_import PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(sfizz_import
+    PUBLIC absl::strings absl::memory sfizz::filesystem
+    PRIVATE sfizz::internal pugixml::pugixml sfizz_compile_options)
+
+# Shared library
+if(SFIZZ_SHARED)
+    add_library(sfizz_shared SHARED
+        sfizz/sfizz_wrapper.cpp
+        sfizz/sfizz.cpp
+        ${_sfizz_all_object_exprs}
+    )
+    add_library(sfizz::shared ALIAS sfizz_shared)
+    target_include_directories(sfizz_shared PUBLIC
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+    )
+    target_include_directories(sfizz_shared PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sfizz")
+    target_link_libraries(sfizz_shared PRIVATE
+        sfizz_compile_options
+        sfizz_core_includes
+        ${_sfizz_system_link_deps}
+        ${_sfizz_third_party_deps}
+    )
+    target_compile_definitions(sfizz_shared PRIVATE SFIZZ_EXPORT_SYMBOLS)
+    set_target_properties(sfizz_shared PROPERTIES
+        EXPORT_NAME shared
+        OUTPUT_NAME "sfizz"
+        PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h"
+    )
+    if(NOT ANDROID)
+        set_target_properties(sfizz_shared PROPERTIES
+            VERSION "${PROJECT_VERSION}"
+            SOVERSION "${PROJECT_VERSION_MAJOR}"
+        )
+    endif()
+    sfizz_enable_lto_if_needed(sfizz_shared)
+endif()
+
+# Default in-tree alias (historically points to static library for clients/tests/subprojects)
+add_library(sfizz::sfizz ALIAS sfizz_static)
+
+# Installation & package export (CMake Config + pkg-config)
+if(SFIZZ_INSTALL AND (SFIZZ_SHARED OR SFIZZ_STATIC))
+    set(_sfizz_install_targets)
+    if(SFIZZ_SHARED)
+        list(APPEND _sfizz_install_targets sfizz_shared)
+    endif()
+    if(SFIZZ_STATIC)
+        list(APPEND _sfizz_install_targets sfizz_static)
+    endif()
+
+    install(TARGETS ${_sfizz_install_targets}
+        EXPORT sfizzTargets
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT "runtime"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT "runtime"
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT "development"
+        PUBLIC_HEADER DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" COMPONENT "development"
+    )
+
+    set(_sfizz_cmake_config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/sfizz")
+    install(EXPORT sfizzTargets
+        FILE sfizzTargets.cmake
+        NAMESPACE sfizz::
+        DESTINATION "${_sfizz_cmake_config_dir}"
+        COMPONENT "development"
+    )
+
+    if(SFIZZ_USE_SNDFILE AND SFIZZ_STATIC)
+        set(SFIZZ_CONFIG_NEED_SNDFILE TRUE)
+    else()
+        set(SFIZZ_CONFIG_NEED_SNDFILE FALSE)
+    endif()
+
+    if(SFIZZ_STATIC AND _sfizz_imported_third_party_deps)
+        set(SFIZZ_CONFIG_NEED_SYSTEM_STATIC_DEPS TRUE)
+    else()
+        set(SFIZZ_CONFIG_NEED_SYSTEM_STATIC_DEPS FALSE)
+    endif()
+
+    configure_package_config_file(
+        "${PROJECT_SOURCE_DIR}/cmake/sfizzConfig.cmake.in"
+        "${PROJECT_BINARY_DIR}/sfizzConfig.cmake"
+        INSTALL_DESTINATION "${_sfizz_cmake_config_dir}"
+    )
+    write_basic_package_version_file(
+        "${PROJECT_BINARY_DIR}/sfizzConfigVersion.cmake"
+        VERSION "${PROJECT_VERSION}"
+        COMPATIBILITY SameMajorVersion
+    )
+    install(FILES
+        "${PROJECT_BINARY_DIR}/sfizzConfig.cmake"
+        "${PROJECT_BINARY_DIR}/sfizzConfigVersion.cmake"
+        DESTINATION "${_sfizz_cmake_config_dir}"
+        COMPONENT "development"
+    )
+
+    # pkg-config file
+    if(IS_ABSOLUTE "${CMAKE_INSTALL_LIBDIR}")
+        set(SFIZZ_PC_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
+    else()
+        set(SFIZZ_PC_LIBDIR "\${prefix}/${CMAKE_INSTALL_LIBDIR}")
+    endif()
+    if(IS_ABSOLUTE "${CMAKE_INSTALL_INCLUDEDIR}")
+        set(SFIZZ_PC_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
+    else()
+        set(SFIZZ_PC_INCLUDEDIR "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+    endif()
+
+    set(SFIZZ_PC_REQUIRES "")
+    if(SFIZZ_USE_SNDFILE)
+        string(APPEND SFIZZ_PC_REQUIRES " sndfile")
+    endif()
+
+    set(SFIZZ_PC_LIBS_PRIVATE "")
+    if(CMAKE_USE_PTHREADS_INIT)
+        string(APPEND SFIZZ_PC_LIBS_PRIVATE " -pthread")
+    elseif(CMAKE_THREAD_LIBS_INIT)
+        string(APPEND SFIZZ_PC_LIBS_PRIVATE " ${CMAKE_THREAD_LIBS_INIT}")
+    endif()
+    if(UNIX AND NOT APPLE)
+        string(APPEND SFIZZ_PC_LIBS_PRIVATE " -lm")
+    endif()
+    if(UNIX AND NOT APPLE AND NOT ANDROID AND NOT SFIZZ_ATOMICS_WITHOUT_LIBATOMIC)
+        string(APPEND SFIZZ_PC_LIBS_PRIVATE " -latomic")
+    endif()
+    if(APPLE)
+        string(APPEND SFIZZ_PC_LIBS_PRIVATE " -lc++")
+    elseif(UNIX)
+        string(APPEND SFIZZ_PC_LIBS_PRIVATE " -lstdc++")
+    endif()
+
+    configure_file(
+        "${PROJECT_SOURCE_DIR}/scripts/sfizz.pc.in"
+        "${PROJECT_BINARY_DIR}/sfizz.pc"
+        @ONLY
+    )
+    install(FILES "${PROJECT_BINARY_DIR}/sfizz.pc"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+        COMPONENT "development"
+    )
+endif()
+
+# Git build identifier
+add_custom_target(sfizz-generate-git-build-id
+    COMMAND "${CMAKE_COMMAND}"
+            "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DOUTPUT_FILE=${PROJECT_BINARY_DIR}/git-build-id/GitBuildId.c"
+            "-P" "${PROJECT_SOURCE_DIR}/cmake/GitBuildID.cmake"
+    BYPRODUCTS "${PROJECT_BINARY_DIR}/git-build-id/GitBuildId.c")
+add_library(sfizz-git-build-id STATIC EXCLUDE_FROM_ALL
+    "sfizz/git-build-id/GitBuildId.h"
+    "${PROJECT_BINARY_DIR}/git-build-id/GitBuildId.c")
+target_include_directories(sfizz-git-build-id PUBLIC "sfizz/git-build-id")
+add_dependencies(sfizz-git-build-id sfizz-generate-git-build-id)
+
+# Doxygen (generated in binary dir, never polluting source tree)
+configure_file(
+    "${PROJECT_SOURCE_DIR}/scripts/doxygen/Doxyfile.in"
+    "${PROJECT_BINARY_DIR}/Doxyfile"
+    @ONLY
+)
