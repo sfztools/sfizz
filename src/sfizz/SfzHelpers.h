@@ -110,7 +110,11 @@ struct MidiEventValueComparator {
 template <class T>
 constexpr float centsFactor(T cents, T centsPerOctave = 1200)
 {
-    return std::pow(2.0f, static_cast<float>(cents) / centsPerOctave);
+    constexpr float maxOctaves = 40.0f;
+    const float octaves = static_cast<float>(cents) / static_cast<float>(centsPerOctave);
+    if (!(octaves == octaves))
+        return 1.0f;
+    return std::pow(2.0f, clamp(octaves, -maxOctaves, maxOctaves));
 }
 
 template <class T, absl::enable_if_t<std::is_integral<T>::value, int> = 0>

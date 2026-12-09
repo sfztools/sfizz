@@ -6,6 +6,8 @@
 
 #include "Catch.h"
 #include "sfizz/SfzHelpers.h"
+#include <cmath>
+#include <limits>
 #include <set>
 
 template<class F>
@@ -36,5 +38,23 @@ TEST_CASE("[CC] Per-Voice Extended CCs")
 {
     std::set<int> perVoiceSupportedCCs { 131, 132, 133, 134, 135, 136, 137, 140, 141 };
     checkAllCCs(perVoiceSupportedCCs, sfz::ccModulationIsPerVoice);
+}
+
+TEST_CASE("[SfzHelpers] centsFactor handles extreme and non-finite inputs")
+{
+    REQUIRE(sfz::centsFactor(0.0f) == Approx(1.0f));
+    REQUIRE(sfz::centsFactor(1200.0f) == Approx(2.0f));
+    REQUIRE(sfz::centsFactor(-1200.0f) == Approx(0.5f));
+    REQUIRE(sfz::centsFactor(12000.0f) == Approx(1024.0f));
+
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+
+    for (float cents : { 200000.0f, -200000.0f, 1e20f, -1e20f, inf, -inf, nan }) {
+        const float ratio = sfz::centsFactor(cents);
+        REQUIRE(std::isfinite(ratio));
+        REQUIRE(ratio > 0.0f);
+    }
+    REQUIRE(sfz::centsFactor(nan) == Approx(1.0f));
 }
 
