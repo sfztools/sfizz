@@ -2500,6 +2500,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         auto left = buf.getConstSpan(0);
         for (int i = 0; i < 1024; ++i)
             ref[i] = left[i];
+
         for (size_t i = 1; i + 1 < ref.size(); ++i)
             REQUIRE(ref[i] > ref[i - 1]);
     }
@@ -2527,7 +2528,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         synth.noteOn(0, 60, 127);
         auto out1x = renderBlock(synth, blockSize);
         REQUIRE(synth.getNumActiveVoices() == 1);
-        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == (511 % 100));
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == ((blockSize - 1) % 100));
         for (size_t i = 0; i < out1x.size(); ++i)
             REQUIRE(out1x[i] == Approx(ref[i % 100]).margin(1e-5f));
 
@@ -2539,7 +2540,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         )");
         synth.noteOn(0, 60, 127);
         auto out2x = renderBlock(synth, blockSize);
-        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == ((2 * 511) % 100));
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == ((2 * (blockSize - 1)) % 100));
         for (size_t i = 0; i < out2x.size(); ++i)
             REQUIRE(out2x[i] == Approx(ref[(2 * i) % 100]).margin(1e-5f));
 
@@ -2551,7 +2552,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         )");
         synth.noteOn(0, 60, 127);
         auto outHalf = renderBlock(synth, blockSize);
-        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == (255 % 100));
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == (((blockSize - 1) / 2) % 100));
         for (size_t i = 0; i < outHalf.size(); i += 2) {
             const size_t srcIdx = (i / 2) % 100;
             REQUIRE(outHalf[i] == Approx(ref[srcIdx]).margin(1e-5f));
@@ -2565,12 +2566,12 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         )");
         synth.noteOn(0, 60, 127);
         auto out16x = renderBlock(synth, blockSize);
-        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == ((16 * 511) % 10));
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == ((16 * (blockSize - 1)) % 10));
         for (size_t i = 0; i < out16x.size(); ++i)
             REQUIRE(out16x[i] == Approx(ref[(16 * i) % 10]).margin(1e-5f));
     }
 
-    SECTION("loop_continuous advances seamlessly across consecutive steady-state blocks")
+    SECTION("loop_continuous advances seamlessly across consecutive blocks from block 0")
     {
         constexpr int blockSize = 64;
         sfz::Synth synth;
@@ -2582,19 +2583,24 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
             loop_mode=loop_continuous loop_start=0 loop_end=99
         )");
         synth.noteOn(0, 60, 127);
-        // Advance past initial blocks into steady state (age_ > 0)
-        renderBlock(synth, blockSize);
-        renderBlock(synth, blockSize);
-        int pos = synth.getVoiceView(0)->getSourcePosition();
 
         for (int b = 0; b < 5; ++b) {
             auto block = renderBlock(synth, blockSize);
             for (int i = 0; i < blockSize; ++i) {
-                pos = (pos + 1) % 100;
-                REQUIRE(block[i] == Approx(ref[pos]).margin(1e-5f));
+                const int sampleIdx = b * blockSize + i;
+                REQUIRE(block[i] == Approx(ref[sampleIdx % 100]).margin(1e-5f));
             }
-            REQUIRE(synth.getVoiceView(0)->getSourcePosition() == pos);
+            REQUIRE(synth.getVoiceView(0)->getAge() == (b + 1) * blockSize);
+            REQUIRE(synth.getVoiceView(0)->getSourcePosition() == (((b + 1) * blockSize - 1) % 100));
         }
+
+        // Verify trigger delay is subtracted from voice age on the first block
+        synth.allSoundOff();
+        synth.noteOn(10, 60, 127);
+        renderBlock(synth, blockSize);
+        REQUIRE(synth.getVoiceView(0)->getAge() == blockSize - 10);
+        renderBlock(synth, blockSize);
+        REQUIRE(synth.getVoiceView(0)->getAge() == 2 * blockSize - 10);
     }
 
     SECTION("loop_continuous with loop_start > 0 applies S-curve crossfade and repeats seamlessly")
@@ -2629,12 +2635,14 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         // After wrap at sample 200: plays loop body 100..155 verbatim, then repeats crossfade 156..199
         for (int i = 0; i < 56; ++i)
             REQUIRE(out[200 + i] == Approx(ref[100 + i]).margin(1e-5f));
+
         for (int k = 0; k < 44; ++k)
             REQUIRE(out[256 + k] == Approx(out[156 + k]).margin(1e-5f));
 
         // Subsequent wraps match identically
         for (int i = 0; i < 56; ++i)
             REQUIRE(out[300 + i] == Approx(ref[100 + i]).margin(1e-5f));
+
         for (int k = 0; k < 44; ++k)
             REQUIRE(out[356 + k] == Approx(out[156 + k]).margin(1e-5f));
 
@@ -2659,13 +2667,17 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         auto out = renderBlock(synth, blockSize);
         for (int i = 0; i < 50; ++i)
             REQUIRE(out[i] == Approx(ref[i]).margin(1e-5f));
+
         for (int i = 0; i < 50; ++i)
             REQUIRE(out[50 + i] == Approx(ref[i]).margin(1e-5f));
+
         for (int i = 0; i < 199; ++i)
             REQUIRE(out[100 + i] == Approx(ref[i]).margin(1e-5f));
+
         // After reaching end=199 and completing fast off decay, voice finishes
         for (int b = 0; b < 10; ++b)
             renderBlock(synth, blockSize);
+
         REQUIRE(synth.getNumActiveVoices() == 0);
 
         // With crossfade active (loop_start=100, loop_end=149, xfSize=44), loop_count=1, end=249
@@ -2679,6 +2691,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         auto outXf = renderBlock(synth, blockSize);
         for (int i = 0; i < 106; ++i)
             REQUIRE(outXf[i] == Approx(ref[i]).margin(1e-5f));
+
         // Pass 0 crossfades 106..149 with S-curve against 56..99
         for (int k = 0; k < 44; ++k) {
             const float t = static_cast<float>(k) / 44.0f;
@@ -2687,11 +2700,14 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
             const float expected = wOut * ref[106 + k] + wIn * ref[56 + k];
             REQUIRE(outXf[106 + k] == Approx(expected).margin(1e-3f));
         }
+
         // After loop_count=1 exit, plays 100..248 cleanly without crossfade
         for (int i = 0; i < 149; ++i)
             REQUIRE(outXf[150 + i] == Approx(ref[100 + i]).margin(1e-5f));
+
         for (int b = 0; b < 10; ++b)
             renderBlock(synth, blockSize);
+
         REQUIRE(synth.getNumActiveVoices() == 0);
 
         // Multi-wrap loop_count exit at 8x speed (transpose=36)
@@ -2703,6 +2719,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         synth.noteOn(0, 60, 127);
         for (int b = 0; b < 10; ++b)
             renderBlock(synth, blockSize);
+
         REQUIRE(synth.getNumActiveVoices() == 0);
     }
 
@@ -2718,20 +2735,15 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
             loop_mode=loop_sustain loop_start=0 loop_end=49 end=199
         )");
         synth.noteOn(0, 60, 127);
-        renderBlock(synth, blockSize);
-        renderBlock(synth, blockSize);
-        const int heldPos = synth.getVoiceView(0)->getSourcePosition();
-        REQUIRE(synth.getNumActiveVoices() == 1);
-        REQUIRE(heldPos >= 0);
-        REQUIRE(heldPos <= 49);
-
-        // Verify another held block stays inside [0, 49]
-        auto heldBlock = renderBlock(synth, blockSize);
-        int expectedPos = heldPos;
-        for (int i = 0; i < blockSize; ++i) {
-            expectedPos = (expectedPos + 1) % 50;
-            REQUIRE(heldBlock[i] == Approx(ref[expectedPos]).margin(1e-5f));
+        for (int b = 0; b < 3; ++b) {
+            auto heldBlock = renderBlock(synth, blockSize);
+            for (int i = 0; i < blockSize; ++i) {
+                const int sampleIdx = b * blockSize + i;
+                REQUIRE(heldBlock[i] == Approx(ref[sampleIdx % 50]).margin(1e-5f));
+            }
         }
+        const int expectedPos = (3 * blockSize - 1) % 50; // 41
+        REQUIRE(synth.getNumActiveVoices() == 1);
         REQUIRE(synth.getVoiceView(0)->getSourcePosition() == expectedPos);
 
         // Release note: playhead exits loop and advances past loop_end=49 toward end=199
@@ -2744,9 +2756,11 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         // Advances to end=199 and finishes voice after fast off decay
         for (int b = 0; b < 2; ++b)
             renderBlock(synth, blockSize);
+
         REQUIRE(synth.getVoiceView(0)->getSourcePosition() == 199);
         for (int b = 0; b < 80; ++b)
             renderBlock(synth, blockSize);
+
         REQUIRE(synth.getNumActiveVoices() == 0);
     }
 
@@ -2767,13 +2781,16 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         auto out = renderBlock(synth, blockSize);
         for (int i = 0; i < 40; ++i)
             REQUIRE(out[i] == Approx(ref[10 + i]).margin(1e-5f));
+
         for (int i = 0; i < 39; ++i)
             REQUIRE(out[40 + i] == Approx(ref[11 + i]).margin(1e-5f));
+
         for (int i = 0; i < 39; ++i)
             REQUIRE(out[79 + i] == Approx(ref[11 + i]).margin(1e-5f));
 
         for (int b = 0; b < 20; ++b)
             renderBlock(synth, blockSize);
+
         REQUIRE(synth.getNumActiveVoices() == 0);
     }
 
