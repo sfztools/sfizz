@@ -2478,3 +2478,332 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf")
         }
     }
 }
+
+TEST_CASE("[Synth] Normal sample looping and count playback behavior")
+{
+    constexpr int sampleRate = 44100;
+
+    // Render ramp_wave.wav (1024 strictly increasing frames at 44100 Hz) unlooped
+    // in a single block as a sample-accurate reference for verifying indices and crossfades.
+    std::vector<float> ref(1024);
+    {
+        sfz::Synth refSynth;
+        refSynth.setSampleRate(sampleRate);
+        refSynth.setSamplesPerBlock(1024);
+        sfz::AudioBuffer<float> buf { 2, 1024 };
+        refSynth.loadSfzString(testFile("ramp_ref.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
+        )");
+        refSynth.noteOn(0, 60, 127);
+        refSynth.renderBlock(buf);
+        auto left = buf.getConstSpan(0);
+        for (int i = 0; i < 1024; ++i)
+            ref[i] = left[i];
+        for (size_t i = 1; i + 1 < ref.size(); ++i)
+            REQUIRE(ref[i] > ref[i - 1]);
+    }
+
+    auto renderBlock = [](sfz::Synth& synth, int blockSize) {
+        sfz::AudioBuffer<float> buf { 2, static_cast<unsigned>(blockSize) };
+        synth.renderBlock(buf);
+        auto left = buf.getConstSpan(0);
+        return std::vector<float>(left.begin(), left.end());
+    };
+
+    SECTION("loop_continuous wraps accurately at 1x, 2x, 0.5x, and multi-wrap rates")
+    {
+        constexpr int blockSize = 512;
+        sfz::Synth synth;
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+
+        // 1x rate, loop_start=0 loop_end=99 (loop.size=100, xfSize=0)
+        synth.loadSfzString(testFile("loop_cont_1x.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
+            loop_mode=loop_continuous loop_start=0 loop_end=99
+        )");
+        synth.noteOn(0, 60, 127);
+        auto out1x = renderBlock(synth, blockSize);
+        REQUIRE(synth.getNumActiveVoices() == 1);
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == (511 % 100));
+        for (size_t i = 0; i < out1x.size(); ++i)
+            REQUIRE(out1x[i] == Approx(ref[i % 100]).margin(1e-5f));
+
+        // 2x rate (transpose=12), loop_start=0 loop_end=99
+        synth.loadSfzString(testFile("loop_cont_2x.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 transpose=12 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
+            loop_mode=loop_continuous loop_start=0 loop_end=99
+        )");
+        synth.noteOn(0, 60, 127);
+        auto out2x = renderBlock(synth, blockSize);
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == ((2 * 511) % 100));
+        for (size_t i = 0; i < out2x.size(); ++i)
+            REQUIRE(out2x[i] == Approx(ref[(2 * i) % 100]).margin(1e-5f));
+
+        // 0.5x rate (transpose=-12, linear interpolation), loop_start=0 loop_end=99
+        synth.loadSfzString(testFile("loop_cont_half.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=1
+            pitch_keycenter=60 transpose=-12 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
+            loop_mode=loop_continuous loop_start=0 loop_end=99
+        )");
+        synth.noteOn(0, 60, 127);
+        auto outHalf = renderBlock(synth, blockSize);
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == (255 % 100));
+        for (size_t i = 0; i < outHalf.size(); i += 2) {
+            const size_t srcIdx = (i / 2) % 100;
+            REQUIRE(outHalf[i] == Approx(ref[srcIdx]).margin(1e-5f));
+        }
+
+        // 16x rate (transpose=48) over a 10-frame loop (multi-wrap every single sample)
+        synth.loadSfzString(testFile("loop_cont_16x.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 transpose=48 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
+            loop_mode=loop_continuous loop_start=0 loop_end=9
+        )");
+        synth.noteOn(0, 60, 127);
+        auto out16x = renderBlock(synth, blockSize);
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == ((16 * 511) % 10));
+        for (size_t i = 0; i < out16x.size(); ++i)
+            REQUIRE(out16x[i] == Approx(ref[(16 * i) % 10]).margin(1e-5f));
+    }
+
+    SECTION("loop_continuous advances seamlessly across consecutive steady-state blocks")
+    {
+        constexpr int blockSize = 64;
+        sfz::Synth synth;
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+        synth.loadSfzString(testFile("loop_cont_multiblock.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
+            loop_mode=loop_continuous loop_start=0 loop_end=99
+        )");
+        synth.noteOn(0, 60, 127);
+        // Advance past initial blocks into steady state (age_ > 0)
+        renderBlock(synth, blockSize);
+        renderBlock(synth, blockSize);
+        int pos = synth.getVoiceView(0)->getSourcePosition();
+
+        for (int b = 0; b < 5; ++b) {
+            auto block = renderBlock(synth, blockSize);
+            for (int i = 0; i < blockSize; ++i) {
+                pos = (pos + 1) % 100;
+                REQUIRE(block[i] == Approx(ref[pos]).margin(1e-5f));
+            }
+            REQUIRE(synth.getVoiceView(0)->getSourcePosition() == pos);
+        }
+    }
+
+    SECTION("loop_continuous with loop_start > 0 applies S-curve crossfade and repeats seamlessly")
+    {
+        constexpr int blockSize = 512;
+        sfz::Synth synth;
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+        // loop_start=100, loop_end=199 -> loop.size=100
+        // loop_crossfade=0.001 at 44100 Hz -> xfSize=44, xfOutStart=156, xfInStart=56
+        synth.loadSfzString(testFile("loop_cont_xfade.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
+            loop_mode=loop_continuous loop_start=100 loop_end=199 loop_crossfade=0.001
+        )");
+        synth.noteOn(0, 60, 127);
+        auto out = renderBlock(synth, blockSize);
+
+        // Pre-crossfade lead-in: frames 0..155 match reference verbatim
+        for (int i = 0; i < 156; ++i)
+            REQUIRE(out[i] == Approx(ref[i]).margin(1e-5f));
+
+        // Crossfade region: frames 156..199 blend ref[156+k] out and ref[56+k] in with S-curve
+        for (int k = 0; k < 44; ++k) {
+            const float t = static_cast<float>(k) / 44.0f;
+            const float wIn = 0.5f * (1.0f - std::cos(pi<float>() * t));
+            const float wOut = 1.0f - wIn;
+            const float expected = wOut * ref[156 + k] + wIn * ref[56 + k];
+            REQUIRE(out[156 + k] == Approx(expected).margin(1e-3f));
+        }
+
+        // After wrap at sample 200: plays loop body 100..155 verbatim, then repeats crossfade 156..199
+        for (int i = 0; i < 56; ++i)
+            REQUIRE(out[200 + i] == Approx(ref[100 + i]).margin(1e-5f));
+        for (int k = 0; k < 44; ++k)
+            REQUIRE(out[256 + k] == Approx(out[156 + k]).margin(1e-5f));
+
+        // Subsequent wraps match identically
+        for (int i = 0; i < 56; ++i)
+            REQUIRE(out[300 + i] == Approx(ref[100 + i]).margin(1e-5f));
+        for (int k = 0; k < 44; ++k)
+            REQUIRE(out[356 + k] == Approx(out[156 + k]).margin(1e-5f));
+
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == 111);
+    }
+
+    SECTION("loop_count executes exact restarts then exits cleanly to sample end")
+    {
+        constexpr int blockSize = 512;
+        sfz::Synth synth;
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+
+        // No crossfade (loop_start=0, loop_end=49, loop.size=50), end=199, loop_count=2
+        // Expected trajectory: 0..49 (pass 0), 0..49 (restart 1), 0..199 (restart 2 -> exit to end)
+        synth.loadSfzString(testFile("loop_count_exact.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100 ampeg_release=0.001
+            loop_mode=loop_continuous loop_start=0 loop_end=49 end=199 loop_count=2
+        )");
+        synth.noteOn(0, 60, 127);
+        auto out = renderBlock(synth, blockSize);
+        for (int i = 0; i < 50; ++i)
+            REQUIRE(out[i] == Approx(ref[i]).margin(1e-5f));
+        for (int i = 0; i < 50; ++i)
+            REQUIRE(out[50 + i] == Approx(ref[i]).margin(1e-5f));
+        for (int i = 0; i < 199; ++i)
+            REQUIRE(out[100 + i] == Approx(ref[i]).margin(1e-5f));
+        // After reaching end=199 and completing fast off decay, voice finishes
+        for (int b = 0; b < 10; ++b)
+            renderBlock(synth, blockSize);
+        REQUIRE(synth.getNumActiveVoices() == 0);
+
+        // With crossfade active (loop_start=100, loop_end=149, xfSize=44), loop_count=1, end=249
+        // Pass 0 crossfades 106..149; after restart 1 at sample 150, plays 100..249 without crossfade
+        synth.loadSfzString(testFile("loop_count_xfade_exit.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100 ampeg_release=0.001
+            loop_mode=loop_continuous loop_start=100 loop_end=149 end=249 loop_count=1 loop_crossfade=0.001
+        )");
+        synth.noteOn(0, 60, 127);
+        auto outXf = renderBlock(synth, blockSize);
+        for (int i = 0; i < 106; ++i)
+            REQUIRE(outXf[i] == Approx(ref[i]).margin(1e-5f));
+        // Pass 0 crossfades 106..149 with S-curve against 56..99
+        for (int k = 0; k < 44; ++k) {
+            const float t = static_cast<float>(k) / 44.0f;
+            const float wIn = 0.5f * (1.0f - std::cos(pi<float>() * t));
+            const float wOut = 1.0f - wIn;
+            const float expected = wOut * ref[106 + k] + wIn * ref[56 + k];
+            REQUIRE(outXf[106 + k] == Approx(expected).margin(1e-3f));
+        }
+        // After loop_count=1 exit, plays 100..248 cleanly without crossfade
+        for (int i = 0; i < 149; ++i)
+            REQUIRE(outXf[150 + i] == Approx(ref[100 + i]).margin(1e-5f));
+        for (int b = 0; b < 10; ++b)
+            renderBlock(synth, blockSize);
+        REQUIRE(synth.getNumActiveVoices() == 0);
+
+        // Multi-wrap loop_count exit at 8x speed (transpose=36)
+        synth.loadSfzString(testFile("loop_count_fast_exit.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 transpose=36 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100 ampeg_release=0.001
+            loop_mode=loop_continuous loop_start=10 loop_end=19 end=200 loop_count=2
+        )");
+        synth.noteOn(0, 60, 127);
+        for (int b = 0; b < 10; ++b)
+            renderBlock(synth, blockSize);
+        REQUIRE(synth.getNumActiveVoices() == 0);
+    }
+
+    SECTION("loop_sustain loops while held and plays tail after noteOff")
+    {
+        constexpr int blockSize = 64;
+        sfz::Synth synth;
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+        synth.loadSfzString(testFile("loop_sustain_behavior.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100 ampeg_release=1.0
+            loop_mode=loop_sustain loop_start=0 loop_end=49 end=199
+        )");
+        synth.noteOn(0, 60, 127);
+        renderBlock(synth, blockSize);
+        renderBlock(synth, blockSize);
+        const int heldPos = synth.getVoiceView(0)->getSourcePosition();
+        REQUIRE(synth.getNumActiveVoices() == 1);
+        REQUIRE(heldPos >= 0);
+        REQUIRE(heldPos <= 49);
+
+        // Verify another held block stays inside [0, 49]
+        auto heldBlock = renderBlock(synth, blockSize);
+        int expectedPos = heldPos;
+        for (int i = 0; i < blockSize; ++i) {
+            expectedPos = (expectedPos + 1) % 50;
+            REQUIRE(heldBlock[i] == Approx(ref[expectedPos]).margin(1e-5f));
+        }
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == expectedPos);
+
+        // Release note: playhead exits loop and advances past loop_end=49 toward end=199
+        synth.noteOff(0, 60, 0);
+        renderBlock(synth, blockSize);
+        REQUIRE(synth.getNumActiveVoices() == 1);
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == expectedPos + blockSize);
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() > 49);
+
+        // Advances to end=199 and finishes voice after fast off decay
+        for (int b = 0; b < 2; ++b)
+            renderBlock(synth, blockSize);
+        REQUIRE(synth.getVoiceView(0)->getSourcePosition() == 199);
+        for (int b = 0; b < 80; ++b)
+            renderBlock(synth, blockSize);
+        REQUIRE(synth.getNumActiveVoices() == 0);
+    }
+
+    SECTION("sample count restarts the exact expected number of times then turns off")
+    {
+        constexpr int blockSize = 256;
+        sfz::Synth synth;
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+        // offset=10, end=50 -> sampleSize = 50 - 10 - 1 = 39, count=3
+        // Pass 1: 10..49 (40 samples), Pass 2: 11..49 (39 samples), Pass 3: 11..49 (39 samples) -> off at sample 118
+        synth.loadSfzString(testFile("sample_count_exact.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100 ampeg_release=0.001
+            offset=10 end=50 count=3
+        )");
+        synth.noteOn(0, 60, 127);
+        auto out = renderBlock(synth, blockSize);
+        for (int i = 0; i < 40; ++i)
+            REQUIRE(out[i] == Approx(ref[10 + i]).margin(1e-5f));
+        for (int i = 0; i < 39; ++i)
+            REQUIRE(out[40 + i] == Approx(ref[11 + i]).margin(1e-5f));
+        for (int i = 0; i < 39; ++i)
+            REQUIRE(out[79 + i] == Approx(ref[11 + i]).margin(1e-5f));
+
+        for (int b = 0; b < 20; ++b)
+            renderBlock(synth, blockSize);
+        REQUIRE(synth.getNumActiveVoices() == 0);
+    }
+
+    SECTION("dynamic loop_start_oncc and loop_end_oncc update loop bounds cleanly")
+    {
+        constexpr int blockSize = 64;
+        sfz::Synth synth;
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+        synth.loadSfzString(testFile("loop_dynamic_cc.sfz"), R"(
+            <region> sample=ramp_wave.wav oscillator=off sample_quality=0
+            pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
+            loop_mode=loop_continuous loop_start=0 loop_end=49
+            loop_start_oncc1=20 loop_end_oncc2=30
+        )");
+        synth.noteOn(0, 60, 127);
+        renderBlock(synth, blockSize);
+        renderBlock(synth, blockSize);
+        int posBefore = synth.getVoiceView(0)->getSourcePosition();
+        REQUIRE(posBefore >= 0);
+        REQUIRE(posBefore <= 49);
+
+        // Shift loop range to [20, 79]
+        synth.cc(0, 1, 127);
+        synth.cc(0, 2, 127);
+        for (int b = 0; b < 5; ++b) {
+            renderBlock(synth, blockSize);
+            int pos = synth.getVoiceView(0)->getSourcePosition();
+            REQUIRE(pos >= 20);
+            REQUIRE(pos <= 79);
+        }
+    }
+}
