@@ -290,7 +290,7 @@ constexpr unsigned int mask(int x)
  * @param value
  * @return constexpr long int
  */
-template<class T, absl::enable_if_t<std::is_floating_point<T>::value, int> = 0 >
+template<class T, std::enable_if_t<std::is_floating_point<T>::value, int> = 0 >
 constexpr long int lroundPositive(T value)
 {
     return static_cast<int>(0.5f + value); // NOLINT
@@ -470,6 +470,18 @@ inline bool fp_naninf(F x)
     const auto all_ones = ((1u << T::e_bits) - 1);
     const auto ex = (u.integer >> T::m_bits) & all_ones;
     return ex == all_ones;
+}
+
+/**
+   @brief Check whether a IEEE754 floating point number is NaN.
+
+   Works on the bit pattern, so it remains reliable under fast-math
+   options (e.g. MSVC `/fp:fast`) which may fold `x != x` or `std::isnan`.
+ */
+template <class F>
+inline bool fp_isnan(F x)
+{
+    return fp_naninf(x) && fp_mantissa(x).num != 0;
 }
 
 template <class Type>

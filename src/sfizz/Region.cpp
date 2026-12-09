@@ -1693,14 +1693,16 @@ bool sfz::Region::parseEGOpcodeV2(const Opcode& opcode)
     }
 
     case hash("eg&_freq_lfo&"):
-        if (lfos.size() < opcode.parameters[1] - 1)
+        if (opcode.parameters[1] == 0 || lfos.size() < static_cast<size_t>(opcode.parameters[1] - 1))
             return false;
+
         EG_target(ModKey::createNXYZ(ModId::LFOFrequency, id, opcode.parameters[1] - 1), Default::lfoFreqMod);
         break;
 
     case_any_ccN("eg&_freq_lfo&"):
-        if (lfos.size() < opcode.parameters[1] - 1)
+        if (opcode.parameters[1] == 0 || lfos.size() < static_cast<size_t>(opcode.parameters[1] - 1))
             return false;
+
         EG_target_cc(ModKey::createNXYZ(ModId::LFOFrequency, id, opcode.parameters[1] - 1), Default::lfoFreqMod);
         break;
 

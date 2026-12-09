@@ -6,8 +6,8 @@
 #pragma once
 #include <cstddef>
 #include <string>
+#include <variant>
 #include <absl/strings/str_cat.h>
-#include <absl/types/variant.h>
 #include "absl/strings/string_view.h"
 #include "TestHelpers.h"
 #include "sfizz/Synth.h"
@@ -19,7 +19,7 @@ using namespace sfz;
 constexpr int maxArgs = 8;
 
 enum class OSCValueLess { True, False, None };
-using OSCVariant = absl::variant<int32_t, int64_t, float, double, std::string, OSCValueLess>;
+using OSCVariant = std::variant<int32_t, int64_t, float, double, std::string, OSCValueLess>;
 
 // template <class ... Args>
 // struct vecToTuple
@@ -106,7 +106,7 @@ struct SynthDiscussion
     template<class T> T read(absl::string_view path)
     {
         synth.dispatchMessage(client, 0, path.data(), "", nullptr);
-        return absl::get<T>(recv_args[0]);
+        return std::get<T>(recv_args[0]);
     }
 
     bool replied(absl::string_view path)
@@ -121,7 +121,7 @@ struct SynthDiscussion
         synth.dispatchMessage(client, 0, path.data(), "", nullptr);
         std::vector<T> returned;
         for (const auto& arg: recv_args)
-            returned.push_back(absl::get<T>(arg));
+            returned.push_back(std::get<T>(arg));
 
         return returned;
     }
@@ -168,7 +168,7 @@ struct SynthDiscussion
     {
         std::string newMessage = absl::StrCat(recv_path, ",", recv_sig, " : { ");
         for (unsigned i = 0, n = recv_sig.size(); i < n; ++i) {
-            absl::visit([&](auto&& arg){ absl::StrAppend(&newMessage, arg); }, recv_args[i]);
+            std::visit([&](auto&& arg){ absl::StrAppend(&newMessage, arg); }, recv_args[i]);
             if (i == (n - 1))
                 absl::StrAppend(&newMessage, " }");
             else

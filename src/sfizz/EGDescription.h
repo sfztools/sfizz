@@ -170,7 +170,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getStart(const MidiState& state, CurveSet& curveSet, float velocity, int delay = 0) const noexcept
+    float getStart(const MidiState& state, CurveSet& curveSet, float velocity [[maybe_unused]], int delay = 0) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { start };
