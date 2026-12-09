@@ -130,3 +130,43 @@ TEST_CASE("[Wavetables] Non-wavetable sound files, from memory")
     REQUIRE(reader.open());
     REQUIRE(!reader.extractWavetableInfo(wt));
 }
+
+TEST_CASE("[Wavetables] Oscillator stability at extreme frequencies")
+{
+    sfz::WavetableOscillator osc;
+    osc.init(48000.0);
+    osc.setWavetable(sfz::WavetablePool::getWaveSaw());
+
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::array<float, 16> freqs {
+        440.0f, 1e6f, 1e12f, 1e20f, 1e38f, inf, -inf, nan,
+        -1e12f, -1e-6f, 0.0f, 24000.0f, 1e15f, -1e15f, 1e9f, 440.0f
+    };
+    std::array<float, 16> detunes;
+    detunes.fill(1.0f);
+    std::array<float, 16> out {};
+
+    for (int quality = 0; quality <= 3; ++quality) {
+        osc.clear();
+        osc.setQuality(quality);
+        osc.processModulated(freqs.data(), detunes.data(), out.data(), out.size());
+        for (float v : out)
+            REQUIRE(std::isfinite(v));
+
+        osc.clear();
+        osc.process(inf, 1.0f, out.data(), out.size());
+        for (float v : out)
+            REQUIRE(std::isfinite(v));
+
+        osc.clear();
+        osc.process(nan, 1.0f, out.data(), out.size());
+        for (float v : out)
+            REQUIRE(std::isfinite(v));
+
+        osc.clear();
+        osc.process(1e20f, 1.0f, out.data(), out.size());
+        for (float v : out)
+            REQUIRE(std::isfinite(v));
+    }
+}
