@@ -216,7 +216,7 @@ public:
             y = simde_mm_add_ps(y, simde_mm_mul_ps(h, simde_mm_loadu_ps(&values[j0 + i])));
             x = simde_mm_add_ps(x, simde_mm_set1_ps(4.0f));
             i += 4;
-        } while (i < int(Points));
+        } while (i < static_cast<int>(Points));
 
         return simde_vaddvq_f32(simde__m128_to_simde_float32x4(y));
     }
