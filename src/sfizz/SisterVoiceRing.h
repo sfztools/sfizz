@@ -7,7 +7,7 @@
 
 #include "Voice.h"
 #include "utility/Debug.h"
-#include "absl/meta/type_traits.h"
+#include <type_traits>
 
 namespace sfz
 {
@@ -22,7 +22,7 @@ struct SisterVoiceRing {
      * @param lambda
      */
     template<class F, class T,
-        absl::enable_if_t<std::is_same<Voice, absl::remove_const_t<T>>::value, int> = 0>
+        std::enable_if_t<std::is_same<Voice, std::remove_const_t<T>>::value, int> = 0>
     static void applyToRing(T* voice, F&& lambda) noexcept
     {
         auto v = voice->getNextSisterVoice();
@@ -65,7 +65,7 @@ struct SisterVoiceRing {
      * @param fast whether to apply a fast release
      */
     template<class T,
-        absl::enable_if_t<std::is_same<Voice, absl::remove_const_t<T>>::value, int> = 0>
+        std::enable_if_t<std::is_same<Voice, std::remove_const_t<T>>::value, int> = 0>
     static void offAllSisters(T* voice, int delay, bool fast = false) {
         if (voice != nullptr) {
             SisterVoiceRing::applyToRing(voice, [&] (Voice* v) {

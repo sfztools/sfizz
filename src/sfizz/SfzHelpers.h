@@ -12,10 +12,10 @@
 //#include <string>
 #include <array>
 #include <cmath>
+#include <type_traits>
 #include <absl/types/optional.h>
 #include <absl/strings/string_view.h>
 #include <absl/algorithm/container.h>
-#include <absl/meta/type_traits.h>
 
 namespace sfz {
 
@@ -112,13 +112,13 @@ constexpr float centsFactor(T cents, T centsPerOctave = 1200)
 {
     constexpr float maxOctaves = 40.0f;
     const float octaves = static_cast<float>(cents) / static_cast<float>(centsPerOctave);
-    if (!(octaves == octaves))
+    if (fp_isnan(octaves))
         return 1.0f;
 
     return std::pow(2.0f, clamp(octaves, -maxOctaves, maxOctaves));
 }
 
-template <class T, absl::enable_if_t<std::is_integral<T>::value, int> = 0>
+template <class T, std::enable_if_t<std::is_integral<T>::value, int> = 0>
 constexpr T denormalize7Bits(float value)
 {
     return static_cast<T>(value * 127.0f);
