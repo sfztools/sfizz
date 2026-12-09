@@ -6,7 +6,9 @@
 
 #include "Buffer.h"
 #include <benchmark/benchmark.h>
+#if defined(SFIZZ_USE_SNDFILE)
 #include <sndfile.hh>
+#endif
 #define DR_FLAC_IMPLEMENTATION
 #include "dr_flac.h"
 #include "sfizz/Filesystem.h"
@@ -18,7 +20,10 @@
 #if 0
 #include "libnyquist/Decoders.h"
 #endif
+#ifndef _WIN32
+#include <climits>
 #include <unistd.h> // readlink
+#endif
 
 class FileFixture : public benchmark::Fixture {
 public:
@@ -43,13 +48,20 @@ public:
     {
         #ifdef __linux__
         char buf[PATH_MAX + 1];
-        if (readlink("/proc/self/exe", buf, sizeof(buf) - 1) == -1)
-            return {};
-        std::string str { buf };
-        return str.substr(0, str.rfind('/'));
-        #elif _WIN32
-        return fs::current_path();
+        ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+        if (len != -1) {
+            buf[len] = '\0';
+            fs::path exeDir = fs::path(buf).parent_path();
+            if (fs::exists(exeDir / "sample1.flac"))
+                return exeDir;
+        }
         #endif
+        #ifdef SFIZZ_BENCHMARK_DATA_DIR
+        fs::path dataDir { SFIZZ_BENCHMARK_DATA_DIR };
+        if (fs::exists(dataDir / "sample1.flac"))
+            return dataDir;
+        #endif
+        return fs::current_path();
     }
 
     std::unique_ptr<sfz::Buffer<float>> buffer;
@@ -74,8 +86,15 @@ BENCHMARK_DEFINE_F(FileFixture, DrFlac)(benchmark::State& state) {
     for (auto _ : state)
     {
         auto* flac = drflac_open_file(filePath2.c_str(), nullptr);
+        if (!flac) {
+            #ifndef NDEBUG
+                std::cerr << "Can't find path" << '\n';
+            #endif
+            std::terminate();
+        }
         buffer = absl::make_unique<sfz::Buffer<float>>(flac->channels * flac->totalPCMFrameCount);
         drflac_read_pcm_frames_f32(flac, flac->totalPCMFrameCount, buffer->data());
+        drflac_close(flac);
     }
 }
 

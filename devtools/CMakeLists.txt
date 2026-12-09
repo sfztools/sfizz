@@ -1,7 +1,7 @@
 ###############################
 # Developer tools
 
-if(TARGET sfizz::jack AND TARGET Qt5::Widgets)
+if(TARGET sfizz::sndfile AND TARGET sfizz::jack AND TARGET Qt5::Widgets)
     add_executable(sfizz_capture_eg CaptureEG.h CaptureEG.cpp)
     target_include_directories(sfizz_capture_eg PRIVATE .)
     target_link_libraries(sfizz_capture_eg PRIVATE sfizz::sndfile Qt5::Widgets sfizz::jack)

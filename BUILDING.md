@@ -300,6 +300,7 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_RENDER` | `ON` on top-level desktop OSes | Build `sfizz_render` SMF-to-WAV CLI renderer. |
 | `SFIZZ_TESTS` | `OFF` | Build Catch2 v3 unit test suite (`sfizz_tests`). |
 | `SFIZZ_BENCHMARKS` | `OFF` | Build Google Benchmark suite (`sfizz_benchmarks`). |
+| `SFIZZ_DEMOS` | `OFF` | Build feature demos (CLI demos always; GUI demos when `Qt5`/`JACK` are available). |
 | `SFIZZ_USE_SNDFILE` | `OFF` | Use `libsndfile` instead of built-in `dr_libs`/`libaiff`/`WavPack` codecs. |
 | `SFIZZ_USE_SYSTEM_DEPS` | `OFF` | Prefer system packages via `CPM_USE_LOCAL_PACKAGES` before falling back to CPM. |
 | `SFIZZ_USE_SYSTEM_<PKG>` | `OFF` | Force system package (`REQUIRED`) for `ABSEIL`, `SIMDE`, `PUGIXML`, `CXXOPTS`, `CATCH`, `WAVPACK`, `KISS_FFT`. |

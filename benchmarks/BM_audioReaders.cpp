@@ -6,7 +6,9 @@
 
 #include "AudioReader.h"
 #include <benchmark/benchmark.h>
+#if defined(SFIZZ_USE_SNDFILE)
 #include <sndfile.hh>
+#endif
 #include "sfizz/Filesystem.h"
 #include <vector>
 #include <memory>
@@ -16,12 +18,35 @@
 #include <cstdlib>
 #include <cmath>
 #ifndef _WIN32
+#include <climits>
 #include <sys/types.h>
 #include <unistd.h>
 #else
 #include <io.h>
+#include <windows.h>
 #endif
 
+static fs::path getDataDir()
+{
+#ifdef __linux__
+    char buf[PATH_MAX + 1];
+    ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (len != -1) {
+        buf[len] = '\0';
+        fs::path exeDir = fs::path(buf).parent_path();
+        if (fs::exists(exeDir / "sample1.wav"))
+            return exeDir;
+    }
+#endif
+#ifdef SFIZZ_BENCHMARK_DATA_DIR
+    fs::path dataDir { SFIZZ_BENCHMARK_DATA_DIR };
+    if (fs::exists(dataDir / "sample1.wav"))
+        return dataDir;
+#endif
+    return fs::current_path();
+}
+
+#if defined(SFIZZ_USE_SNDFILE)
 ///
 struct TemporaryFile {
     TemporaryFile();
@@ -64,11 +89,11 @@ fs::path TemporaryFile::createTemporaryFile()
 #else
 fs::path TemporaryFile::createTemporaryFile()
 {
-    DWORD ret = GetTempPathW(0, buffer);
+    DWORD ret = GetTempPathW(0, nullptr);
     std::unique_ptr<WCHAR[]> path;
     if (ret != 0) {
         path.reset(new WCHAR[ret + 8]{});
-        ret = GetTempPathW(0, buffer);
+        ret = GetTempPathW(ret, path.get());
         if (ret != 0)
             wcscat(path.get(), L"\\XXXXXX");
     }
@@ -76,6 +101,7 @@ fs::path TemporaryFile::createTemporaryFile()
         throw std::runtime_error("Cannot create temporary file.");
     return path.get();
 }
+#endif
 #endif
 
 ///
@@ -90,21 +116,46 @@ public:
     {
     }
 
+#if defined(SFIZZ_USE_SNDFILE)
     static TemporaryFile createAudioFile(int format);
 
-    static TemporaryFile fileWav;
-    static TemporaryFile fileFlac;
-    static TemporaryFile fileAiff;
-    static TemporaryFile fileOgg;
+    static const fs::path& wavPath()
+    {
+        static TemporaryFile file = createAudioFile(SF_FORMAT_WAV | SF_FORMAT_PCM_16);
+        return file.path();
+    }
+    static const fs::path& flacPath()
+    {
+        static TemporaryFile file = createAudioFile(SF_FORMAT_FLAC | SF_FORMAT_PCM_16);
+        return file.path();
+    }
+    static const fs::path& aiffPath()
+    {
+        static TemporaryFile file = createAudioFile(SF_FORMAT_AIFF | SF_FORMAT_PCM_16);
+        return file.path();
+    }
+    static const fs::path& oggPath()
+    {
+        static TemporaryFile file = createAudioFile(SF_FORMAT_OGG | SF_FORMAT_VORBIS);
+        return file.path();
+    }
+#else
+    static const fs::path& wavPath()
+    {
+        static fs::path path = getDataDir() / "sample1.wav";
+        return path;
+    }
+    static const fs::path& flacPath()
+    {
+        static fs::path path = getDataDir() / "sample1.flac";
+        return path;
+    }
+#endif
 
     std::vector<float> workBuffer;
 };
 
-TemporaryFile AudioReaderFixture::fileWav = createAudioFile(SF_FORMAT_WAV|SF_FORMAT_PCM_16);
-TemporaryFile AudioReaderFixture::fileFlac = createAudioFile(SF_FORMAT_FLAC|SF_FORMAT_PCM_16);
-TemporaryFile AudioReaderFixture::fileAiff = createAudioFile(SF_FORMAT_AIFF|SF_FORMAT_PCM_16);
-TemporaryFile AudioReaderFixture::fileOgg = createAudioFile(SF_FORMAT_OGG|SF_FORMAT_VORBIS);
-
+#if defined(SFIZZ_USE_SNDFILE)
 TemporaryFile AudioReaderFixture::createAudioFile(int format)
 {
     constexpr unsigned sampleRate = 44100;
@@ -139,11 +190,20 @@ TemporaryFile AudioReaderFixture::createAudioFile(int format)
 
     return temp;
 }
+#endif
 
-static void doReaderBenchmark(const fs::path& path, std::vector<float> &buffer, sfz::AudioReaderType type)
+static void doReaderBenchmark(const fs::path& path, std::vector<float>& buffer, bool reverse)
 {
-    sfz::AudioReaderPtr reader = sfz::createExplicitAudioReader(path, type);
-    while (reader->readNextBlock(buffer.data(), buffer.size() / 2) > 0);
+    sfz::AudioReaderPtr reader = sfz::createAudioReader(path, reverse);
+    if (!reader)
+        return;
+
+    const unsigned channels = reader->channels();
+    if (channels == 0)
+        return;
+
+    while (reader->readNextBlock(buffer.data(), buffer.size() / channels) > 0)
+        ;
 }
 
 static void doEntireRead(const fs::path& path)
@@ -152,93 +212,106 @@ static void doEntireRead(const fs::path& path)
     if (!reader)
         return;
 
-    std::vector<float> buffer(static_cast<size_t>(2 * reader->frames()));
-    reader->readNextBlock(buffer.data(), buffer.size());
+    const auto frames = static_cast<size_t>(reader->frames());
+    std::vector<float> buffer(frames * reader->channels());
+    reader->readNextBlock(buffer.data(), frames);
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, EntireWav)(benchmark::State& state)
 {
+    const fs::path& path = wavPath();
     for (auto _ : state) {
-        doEntireRead(fileWav.path());
+        doEntireRead(path);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, ForwardWav)(benchmark::State& state)
 {
+    const fs::path& path = wavPath();
     for (auto _ : state) {
-        doReaderBenchmark(fileWav.path(), workBuffer, sfz::AudioReaderType::Forward);
+        doReaderBenchmark(path, workBuffer, false);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, ReverseWav)(benchmark::State& state)
 {
+    const fs::path& path = wavPath();
     for (auto _ : state) {
-        doReaderBenchmark(fileWav.path(), workBuffer, sfz::AudioReaderType::Reverse);
+        doReaderBenchmark(path, workBuffer, true);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, EntireFlac)(benchmark::State& state)
 {
+    const fs::path& path = flacPath();
     for (auto _ : state) {
-        doEntireRead(fileFlac.path());
+        doEntireRead(path);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, ForwardFlac)(benchmark::State& state)
 {
+    const fs::path& path = flacPath();
     for (auto _ : state) {
-        doReaderBenchmark(fileFlac.path(), workBuffer, sfz::AudioReaderType::Forward);
+        doReaderBenchmark(path, workBuffer, false);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, ReverseFlac)(benchmark::State& state)
 {
+    const fs::path& path = flacPath();
     for (auto _ : state) {
-        doReaderBenchmark(fileFlac.path(), workBuffer, sfz::AudioReaderType::Reverse);
+        doReaderBenchmark(path, workBuffer, true);
     }
 }
 
+#if defined(SFIZZ_USE_SNDFILE)
 BENCHMARK_DEFINE_F(AudioReaderFixture, EntireAiff)(benchmark::State& state)
 {
+    const fs::path& path = aiffPath();
     for (auto _ : state) {
-        doEntireRead(fileAiff.path());
+        doEntireRead(path);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, ForwardAiff)(benchmark::State& state)
 {
+    const fs::path& path = aiffPath();
     for (auto _ : state) {
-        doReaderBenchmark(fileAiff.path(), workBuffer, sfz::AudioReaderType::Forward);
+        doReaderBenchmark(path, workBuffer, false);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, ReverseAiff)(benchmark::State& state)
 {
+    const fs::path& path = aiffPath();
     for (auto _ : state) {
-        doReaderBenchmark(fileAiff.path(), workBuffer, sfz::AudioReaderType::Reverse);
+        doReaderBenchmark(path, workBuffer, true);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, EntireOgg)(benchmark::State& state)
 {
+    const fs::path& path = oggPath();
     for (auto _ : state) {
-        doEntireRead(fileOgg.path());
+        doEntireRead(path);
     }
 }
 
 BENCHMARK_DEFINE_F(AudioReaderFixture, ForwardOgg)(benchmark::State& state)
 {
+    const fs::path& path = oggPath();
     for (auto _ : state) {
-        doReaderBenchmark(fileOgg.path(), workBuffer, sfz::AudioReaderType::Forward);
+        doReaderBenchmark(path, workBuffer, false);
     }
 }
 
-#if !defined(ST_AUDIO_FILE_USE_SNDFILE)
 BENCHMARK_DEFINE_F(AudioReaderFixture, ReverseOgg)(benchmark::State& state)
 {
-   for (auto _ : state) {
-       doReaderBenchmark(fileOgg.path(), workBuffer, sfz::AudioReaderType::Reverse);
-   }
+    const fs::path& path = oggPath();
+    for (auto _ : state) {
+        doReaderBenchmark(path, workBuffer, true);
+    }
 }
 #endif
 
@@ -248,12 +321,12 @@ BENCHMARK_REGISTER_F(AudioReaderFixture, EntireWav)->Range(1, 1);
 BENCHMARK_REGISTER_F(AudioReaderFixture, ForwardFlac)->RangeMultiplier(2)->Range((1 << 6), (1 << 10));
 BENCHMARK_REGISTER_F(AudioReaderFixture, ReverseFlac)->RangeMultiplier(2)->Range((1 << 6), (1 << 10));
 BENCHMARK_REGISTER_F(AudioReaderFixture, EntireFlac)->Range(1, 1);
+#if defined(SFIZZ_USE_SNDFILE)
 BENCHMARK_REGISTER_F(AudioReaderFixture, ForwardAiff)->RangeMultiplier(2)->Range((1 << 6), (1 << 10));
 BENCHMARK_REGISTER_F(AudioReaderFixture, ReverseAiff)->RangeMultiplier(2)->Range((1 << 6), (1 << 10));
 BENCHMARK_REGISTER_F(AudioReaderFixture, EntireAiff)->Range(1, 1);
 BENCHMARK_REGISTER_F(AudioReaderFixture, ForwardOgg)->RangeMultiplier(2)->Range((1 << 6), (1 << 10));
-#if !defined(ST_AUDIO_FILE_USE_SNDFILE)
 BENCHMARK_REGISTER_F(AudioReaderFixture, ReverseOgg)->RangeMultiplier(2)->Range((1 << 6), (1 << 10));
-#endif
 BENCHMARK_REGISTER_F(AudioReaderFixture, EntireOgg)->Range(1, 1);
+#endif
 BENCHMARK_MAIN();

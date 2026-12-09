@@ -6,7 +6,12 @@
 
 #include "sfizz/FileMetadata.h"
 #include "absl/strings/string_view.h"
+#if defined(SFIZZ_USE_SNDFILE)
+#ifdef _WIN32
+#define ENABLE_SNDFILE_WINDOWS_PROTOTYPES 1
+#endif
 #include <sndfile.hh>
+#endif
 #include <cstdio>
 
 static const char* modeString(int mode, const char* valueFallback = nullptr)
@@ -48,30 +53,44 @@ static void usage(const char* argv0)
 {
     fprintf(
         stderr,
+#if defined(SFIZZ_USE_SNDFILE)
         "Usage: %s [-s|-f] <sound-file>\n"
         "    -s: extract the instrument using libsndfile\n"
         "    -f: extract the instrument using RIFF metadata\n",
+#else
+        "Usage: %s [-f] <sound-file>\n"
+        "    -f: extract the instrument using RIFF metadata\n",
+#endif
         argv0);
 }
 
 enum FileMethod {
+#if defined(SFIZZ_USE_SNDFILE)
     kMethodSndfile,
+#endif
     kMethodRiff,
 };
 
 int main(int argc, char *argv[])
 {
     fs::path path;
+#if defined(SFIZZ_USE_SNDFILE)
     FileMethod method = kMethodSndfile;
+#else
+    FileMethod method = kMethodRiff;
+#endif
 
     if (argc == 2) {
         path = argv[1];
     }
     else if (argc == 3) {
         absl::string_view flag = argv[1];
+#if defined(SFIZZ_USE_SNDFILE)
         if (flag == "-s")
             method = kMethodSndfile;
-        else if (flag == "-f")
+        else
+#endif
+        if (flag == "-f")
             method = kMethodRiff;
         else {
             usage(argv[0]);
@@ -85,8 +104,8 @@ int main(int argc, char *argv[])
     }
 
     if (method == kMethodRiff) {
-        sfz::FileMetadataReader reader;
-        if (!reader.open(path)) {
+        sfz::FileMetadataReader reader(path);
+        if (!reader.open()) {
             fprintf(stderr, "Cannot open file\n");
             return 1;
         }
@@ -97,8 +116,13 @@ int main(int argc, char *argv[])
         }
         printInstrument(ins);
     }
+#if defined(SFIZZ_USE_SNDFILE)
     else {
-        SndfileHandle sndFile(path);
+#ifndef _WIN32
+        SndfileHandle sndFile(path.c_str());
+#else
+        SndfileHandle sndFile(path.wstring().c_str());
+#endif
         if (!sndFile) {
             fprintf(stderr, "Cannot open file\n");
             return 1;
@@ -110,6 +134,7 @@ int main(int argc, char *argv[])
         }
         printInstrument(ins);
     }
+#endif
 
     return 0;
 }
