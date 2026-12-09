@@ -33,14 +33,23 @@ void WavetableOscillator::setWavetable(const WavetableMulti* wave)
 void WavetableOscillator::setPhase(float phase)
 {
     ASSERT(phase >= 0.0f && phase <= 1.0f);
+    if (!std::isfinite(phase) || phase < 0.0f || phase >= 1.0f)
+        phase = 0.0f;
     _phase = phase;
 }
 
 static float incrementAndWrap(float phase, float inc)
 {
+    if (!std::isfinite(inc))
+        return phase;
+
     phase += inc;
-    phase -= static_cast<int>(phase);
-    phase += phase < 0.0f; // in case of negative frequencies
+    if (!std::isfinite(phase))
+        return 0.0f;
+
+    phase -= std::floor(phase);
+    if (phase < 0.0f || phase >= 1.0f)
+        phase = 0.0f;
     return phase;
 }
 
@@ -313,6 +322,9 @@ float MipmapRange::getIndexForFrequency(float f)
 {
     static constexpr unsigned tableSize = FrequencyToIndex.size();
 
+    if (!std::isfinite(f))
+        return (f > 0.0f) ? static_cast<float>(N - 1) : 0.0f;
+
     float pos = (f - F1) * ((tableSize - 1) / static_cast<float>(FN - F1));
     pos = clamp<float>(pos, 0, tableSize - 1);
 
@@ -326,6 +338,9 @@ float MipmapRange::getIndexForFrequency(float f)
 
 float MipmapRange::getExactIndexForFrequency(float f)
 {
+    if (!std::isfinite(f))
+        return (f > 0.0f) ? static_cast<float>(N - 1) : 0.0f;
+
     float t = (f < F1) ? 0.0f : (std::log(K * f) / LogB);
     return clamp<float>(t, 0, N - 1);
 }
