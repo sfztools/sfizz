@@ -641,10 +641,11 @@ namespace _internals {
     template <class T>
     void snippetSFZInterpolationCast(const T*& floatJump, int*& jump, T*& coeff)
     {
-        constexpr float maxJump { 1 << 24 };
-        const float limitedJump = min(maxJump, *floatJump);
+        constexpr T maxJump { 1 << 24 };
+        const T value = *floatJump;
+        const T limitedJump = (value >= T(0)) ? min(maxJump, value) : T(0);
         *jump = static_cast<int>(limitedJump);
-        *coeff = limitedJump - static_cast<float>(*jump);
+        *coeff = limitedJump - static_cast<T>(*jump);
         incrementAll(floatJump, coeff, jump);
     }
 }

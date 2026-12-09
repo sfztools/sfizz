@@ -951,3 +951,37 @@ TEST_CASE("[Helpers] allWithin")
     REQUIRE( !sfz::allWithin<float>(input, 0.0f, 5.0f) );
     REQUIRE( !sfz::allWithin<float>(input, -1.0f, 7.0f) );
 }
+
+TEST_CASE("[Helpers] sfzInterpolationCast handles extreme and non-finite inputs")
+{
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::array<float, 8> floatJumps {
+        0.0f, 1.25f, 100.75f, float(1 << 24), 1e30f, inf, -inf, nan
+    };
+    std::array<int, 8> jumps {};
+    std::array<float, 8> coeffs {};
+
+    sfz::sfzInterpolationCast<float>(floatJumps, absl::MakeSpan(jumps), absl::MakeSpan(coeffs));
+
+    REQUIRE(jumps[0] == 0);
+    REQUIRE(coeffs[0] == Approx(0.0f));
+    REQUIRE(jumps[1] == 1);
+    REQUIRE(coeffs[1] == Approx(0.25f));
+    REQUIRE(jumps[2] == 100);
+    REQUIRE(coeffs[2] == Approx(0.75f));
+    REQUIRE(jumps[3] == (1 << 24));
+    REQUIRE(coeffs[3] == Approx(0.0f));
+    REQUIRE(jumps[4] == (1 << 24));
+    REQUIRE(coeffs[4] == Approx(0.0f));
+    REQUIRE(jumps[5] == (1 << 24));
+    REQUIRE(coeffs[5] == Approx(0.0f));
+
+    for (size_t i = 0; i < jumps.size(); ++i) {
+        REQUIRE(jumps[i] >= 0);
+        REQUIRE(jumps[i] <= (1 << 24));
+        REQUIRE(std::isfinite(coeffs[i]));
+        REQUIRE(coeffs[i] >= 0.0f);
+        REQUIRE(coeffs[i] < 1.0f);
+    }
+}
