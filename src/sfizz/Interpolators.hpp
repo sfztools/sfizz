@@ -210,13 +210,13 @@ public:
 
         simde__m128 y = simde_mm_set1_ps(0.0f);
         simde__m128 x = simde_mm_add_ps(simde_mm_set1_ps(x0), simde_mm_setr_ps(0, 1, 2, 3));
-        size_t i = 0;
+        int i = 0;
         do {
             simde__m128 h = ws.getUncheckedX4(x);
             y = simde_mm_add_ps(y, simde_mm_mul_ps(h, simde_mm_loadu_ps(&values[j0 + i])));
             x = simde_mm_add_ps(x, simde_mm_set1_ps(4.0f));
             i += 4;
-        } while (i < Points);
+        } while (i < int(Points));
 
         return simde_vaddvq_f32(simde__m128_to_simde_float32x4(y));
     }
