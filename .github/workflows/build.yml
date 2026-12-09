@@ -127,7 +127,9 @@ jobs:
           cmake --preset linux-test \
             -DSFIZZ_JACK=ON \
             -DSFIZZ_RENDER=ON \
-            -DSFIZZ_SHARED=ON
+            -DSFIZZ_SHARED=ON \
+            -DSFIZZ_BENCHMARKS=ON \
+            -DSFIZZ_DEMOS=ON
       - name: Build tests
         run: |
           cmake --build --preset linux-test-release \

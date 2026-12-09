@@ -26,21 +26,21 @@ if(TARGET Qt5::Widgets)
     set_target_properties(sfizz_demo_stretch_tuning PROPERTIES AUTOUIC ON)
 endif()
 
-if(SFIZZ_USE_SNDFILE)
-    add_executable(eq_apply EQ.cpp)
-    target_link_libraries(eq_apply PRIVATE
-        cxxopts::cxxopts
-        sfizz::filesystem
-        sfizz::internal
-        sfizz::sndfile
-    )
-    add_executable(filter_apply Filter.cpp)
-    target_link_libraries(filter_apply PRIVATE
-        cxxopts::cxxopts
-        sfizz::filesystem
-        sfizz::internal
-        sfizz::sndfile
-    )
+add_executable(eq_apply EQ.cpp)
+target_link_libraries(eq_apply PRIVATE
+    cxxopts::cxxopts
+    sfizz::filesystem
+    sfizz::internal
+)
+add_executable(filter_apply Filter.cpp)
+target_link_libraries(filter_apply PRIVATE
+    cxxopts::cxxopts
+    sfizz::filesystem
+    sfizz::internal
+)
+if(NOT SFIZZ_USE_SNDFILE)
+    target_link_libraries(eq_apply PRIVATE st_audiofile_formats)
+    target_link_libraries(filter_apply PRIVATE st_audiofile_formats)
 endif()
 
 add_executable(sfizz_plot_curve PlotCurve.cpp)
@@ -49,19 +49,15 @@ target_link_libraries(sfizz_plot_curve PRIVATE sfizz::internal)
 add_executable(sfizz_plot_wavetables PlotWavetables.cpp)
 target_link_libraries(sfizz_plot_wavetables PRIVATE sfizz::internal)
 
-if(SFIZZ_USE_SNDFILE)
-    add_executable(sfizz_plot_lfo PlotLFO.cpp)
-    target_link_libraries(sfizz_plot_lfo PRIVATE
-        cxxopts::cxxopts
-        sfizz::internal
-        sfizz::sndfile
-    )
-    add_executable(sfizz_file_instrument FileInstrument.cpp)
-    target_link_libraries(sfizz_file_instrument PRIVATE
-        sfizz::internal
-        sfizz::sndfile
-    )
-endif()
+add_executable(sfizz_plot_lfo PlotLFO.cpp)
+target_link_libraries(sfizz_plot_lfo PRIVATE
+    cxxopts::cxxopts
+    sfizz::internal
+)
+add_executable(sfizz_file_instrument FileInstrument.cpp)
+target_link_libraries(sfizz_file_instrument PRIVATE
+    sfizz::internal
+)
 
 add_executable(sfizz_file_wavetable FileWavetable.cpp)
 target_link_libraries(sfizz_file_wavetable PRIVATE sfizz::internal)

@@ -26,17 +26,21 @@
 #include <iostream>
 #include <fstream>
 #include <cmath>
+#if defined(SFIZZ_USE_SNDFILE)
 #ifdef _WIN32
 #define ENABLE_SNDFILE_WINDOWS_PROTOTYPES 1
 #endif
 #include <sndfile.hh>
+#endif
 
 //==============================================================================
 
 static double sampleRate = 1000.0; // sample rate used to compute
 static double duration = 5.0; // length in seconds
 static std::string outputFilename;
+#if defined(SFIZZ_USE_SNDFILE)
 static bool saveFlac = false;
+#endif
 
 static std::vector<sfz::LFODescription> lfoDescriptionFromSfzFile(const fs::path &sfzPath, bool &success)
 {
@@ -69,31 +73,33 @@ int main(int argc, char* argv[])
         ("s,samplerate", "Sample rate", cxxopts::value(sampleRate))
         ("d,duration", "Duration", cxxopts::value(duration))
         ("o,output", "Output file", cxxopts::value(outputFilename))
+#if defined(SFIZZ_USE_SNDFILE)
         ("F,flac", "Save output as FLAC", cxxopts::value(saveFlac))
+#endif
         ("h,help", "Print usage")
     ;
     options.positional_help("sfz-file");
+    options.allow_unrecognised_options();
 
     fs::path sfzPath;
 
     try {
         cxxopts::ParseResult result = options.parse(argc, argv);
-        options.parse_positional({ "sfz-file" });
 
         if (result.count("help")) {
             std::cout << options.help() << std::endl;
             return 0;
         }
 
-        if (argc != 2) {
+        const auto& unmatched = result.unmatched();
+        if (unmatched.size() != 1) {
             std::cerr << "Please indicate the SFZ file to process.\n";
             return 1;
         }
 
-        sfzPath = argv[1];
+        sfzPath = unmatched[0];
     }
-    // FIXME: OptionException was replaced by some cxxopts::exceptions::???
-    catch (cxxopts::OptionException& ex) {
+    catch (const cxxopts::exceptions::exception& ex) {
         std::cerr << ex.what() << "\n";
         return 1;
     }
@@ -140,6 +146,7 @@ int main(int argc, char* argv[])
         }
     }
 
+#if defined(SFIZZ_USE_SNDFILE)
     if (saveFlac) {
         if (outputFilename.empty()) {
             std::cerr << "Please indicate the audio file to save.\n";
@@ -179,7 +186,9 @@ int main(int argc, char* argv[])
         if (numClips > 0)
             std::cerr << "Warning: the audio output has been clipped on " << numClips << " frames.\n";
     }
-    else {
+    else
+#endif
+    {
         std::ostream* os = &std::cout;
         fs::ofstream of;
 

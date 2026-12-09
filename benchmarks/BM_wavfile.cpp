@@ -19,7 +19,10 @@
 #ifndef NDEBUG
 #include <iostream>
 #endif
+#ifndef _WIN32
+#include <climits>
 #include <unistd.h> // readlink
+#endif
 
 class FileFixture : public benchmark::Fixture {
 public:
@@ -44,13 +47,20 @@ public:
     {
         #ifdef __linux__
         char buf[PATH_MAX + 1];
-        if (readlink("/proc/self/exe", buf, sizeof(buf) - 1) == -1)
-            return {};
-        std::string str { buf };
-        return str.substr(0, str.rfind('/'));
-        #elif _WIN32
-        return fs::current_path();
+        ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+        if (len != -1) {
+            buf[len] = '\0';
+            fs::path exeDir = fs::path(buf).parent_path();
+            if (fs::exists(exeDir / "sample1.wav"))
+                return exeDir;
+        }
         #endif
+        #ifdef SFIZZ_BENCHMARK_DATA_DIR
+        fs::path dataDir { SFIZZ_BENCHMARK_DATA_DIR };
+        if (fs::exists(dataDir / "sample1.wav"))
+            return dataDir;
+        #endif
+        return fs::current_path();
     }
 
     std::unique_ptr<sfz::Buffer<float>> buffer;
@@ -83,6 +93,7 @@ BENCHMARK_DEFINE_F(FileFixture, DrWav)(benchmark::State& state) {
         }
         buffer = absl::make_unique<sfz::Buffer<float>>(wav.channels * wav.totalPCMFrameCount);
         drwav_read_pcm_frames_f32(&wav, wav.totalPCMFrameCount, buffer->data());
+        drwav_uninit(&wav);
     }
 }
 

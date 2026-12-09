@@ -10,10 +10,13 @@
 #include <benchmark/benchmark.h>
 #include "absl/memory/memory.h"
 #include <samplerate.h>
-#include <sndfile.hh>
+#include "AudioReader.h"
 #include "sfizz/Filesystem.h"
 #include "hiir/Upsampler2xFpu.h"
+#ifndef _WIN32
+#include <climits>
 #include <unistd.h> // readlink
+#endif
 
 constexpr std::array<double, 12> coeffsStage2x {
     0.036681502163648017,
@@ -201,11 +204,11 @@ public:
             std::terminate();
         }
 
-        SndfileHandle sndfile(rootPath.c_str());
-        numFrames = sndfile.frames();
-        numChannels = sndfile.channels();
+        auto reader = sfz::createAudioReader(rootPath, false);
+        numFrames = static_cast<size_t>(reader->frames());
+        numChannels = reader->channels();
         interleavedBuffer = absl::make_unique<sfz::Buffer<float>>(numChannels * numFrames);
-        sndfile.readf(interleavedBuffer->data(), sndfile.frames());
+        reader->readNextBlock(interleavedBuffer->data(), numFrames);
     }
 
     void TearDown(const ::benchmark::State& /* state */)
@@ -216,13 +219,20 @@ public:
     {
         #ifdef __linux__
         char buf[PATH_MAX + 1];
-        if (readlink("/proc/self/exe", buf, sizeof(buf) - 1) == -1)
-            return {};
-        std::string str { buf };
-        return str.substr(0, str.rfind('/'));
-        #elif _WIN32
-        return fs::current_path();
+        ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+        if (len != -1) {
+            buf[len] = '\0';
+            fs::path exeDir = fs::path(buf).parent_path();
+            if (fs::exists(exeDir / "sample1.wav"))
+                return exeDir;
+        }
         #endif
+        #ifdef SFIZZ_BENCHMARK_DATA_DIR
+        fs::path dataDir { SFIZZ_BENCHMARK_DATA_DIR };
+        if (fs::exists(dataDir / "sample1.wav"))
+            return dataDir;
+        #endif
+        return fs::current_path();
     }
 
     size_t numChannels;
