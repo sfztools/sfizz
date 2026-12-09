@@ -1099,9 +1099,15 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         absl::Span<float> pitch = *jumps; // temporary
         pitchEnvelope(pitch);
 
+        constexpr float maxJump { 1 << 24 };
         float baseRatio = pitchRatio_ * speedRatio_;
-        for (size_t i = 0; i < numSamples; ++i)
-            (*jumps)[i] = baseRatio * centsFactor(pitch[i]);
+        if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
+            baseRatio = 0.0f;
+
+        for (size_t i = 0; i < numSamples; ++i) {
+            const float jump = baseRatio * centsFactor(pitch[i]);
+            (*jumps)[i] = (jump >= 0.0f) ? min(maxJump, jump) : 0.0f;
+        }
 
         // Take the first sample if the voice just started
         if (age_ == 0)
@@ -1110,7 +1116,6 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         jumps->front() += floatPositionOffset_;
         cumsum<float>(*jumps, *jumps);
         sfzInterpolationCast<float>(*jumps, *indices, *coeffs);
-        add1<int>(sourcePosition_, *indices);
     }
 
     // Update loop characteristics with the current CC state
@@ -1118,7 +1123,9 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     const auto loop = this->loop_;
 
     // Looping logic
-    const bool hasLoopSamples = static_cast<size_t>(loop.end) < source.getNumFrames();
+    const bool hasLoopSamples = loop.size > 0 && loop.start >= 0
+        && loop.end >= loop.start
+        && static_cast<size_t>(loop.end) < source.getNumFrames();
     const bool loopCountReached = region_->loopCount && loop_.restarts >= *region_->loopCount;
     const bool loopContinuous = (region_->loopMode == LoopMode::loop_continuous);
     const bool loopSustain = (region_->loopMode == LoopMode::loop_sustain) && !released();
@@ -1163,13 +1170,14 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     }
 
     const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), int(source.getNumFrames()) - 1));
+    const int64_t basePos = max(int64_t { 0 }, static_cast<int64_t>(sourcePosition_));
 
-    int blockRestarts { 0 };
+    int64_t blockRestarts { 0 };
     int oldIndex {};
     int oldPartitionType {};
 
     const auto addPartitionIfNecessary = [&] (unsigned blockIndex, int wrappedIndex, bool wrapped, bool allowXfade = true) {
-        const bool xfading = allowXfade && wrappedIndex >= loop.start && wrappedIndex >= loop.xfOutStart;
+        const bool xfading = allowXfade && loop.xfSize > 0 && wrappedIndex >= loop.start && wrappedIndex >= loop.xfOutStart;
         const int partitionType = xfading ? kPartitionLoopXfade : kPartitionNormal;
 
         // if looping or entering a different type, start a new partition
@@ -1185,19 +1193,35 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     };
 
     if (shouldLoop) {
+        const int64_t loopSize = loop.size;
         unsigned i = 0;
         while (i < numSamples) {
-            int wrappedIndex = (*indices)[i] - loop.size * blockRestarts;
-            while (wrappedIndex > loop.end) {
-                wrappedIndex -= loop.size;
-                blockRestarts += 1;
-                loop_.restarts += 1;
+            int64_t wrappedIndex = basePos + (*indices)[i] - loopSize * blockRestarts;
+            int64_t extraRestarts = 0;
+            if (wrappedIndex > loop.end) {
+                const int64_t excess = wrappedIndex - loop.end;
+                extraRestarts = (excess - 1) / loopSize + 1;
+                if (region_->loopCount) {
+                    const uint64_t remaining = (*region_->loopCount > loop_.restarts)
+                        ? static_cast<uint64_t>(*region_->loopCount - loop_.restarts)
+                        : 0;
+                    if (static_cast<uint64_t>(extraRestarts) > remaining) {
+                        blockRestarts += static_cast<int64_t>(remaining);
+                        loop_.restarts = *region_->loopCount;
+                        break;
+                    }
+                }
+                wrappedIndex -= extraRestarts * loopSize;
+                blockRestarts += extraRestarts;
+                const uint64_t totalRestarts = static_cast<uint64_t>(loop_.restarts) + static_cast<uint64_t>(extraRestarts);
+                loop_.restarts = static_cast<uint32_t>(min(totalRestarts, static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())));
             }
-            (*indices)[i] = wrappedIndex;
-            const bool wrapped = wrappedIndex < oldIndex;
+            const int indexInt = static_cast<int>(clamp(wrappedIndex, int64_t { 0 }, static_cast<int64_t>(loop.end)));
+            (*indices)[i] = indexInt;
+            const bool wrapped = (extraRestarts > 0) || (indexInt < oldIndex);
 
             // identify the partition this index is in
-            addPartitionIfNecessary(i, wrappedIndex, wrapped);
+            addPartitionIfNecessary(i, indexInt, wrapped);
             i++;
 
             // Break if we reached the loop count
@@ -1209,32 +1233,41 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
             addPartitionIfNecessary(i, 0, false, false);
 
         while (i < numSamples) { // In case we released within the block, continue as if it were a one-shot
-            (*indices)[i] -= loop.size * blockRestarts;
-            if ((*indices)[i] >= sampleEnd) {
+            const int64_t pos = basePos + (*indices)[i] - loopSize * blockRestarts;
+            if (pos >= sampleEnd) {
                 fill<int>(indices->subspan(i), sampleEnd);
                 fill<float>(coeffs->subspan(i), 0x1.fffffep-1);
                 break;
             }
+            (*indices)[i] = static_cast<int>(max(pos, int64_t { 0 }));
             i++;
         }
     } else { // One shots and loops that have released (for loop sustain) or ended (with loop counts)
         const bool canRestartCount = region_->sampleCount && !region_->shouldLoop()
-            && sampleSize_ > 0 && static_cast<size_t>(sampleEnd_) < source.getNumFrames();
+            && sampleSize_ > 0 && sampleSize_ <= sampleEnd
+            && static_cast<size_t>(sampleEnd_) < source.getNumFrames();
+        const int64_t sampleSize = sampleSize_;
         for (unsigned i = 0; i < numSamples; ++i) {
-            (*indices)[i] -= sampleSize_ * blockRestarts;
+            int64_t pos = basePos + (*indices)[i] - sampleSize * blockRestarts;
 
-            while ((*indices)[i] >= sampleEnd && canRestartCount && count_ < *region_->sampleCount) {
-                (*indices)[i] -= sampleSize_;
-                blockRestarts += 1;
-                count_ += 1;
+            if (pos >= sampleEnd && canRestartCount && count_ < *region_->sampleCount) {
+                const int64_t excess = pos - sampleEnd;
+                const int64_t neededRestarts = excess / sampleSize + 1;
+                const int64_t remaining = static_cast<int64_t>(*region_->sampleCount - count_);
+                const int64_t extraRestarts = min(neededRestarts, remaining);
+                pos -= extraRestarts * sampleSize;
+                blockRestarts += extraRestarts;
+                count_ += static_cast<uint32_t>(extraRestarts);
             }
 
-            if ((*indices)[i] >= sampleEnd) {
+            if (pos >= sampleEnd) {
                 off(int(i), true);
                 fill<int>(indices->subspan(i), sampleEnd);
                 fill<float>(coeffs->subspan(i), 0x1.fffffep-1);
                 break;
             }
+
+            (*indices)[i] = static_cast<int>(max(pos, int64_t { 0 }));
         }
     }
 
@@ -1366,14 +1399,20 @@ void Voice::Impl::fillInterpolated(
     absl::Span<const int> indices, absl::Span<const float> coeffs,
     absl::Span<const float> addingGains)
 {
+    if (source.getNumFrames() == 0)
+        return;
+
     auto* ind = indices.data();
     auto* coeff = coeffs.data();
     auto* addingGain = addingGains.data();
     auto leftSource = source.getConstSpan(0);
     auto left = dest.getChannel(0);
+    const int maxIndex = static_cast<int>(leftSource.size() - 1);
     if (source.getNumChannels() == 1) {
         while (ind < indices.end()) {
-            auto output = interpolate<M>(&leftSource[*ind], *coeff);
+            ASSERT(*ind >= 0 && *ind <= maxIndex);
+            const int idx = clamp(*ind, 0, maxIndex);
+            auto output = interpolate<M>(&leftSource[idx], *coeff);
             IF_CONSTEXPR(Adding) {
                 float g = *addingGain++;
                 *left += g * output;
@@ -1386,8 +1425,10 @@ void Voice::Impl::fillInterpolated(
         auto right = dest.getChannel(1);
         auto rightSource = source.getConstSpan(1);
         while (ind < indices.end()) {
-            auto leftOutput = interpolate<M>(&leftSource[*ind], *coeff);
-            auto rightOutput = interpolate<M>(&rightSource[*ind], *coeff);
+            ASSERT(*ind >= 0 && *ind <= maxIndex);
+            const int idx = clamp(*ind, 0, maxIndex);
+            auto leftOutput = interpolate<M>(&leftSource[idx], *coeff);
+            auto rightOutput = interpolate<M>(&rightSource[idx], *coeff);
             IF_CONSTEXPR(Adding) {
                 float g = *addingGain++;
                 *left += g * leftOutput;
@@ -1753,13 +1794,22 @@ void Voice::Impl::updateLoopInformation() noexcept
     const FileInformation& info = currentPromise_->information;
     const double rate = info.sampleRate;
 
-    loop_.start = static_cast<int>(loopStart(region, midiState));
-    loop_.end = max(static_cast<int>(loopEnd(region, midiState)), loop_.start);
-    loop_.size = loop_.end + 1 - loop_.start;
-    loop_.xfSize = static_cast<int>(lroundPositive(region.loopCrossfade * rate));
+    const int64_t start = static_cast<int64_t>(loopStart(region, midiState));
+    const int64_t end = max(static_cast<int64_t>(loopEnd(region, midiState)), start);
+    const int64_t size = end + 1 - start;
+    const int64_t maxInt = std::numeric_limits<int>::max();
+
+    loop_.start = static_cast<int>(min(start, maxInt));
+    loop_.end = static_cast<int>(min(end, maxInt));
+    loop_.size = static_cast<int>(min(size, maxInt));
+
+    const int maxXfSize = min(loop_.start, loop_.size);
+    const double rawXfSize = max(0.0, static_cast<double>(region.loopCrossfade) * rate);
     // Clamp the crossfade to the loop size and the part available before the loop starts
-    loop_.xfSize = min(loop_.xfSize, loop_.start, loop_.size);
-    loop_.xfOutStart = loop_.end + 1 - loop_.xfSize;
+    loop_.xfSize = (rawXfSize >= static_cast<double>(maxXfSize))
+        ? maxXfSize
+        : static_cast<int>(lroundPositive(rawXfSize));
+    loop_.xfOutStart = static_cast<int>(min(end + 1 - loop_.xfSize, maxInt));
     loop_.xfInStart = loop_.start - loop_.xfSize;
 }
 

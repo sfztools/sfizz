@@ -2272,3 +2272,209 @@ TEST_CASE("[Synth] Loop count exit with large crossfade does not crash")
         synth.renderBlock(buffer);
     CHECK(synth.getNumActiveVoices() == 0);
 }
+
+TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(256);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    const auto renderAndCheckFinite = [&](int blocks) {
+        for (int i = 0; i < blocks; ++i) {
+            synth.renderBlock(buffer);
+            REQUIRE_FALSE(hasNanInf(buffer.getConstSpan(0)));
+            REQUIRE_FALSE(hasNanInf(buffer.getConstSpan(1)));
+        }
+    };
+
+    SECTION("Short looped sample with high pitch envelope sweep (issue #1311)")
+    {
+        synth.loadSfzString(testFile("issue_1311_sweep.sfz"), R"(
+            <region> sample=short_non_wavetable.wav pitch_keycenter=93
+            loop_mode=loop_continuous loop_start=38 loop_end=62
+            ampeg_release=0.01
+            eg01_pitch=11000 eg01_time1=0 eg01_level1=1 eg01_time2=0.5 eg01_level2=0 eg01_sustain=2
+        )");
+        for (int note : { 41, 60, 93, 127 }) {
+            synth.noteOn(0, note, 100);
+            renderAndCheckFinite(20);
+            synth.noteOff(0, note, 0);
+            renderAndCheckFinite(20);
+        }
+    }
+
+    SECTION("Overflowing centsFactor on one-shot and normal samples")
+    {
+        synth.loadSfzString(testFile("extreme_pitch_oneshot.sfz"), R"(
+            <region> sample=kick.wav loop_mode=one_shot
+            pitch_keycenter=0 pitch_keytrack=1200 transpose=127
+            pitcheg_depth=12000 pitcheg_attack=0 pitcheg_decay=0.1
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=0.2 eg01_level2=0
+            pitch_oncc1=100000
+        )");
+        synth.cc(0, 1, 127);
+        synth.noteOn(0, 127, 127);
+        renderAndCheckFinite(20);
+        CHECK(synth.getNumActiveVoices() == 0);
+    }
+
+    SECTION("Overflowing pitch on stereo sample at freewheeling sinc quality")
+    {
+        synth.enableFreeWheeling();
+        synth.loadSfzString(testFile("extreme_pitch_stereo_hq.sfz"), R"(
+            <region> sample=stereo_sample.wav ampeg_release=0.005
+            pitch_keycenter=0 pitch_keytrack=1200 transpose=127
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=0.2 eg01_level2=0
+        )");
+        synth.noteOn(0, 127, 127);
+        renderAndCheckFinite(10);
+        synth.noteOff(0, 127, 0);
+        renderAndCheckFinite(20);
+        synth.disableFreeWheeling();
+    }
+
+    SECTION("Extreme pitch on tiny continuous loop with crossfade (no spin or overflow)")
+    {
+        synth.loadSfzString(testFile("extreme_pitch_tiny_loop.sfz"), R"(
+            <region> sample=looped_flute.wav key=60 ampeg_release=0.005
+            loop_mode=loop_continuous loop_start=100 loop_end=101 loop_crossfade=1.0
+            pitch_keycenter=0 pitch_keytrack=1200 transpose=127
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            <region> sample=looped_flute.wav key=61 ampeg_release=0.005
+            loop_mode=loop_continuous loop_start=0 loop_end=0 loop_crossfade=1000000
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            <region> sample=looped_flute.wav key=62 ampeg_release=0.005
+            loop_mode=loop_continuous loop_start=10 loop_end=10 loop_crossfade=1000000
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+        )");
+        for (int note : { 60, 61, 62 }) {
+            synth.noteOn(0, note, 127);
+            renderAndCheckFinite(10);
+            synth.noteOff(0, note, 0);
+            renderAndCheckFinite(20);
+        }
+    }
+
+    SECTION("Extreme pitch on loop_sustain and loop_count")
+    {
+        synth.loadSfzString(testFile("extreme_pitch_loop_sustain_count.sfz"), R"(
+            <region> sample=looped_flute.wav key=60 ampeg_release=0.005
+            loop_mode=loop_sustain loop_start=0 loop_end=3 loop_crossfade=0.5
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            <region> sample=looped_flute.wav key=61 ampeg_release=0.005
+            loop_mode=loop_continuous loop_start=50 loop_end=55 loop_count=3 loop_crossfade=0.5
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+        )");
+        synth.noteOn(0, 60, 100);
+        renderAndCheckFinite(10);
+        synth.noteOff(0, 60, 0);
+        renderAndCheckFinite(20);
+
+        synth.noteOn(0, 61, 100);
+        renderAndCheckFinite(20);
+        synth.noteOff(0, 61, 0);
+        renderAndCheckFinite(20);
+    }
+
+    SECTION("Extreme pitch on sample count with large count (no spin or overflow)")
+    {
+        synth.loadSfzString(testFile("extreme_pitch_count.sfz"), R"(
+            <region> sample=kick.wav ampeg_release=0.005
+            offset=10 end=15 count=1000000
+            pitch_keycenter=0 pitch_keytrack=1200 transpose=127
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+        )");
+        synth.noteOn(0, 127, 100);
+        renderAndCheckFinite(20);
+        synth.noteOff(0, 127, 0);
+        renderAndCheckFinite(20);
+    }
+
+    SECTION("Large offset near INT_MAX does not overflow sourcePosition")
+    {
+        synth.loadSfzString(testFile("extreme_offset.sfz"), R"(
+            <region> sample=kick.wav key=60 ampeg_release=0.005
+            offset=2147483640
+            eg01_pitch=12000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            <region> sample=looped_flute.wav key=61 ampeg_release=0.005
+            offset=2147483640 loop_mode=loop_continuous loop_start=100 loop_end=200
+            eg01_pitch=12000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+        )");
+        for (int note : { 60, 61 }) {
+            synth.noteOn(0, note, 100);
+            renderAndCheckFinite(10);
+            synth.noteOff(0, note, 0);
+            renderAndCheckFinite(20);
+        }
+    }
+
+    SECTION("Opposing extreme static and dynamic pitch do not produce NaN")
+    {
+        synth.loadSfzString(testFile("opposing_extreme_pitch.sfz"), R"(
+            <region> sample=looped_flute.wav ampeg_release=0.005
+            loop_mode=loop_continuous loop_start=100 loop_end=200
+            pitch_keycenter=0 pitch_keytrack=1200 transpose=127
+            eg01_pitch=-200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+        )");
+        synth.noteOn(0, 127, 100);
+        renderAndCheckFinite(10);
+        synth.noteOff(0, 127, 0);
+        renderAndCheckFinite(20);
+    }
+
+    SECTION("Extreme negative pitch sweep")
+    {
+        synth.loadSfzString(testFile("extreme_negative_pitch.sfz"), R"(
+            <region> sample=looped_flute.wav ampeg_release=0.005
+            loop_mode=loop_continuous loop_start=100 loop_end=200
+            pitch_keycenter=127 pitch_keytrack=1200 transpose=-127
+            eg01_pitch=-200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+        )");
+        synth.noteOn(0, 0, 100);
+        renderAndCheckFinite(10);
+        synth.noteOff(0, 0, 0);
+        renderAndCheckFinite(20);
+    }
+
+    SECTION("Extreme pitch on wavetable oscillators (single, unison, FM, file)")
+    {
+        synth.loadSfzString(testFile("extreme_pitch_osc.sfz"), R"(
+            <region> sample=*sine key=60 ampeg_release=0.005
+            pitch_keycenter=0 pitch_keytrack=1200 transpose=127
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            <region> sample=*saw key=61 ampeg_release=0.005
+            oscillator_multi=5 oscillator_detune=12000
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            <region> sample=*sine key=62 ampeg_release=0.005
+            oscillator_mode=2 oscillator_mod_depth=10000
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            <region> sample=wavetables/surge.wav key=63 ampeg_release=0.005
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+        )");
+        for (int note : { 60, 61, 62, 63 }) {
+            synth.noteOn(0, note, 127);
+            renderAndCheckFinite(10);
+            synth.noteOff(0, note, 0);
+            renderAndCheckFinite(20);
+        }
+    }
+
+    SECTION("Extreme pitch with filter cutoff modulation")
+    {
+        synth.loadSfzString(testFile("extreme_pitch_filter.sfz"), R"(
+            <region> sample=kick.wav key=60 ampeg_release=0.005
+            fil_type=lpf_2p cutoff=1000 resonance=10
+            eg01_pitch=200000 eg01_cutoff=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            <region> sample=kick.wav key=61 ampeg_release=0.005
+            fil_type=lpf_2p cutoff=0 resonance=10
+            eg01_pitch=200000 eg01_cutoff=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+        )");
+        for (int note : { 60, 61 }) {
+            synth.noteOn(0, note, 127);
+            renderAndCheckFinite(10);
+            synth.noteOff(0, note, 0);
+            renderAndCheckFinite(20);
+        }
+    }
+}
