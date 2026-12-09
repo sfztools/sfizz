@@ -35,6 +35,7 @@ void WavetableOscillator::setPhase(float phase)
     ASSERT(phase >= 0.0f && phase <= 1.0f);
     if (!std::isfinite(phase) || phase < 0.0f || phase >= 1.0f)
         phase = 0.0f;
+
     _phase = phase;
 }
 
@@ -50,6 +51,7 @@ static float incrementAndWrap(float phase, float inc)
     phase -= std::floor(phase);
     if (phase < 0.0f || phase >= 1.0f)
         phase = 0.0f;
+
     return phase;
 }
 

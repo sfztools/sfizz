@@ -114,6 +114,7 @@ constexpr float centsFactor(T cents, T centsPerOctave = 1200)
     const float octaves = static_cast<float>(cents) / static_cast<float>(centsPerOctave);
     if (!(octaves == octaves))
         return 1.0f;
+
     return std::pow(2.0f, clamp(octaves, -maxOctaves, maxOctaves));
 }
 

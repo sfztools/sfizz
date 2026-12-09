@@ -637,11 +637,15 @@ void cumsum(absl::Span<const T> input, absl::Span<T> output) noexcept
 
 // FIXME: This should go away once the changes from the resampler are in
 
+// Maximum exact integer representable in IEEE-754 float32 (2^24 = 16,777,216),
+// used to bound interpolation index jumps without losing fractional precision.
+constexpr int maxInterpolationJump { 1 << 24 };
+
 namespace _internals {
     template <class T>
     void snippetSFZInterpolationCast(const T*& floatJump, int*& jump, T*& coeff)
     {
-        constexpr T maxJump { 1 << 24 };
+        constexpr T maxJump { static_cast<T>(maxInterpolationJump) };
         const T value = *floatJump;
         const T limitedJump = (value >= T(0)) ? min(maxJump, value) : T(0);
         *jump = static_cast<int>(limitedJump);

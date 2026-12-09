@@ -1099,7 +1099,9 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         absl::Span<float> pitch = *jumps; // temporary
         pitchEnvelope(pitch);
 
-        constexpr float maxJump { 1 << 24 };
+        // Cap per-sample jumps so cumsum across a block stays finite and matches
+        // the float32 exact-integer limit enforced by sfzInterpolationCast.
+        constexpr float maxJump = static_cast<float>(maxInterpolationJump);
         float baseRatio = pitchRatio_ * speedRatio_;
         if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
             baseRatio = 0.0f;
