@@ -9,11 +9,15 @@
 #include "sfizz/Layer.h"
 #include "sfizz/SisterVoiceRing.h"
 #include "sfizz/SfzHelpers.h"
+#include "sfizz/Filesystem.h"
 #include "sfizz/utility/NumericId.h"
 #include "BitArray.h"
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <thread>
 using namespace Catch::literals;
 using namespace sfz::literals;
 
@@ -3084,4 +3088,92 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
             REQUIRE(pos <= 79);
         }
     }
+}
+
+namespace {
+struct SynthTempDir {
+    fs::path path;
+    SynthTempDir()
+    {
+        path = fs::temp_directory_path()
+            / ("sfizz_synth_test_" + std::to_string(
+                   std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::create_directories(path);
+    }
+    ~SynthTempDir()
+    {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+};
+
+void writeTestFile(const fs::path& path, const std::string& content)
+{
+    fs::ofstream stream(path);
+    stream << content;
+}
+} // namespace
+
+TEST_CASE("[Synth] shouldReloadFile detects SFZ file change")
+{
+    SynthTempDir dir;
+    const fs::path sfzPath = dir.path / "test.sfz";
+
+    // Create a minimal valid wav file so the region can load
+    writeTestFile(dir.path / "dummy.wav",
+        std::string("RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00", 44));
+
+    writeTestFile(sfzPath, "<region> sample=dummy.wav key=60\n");
+
+    sfz::Synth synth;
+    synth.setSampleRate(44100.0f);
+    synth.loadSfzFile(sfzPath);
+    REQUIRE(synth.getNumRegions() == 1);
+
+    // No reload needed initially
+    REQUIRE_FALSE(synth.shouldReloadFile());
+
+    // Modify the file (ensure different mtime)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    writeTestFile(sfzPath, "<region> sample=dummy.wav key=60\n<region> sample=dummy.wav key=61\n");
+
+    // Now reload should be detected
+    REQUIRE(synth.shouldReloadFile());
+
+    // After detection, reload the file
+    synth.loadSfzFile(sfzPath);
+    REQUIRE(synth.getNumRegions() == 2);
+
+    // No further reload needed
+    REQUIRE_FALSE(synth.shouldReloadFile());
+}
+
+TEST_CASE("[Synth] shouldReloadFile false when no file loaded")
+{
+    sfz::Synth synth;
+    REQUIRE_FALSE(synth.shouldReloadFile());
+}
+
+TEST_CASE("[Synth] loadKbmFile and shouldReloadKbm through Synth API")
+{
+    SynthTempDir dir;
+    const fs::path kbmPath = dir.path / "test.kbm";
+
+    writeTestFile(kbmPath,
+        "! A440\n"
+        "12\n0\n127\n60\n69\n440.0\n12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+
+    sfz::Synth synth;
+    REQUIRE(synth.loadKbmFile(kbmPath));
+    REQUIRE_FALSE(synth.shouldReloadKbm());
+
+    // Modify file
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    writeTestFile(kbmPath,
+        "! A432\n"
+        "12\n0\n127\n60\n69\n432.0\n12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+
+    REQUIRE(synth.shouldReloadKbm());
 }

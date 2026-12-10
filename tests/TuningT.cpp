@@ -6,7 +6,35 @@
 
 #include "sfizz/Tuning.h"
 #include "sfizz/MathHelpers.h"
+#include "sfizz/Filesystem.h"
 #include "Catch.h"
+#include <chrono>
+#include <fstream>
+#include <thread>
+
+namespace {
+struct TempDir {
+    fs::path path;
+    TempDir()
+    {
+        path = fs::temp_directory_path()
+            / ("sfizz_tuning_test_" + std::to_string(
+                   std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::create_directories(path);
+    }
+    ~TempDir()
+    {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+};
+
+void writeFile(const fs::path& path, const std::string& content)
+{
+    fs::ofstream stream(path);
+    stream << content;
+}
+} // namespace
 
 TEST_CASE("[Tuning] Default tuning")
 {
@@ -271,4 +299,67 @@ TEST_CASE("[Tuning] Stretch interpolation bounds")
     }
 }
 
+TEST_CASE("[Tuning] KBM load from file")
+{
+    TempDir dir;
+    const fs::path kbmPath = dir.path / "test.kbm";
+
+    writeFile(kbmPath,
+        "! Standard mapping from file\n"
+        "12\n0\n127\n60\n69\n440.0\n12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+
+    sfz::Tuning tuning;
+    REQUIRE(tuning.loadKbmFile(kbmPath));
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+}
+
+TEST_CASE("[Tuning] KBM file not found returns false")
+{
+    sfz::Tuning tuning;
+    REQUIRE_FALSE(tuning.loadKbmFile("/nonexistent/path/to/file.kbm"));
+    // Should fall back to equal temperament
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+}
+
+TEST_CASE("[Tuning] KBM shouldReloadKbm detects file change")
+{
+    TempDir dir;
+    const fs::path kbmPath = dir.path / "reload.kbm";
+
+    writeFile(kbmPath,
+        "! A440\n"
+        "12\n0\n127\n60\n69\n440.0\n12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+
+    sfz::Tuning tuning;
+    REQUIRE(tuning.loadKbmFile(kbmPath));
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+
+    // No reload needed initially
+    REQUIRE_FALSE(tuning.shouldReloadKbm());
+
+    // Modify the file (ensure different mtime)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    writeFile(kbmPath,
+        "! A432\n"
+        "12\n0\n127\n60\n69\n432.0\n12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+
+    // Now reload should be detected
+    REQUIRE(tuning.shouldReloadKbm());
+
+    // Reload and verify new frequency
+    REQUIRE(tuning.loadKbmFile(kbmPath));
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(432.0).margin(0.01));
+
+    // After reload, no further reload needed
+    REQUIRE_FALSE(tuning.shouldReloadKbm());
+}
+
+TEST_CASE("[Tuning] shouldReloadKbm false when no file loaded")
+{
+    sfz::Tuning tuning;
+    REQUIRE_FALSE(tuning.shouldReloadKbm());
+}
 
