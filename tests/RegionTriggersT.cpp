@@ -551,6 +551,62 @@ TEST_CASE("[Triggers] hitimer (with group)")
     REQUIRE(playingSamples(synth) == std::vector<std::string> { "snare.wav", "kick.wav", "kick.wav" });
 }
 
+TEST_CASE("[Triggers] hitimer on release regions")
+{
+    Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(480);
+    sfz::AudioBuffer<float> buffer { 2, 480 };
+    synth.loadSfzString(testFile("sw_vel.sfz"), R"(
+        <region> group=1 key=60 sample=*sine
+        <region> group=1 key=60 sample=*saw trigger=release hitimer=0.1
+        <region> group=2 key=61 sample=*sine
+        <region> group=2 key=61 sample=*square trigger=release hitimer=0.1
+    )");
+
+    // Hold the note for 0.05s then release; within hitimer so the release plays
+    synth.noteOn(0, 60, 100);
+    for (int i = 0; i < 5; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOff(0, 60, 100);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
+
+    // Hold the note for 0.2s then release; outside hitimer so the release does not play
+    synth.noteOn(0, 61, 100);
+    for (int i = 0; i < 20; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOff(0, 61, 100);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
+}
+
+TEST_CASE("[Triggers] lotimer on release regions")
+{
+    Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(480);
+    sfz::AudioBuffer<float> buffer { 2, 480 };
+    synth.loadSfzString(testFile("sw_vel.sfz"), R"(
+        <region> group=1 key=60 sample=*sine
+        <region> group=1 key=60 sample=*saw trigger=release lotimer=0.1
+        <region> group=2 key=61 sample=*sine
+        <region> group=2 key=61 sample=*square trigger=release lotimer=0.1
+    )");
+
+    // Hold the note for 0.05s then release; below lotimer so the release does not play
+    synth.noteOn(0, 60, 100);
+    for (int i = 0; i < 5; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOff(0, 60, 100);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { });
+
+    // Hold the note for 0.2s then release; within lotimer so the release plays
+    synth.noteOn(0, 61, 100);
+    for (int i = 0; i < 20; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOff(0, 61, 100);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { "*square" });
+}
+
 TEST_CASE("[Triggers] Respect poly-aftertouch note values when triggering on cc130")
 {
     Synth synth;

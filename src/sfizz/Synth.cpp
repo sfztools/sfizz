@@ -1369,6 +1369,9 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
             if (region.trigger == Trigger::release && !region.rtDead && !voiceManager_.playingAttackVoice(&region))
                 continue;
 
+            if (region.useTimerRange && !voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
+                continue;
+
             checkOffGroups(&region, delay, noteNumber);
             startVoice(layer, delay, triggerEvent, ring);
         }
