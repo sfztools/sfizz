@@ -184,6 +184,47 @@ TEST_CASE("[Synth] Releasing after the initial and normal mode does not trigger 
     REQUIRE( !synth.getVoiceView(0)->isFree() );
 }
 
+TEST_CASE("[Synth] Dynamic ampeg_delay still elapses and releases the note")
+{
+    // With ampeg_dynamic=1 the delay phase must still count down; otherwise the
+    // envelope never leaves the delay stage and the note can never release.
+    sfz::Synth synth;
+    synth.setSampleRate(44100);
+    synth.setSamplesPerBlock(256);
+    sfz::AudioBuffer<float> buffer(2, 256);
+    synth.setNumVoices(1);
+    synth.loadSfzString(testFile("ampeg_delay_dynamic.sfz"), R"(
+        <region> sample=*sine ampeg_delay=0.5 ampeg_release=0.05 ampeg_dynamic=1
+    )");
+    synth.noteOn(0, 60, 100);
+    for (int i = 0; i < 44100 / 256 + 2; ++i) // hold past the delay
+        synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOff(0, 60, 0);
+    for (int i = 0; i < 2 * 44100 / 256; ++i)
+        synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Synth] Dynamic ampeg_delay self-terminating note does not get stuck")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(44100);
+    synth.setSamplesPerBlock(256);
+    sfz::AudioBuffer<float> buffer(2, 256);
+    synth.setNumVoices(1);
+    synth.loadSfzString(testFile("ampeg_delay_dynamic.sfz"), R"(
+        <region> sample=*sine ampeg_delay=0.5 ampeg_sustain=0 ampeg_release=0.05 ampeg_dynamic=1
+    )");
+    synth.noteOn(0, 60, 100);
+    for (int i = 0; i < 4 * 44100 / 256; ++i) {
+        synth.renderBlock(buffer);
+        if (synth.getNumActiveVoices() == 0)
+            break;
+    }
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
 TEST_CASE("[Synth] Trigger=release and an envelope properly kills the voice at the end of the envelope")
 {
     sfz::Synth synth;
