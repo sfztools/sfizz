@@ -1455,6 +1455,66 @@ TEST_CASE("[Synth] Trigger also on the sustain CC")
     REQUIRE( synth.getNumActiveVoices() == 1 );
 }
 
+TEST_CASE("[Synth] locc/hicc on the key extended CC 133")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFilesDir(), R"(
+        <region> locc133=60 hicc133=127 sample=*sine
+    )");
+    synth.noteOn(0, 30, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+    synth.noteOff(0, 30, 0);
+    synth.renderBlock(buffer);
+    synth.noteOn(0, 90, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+}
+
+TEST_CASE("[Synth] locc/hicc on the velocity extended CC 131")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFilesDir(), R"(
+        <region> locc131=64 hicc131=127 sample=*sine
+    )");
+    synth.noteOn(0, 60, 32);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+    synth.noteOff(0, 60, 0);
+    synth.renderBlock(buffer);
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+}
+
+TEST_CASE("[Synth] locc/hicc on both key and velocity extended CCs")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFilesDir(), R"(
+        <region> locc133=0 hicc133=59 locc131=64 hicc131=127 sample=*sine
+        <region> locc133=60 hicc133=127 locc131=0 hicc131=63 sample=*sine
+    )");
+    synth.noteOn(0, 30, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+    synth.noteOff(0, 30, 0);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+    synth.noteOn(0, 90, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+    synth.noteOff(0, 90, 0);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOn(0, 90, 32);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+}
+
 TEST_CASE("[Synth] end=-1 voices are immediately killed after triggering but they kill other voices")
 {
     sfz::Synth synth;
