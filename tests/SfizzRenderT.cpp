@@ -5,12 +5,13 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "Catch.h"
+#include <st_audiofile_libs.h>
+#include <fmidi/fmidi.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -57,11 +58,8 @@ void appendVlq(std::vector<uint8_t>& out, uint32_t value)
         out.push_back(buffer[--count]);
 }
 
-void appendBytes(std::vector<uint8_t>& out, std::initializer_list<uint8_t> bytes)
-{
-    out.insert(out.end(), bytes.begin(), bytes.end());
-}
-
+// Minimal SMF fixture writer; fmidi only exposes reading and serialization of
+// existing files, not construction.
 void writeMidiFile(const fs::path& path, const std::vector<std::pair<uint32_t, std::vector<uint8_t>>>& events)
 {
     std::vector<uint8_t> track;
@@ -80,40 +78,45 @@ void writeMidiFile(const fs::path& path, const std::vector<std::pair<uint32_t, s
     stream.write(reinterpret_cast<const char*>(file.data()), file.size());
 }
 
+void requireMidiMessages(const fs::path& path, const std::vector<std::vector<uint8_t>>& expected)
+{
+    fmidi_smf_u smf { fmidi_smf_file_read(path.string().c_str()) };
+    REQUIRE(smf);
+    const auto* info = fmidi_smf_get_info(smf.get());
+    REQUIRE(info);
+    REQUIRE(info->track_count == 1);
+    std::vector<std::vector<uint8_t>> messages;
+    fmidi_track_iter_t it;
+    fmidi_smf_track_begin(&it, 0);
+    while (const fmidi_event_t* evt = fmidi_smf_track_next(smf.get(), &it)) {
+        if (evt->type == fmidi_event_message)
+            messages.emplace_back(evt->data, evt->data + evt->datalen);
+    }
+    REQUIRE(messages == expected);
+}
+
 void writeWavSample(const fs::path& path, double frequency, uint32_t sampleRate, double seconds)
 {
-    const uint32_t numFrames = static_cast<uint32_t>(sampleRate * seconds);
-    std::vector<uint8_t> pcm;
-    pcm.reserve(numFrames * 2);
-    for (uint32_t i = 0; i < numFrames; ++i) {
+    const drwav_uint64 numFrames = static_cast<drwav_uint64>(sampleRate * seconds);
+    std::vector<drwav_int16> pcm(numFrames);
+    for (drwav_uint64 i = 0; i < numFrames; ++i) {
         double t = static_cast<double>(i) / sampleRate;
-        int16_t sample = static_cast<int16_t>(12000.0 * std::sin(2.0 * 3.14159265358979 * frequency * t));
-        pcm.push_back(static_cast<uint8_t>(sample & 0xFF));
-        pcm.push_back(static_cast<uint8_t>(sample >> 8));
+        pcm[i] = static_cast<drwav_int16>(12000.0 * std::sin(2.0 * 3.14159265358979 * frequency * t));
     }
-    std::ofstream stream(path, std::ios::binary);
-    auto writeU32 = [&](uint32_t v) {
-        char b[4] = { static_cast<char>(v & 0xFF), static_cast<char>((v >> 8) & 0xFF),
-                      static_cast<char>((v >> 16) & 0xFF), static_cast<char>((v >> 24) & 0xFF) };
-        stream.write(b, 4);
-    };
-    auto writeU16 = [&](uint16_t v) {
-        char b[2] = { static_cast<char>(v & 0xFF), static_cast<char>((v >> 8) & 0xFF) };
-        stream.write(b, 2);
-    };
-    stream.write("RIFF", 4);
-    writeU32(36 + pcm.size());
-    stream.write("WAVEfmt ", 8);
-    writeU32(16);
-    writeU16(1);
-    writeU16(1);
-    writeU32(sampleRate);
-    writeU32(sampleRate * 2);
-    writeU16(2);
-    writeU16(16);
-    stream.write("data", 4);
-    writeU32(pcm.size());
-    stream.write(reinterpret_cast<const char*>(pcm.data()), pcm.size());
+    drwav_data_format format {};
+    format.container = drwav_container_riff;
+    format.format = DR_WAVE_FORMAT_PCM;
+    format.channels = 1;
+    format.sampleRate = sampleRate;
+    format.bitsPerSample = 16;
+    drwav wav;
+#if !defined(_WIN32)
+    REQUIRE(drwav_init_file_write(&wav, path.string().c_str(), &format, nullptr));
+#else
+    REQUIRE(drwav_init_file_write_w(&wav, path.c_str(), &format, nullptr));
+#endif
+    drwav_write_pcm_frames(&wav, numFrames, pcm.data());
+    drwav_uninit(&wav);
 }
 
 void writeSfzFile(const fs::path& path, const std::string& sample, int lokey, int hikey)
@@ -125,6 +128,7 @@ void writeSfzFile(const fs::path& path, const std::string& sample, int lokey, in
 
 struct WavInfo {
     bool valid { false };
+    unsigned channels { 0 };
     uint64_t frames { 0 };
     int peak { 0 };
 };
@@ -132,27 +136,19 @@ struct WavInfo {
 WavInfo inspectWav(const fs::path& path)
 {
     WavInfo info;
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream)
+    unsigned int channels = 0;
+    unsigned int sampleRate = 0;
+    drwav_uint64 frames = 0;
+    drwav_int16* samples = drwav_open_file_and_read_pcm_frames_s16(
+        path.string().c_str(), &channels, &sampleRate, &frames, nullptr);
+    if (!samples)
         return info;
-    std::vector<uint8_t> data((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    if (data.size() < 12 || std::memcmp(data.data(), "RIFF", 4) != 0 || std::memcmp(data.data() + 8, "WAVE", 4) != 0)
-        return info;
-    size_t pos = 12;
-    while (pos + 8 <= data.size()) {
-        uint32_t chunkSize = static_cast<uint32_t>(data[pos + 4]) | (data[pos + 5] << 8)
-            | (data[pos + 6] << 16) | (static_cast<uint32_t>(data[pos + 7]) << 24);
-        if (std::memcmp(data.data() + pos, "data", 4) == 0 && pos + 8 + chunkSize <= data.size()) {
-            info.valid = true;
-            info.frames = chunkSize / 4;
-            for (uint32_t i = 0; i + 1 < chunkSize; i += 2) {
-                int16_t sample = static_cast<int16_t>(data[pos + 8 + i] | (data[pos + 9 + i] << 8));
-                info.peak = std::max(info.peak, std::abs(sample));
-            }
-            break;
-        }
-        pos += 8 + chunkSize + (chunkSize & 1);
-    }
+    info.valid = true;
+    info.channels = channels;
+    info.frames = frames;
+    for (drwav_uint64 i = 0; i < frames * channels; ++i)
+        info.peak = std::max(info.peak, std::abs(static_cast<int>(samples[i])));
+    drwav_free(samples, nullptr);
     return info;
 }
 
@@ -170,7 +166,6 @@ struct TempDir {
         std::error_code ec;
         fs::remove_all(path, ec);
     }
-    std::string str(const fs::path& p) const { return p.string(); }
 };
 
 std::string quote(const fs::path& p)
@@ -193,7 +188,7 @@ TEST_CASE("[sfizz_render] renders program change and notes on several channels",
     TempDir dir;
     writeWavSample(dir.path / "tone.wav", 440.0, 8000, 0.25);
     writeSfzFile(dir.path / "main.sfz", "tone.wav", 0, 127);
-    writeMidiFile(dir.path / "in.mid", {
+    const std::vector<std::pair<uint32_t, std::vector<uint8_t>>> events {
         { 0, { 0xC0, 5 } },
         { 0, { 0x90, 60, 100 } },
         { 0, { 0x99, 36, 100 } },
@@ -202,6 +197,11 @@ TEST_CASE("[sfizz_render] renders program change and notes on several channels",
         { 0, { 0x89, 36, 0 } },
         { 0, { 0x8F, 72, 0 } },
         { 0, { 0xFF, 0x2F, 0 } },
+    };
+    writeMidiFile(dir.path / "in.mid", events);
+    requireMidiMessages(dir.path / "in.mid", {
+        { 0xC0, 5 }, { 0x90, 60, 100 }, { 0x99, 36, 100 }, { 0x9F, 72, 100 },
+        { 0x80, 60, 0 }, { 0x89, 36, 0 }, { 0x8F, 72, 0 },
     });
 
     const auto wav = dir.path / "out.wav";
@@ -210,6 +210,7 @@ TEST_CASE("[sfizz_render] renders program change and notes on several channels",
     REQUIRE(rc == 0);
     const auto info = inspectWav(wav);
     REQUIRE(info.valid);
+    REQUIRE(info.channels == 2);
     REQUIRE(info.frames > 0);
     REQUIRE(info.peak > 1000);
 }
@@ -225,6 +226,9 @@ TEST_CASE("[sfizz_render] routes a channel to its own SFZ file", "[sfizz_render]
         { 0, { 0x99, 36, 100 } },
         { 240, { 0x89, 36, 0 } },
         { 0, { 0xFF, 0x2F, 0 } },
+    });
+    requireMidiMessages(dir.path / "in.mid", {
+        { 0x99, 36, 100 }, { 0x89, 36, 0 },
     });
 
     const std::string base = "--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid") + " -s 8000";
@@ -244,7 +248,7 @@ TEST_CASE("[sfizz_render] routes a channel to its own SFZ file", "[sfizz_render]
         REQUIRE(info.peak > 1000);
     }
     SECTION("--percussion-sfz is equivalent to --channel-sfz 10") {
-        const auto wav = dir.path / "perc.wav.out.wav";
+        const auto wav = dir.path / "percussion.wav";
         REQUIRE(runRender(base + " --percussion-sfz " + quote(dir.path / "perc.sfz") + " --wav " + quote(wav)) == 0);
         const auto info = inspectWav(wav);
         REQUIRE(info.valid);

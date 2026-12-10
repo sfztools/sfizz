@@ -54,6 +54,7 @@ if(TARGET sfizz_render)
     target_compile_definitions(sfizz_tests PRIVATE
         "SFIZZ_RENDER_BIN=\"$<TARGET_FILE:sfizz_render>\""
     )
+    target_link_libraries(sfizz_tests PRIVATE sfizz::fmidi)
 endif()
 target_compile_definitions(sfizz_tests PRIVATE
     "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
