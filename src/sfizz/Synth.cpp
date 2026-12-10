@@ -1333,11 +1333,11 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
     MidiState& midiState = resources_.getMidiState();
     const TriggerEvent triggerEvent { TriggerEventType::NoteOff, noteNumber, velocity };
 
-    for (Layer* layer : ccActivationLists_[ExtendedCCs::keyboardNoteNumber])
-        layer->updateCCState(ExtendedCCs::keyboardNoteNumber, midiState.getCCValue(ExtendedCCs::keyboardNoteNumber));
-
-    for (Layer* layer : ccActivationLists_[ExtendedCCs::noteOffVelocity])
-        layer->updateCCState(ExtendedCCs::noteOffVelocity, midiState.getCCValue(ExtendedCCs::noteOffVelocity));
+    constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
+    for (int cc : noteOffExtendedCCs) {
+        for (Layer* layer : ccActivationLists_[cc])
+            layer->updateCCState(cc, midiState.getCCValue(cc));
+    }
 
     for (Layer* layer : upKeyswitchLists_[noteNumber])
         layer->keySwitched_ = true;
@@ -1380,11 +1380,11 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     for (Layer* layer : downKeyswitchLists_[noteNumber])
         layer->keySwitched_ = true;
 
-    for (Layer* layer : ccActivationLists_[ExtendedCCs::keyboardNoteNumber])
-        layer->updateCCState(ExtendedCCs::keyboardNoteNumber, midiState.getCCValue(ExtendedCCs::keyboardNoteNumber));
-
-    for (Layer* layer : ccActivationLists_[ExtendedCCs::noteOnVelocity])
-        layer->updateCCState(ExtendedCCs::noteOnVelocity, midiState.getCCValue(ExtendedCCs::noteOnVelocity));
+    constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
+    for (int cc : noteOnExtendedCCs) {
+        for (Layer* layer : ccActivationLists_[cc])
+            layer->updateCCState(cc, midiState.getCCValue(cc));
+    }
 
     for (Layer* layer : noteActivationLists_[noteNumber]) {
         if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
