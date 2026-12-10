@@ -1124,6 +1124,12 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     updateLoopInformation();
     const auto loop = this->loop_;
 
+    const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), int(source.getNumFrames()) - 1));
+    const int64_t basePos = max(int64_t { 0 }, static_cast<int64_t>(sourcePosition_));
+
+    // An offset past the end of the sample mutes the voice (issue #1302)
+    const bool offsetPastEnd = basePos > sampleEnd;
+
     // Looping logic
     const bool hasLoopSamples = loop.size > 0 && loop.start >= 0
         && loop.end >= loop.start
@@ -1131,7 +1137,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     const bool loopCountReached = region_->loopCount && loop_.restarts >= *region_->loopCount;
     const bool loopContinuous = (region_->loopMode == LoopMode::loop_continuous);
     const bool loopSustain = (region_->loopMode == LoopMode::loop_sustain) && !released();
-    const bool shouldLoop = hasLoopSamples && (loopSustain || loopContinuous) && !loopCountReached;
+    const bool shouldLoop = !offsetPastEnd && hasLoopSamples && (loopSustain || loopContinuous) && !loopCountReached;
 
     /*
                loop start             loop end
@@ -1170,9 +1176,6 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         partitionTypes = absl::MakeSpan(const_cast<int*>(types), 1);
         numPartitions = 1;
     }
-
-    const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), int(source.getNumFrames()) - 1));
-    const int64_t basePos = max(int64_t { 0 }, static_cast<int64_t>(sourcePosition_));
 
     int64_t blockRestarts { 0 };
     int oldIndex {};
