@@ -44,7 +44,8 @@ void ADSREnvelope::reset(const EGDescription& desc, const Region& region, int de
     desc_ = &desc;
     dynamic_ = desc.dynamic;
     triggerVelocity_ = velocity;
-    currentState = State::Delay; // Has to be before the update
+    currentState = State::Delay;
+    this->delay = delay + secondsToSamples(desc_->getDelay(midiState_, curveSet_, triggerVelocity_, delay));
     updateValues(delay);
     releaseDelay = 0;
     shouldRelease = false;
@@ -57,8 +58,6 @@ void ADSREnvelope::reset(const EGDescription& desc, const Region& region, int de
 
 void ADSREnvelope::updateValues(int delay) noexcept
 {
-    if (currentState == State::Delay)
-        this->delay = delay + secondsToSamples(desc_->getDelay(midiState_, curveSet_, triggerVelocity_, delay));
     this->attackStep = secondsToLinRate(desc_->getAttack(midiState_, curveSet_, triggerVelocity_, delay));
     this->decayRate = secondsToExpRate(desc_->getDecay(midiState_, curveSet_, triggerVelocity_, delay));
     this->releaseRate = secondsToExpRate(desc_->getRelease(midiState_, curveSet_, triggerVelocity_, delay));
