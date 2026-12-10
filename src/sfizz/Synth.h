@@ -136,6 +136,22 @@ public:
      */
     bool loadScalaString(const std::string& text);
     /**
+     * @brief Sets the keyboard mapping from a KBM file loaded from the file system.
+     *
+     * @param  path   The path to the file in KBM format.
+     * @return @true when keyboard mapping loaded OK,
+     *         @false if some error occurred.
+     */
+    bool loadKbmFile(const fs::path& path);
+    /**
+     * @brief Sets the keyboard mapping from a KBM file loaded from memory.
+     *
+     * @param  text   The contents of the file in KBM format.
+     * @return @true when keyboard mapping loaded OK,
+     *         @false if some error occurred.
+     */
+    bool loadKbmString(const std::string& text);
+    /**
      * @brief Sets the scala root key.
      *
      * @param rootKey The MIDI number of the Scala root key (default 60 for C4).
@@ -649,6 +665,16 @@ public:
      * @return false
      */
     bool shouldReloadScala();
+
+    /**
+     * @brief Check if the keyboard mapping (KBM) file should be reloaded.
+     *
+     * Depending on the platform this can create file descriptors.
+     *
+     * @return true if a KBM file has been loaded and has changed
+     * @return false
+     */
+    bool shouldReloadKbm();
 
     struct CallbackBreakdown
     {

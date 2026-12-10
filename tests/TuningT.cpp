@@ -16,6 +16,62 @@ TEST_CASE("[Tuning] Default tuning")
         REQUIRE(defaultTuning.getFrequencyOfKey(key) == Approx(midiNoteFrequency(key)));
 }
 
+TEST_CASE("[Tuning] KBM load from string")
+{
+    sfz::Tuning tuning;
+
+    // Standard KBM: 12-tone equal temperament, A4=440
+    const std::string kbmText =
+        "! Standard mapping\n"
+        "12\n"
+        "0\n"
+        "127\n"
+        "60\n"
+        "69\n"
+        "440.0\n"
+        "12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+
+    REQUIRE(tuning.loadKbmString(kbmText));
+
+    // A4 should be 440 Hz
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+    // C4 should be standard
+    REQUIRE(tuning.getFrequencyOfKey(60) == Approx(midiNoteFrequency(60)).margin(0.01));
+}
+
+TEST_CASE("[Tuning] KBM with custom tuning frequency")
+{
+    sfz::Tuning tuning;
+
+    // KBM with A4=432 Hz
+    const std::string kbmText =
+        "! A432 mapping\n"
+        "12\n"
+        "0\n"
+        "127\n"
+        "60\n"
+        "69\n"
+        "432.0\n"
+        "12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+
+    REQUIRE(tuning.loadKbmString(kbmText));
+
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(432.0).margin(0.01));
+}
+
+TEST_CASE("[Tuning] KBM invalid string returns false")
+{
+    sfz::Tuning tuning;
+
+    const std::string invalidKbm = "not a kbm file";
+    REQUIRE_FALSE(tuning.loadKbmString(invalidKbm));
+
+    // Should fall back to equal temperament
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+}
+
 TEST_CASE("[Tuning] Railsback disabled")
 {
     auto tuning = sfz::StretchTuning::createRailsbackFromRatio(0.0f);

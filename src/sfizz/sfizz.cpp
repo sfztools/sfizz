@@ -66,6 +66,16 @@ bool sfz::Sfizz::loadScalaString(const std::string& text)
     return synth->synth.loadScalaString(text);
 }
 
+bool sfz::Sfizz::loadKbmFile(const std::string& path)
+{
+    return synth->synth.loadKbmFile(path);
+}
+
+bool sfz::Sfizz::loadKbmString(const std::string& text)
+{
+    return synth->synth.loadKbmString(text);
+}
+
 void sfz::Sfizz::setScalaRootKey(int rootKey)
 {
     return synth->synth.setScalaRootKey(rootKey);
@@ -336,6 +346,11 @@ bool sfz::Sfizz::shouldReloadFile()
 bool sfz::Sfizz::shouldReloadScala()
 {
     return synth->synth.shouldReloadScala();
+}
+
+bool sfz::Sfizz::shouldReloadKbm()
+{
+    return synth->synth.shouldReloadKbm();
 }
 
 void sfz::Sfizz::enableLogging() noexcept

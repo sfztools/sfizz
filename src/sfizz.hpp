@@ -174,6 +174,34 @@ public:
     bool loadScalaString(const std::string& text);
 
     /**
+     * @brief Sets the keyboard mapping from a KBM file loaded from the file system.
+     *
+     * @param path The path to the file in KBM format.
+     *
+     * @return @true when keyboard mapping loaded OK,
+     *         @false if some error occurred.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+     */
+    bool loadKbmFile(const std::string& path);
+
+    /**
+     * @brief Sets the keyboard mapping from a KBM file loaded from memory.
+     *
+     * @param text The contents of the file in KBM format.
+     *
+     * @return @true when keyboard mapping loaded OK,
+     *         @false if some error occurred.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+     */
+    bool loadKbmString(const std::string& text);
+
+    /**
      * @brief Sets the scala root key.
      *
      * @since 0.4.0
@@ -909,6 +937,18 @@ public:
      * - @b CT: the function must be invoked from the Control thread
      */
     bool shouldReloadScala();
+
+    /**
+     * @brief Check if the keyboard mapping (KBM) file should be reloaded.
+     *
+     * Depending on the platform this can create file descriptors.
+     *
+     * @return @true if a KBM file has been loaded and has changed, @false otherwise.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    bool shouldReloadKbm();
 
     /**
      * @brief Enable logging of timings to sidecar CSV files.
