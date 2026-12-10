@@ -31,8 +31,12 @@ namespace {
 
 int runCommand(const std::string& command)
 {
+#if defined(_WIN32)
+    // cmd.exe /c strips the outer quotes of a command that starts with one;
+    // wrap the whole command in an extra pair of quotes to keep them intact.
+    int rc = std::system(("\"" + command + "\"").c_str());
+#else
     int rc = std::system(command.c_str());
-#if !defined(_WIN32)
     if (rc != -1 && WIFEXITED(rc))
         rc = WEXITSTATUS(rc);
 #endif
