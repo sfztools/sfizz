@@ -2403,6 +2403,85 @@ TEST_CASE("[Synth] Sample end modulated to zero does not crash")
     CHECK(synth.getNumActiveVoices() == 0);
 }
 
+TEST_CASE("[Synth] Offset past the sample length mutes the voice instead of crashing (issue #1302)")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(128);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    const auto renderAndCheckSilent = [&](int blocks) {
+        for (int i = 0; i < blocks; ++i) {
+            synth.renderBlock(buffer);
+            REQUIRE_FALSE(hasNanInf(buffer.getConstSpan(0)));
+            REQUIRE_FALSE(hasNanInf(buffer.getConstSpan(1)));
+            for (unsigned j = 0; j < buffer.getNumFrames(); ++j)
+                REQUIRE(buffer.getSample(0, j) == 0.0f);
+        }
+    };
+
+    SECTION("One-shot with offset beyond the sample end")
+    {
+        synth.loadSfzString(testFile("issue_1302_oneshot.sfz"), R"(
+            <region> sample=kick.wav ampeg_release=0.001 offset=100000
+        )");
+        synth.noteOn(0, 60, 100);
+        renderAndCheckSilent(10);
+        synth.noteOff(0, 60, 0);
+        renderAndCheckSilent(100);
+    }
+
+    SECTION("Looped sample with offset beyond the sample end")
+    {
+        synth.loadSfzString(testFile("issue_1302_loop.sfz"), R"(
+            <region> sample=looped_flute.wav ampeg_release=0.001 offset=1000000 loop_mode=loop_continuous loop_start=100 loop_end=200
+        )");
+        synth.noteOn(0, 60, 100);
+        renderAndCheckSilent(10);
+        synth.noteOff(0, 60, 0);
+        renderAndCheckSilent(100);
+    }
+
+    SECTION("Looped sample with loop count and offset beyond the sample end")
+    {
+        synth.loadSfzString(testFile("issue_1302_loop_count.sfz"), R"(
+            <region> sample=looped_flute.wav ampeg_release=0.001 offset=1000000 loop_mode=loop_continuous loop_start=100 loop_end=200 loop_count=3
+        )");
+        synth.noteOn(0, 60, 100);
+        renderAndCheckSilent(10);
+        synth.noteOff(0, 60, 0);
+        renderAndCheckSilent(100);
+    }
+
+    SECTION("Offset pushed beyond the sample end by offset_cc")
+    {
+        synth.loadSfzString(testFile("issue_1302_offset_cc.sfz"), R"(
+            <region> sample=kick.wav ampeg_release=0.001 offset_cc1=1000000
+        )");
+        synth.cc(0, 1, 127);
+        synth.noteOn(0, 60, 100);
+        renderAndCheckSilent(10);
+        synth.noteOff(0, 60, 0);
+        renderAndCheckSilent(100);
+    }
+
+    SECTION("Same samples without offset still play")
+    {
+        synth.loadSfzString(testFile("issue_1302_control.sfz"), R"(
+            <region> sample=kick.wav ampeg_release=0.001
+            <region> sample=looped_flute.wav ampeg_release=0.001 loop_mode=loop_continuous loop_start=100 loop_end=200 lovel=0 hivel=127
+        )");
+        synth.noteOn(0, 60, 100);
+        bool audible = false;
+        for (int i = 0; i < 20; ++i) {
+            synth.renderBlock(buffer);
+            for (unsigned j = 0; j < buffer.getNumFrames(); ++j)
+                audible = audible || (buffer.getSample(0, j) != 0.0f);
+        }
+        REQUIRE(audible);
+    }
+}
+
 TEST_CASE("[Synth] Sample count with high pitch or invalid size does not crash")
 {
     sfz::Synth synth;
