@@ -190,7 +190,7 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
             ModKey::createNXYZ(ModId::MasterAmplitude, lastRegion->id)).sourceDepth = 1.0f;
 
     if (octaveOffset_ != 0 || noteOffset_ != 0)
-        lastRegion->offsetAllKeys(octaveOffset_ * 12 + noteOffset_);
+        lastRegion->offsetAllKeys(octaveOffset_ * 12 + noteOffset_, transposeKeyswitches_);
 
     if (lastRegion->lastKeyswitch)
         lastKeyswitchLists_[*lastRegion->lastKeyswitch].push_back(lastLayer);
@@ -290,6 +290,7 @@ void Synth::Impl::clear()
     numOutputs_ = 1;
     noteOffset_ = 0;
     octaveOffset_ = 0;
+    transposeKeyswitches_ = Default::transposeKeyswitches;
     currentSwitch_ = absl::nullopt;
     defaultPath_ = "";
     image_ = "";
@@ -465,6 +466,9 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             SynthConfig& config = resources_.getSynthConfig();
             config.sustainCancelsRelease = member.read(Default::sustainCancelsRelease);
         }
+            break;
+        case hash("hint_transpose_keyswitches"):
+            transposeKeyswitches_ = member.read(Default::transposeKeyswitches);
             break;
         default:
             // Unsupported control opcode
@@ -691,7 +695,10 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
 
 void Synth::Impl::setCurrentSwitch(uint8_t noteValue)
 {
-    currentSwitch_ = noteValue + 12 * octaveOffset_ + noteOffset_;
+    if (transposeKeyswitches_)
+        currentSwitch_ = noteValue + 12 * octaveOffset_ + noteOffset_;
+    else
+        currentSwitch_ = noteValue;
 }
 
 void Synth::Impl::finalizeSfzLoad()

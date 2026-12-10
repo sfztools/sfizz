@@ -205,7 +205,8 @@ struct Synth::Impl final: public Parser::Listener {
     void finalizeSfzLoad();
 
     /**
-     * @brief Set the current keyswitch, taking into account octave offsets and the like.
+     * @brief Set the current keyswitch. Keyswitches are not affected by
+     * octave/note offsets unless hint_transpose_keyswitches is set.
      *
      * @param noteValue
      */
@@ -339,6 +340,7 @@ struct Synth::Impl final: public Parser::Listener {
     std::string image_controls_ { "" };
     int noteOffset_ { Default::noteOffset };
     int octaveOffset_ { Default::octaveOffset };
+    bool transposeKeyswitches_ { Default::transposeKeyswitches };
 
     // Modulation source generators
     std::unique_ptr<ControllerSource> genController_;

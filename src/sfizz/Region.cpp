@@ -1802,7 +1802,7 @@ float sfz::Region::getPhase() const noexcept
     return phase;
 }
 
-void sfz::Region::offsetAllKeys(int offset) noexcept
+void sfz::Region::offsetAllKeys(int offset, bool transposeKeyswitches) noexcept
 {
     // Offset key range
     if (keyRange != Default::key.bounds) {
@@ -1813,15 +1813,17 @@ void sfz::Region::offsetAllKeys(int offset) noexcept
     }
     pitchKeycenter = offsetAndClampKey(pitchKeycenter, offset);
 
-    // Offset key switches
-    if (upKeyswitch)
-        upKeyswitch = offsetAndClampKey(*upKeyswitch, offset);
-    if (lastKeyswitch)
-        lastKeyswitch = offsetAndClampKey(*lastKeyswitch, offset);
-    if (downKeyswitch)
-        downKeyswitch = offsetAndClampKey(*downKeyswitch, offset);
-    if (previousKeyswitch)
-        previousKeyswitch = offsetAndClampKey(*previousKeyswitch, offset);
+    // Offset key switches if requested (legacy sfizz behavior)
+    if (transposeKeyswitches) {
+        if (upKeyswitch)
+            upKeyswitch = offsetAndClampKey(*upKeyswitch, offset);
+        if (lastKeyswitch)
+            lastKeyswitch = offsetAndClampKey(*lastKeyswitch, offset);
+        if (downKeyswitch)
+            downKeyswitch = offsetAndClampKey(*downKeyswitch, offset);
+        if (previousKeyswitch)
+            previousKeyswitch = offsetAndClampKey(*previousKeyswitch, offset);
+    }
 
     // Offset crossfade ranges
     if (crossfadeKeyInRange != Default::crossfadeKeyInRange) {

@@ -656,7 +656,7 @@ TEST_CASE("[Region activation] Polyphonic aftertouch")
     }
 }
 
-TEST_CASE("[Keyswitches] sw_default with octave_offset")
+TEST_CASE("[Keyswitches] sw_default is not affected by octave_offset")
 {
     sfz::Synth synth;
     std::vector<std::string> messageList;
@@ -664,7 +664,7 @@ TEST_CASE("[Keyswitches] sw_default with octave_offset")
     client.setReceiveCallback(&simpleMessageReceiver);
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
     std::vector<std::string> expected {
-        "/sw/last/current,i : { 59 }",
+        "/sw/last/current,i : { 48 }",
     };
 
     SECTION("In <global>") {
@@ -705,6 +705,83 @@ TEST_CASE("[Keyswitches] sw_default with octave_offset")
         synth.dispatchMessage(client, 0, "/sw/last/current", "", nullptr);
         REQUIRE(messageList == expected);
     }
+
+    SECTION("With hint_transpose_keyswitches") {
+        std::vector<std::string> expectedWithHint {
+            "/sw/last/current,i : { 59 }",
+        };
+        synth.loadSfzString(testFile("sw_previous.sfz"), R"(
+            <control> octave_offset=1 note_offset=-1 hint_transpose_keyswitches=1
+            <global> sw_default=48
+            <region> sample=*sine
+        )");
+        synth.dispatchMessage(client, 0, "/sw/last/current", "", nullptr);
+        REQUIRE(messageList == expectedWithHint);
+    }
+}
+
+TEST_CASE("[Keyswitches] Keyswitches are not affected by octave_offset")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFile("keyswitches.sfz"), R"(
+        <control> octave_offset=1
+        <region> sw_last=40 key=60 sample=*sine
+        <region> sw_last=41 key=62 sample=*saw
+    )");
+    // The regions respond one octave higher due to octave_offset
+    synth.noteOn(0, 72, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+    // The transposed keyswitch key does not act as a keyswitch
+    synth.noteOn(0, 52, 64);
+    synth.noteOn(0, 72, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+    // The original keyswitch key activates the first region
+    synth.noteOn(0, 40, 64);
+    synth.noteOn(0, 72, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOn(0, 74, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOn(0, 41, 64);
+    synth.noteOn(0, 72, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOn(0, 74, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 2);
+}
+
+TEST_CASE("[Keyswitches] hint_transpose_keyswitches transposes the keyswitches")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFile("keyswitches.sfz"), R"(
+        <control> octave_offset=1 hint_transpose_keyswitches=1
+        <region> sw_last=40 key=60 sample=*sine
+        <region> sw_last=41 key=62 sample=*saw
+    )");
+    // Regions and keyswitches are both transposed one octave up
+    synth.noteOn(0, 72, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+    synth.noteOn(0, 52, 64);
+    synth.noteOn(0, 72, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOn(0, 74, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOn(0, 53, 64);
+    synth.noteOn(0, 72, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOn(0, 74, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 2);
 }
 
 TEST_CASE("[Region activation] Program change")
