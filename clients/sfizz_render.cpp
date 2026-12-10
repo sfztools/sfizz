@@ -8,15 +8,22 @@
 #include <st_audiofile_libs.h>
 #include <cxxopts.hpp>
 #include <fmidi/fmidi.h>
+#include <algorithm>
+#include <array>
+#include <cctype>
 #include <iostream>
 #include <fstream>
+#include <memory>
+#include <vector>
 
 #define LOG_ERROR(ostream) std::cerr  << ostream << '\n'
 #define LOG_INFO(ostream) if (verbose) { std::cout << ostream << '\n'; }
 #define ERROR_IF(check, ostream) if ((check)) { LOG_ERROR(ostream); std::exit(-1); }
 
+constexpr unsigned numMidiChannels { 16 };
+
 struct CallbackData {
-    sfz::Synth& synth;
+    const std::array<sfz::Synth*, numMidiChannels>* synths;
     unsigned delay;
     bool finished;
 };
@@ -28,28 +35,30 @@ void midiCallback(const fmidi_event_t * event, void * cbdata)
     if (event->type != fmidi_event_type::fmidi_event_message)
         return;
 
+    auto& synth = *data->synths->at(midi::channel(event->data[0]));
+
     switch (midi::status(event->data[0])) {
         case midi::noteOff:
-            data->synth.noteOff(data->delay, event->data[1], event->data[2]);
+            synth.noteOff(data->delay, event->data[1], event->data[2]);
             break;
         case midi::noteOn:
             if (event->data[2] == 0)
-                data->synth.noteOff(data->delay, event->data[1], event->data[2]);
+                synth.noteOff(data->delay, event->data[1], event->data[2]);
             else
-                data->synth.noteOn(data->delay, event->data[1], event->data[2]);
+                synth.noteOn(data->delay, event->data[1], event->data[2]);
             break;
         case midi::polyphonicPressure:
             break;
         case midi::controlChange:
-            data->synth.cc(data->delay, event->data[1], event->data[2]);
+            synth.cc(data->delay, event->data[1], event->data[2]);
             break;
         case midi::programChange:
-            data->synth.programChange(data->delay, event->data[1]);
+            synth.programChange(data->delay, event->data[1]);
             break;
         case midi::channelPressure:
             break;
         case midi::pitchBend:
-            data->synth.pitchWheel(data->delay, midi::buildAndCenterPitch(event->data[1], event->data[2]));
+            synth.pitchWheel(data->delay, midi::buildAndCenterPitch(event->data[1], event->data[2]));
             break;
         case midi::systemMessage:
             break;
@@ -75,7 +84,9 @@ int main(int argc, char** argv)
     int polyphony { 64 };
 
     options.add_options()
-        ("sfz", "SFZ file", cxxopts::value<std::string>())
+        ("sfz", "SFZ file used for all MIDI channels without a specific mapping", cxxopts::value<std::string>())
+        ("channel-sfz", "SFZ file for one MIDI channel, as CHANNEL=FILE with CHANNEL in 1-16; can be repeated", cxxopts::value<std::vector<std::string>>())
+        ("percussion-sfz", "SFZ file for MIDI channel 10 (percussion)", cxxopts::value<std::string>())
         ("midi", "Input midi file", cxxopts::value<std::string>())
         ("wav", "Output wav file", cxxopts::value<std::string>())
         ("b,blocksize", "Block size for the sfizz callbacks", cxxopts::value(blockSize))
@@ -113,6 +124,49 @@ int main(int argc, char** argv)
     ERROR_IF(!fs::exists(midiPath) || !fs::is_regular_file(midiPath),
             "MIDI file " << midiPath.string() << " does not exist or is not a regular file");
 
+    std::array<fs::path, numMidiChannels> channelSfzPaths;
+    channelSfzPaths.fill(sfzPath);
+    std::array<bool, numMidiChannels> channelMapped {};
+
+    auto parseChannelNumber = [](const std::string& text, unsigned& channel) {
+        if (text.empty() || text.length() > 2)
+            return false;
+        for (char c : text) {
+            if (!std::isdigit(static_cast<unsigned char>(c)))
+                return false;
+        }
+        channel = std::stoi(text);
+        return channel >= 1 && channel <= numMidiChannels;
+    };
+
+    auto mapChannel = [&](unsigned channel, const fs::path& path, const std::string& optionName) {
+        const auto index = channel - 1;
+        ERROR_IF(channelMapped[index], "MIDI channel " << channel << " is mapped more than once (" << optionName << ")");
+        channelMapped[index] = true;
+        channelSfzPaths[index] = path;
+    };
+
+    if (params.count("channel-sfz") > 0) {
+        for (const auto& entry : params["channel-sfz"].as<std::vector<std::string>>()) {
+            const auto separator = entry.find('=');
+            ERROR_IF(separator == std::string::npos, "Invalid --channel-sfz entry '" << entry << "', expected CHANNEL=FILE");
+            unsigned channel;
+            ERROR_IF(!parseChannelNumber(entry.substr(0, separator), channel),
+                    "Invalid MIDI channel in --channel-sfz entry '" << entry << "', expected a number in 1-16");
+            fs::path channelPath = fs::current_path() / entry.substr(separator + 1);
+            ERROR_IF(!fs::exists(channelPath) || !fs::is_regular_file(channelPath),
+                    "SFZ file " << channelPath.string() << " from --channel-sfz does not exist or is not a regular file");
+            mapChannel(channel, channelPath, "--channel-sfz");
+        }
+    }
+
+    if (params.count("percussion-sfz") > 0) {
+        fs::path percussionPath = fs::current_path() / params["percussion-sfz"].as<std::string>();
+        ERROR_IF(!fs::exists(percussionPath) || !fs::is_regular_file(percussionPath),
+                "SFZ file " << percussionPath.string() << " from --percussion-sfz does not exist or is not a regular file");
+        mapChannel(10, percussionPath, "--percussion-sfz");
+    }
+
     if (fs::exists(outputPath)) {
         LOG_INFO("Output file " << outputPath.string() << " already exists and will be erased.");
     }
@@ -124,12 +178,18 @@ int main(int argc, char** argv)
     LOG_INFO("Sample rate: " << sampleRate);
     LOG_INFO("Polyphony Max: " << polyphony);
 
-    sfz::Synth synth;
-    synth.setSamplesPerBlock(blockSize);
-    synth.setSampleRate(sampleRate);
-    synth.setSampleQuality(sfz::Synth::ProcessMode::ProcessFreewheeling, quality);
-    synth.setNumVoices(polyphony);
-    synth.enableFreeWheeling();
+    auto setupSynth = [&](sfz::Synth& synth) {
+        synth.setSamplesPerBlock(blockSize);
+        synth.setSampleRate(sampleRate);
+        synth.setSampleQuality(sfz::Synth::ProcessMode::ProcessFreewheeling, quality);
+        synth.setNumVoices(polyphony);
+        synth.enableFreeWheeling();
+    };
+
+    sfz::Synth defaultSynth;
+    setupSynth(defaultSynth);
+
+    std::vector<sfz::Synth*> activeSynths { &defaultSynth };
 
     bool logging = params.count("log") > 0;
     std::string logFilename {};
@@ -147,12 +207,51 @@ int main(int argc, char** argv)
         }
     }
 
+    ERROR_IF(!defaultSynth.loadSfzFile(sfzPath), "There was an error loading the SFZ file " << sfzPath.string());
+    LOG_INFO(defaultSynth.getNumRegions() << " regions in the default SFZ.");
+
+    std::array<std::unique_ptr<sfz::Synth>, numMidiChannels> channelSynths;
+    std::array<sfz::Synth*, numMidiChannels> synthTable;
+    synthTable.fill(&defaultSynth);
+
+    for (unsigned channel = 0; channel < numMidiChannels; ++channel) {
+        if (!channelMapped[channel])
+            continue;
+
+        auto synth = std::make_unique<sfz::Synth>();
+        setupSynth(*synth);
+        ERROR_IF(!synth->loadSfzFile(channelSfzPaths[channel]),
+                "There was an error loading the SFZ file " << channelSfzPaths[channel].string()
+                << " for MIDI channel " << (channel + 1));
+        LOG_INFO(synth->getNumRegions() << " regions in the SFZ for MIDI channel " << (channel + 1)
+                << " (" << channelSfzPaths[channel].string() << ")");
+        synthTable[channel] = synth.get();
+        channelSynths[channel] = std::move(synth);
+    }
+
+    activeSynths.clear();
+    for (auto* synth : synthTable) {
+        if (std::find(activeSynths.begin(), activeSynths.end(), synth) == activeSynths.end())
+            activeSynths.push_back(synth);
+    }
+
     auto writeLogLine = [&] {
         if (!logging)
             return;
 
-        auto breakdown = synth.getCallbackBreakdown();
-        auto numVoices = synth.getNumActiveVoices();
+        sfz::Synth::CallbackBreakdown breakdown {};
+        int numVoices = 0;
+        for (auto* synth : activeSynths) {
+            const auto& part = synth->getCallbackBreakdown();
+            breakdown.dispatch += part.dispatch;
+            breakdown.renderMethod += part.renderMethod;
+            breakdown.data += part.data;
+            breakdown.amplitude += part.amplitude;
+            breakdown.filters += part.filters;
+            breakdown.panning += part.panning;
+            breakdown.effects += part.effects;
+            numVoices += synth->getNumActiveVoices();
+        }
         callbackLogFile << breakdown.dispatch << ','
                         << breakdown.renderMethod << ','
                         << breakdown.data << ','
@@ -163,9 +262,6 @@ int main(int argc, char** argv)
                         << numVoices << ','
                         << blockSize << '\n';
     };
-
-    ERROR_IF(!synth.loadSfzFile(sfzPath), "There was an error loading the SFZ file.");
-    LOG_INFO(synth.getNumRegions() << " regions in the SFZ.");
 
     fmidi_smf_u midiFile { fmidi_smf_file_read(u8EncodedString(midiPath).c_str()) };
     ERROR_IF(!midiFile, "Can't read " << midiPath);
@@ -201,8 +297,23 @@ int main(int argc, char** argv)
     sfz::Buffer<float> interleavedBuffer { 2 * blockSize };
     sfz::Buffer<int16_t> interleavedPcm { 2 * blockSize };
 
+    sfz::AudioBuffer<float> scratchBuffer { 2, blockSize };
+    auto renderMixedBlock = [&] {
+        bool first = true;
+        for (auto* synth : activeSynths) {
+            if (first) {
+                synth->renderBlock(audioBuffer);
+                first = false;
+            } else {
+                synth->renderBlock(scratchBuffer);
+                for (size_t channel = 0; channel < 2; ++channel)
+                    sfz::add<float>(scratchBuffer.getConstSpan(channel), audioBuffer.getSpan(channel));
+            }
+        }
+    };
+
     fmidi_player_u midiPlayer { fmidi_player_new(midiFile.get()) };
-    CallbackData callbackData { synth, 0, false };
+    CallbackData callbackData { &synthTable, 0, false };
     fmidi_player_event_callback(midiPlayer.get(), &midiCallback, &callbackData);
     fmidi_player_finish_callback(midiPlayer.get(), &finishedCallback, &callbackData);
 
@@ -210,7 +321,7 @@ int main(int argc, char** argv)
     while (!callbackData.finished) {
         for (callbackData.delay = 0; callbackData.delay < blockSize && !callbackData.finished; callbackData.delay++)
             fmidi_player_tick(midiPlayer.get(), increment);
-        synth.renderBlock(audioBuffer);
+        renderMixedBlock();
         sfz::writeInterleaved(audioBuffer.getConstSpan(0), audioBuffer.getConstSpan(1), absl::MakeSpan(interleavedBuffer));
         drwav_f32_to_s16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
         numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, interleavedPcm.data());
@@ -220,7 +331,7 @@ int main(int argc, char** argv)
     if (!useEOT) {
         auto averagePower = sfz::meanSquared<float>(interleavedBuffer);
         while (averagePower > 1e-12f) {
-            synth.renderBlock(audioBuffer);
+            renderMixedBlock();
             sfz::writeInterleaved(audioBuffer.getConstSpan(0), audioBuffer.getConstSpan(1), absl::MakeSpan(interleavedBuffer));
             drwav_f32_to_s16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
             numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, interleavedPcm.data());

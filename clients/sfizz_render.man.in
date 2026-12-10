@@ -13,6 +13,12 @@ sfizz_render \- render a MIDI file as a WAV file using an SFZ instrument descrip
 .SH DESCRIPTION
 sfizz_render uses the sfizz SFZ library to render a MIDI file into a sound file using an SFZ description file and its associated samples.
 .SH OPTIONS
+.IP "\fB--sfz\fR \fIFILE\fP"
+SFZ file used for all MIDI channels without a specific mapping
+.IP "\fB--channel-sfz\fR \fICHANNEL\fB=\fIFILE\fP"
+SFZ file for one MIDI channel, with \fICHANNEL\fP in 1-16; can be repeated
+.IP "\fB--percussion-sfz\fR \fIFILE\fP"
+SFZ file for MIDI channel 10 (percussion)
 .IP "\fB-b\fR, \fB--blocksize\fR \fINUMBER\fP"
 Block size for the sfizz callbacks
 .IP "\fB-s\fR, \fB--samplerate\fR \fINUMBER\fP"

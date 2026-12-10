@@ -49,6 +49,12 @@ set(SFIZZ_TEST_SOURCES
 )
 
 add_executable(sfizz_tests ${SFIZZ_TEST_SOURCES})
+if(TARGET sfizz_render)
+    target_sources(sfizz_tests PRIVATE SfizzRenderT.cpp)
+    target_compile_definitions(sfizz_tests PRIVATE
+        "SFIZZ_RENDER_BIN=\"$<TARGET_FILE:sfizz_render>\""
+    )
+endif()
 target_compile_definitions(sfizz_tests PRIVATE
     "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
