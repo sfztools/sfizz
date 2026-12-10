@@ -44,6 +44,7 @@ void midiCallback(const fmidi_event_t * event, void * cbdata)
             data->synth.cc(data->delay, event->data[1], event->data[2]);
             break;
         case midi::programChange:
+            data->synth.programChange(data->delay, event->data[1]);
             break;
         case midi::channelPressure:
             break;
