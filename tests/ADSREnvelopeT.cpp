@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/ADSREnvelope.h"
+#include "sfizz/Curve.h"
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <absl/algorithm/container.h>
@@ -16,7 +17,9 @@ using namespace Catch::literals;
 
 TEST_CASE("[ADSREnvelope] Basic state")
 {
-    sfz::ADSREnvelope envelope;
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
     std::array<float, 5> output;
     std::array<float, 5> expected { 0.0, 0.0, 0.0, 0.0, 0.0 };
     envelope.getBlock(absl::MakeSpan(output));
@@ -29,18 +32,19 @@ TEST_CASE("[ADSREnvelope] Basic state")
 
 TEST_CASE("[ADSREnvelope] Attack")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.02f;
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     std::array<float, 5> output;
     std::array<float, 5> expected { 0.5f, 1.0f, 1.0f, 1.0f, 1.0f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
@@ -48,18 +52,19 @@ TEST_CASE("[ADSREnvelope] Attack")
 
 TEST_CASE("[ADSREnvelope] Attack again")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.03f;
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     std::array<float, 5> output;
     std::array<float, 5> expected { 0.33333f, 0.66667f, 1.0f, 1.0f, 1.0f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
@@ -67,20 +72,21 @@ TEST_CASE("[ADSREnvelope] Attack again")
 
 TEST_CASE("[ADSREnvelope] Release")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.02f;
     region.amplitudeEG.release = 0.04f;
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(2);
     std::array<float, 8> output;
-    std::array<float, 8> expected { 0.5f, 1.0f, 0.13534f, 0.018f, 0.0024f, 0.0f, 0.0f, 0.0f };
+    std::array<float, 8> expected { 0.5f, 1.0f, 0.105399f, 0.011109f, 0.00117088f, 0.00012341f, 9.87278e-05f, 7.40459e-05f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(2);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
@@ -89,20 +95,21 @@ TEST_CASE("[ADSREnvelope] Release")
 
 TEST_CASE("[ADSREnvelope] Delay")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.02f;
     region.amplitudeEG.release = 0.04f;
     region.amplitudeEG.delay = 0.02f;
     std::array<float, 10> output;
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(4);
-    std::array<float, 10> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.13534f, 0.018f, 0.0024f, 0.0f, 0.0f, 0.0f };
+    std::array<float, 10> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.105399f, 0.011109f, 0.00117088f, 0.00012341f, 9.87278e-05f, 7.40459e-05f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(4);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
@@ -111,20 +118,21 @@ TEST_CASE("[ADSREnvelope] Delay")
 
 TEST_CASE("[ADSREnvelope] Lower sustain")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.02f;
     region.amplitudeEG.release = 0.04f;
     region.amplitudeEG.delay = 0.02f;
-    region.amplitudeEG.sustain = 50.0f;
+    region.amplitudeEG.sustain = 0.5f;
     std::array<float, 10> output;
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     std::array<float, 10> expected { 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
@@ -132,21 +140,22 @@ TEST_CASE("[ADSREnvelope] Lower sustain")
 
 TEST_CASE("[ADSREnvelope] Decay")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.02f;
     region.amplitudeEG.release = 0.04f;
     region.amplitudeEG.delay = 0.02f;
-    region.amplitudeEG.sustain = 50.0f;
+    region.amplitudeEG.sustain = 0.5f;
     region.amplitudeEG.decay = 0.02f;
     std::array<float, 10> output;
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
-    std::array<float, 10> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5 };
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
+    std::array<float, 10> expected { 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
@@ -154,22 +163,23 @@ TEST_CASE("[ADSREnvelope] Decay")
 
 TEST_CASE("[ADSREnvelope] Hold")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.02f;
     region.amplitudeEG.release = 0.04f;
     region.amplitudeEG.delay = 0.02f;
-    region.amplitudeEG.sustain = 50.0f;
+    region.amplitudeEG.sustain = 0.5f;
     region.amplitudeEG.decay = 0.02f;
     region.amplitudeEG.hold = 0.02f;
     std::array<float, 12> output;
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
-    std::array<float, 12> expected { 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 1.0f, 0.707107f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
+    std::array<float, 12> expected { 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
@@ -177,23 +187,24 @@ TEST_CASE("[ADSREnvelope] Hold")
 
 TEST_CASE("[ADSREnvelope] Hold with release")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.02f;
     region.amplitudeEG.release = 0.04f;
     region.amplitudeEG.delay = 0.02f;
-    region.amplitudeEG.sustain = 50.0f;
+    region.amplitudeEG.sustain = 0.5f;
     region.amplitudeEG.decay = 0.02f;
     region.amplitudeEG.hold = 0.02f;
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(8);
     std::array<float, 15> output;
-    std::array<float, 15> expected { 0.0f, 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 1.0f, 0.707107f, 0.5f, 0.05f, 0.005f, 0.0005f, 0.00005f, 0.0f, 0.0f };
+    std::array<float, 15> expected { 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 0.5f, 0.5f, 0.5f, 0.0526996f, 0.0055545f, 0.00058544f, 0.000468352f, 0.000351264f, 0.000234176f, 0.000117088f };
     envelope.getBlock(absl::MakeSpan(output));
 
     REQUIRE(approxEqual<float>(output, expected));
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(8);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
@@ -202,24 +213,53 @@ TEST_CASE("[ADSREnvelope] Hold with release")
 
 TEST_CASE("[ADSREnvelope] Hold with release 2")
 {
-    sfz::ADSREnvelope envelope;
     sfz::MidiState state;
-    sfz::Region region { state };
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
     region.amplitudeEG.attack = 0.02f;
     region.amplitudeEG.release = 0.04f;
     region.amplitudeEG.delay = 0.02f;
-    region.amplitudeEG.sustain = 50.0f;
+    region.amplitudeEG.sustain = 0.5f;
     region.amplitudeEG.decay = 0.02f;
     region.amplitudeEG.hold = 0.02f;
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(4);
     std::array<float, 15> output;
-    std::array<float, 15> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.08409f, 0.00707f, 0.000594604f, 0.00005f, 0.0f, 0.0f, 0.0f, 0.0 };
+    std::array<float, 15> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.105399f, 0.011109f, 0.00117088f, 0.00012341f, 9.87278e-05f, 7.40459e-05f, 4.93639e-05f, 2.4682e-05f, 0.0f, 0.0f, 0.0f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
-    envelope.reset(region.amplitudeEG, region, state, 0, 0.0f, 100.0f);
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(4);
     absl::c_fill(output, -1.0f);
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
+}
+
+TEST_CASE("[ADSREnvelope] Dynamic delay elapses and releases (issue #1261)")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+    region.amplitudeEG.delay = 0.5f;
+    region.amplitudeEG.release = 0.05f;
+    region.amplitudeEG.dynamic = true;
+    const float sampleRate = 44100.0f;
+    std::array<float, 512> output;
+    envelope.reset(region.amplitudeEG, region, 0, 1.0f, sampleRate);
+    for (int i = 0; i < static_cast<int>(sampleRate / output.size()) + 1; ++i)
+        envelope.getBlock(absl::MakeSpan(output));
+    REQUIRE(envelope.getRemainingDelay() <= 0);
+    REQUIRE(envelope.isSmoothing());
+    envelope.startRelease(0);
+    bool done = false;
+    for (int i = 0; i < static_cast<int>(2 * sampleRate / output.size()); ++i) {
+        envelope.getBlock(absl::MakeSpan(output));
+        if (!envelope.isSmoothing()) {
+            done = true;
+            break;
+        }
+    }
+    REQUIRE(done);
 }
