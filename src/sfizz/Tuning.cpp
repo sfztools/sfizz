@@ -253,7 +253,7 @@ failure:
 bool Tuning::loadKbmFile(const fs::path& path)
 {
     Tunings::KeyboardMapping kbm;
-    fs::ifstream stream(path);
+    fs::ifstream stream(extendedLengthPath(path));
 
     if (stream.bad()) {
         DBG("Cannot open KBM file: " << path);

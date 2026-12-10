@@ -68,7 +68,7 @@ bool sfz::Sfizz::loadScalaString(const std::string& text)
 
 bool sfz::Sfizz::loadKbmFile(const std::string& path)
 {
-    return synth->synth.loadKbmFile(path);
+    return synth->synth.loadKbmFile(u8Path(path));
 }
 
 bool sfz::Sfizz::loadKbmString(const std::string& text)
