@@ -174,9 +174,10 @@ sfz::FilePool::~FilePool()
 
 fs::path sfz::FilePool::samplePath(const std::string& filename) const
 {
-    // rootDirectory already carries the extended-length prefix on Windows;
-    // make_preferred turns the '/'-separated sample names into native separators
-    return (rootDirectory / filename).make_preferred();
+    // rootDirectory already carries the extended-length prefix on Windows, where
+    // the OS does not resolve '..' or convert '/'; normalize lexically and use
+    // native separators so the joined path is valid for file APIs
+    return (rootDirectory / filename).lexically_normal().make_preferred();
 }
 
 bool sfz::FilePool::checkSample(std::string& filename) const noexcept
