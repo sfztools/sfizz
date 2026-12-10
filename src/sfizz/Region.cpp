@@ -1747,6 +1747,8 @@ bool sfz::Region::processGenericCc(const Opcode& opcode, OpcodeSpec<float> spec,
             conn = &connections.back();
             conn->source = ModKey::createCC(ccNumber, 0, 0, 0);
             conn->target = target;
+            if (ModIds::flags(target.id()) & kModIsMultiplicative)
+                conn->sourceDepth = 1.0f;
         }
 
         //

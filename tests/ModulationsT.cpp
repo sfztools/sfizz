@@ -99,6 +99,29 @@ width_oncc425=29
     }));
 }
 
+TEST_CASE("[Modulations] smoothcc/stepcc/curvecc without oncc use a neutral depth")
+{
+    sfz::Synth synth;
+    synth.loadSfzString("/modulation.sfz", R"(
+<region>
+sample=*sine
+amplitude_smoothcc50=100
+volume_smoothcc42=4
+amplitude_oncc20=35 amplitude_stepcc20=0.5
+)");
+
+    const auto* region = synth.getRegionView(0);
+
+    // multiplicative targets get a full-scale depth so the region is not silenced
+    const RegionCCView amplitudeView(*region, sfz::ModKey::createNXYZ(sfz::ModId::Amplitude, region->getId()));
+    REQUIRE(amplitudeView.valueAt(50) == Approx(1.0f));
+    REQUIRE(amplitudeView.valueAt(20) == Approx(0.35f));
+
+    // additive targets keep a zero depth
+    const RegionCCView volumeView(*region, sfz::ModKey::createNXYZ(sfz::ModId::Volume, region->getId()));
+    REQUIRE(volumeView.valueAt(42) == Approx(0.0f));
+}
+
 TEST_CASE("[Modulations] Filter CC connections")
 {
     sfz::Synth synth;
