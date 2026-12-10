@@ -327,6 +327,11 @@ float Tuning::getFrequencyOfKey(int midiKey) const
     return impl_->tuning().frequencyForMidiNote(midiKey);
 }
 
+bool Tuning::isKeyMapped(int midiKey) const
+{
+    return impl_->tuning().isMidiNoteMapped(midiKey);
+}
+
 float Tuning::getKeyFractional12TET(int midiKey)
 {
     return impl_->getKeyFractional12TET(midiKey);

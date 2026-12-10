@@ -66,6 +66,13 @@ public:
     float getFrequencyOfKey(int midiKey) const;
 
     /**
+     * @brief Check whether a MIDI key is mapped under the present keyboard mapping.
+     *
+     * Unmapped keys (marked 'x' in a KBM file) return false.
+     */
+    bool isKeyMapped(int midiKey) const;
+
+    /**
      * @brief Get the fractional MIDI key reconverted into equal temperament scale.
      */
     float getKeyFractional12TET(int midiKey);

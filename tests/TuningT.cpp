@@ -72,6 +72,101 @@ TEST_CASE("[Tuning] KBM invalid string returns false")
     REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
 }
 
+TEST_CASE("[Tuning] KBM with unmapped keys")
+{
+    sfz::Tuning tuning;
+
+    // 12-tone mapping but keys 2, 5, 7, 10 are unmapped ('x')
+    const std::string kbmText =
+        "! Mapping with unmapped keys\n"
+        "12\n"
+        "0\n"
+        "127\n"
+        "60\n"
+        "69\n"
+        "440.0\n"
+        "12\n"
+        "0\n1\nx\n3\n4\nx\n6\nx\n8\n9\nx\n11\n";
+
+    REQUIRE(tuning.loadKbmString(kbmText));
+
+    // Mapped keys should have valid frequencies
+    REQUIRE(tuning.isKeyMapped(60));  // C4 -> scale position 0
+    REQUIRE(tuning.isKeyMapped(61));  // C#4 -> scale position 1
+    REQUIRE(tuning.isKeyMapped(63));  // D#4 -> scale position 3
+    REQUIRE(tuning.isKeyMapped(69));  // A4 -> tuned to 440 Hz
+
+    // Unmapped keys should report as unmapped
+    REQUIRE_FALSE(tuning.isKeyMapped(62));  // D4 -> x
+    REQUIRE_FALSE(tuning.isKeyMapped(65));  // F4 -> x
+    REQUIRE_FALSE(tuning.isKeyMapped(67));  // G4 -> x
+    REQUIRE_FALSE(tuning.isKeyMapped(70));  // A#4 -> x
+
+    // A4 should still be 440 Hz (tuning reference)
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+}
+
+TEST_CASE("[Tuning] SCL and KBM combination")
+{
+    sfz::Tuning tuning;
+
+    // Load a 7-tone scale (100 cents per step)
+    const std::string sclText =
+        "7-tone equal division of octave\n"
+        "7\n"
+        "100.0\n"
+        "200.0\n"
+        "300.0\n"
+        "400.0\n"
+        "500.0\n"
+        "600.0\n"
+        "700.0\n";
+
+    REQUIRE(tuning.loadScalaString(sclText));
+
+    // Load a KBM that maps 12 keys to the 7-tone scale
+    const std::string kbmText =
+        "! 7-tone mapping on 12 keys\n"
+        "12\n"
+        "0\n"
+        "127\n"
+        "60\n"
+        "69\n"
+        "440.0\n"
+        "7\n"
+        "0\n1\n2\n3\n4\n5\n6\n0\n1\n2\n3\n4\n";
+
+    REQUIRE(tuning.loadKbmString(kbmText));
+
+    // A4 (key 69) should be 440 Hz as specified in KBM
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+
+    // All 12 keys in range should be mapped
+    for (int key = 60; key < 72; ++key)
+        REQUIRE(tuning.isKeyMapped(key));
+}
+
+TEST_CASE("[Tuning] KBM overrides previous mapping")
+{
+    sfz::Tuning tuning;
+
+    // First load standard mapping
+    const std::string kbm1 =
+        "! Standard\n"
+        "12\n0\n127\n60\n69\n440.0\n12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+    REQUIRE(tuning.loadKbmString(kbm1));
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+
+    // Then override with A432
+    const std::string kbm2 =
+        "! A432\n"
+        "12\n0\n127\n60\n69\n432.0\n12\n"
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+    REQUIRE(tuning.loadKbmString(kbm2));
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(432.0).margin(0.01));
+}
+
 TEST_CASE("[Tuning] Railsback disabled")
 {
     auto tuning = sfz::StretchTuning::createRailsbackFromRatio(0.0f);
