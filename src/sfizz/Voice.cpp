@@ -898,7 +898,9 @@ void Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
     ModMatrix& mm = resources_.getModMatrix();
 
     // Amplitude EG
-    if (const float* ampegOut = mm.getModulation(masterAmplitudeTarget_))
+    const float* ampegOut = mm.getModulation(masterAmplitudeTarget_);
+    ASSERT(ampegOut);
+    if (ampegOut)
         copy(absl::MakeConstSpan(ampegOut, numSamples), modulationSpan);
     else
         fill<float>(modulationSpan, 1.0f);
