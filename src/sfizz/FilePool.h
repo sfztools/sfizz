@@ -204,9 +204,12 @@ public:
     /**
      * @brief Set the root directory from which to search for files to load
      *
+     * On Windows the directory is stored with the extended-length prefix so
+     * that sample paths beyond MAX_PATH can be used without further wrapping.
+     *
      * @param directory
      */
-    void setRootDirectory(const fs::path& directory) noexcept { rootDirectory = directory; }
+    void setRootDirectory(const fs::path& directory) noexcept { rootDirectory = extendedLengthPath(directory); }
     /**
      * @brief Get the number of preloaded sample files
      *
@@ -343,6 +346,7 @@ public:
 private:
 
     absl::optional<sfz::FileInformation> checkExistingFileInformation(const FileId& fileId) noexcept;
+    fs::path samplePath(const std::string& filename) const;
     fs::path rootDirectory;
 
     bool loadInRam { config::loadInRam };
