@@ -123,6 +123,17 @@ amplitude_oncc20=35
     const RegionCCView amplitudeView(*region, sfz::ModKey::createNXYZ(sfz::ModId::Amplitude, region->getId()));
     REQUIRE(amplitudeView.valueAt(50) == Approx(0.0f));
     REQUIRE(amplitudeView.valueAt(20) == Approx(0.35f));
+
+    // opcode order within the region does not matter
+    sfz::Synth synthReversed;
+    synthReversed.loadSfzString("/modulation.sfz", R"(
+<region>
+sample=*sine
+amplitude_smoothcc50=100
+pitch_oncc36=1200 pitch_smoothcc36=32
+amplitude_oncc20=35
+)");
+    REQUIRE(synthReversed.getResources().getModMatrix().toDotGraph() == graph);
 }
 
 TEST_CASE("[Modulations] Filter CC connections")
