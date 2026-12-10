@@ -172,11 +172,18 @@ sfz::FilePool::~FilePool()
         job.wait();
 }
 
+fs::path sfz::FilePool::samplePath(const std::string& filename) const
+{
+    // rootDirectory already carries the extended-length prefix on Windows;
+    // make_preferred turns the '/'-separated sample names into native separators
+    return (rootDirectory / filename).make_preferred();
+}
+
 bool sfz::FilePool::checkSample(std::string& filename) const noexcept
 {
-    fs::path path { rootDirectory / filename };
+    fs::path path { samplePath(filename) };
     std::error_code ec;
-    if (fs::exists(extendedLengthPath(path), ec))
+    if (fs::exists(path, ec))
         return true;
 
     fs::path oldPath = std::move(path);
@@ -191,13 +198,12 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
             continue;
         }
 
-        if (fs::exists(extendedLengthPath(path / part), ec)) {
+        if (fs::exists(path / part, ec)) {
             path /= part;
             continue;
         }
 
-        const fs::path directory = extendedLengthPath(path);
-        auto it = directory.empty() ? fs::directory_iterator { dot, ec } : fs::directory_iterator { directory, ec };
+        auto it = path.empty() ? fs::directory_iterator { dot, ec } : fs::directory_iterator { path, ec };
         if (ec) {
             DBG("Error creating a directory iterator for " << filename << " (Error code: " << ec.message() << ")");
             return false;
@@ -296,7 +302,7 @@ absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const Fil
     if (existingInformation)
         return existingInformation;
 
-    const fs::path file { extendedLengthPath(rootDirectory / fileId.filename()) };
+    const fs::path file { samplePath(fileId.filename()) };
 
     if (!fs::exists(file))
         return {};
@@ -318,7 +324,7 @@ bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexce
         return false;
 
     fileInformation->maxOffset = maxOffset;
-    const fs::path file { extendedLengthPath(rootDirectory / fileId.filename()) };
+    const fs::path file { samplePath(fileId.filename()) };
     AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
 
     const auto frames = static_cast<uint32_t>(reader->frames());
@@ -393,7 +399,7 @@ sfz::FileDataHolder sfz::FilePool::loadFile(const FileId& fileId) noexcept
         return { &existingFile->second };
     }
 
-    const fs::path file { extendedLengthPath(rootDirectory / fileId.filename()) };
+    const fs::path file { samplePath(fileId.filename()) };
     AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
 
     const auto frames = static_cast<uint32_t>(reader->frames());
@@ -466,7 +472,7 @@ void sfz::FilePool::setPreloadSize(uint32_t preloadSize) noexcept
         auto& fileId = preloadedFile.first;
         auto& fileData = preloadedFile.second;
         const auto maxOffset = fileData.information.maxOffset;
-        fs::path file { extendedLengthPath(rootDirectory / fileId.filename()) };
+        fs::path file { samplePath(fileId.filename()) };
         AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
         const auto frames = reader->frames();
         const auto framesToLoad = min(frames, maxOffset + preloadSize);
@@ -485,7 +491,7 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
         return;
     }
 
-    const fs::path file { extendedLengthPath(rootDirectory / id->filename()) };
+    const fs::path file { samplePath(id->filename()) };
     std::error_code readError;
     AudioReaderPtr reader = createAudioReader(file, id->isReverse(), &readError);
 
@@ -645,7 +651,7 @@ void sfz::FilePool::setRamLoading(bool loadInRam) noexcept
 
     if (loadInRam) {
         for (auto& preloadedFile : preloadedFiles) {
-            fs::path file { extendedLengthPath(rootDirectory / preloadedFile.first.filename()) };
+            fs::path file { samplePath(preloadedFile.first.filename()) };
             AudioReaderPtr reader = createAudioReader(file, preloadedFile.first.isReverse());
             auto& fileData = preloadedFile.second;
             fileData.preloadedData = readFromFile(
