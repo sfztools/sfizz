@@ -125,7 +125,7 @@ void Reader::updateSourceLocationRemoving(int byte)
 //------------------------------------------------------------------------------
 
 FileReader::FileReader(const fs::path& filePath)
-    : Reader(filePath), _fileStream(filePath)
+    : Reader(filePath), _fileStream(extendedLengthPath(filePath))
 {
 }
 

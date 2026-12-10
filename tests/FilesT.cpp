@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "TestHelpers.h"
+#include "sfizz.hpp"
 #include "sfizz/Synth.h"
 #include "sfizz/Voice.h"
 #include "sfizz/SfzHelpers.h"
@@ -679,6 +680,44 @@ TEST_CASE("[Files] Case sentitiveness")
         REQUIRE(synth.getRegionView(2)->sampleId->filename() == "Regions/dummy.wav");
         REQUIRE(synth.getRegionView(3)->sampleId->filename() == "Regions/dummy.wav");
     }
+}
+
+TEST_CASE("[Files] Non-ASCII path through the UTF-8 string API")
+{
+    sfz::Sfizz synth;
+    const fs::path sfzPath = testFile("Unicode/pàth-é/instrument.sfz");
+    REQUIRE(synth.loadSfzFile(sfzPath.u8string()));
+    REQUIRE(synth.getNumRegions() == 1);
+    REQUIRE(synth.getNumPreloadedSamples() == 1);
+}
+
+TEST_CASE("[Files] Sample in a path longer than MAX_PATH")
+{
+    const std::string segment(48, 'd');
+    fs::path dir = fs::temp_directory_path() / "sfizz_long_path_test";
+    while ((dir / "soundfiles" / "dummy.wav").string().size() < 300)
+        dir /= segment;
+
+    std::error_code ec;
+    fs::remove_all(extendedLengthPath(dir), ec);
+    fs::create_directories(extendedLengthPath(dir / "soundfiles"), ec);
+    REQUIRE(!ec);
+    fs::copy_file(
+        testFile("Regions/dummy.wav"),
+        extendedLengthPath(dir / "soundfiles" / "dummy.wav"),
+        fs::copy_options::overwrite_existing, ec);
+    REQUIRE(!ec);
+    {
+        std::ofstream stream { extendedLengthPath(dir / "instrument.sfz") };
+        stream << "<region> sample=soundfiles/dummy.wav\n";
+    }
+
+    Synth synth;
+    REQUIRE(synth.loadSfzFile(dir / "instrument.sfz"));
+    REQUIRE(synth.getNumRegions() == 1);
+    REQUIRE(synth.getNumPreloadedSamples() == 1);
+
+    fs::remove_all(extendedLengthPath(dir), ec);
 }
 
 TEST_CASE("[Files] Empty file")

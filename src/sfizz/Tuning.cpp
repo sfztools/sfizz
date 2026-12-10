@@ -162,7 +162,7 @@ Tuning::~Tuning()
 bool Tuning::loadScalaFile(const fs::path& path)
 {
     Tunings::Scale scl;
-    fs::ifstream stream(path);
+    fs::ifstream stream(extendedLengthPath(path));
 
     if (stream.bad()) {
         DBG("Cannot open scale file: " << path);
