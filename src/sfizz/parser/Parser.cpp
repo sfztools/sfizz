@@ -7,7 +7,7 @@
 #include "Parser.h"
 #include "ParserListener.h"
 #include "ParserPrivate.h"
-#include "../utility/U8Strings.h"
+#include "utility/U8Strings.h"
 #include "absl/memory/memory.h"
 #include <cassert>
 
