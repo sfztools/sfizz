@@ -179,6 +179,17 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     parseOpcodes(groupOpcodes_);
     parseOpcodes(regionOpcodes);
 
+    // Constrain the velocity range to the velocity crossfades, as voices
+    // outside the crossfade ranges would have zero gain
+    if (lastRegion->crossfadeVelInRange != Default::crossfadeVelInRange) {
+        lastRegion->velocityRange.setStart(
+            std::max(lastRegion->velocityRange.getStart(), lastRegion->crossfadeVelInRange.getStart()));
+    }
+    if (lastRegion->crossfadeVelOutRange != Default::crossfadeVelOutRange) {
+        lastRegion->velocityRange.setEnd(
+            std::min(lastRegion->velocityRange.getEnd(), lastRegion->crossfadeVelOutRange.getEnd()));
+    }
+
     // Create the amplitude envelope
     if (!lastRegion->flexAmpEG)
         lastRegion->getOrCreateConnection(
