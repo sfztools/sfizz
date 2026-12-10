@@ -180,6 +180,36 @@ SFIZZ_EXPORTED_API bool sfizz_load_scala_file(sfizz_synth_t* synth, const char* 
 SFIZZ_EXPORTED_API bool sfizz_load_scala_string(sfizz_synth_t* synth, const char* text);
 
 /**
+ * @brief Sets the keyboard mapping from a KBM file loaded from the file system.
+ *
+ * @param synth  The synth.
+ * @param path   The path to the file in KBM format.
+ *
+ * @return @true when keyboard mapping loaded OK,
+ *         @false if some error occurred.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ */
+SFIZZ_EXPORTED_API bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* path);
+
+/**
+ * @brief Sets the keyboard mapping from a KBM file loaded from memory.
+ *
+ * @param synth  The synth.
+ * @param text   The contents of the file in KBM format.
+ *
+ * @return @true when keyboard mapping loaded OK,
+ *         @false if some error occurred.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ */
+SFIZZ_EXPORTED_API bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text);
+
+/**
  * @brief Sets the scala root key.
  * @since 0.4.0
  *
@@ -983,6 +1013,20 @@ SFIZZ_EXPORTED_API bool sfizz_should_reload_file(sfizz_synth_t* synth);
  * - @b CT: the function must be invoked from the Control thread
  */
 SFIZZ_EXPORTED_API bool sfizz_should_reload_scala(sfizz_synth_t* synth);
+
+/**
+ * @brief Check if the KBM file should be reloaded.
+ *
+ * Depending on the platform this can create file descriptors.
+ *
+ * @param synth  The synth.
+ *
+ * @return @true if the KBM file has been modified since loading.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_should_reload_kbm(sfizz_synth_t* synth);
 
 /**
  * @brief Enable logging of timings to sidecar CSV files.

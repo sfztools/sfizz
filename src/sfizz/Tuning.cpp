@@ -28,7 +28,9 @@ public:
     float tuningFrequency() const { return tuningFrequency_; }
 
     void updateScale(const Tunings::Scale& scale, absl::optional<fs::path> sourceFile = {});
+    void updateMapping(const Tunings::KeyboardMapping& mapping, absl::optional<fs::path> sourceFile = {});
     bool shouldReloadScala();
+    bool shouldReloadKbm();
     void updateRootKey(int rootKey);
     void updateTuningFrequency(float tuningFrequency);
     void reset();
@@ -49,6 +51,9 @@ private:
 
     absl::optional<fs::path> scalaFile_;
     fs::file_time_type modificationTime_ {};
+
+    absl::optional<fs::path> kbmFile_;
+    fs::file_time_type kbmModificationTime_ {};
 
     static constexpr int numKeys = Tunings::Tuning::N;
     static constexpr int keyOffset = 256; // Surge tuning has key range ±256
@@ -86,6 +91,19 @@ void Tuning::Impl::updateScale(const Tunings::Scale& scale, absl::optional<fs::p
     }
 }
 
+void Tuning::Impl::updateMapping(const Tunings::KeyboardMapping& mapping, absl::optional<fs::path> sourceFile)
+{
+    tuning_ = Tunings::Tuning(tuning_.scale, mapping);
+    updateKeysFractional12TET();
+
+    kbmFile_ = sourceFile;
+
+    if (sourceFile) {
+        std::error_code ec;
+        kbmModificationTime_ = fs::last_write_time(*sourceFile, ec);
+    }
+}
+
 bool Tuning::Impl::shouldReloadScala()
 {
     if (!scalaFile_)
@@ -96,6 +114,22 @@ bool Tuning::Impl::shouldReloadScala()
     if (newTime > modificationTime_) {
         DBG("Scala file changed!");
         modificationTime_ = newTime;
+        return true;
+    }
+
+    return false;
+}
+
+bool Tuning::Impl::shouldReloadKbm()
+{
+    if (!kbmFile_)
+        return false;
+
+    std::error_code ec;
+    const auto newTime = fs::last_write_time(*kbmFile_, ec);
+    if (newTime > kbmModificationTime_) {
+        DBG("KBM file changed!");
+        kbmModificationTime_ = newTime;
         return true;
     }
 
@@ -216,6 +250,53 @@ failure:
     return false;
 }
 
+bool Tuning::loadKbmFile(const fs::path& path)
+{
+    Tunings::KeyboardMapping kbm;
+    fs::ifstream stream(extendedLengthPath(path));
+
+    if (stream.bad()) {
+        DBG("Cannot open KBM file: " << path);
+        goto failure;
+    }
+
+    try {
+        kbm = Tunings::readKBMStream(stream);
+    }
+    catch (Tunings::TuningError& error) {
+        DBG("Tuning: " << error.what());
+        goto failure;
+    }
+
+    impl_->updateMapping(kbm, path);
+    return true;
+
+failure:
+    loadEqualTemperamentScale();
+    return false;
+}
+
+bool Tuning::loadKbmString(const std::string& text)
+{
+    Tunings::KeyboardMapping kbm;
+    std::istringstream stream(text);
+
+    try {
+        kbm = Tunings::readKBMStream(stream);
+    }
+    catch (Tunings::TuningError& error) {
+        DBG("Tuning: " << error.what());
+        goto failure;
+    }
+
+    impl_->updateMapping(kbm);
+    return true;
+
+failure:
+    loadEqualTemperamentScale();
+    return false;
+}
+
 void Tuning::setScalaRootKey(int rootKey)
 {
     impl_->updateRootKey(rootKey);
@@ -246,6 +327,11 @@ float Tuning::getFrequencyOfKey(int midiKey) const
     return impl_->tuning().frequencyForMidiNote(midiKey);
 }
 
+bool Tuning::isKeyMapped(int midiKey) const
+{
+    return impl_->tuning().isMidiNoteMapped(midiKey);
+}
+
 float Tuning::getKeyFractional12TET(int midiKey)
 {
     return impl_->getKeyFractional12TET(midiKey);
@@ -254,6 +340,11 @@ float Tuning::getKeyFractional12TET(int midiKey)
 bool Tuning::shouldReloadScala()
 {
     return impl_->shouldReloadScala();
+}
+
+bool Tuning::shouldReloadKbm()
+{
+    return impl_->shouldReloadKbm();
 }
 
 ///

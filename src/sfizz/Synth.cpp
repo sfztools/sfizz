@@ -1018,6 +1018,18 @@ bool Synth::loadScalaString(const std::string& text)
     return impl.resources_.getTuning().loadScalaString(text);
 }
 
+bool Synth::loadKbmFile(const fs::path& path)
+{
+    Impl& impl = *impl_;
+    return impl.resources_.getTuning().loadKbmFile(path);
+}
+
+bool Synth::loadKbmString(const std::string& text)
+{
+    Impl& impl = *impl_;
+    return impl.resources_.getTuning().loadKbmString(text);
+}
+
 void Synth::setScalaRootKey(int rootKey)
 {
     Impl& impl = *impl_;
@@ -2220,6 +2232,12 @@ bool Synth::shouldReloadScala()
 {
     Impl& impl = *impl_;
     return impl.resources_.getTuning().shouldReloadScala();
+}
+
+bool Synth::shouldReloadKbm()
+{
+    Impl& impl = *impl_;
+    return impl.resources_.getTuning().shouldReloadKbm();
 }
 
 const Synth::CallbackBreakdown& Synth::getCallbackBreakdown() const noexcept

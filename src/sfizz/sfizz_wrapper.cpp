@@ -41,6 +41,16 @@ bool sfizz_load_scala_string(sfizz_synth_t* synth, const char* text)
     return synth->synth.loadScalaString(text);
 }
 
+bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* path)
+{
+    return synth->synth.loadKbmFile(path);
+}
+
+bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text)
+{
+    return synth->synth.loadKbmString(text);
+}
+
 void sfizz_set_scala_root_key(sfizz_synth_t* synth, int root_key)
 {
     synth->synth.setScalaRootKey(root_key);
@@ -314,6 +324,11 @@ bool sfizz_should_reload_file(sfizz_synth_t* synth)
 bool sfizz_should_reload_scala(sfizz_synth_t* synth)
 {
     return synth->synth.shouldReloadScala();
+}
+
+bool sfizz_should_reload_kbm(sfizz_synth_t* synth)
+{
+    return synth->synth.shouldReloadKbm();
 }
 
 void sfizz_enable_logging(sfizz_synth_t* synth, const char* prefix)
