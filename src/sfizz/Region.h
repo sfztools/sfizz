@@ -196,7 +196,7 @@ struct Region {
      */
     bool processGenericCc(const Opcode& opcode, OpcodeSpec<float> spec, const ModKey& target);
 
-    void offsetAllKeys(int offset) noexcept;
+    void offsetAllKeys(int offset, bool transposeKeyswitches) noexcept;
 
     /**
      * @brief Get the gain this region contributes into the input of the Nth

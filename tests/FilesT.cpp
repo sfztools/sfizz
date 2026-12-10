@@ -559,13 +559,13 @@ TEST_CASE("[Files] Note and octave offsets")
 
     REQUIRE(synth.getRegionView(3)->keyRange == Range<uint8_t>(62, 62));
     REQUIRE( synth.getRegionView(3)->lastKeyswitch );
-    REQUIRE( *synth.getRegionView(3)->lastKeyswitch == 24 );
+    REQUIRE( *synth.getRegionView(3)->lastKeyswitch == 25 );
     REQUIRE( synth.getRegionView(3)->upKeyswitch );
-    REQUIRE( *synth.getRegionView(3)->upKeyswitch == 24 );
+    REQUIRE( *synth.getRegionView(3)->upKeyswitch == 25 );
     REQUIRE( synth.getRegionView(3)->downKeyswitch );
-    REQUIRE( *synth.getRegionView(3)->downKeyswitch == 24 );
+    REQUIRE( *synth.getRegionView(3)->downKeyswitch == 25 );
     REQUIRE( synth.getRegionView(3)->previousKeyswitch );
-    REQUIRE( *synth.getRegionView(3)->previousKeyswitch == 61 );
+    REQUIRE( *synth.getRegionView(3)->previousKeyswitch == 62 );
 
     REQUIRE(synth.getRegionView(4)->keyRange == Range<uint8_t>(76, 76));
     REQUIRE( synth.getRegionView(4)->pitchKeycenter == 76 );
