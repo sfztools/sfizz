@@ -11,6 +11,7 @@ set(SFIZZ_TEST_SOURCES
     BindingsT.cpp
     HelpersT.cpp
     AudioBufferT.cpp
+    ADSREnvelopeT.cpp
     EGDescriptionT.cpp
     RangeT.cpp
     OpcodeT.cpp
