@@ -3120,8 +3120,18 @@ TEST_CASE("[Synth] shouldReloadFile detects SFZ file change")
     const fs::path sfzPath = dir.path / "test.sfz";
 
     // Create a minimal valid wav file so the region can load
-    writeTestFile(dir.path / "dummy.wav",
-        std::string("RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00", 44));
+    const unsigned char wavHeader[] = {
+        'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00,
+        'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
+        0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+        0x44, 0xAC, 0x00, 0x00, 0x88, 0x58, 0x01, 0x00,
+        0x02, 0x00, 0x10, 0x00,
+        'd', 'a', 't', 'a', 0x00, 0x00, 0x00, 0x00
+    };
+    {
+        fs::ofstream stream(dir.path / "dummy.wav", std::ios::binary);
+        stream.write(reinterpret_cast<const char*>(wavHeader), sizeof(wavHeader));
+    }
 
     writeTestFile(sfzPath, "<region> sample=dummy.wav key=60\n");
 
