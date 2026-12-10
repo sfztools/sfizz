@@ -655,9 +655,16 @@ bool Synth::loadSfzFile(const fs::path& file)
 
     std::error_code ec;
     fs::path realFile = fs::canonical(file, ec);
+    if (ec) {
+        // On Windows, paths beyond MAX_PATH can only be resolved with the extended-length prefix
+        std::error_code prefixedEc;
+        realFile = fs::canonical(extendedLengthPath(file), prefixedEc);
+        if (prefixedEc)
+            realFile = file;
+    }
     bool success = true;
     Parser& parser = impl.parser_;
-    parser.parseFile(ec ? file : realFile);
+    parser.parseFile(realFile);
 
     // permissive parsing for compatibility
     if (!loaderParsesPermissively)

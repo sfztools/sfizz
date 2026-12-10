@@ -8,6 +8,7 @@
 #include "Messaging.h"
 #include "sfizz.hpp"
 #include "sfizz_private.hpp"
+#include "utility/U8Strings.h"
 #include "absl/memory/memory.h"
 
 sfz::Sfizz::Sfizz()
@@ -47,17 +48,17 @@ sfz::Sfizz& sfz::Sfizz::operator=(Sfizz&& other) noexcept
 
 bool sfz::Sfizz::loadSfzFile(const std::string& path)
 {
-    return synth->synth.loadSfzFile(path);
+    return synth->synth.loadSfzFile(u8Path(path));
 }
 
 bool sfz::Sfizz::loadSfzString(const std::string& path, const std::string& text)
 {
-    return synth->synth.loadSfzString(path, text);
+    return synth->synth.loadSfzString(u8Path(path), text);
 }
 
 bool sfz::Sfizz::loadScalaFile(const std::string& path)
 {
-    return synth->synth.loadScalaFile(path);
+    return synth->synth.loadScalaFile(u8Path(path));
 }
 
 bool sfz::Sfizz::loadScalaString(const std::string& text)
