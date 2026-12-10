@@ -2046,6 +2046,11 @@ void Synth::Impl::setupModMatrix()
         const Region& region = layerPtr->getRegion();
 
         for (const Region::Connection& conn : region.connections) {
+            // skip CC connections which only carry smoothcc/stepcc/curvecc
+            // parameters and were never given an explicit oncc depth
+            if (!conn.sourceDepthSet)
+                continue;
+
             ModGenerator* gen = nullptr;
 
             ModKey sourceKey = conn.source;

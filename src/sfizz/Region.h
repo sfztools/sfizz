@@ -393,6 +393,7 @@ struct Region {
         float sourceDepth = 0.0f;
         ModKey sourceDepthMod;
         float velToDepth = 0.0f;
+        bool sourceDepthSet = true;
     };
     std::vector<Connection> connections;
     Connection* getConnection(const ModKey& source, const ModKey& target);
