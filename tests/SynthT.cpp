@@ -1515,6 +1515,87 @@ TEST_CASE("[Synth] locc/hicc on both key and velocity extended CCs")
     REQUIRE( synth.getNumActiveVoices() == 1 );
 }
 
+TEST_CASE("[Synth] locc/hicc on the note gate extended CC 134")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFilesDir(), R"(
+        <region> locc134=127 hicc134=127 sample=*sine
+    )");
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+    synth.noteOn(0, 62, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+    synth.noteOff(0, 60, 0);
+    synth.noteOff(0, 62, 0);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOn(0, 64, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+}
+
+TEST_CASE("[Synth] locc/hicc on the alternate extended CC 137")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFilesDir(), R"(
+        <region> locc137=127 hicc137=127 sample=*sine
+    )");
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+    synth.noteOff(0, 60, 0);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+    synth.noteOff(0, 60, 0);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+}
+
+TEST_CASE("[Synth] locc/hicc on the unipolar random extended CC 135 accepts any note")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFilesDir(), R"(
+        <region> locc135=0 hicc135=127 sample=*sine
+    )");
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+}
+
+TEST_CASE("[Synth] extended CC conditions combine with regular CC conditions")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFilesDir(), R"(
+        <region> locc4=64 hicc4=127 locc133=60 hicc133=127 sample=*sine
+    )");
+    synth.noteOn(0, 90, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+    synth.cc(0, 4, 127);
+    synth.noteOn(0, 90, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+    synth.noteOff(0, 90, 0);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    synth.cc(0, 4, 0);
+    synth.noteOn(0, 90, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 0 );
+}
+
 TEST_CASE("[Synth] end=-1 voices are immediately killed after triggering but they kill other voices")
 {
     sfz::Synth synth;
