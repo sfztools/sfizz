@@ -27,6 +27,7 @@ This project tries to adhere to [Semantic Versioning][2].
 - Tweak SynthMessaging (#1241)
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
+- Support `lotimer/hitimer` on `trigger=release` regions (#1264)
 
 ## [1.2.3] - 2024-01-15
 
