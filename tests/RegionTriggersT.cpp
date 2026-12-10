@@ -570,3 +570,39 @@ TEST_CASE("[Triggers] Respect poly-aftertouch note values when triggering on cc1
     synth.polyAftertouch(10, 57, 127);
     REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw", "*sine" });
 }
+
+TEST_CASE("[Triggers] Velocity crossfades constrain voice triggering")
+{
+    Synth synth;
+    synth.loadSfzString(testFile("sw_vel.sfz"), R"(
+        <region> sample=*sine xfin_lovel=25 xfin_hivel=60 xfout_lovel=61 xfout_hivel=84
+    )");
+
+    synth.noteOn(0, 60, 10);
+    REQUIRE(numPlayingVoices(synth) == 0);
+    synth.noteOn(0, 60, 25);
+    REQUIRE(numPlayingVoices(synth) == 1);
+    synth.noteOn(0, 60, 84);
+    REQUIRE(numPlayingVoices(synth) == 2);
+    synth.noteOn(0, 60, 85);
+    REQUIRE(numPlayingVoices(synth) == 2);
+    synth.noteOn(0, 60, 127);
+    REQUIRE(numPlayingVoices(synth) == 2);
+}
+
+TEST_CASE("[Triggers] Velocity crossfades and explicit lovel/hivel")
+{
+    Synth synth;
+    synth.loadSfzString(testFile("sw_vel.sfz"), R"(
+        <region> sample=*sine xfin_lovel=25 xfin_hivel=60 xfout_lovel=61 xfout_hivel=84 lovel=40 hivel=70
+    )");
+
+    synth.noteOn(0, 60, 30);
+    REQUIRE(numPlayingVoices(synth) == 0);
+    synth.noteOn(0, 60, 40);
+    REQUIRE(numPlayingVoices(synth) == 1);
+    synth.noteOn(0, 60, 70);
+    REQUIRE(numPlayingVoices(synth) == 2);
+    synth.noteOn(0, 60, 80);
+    REQUIRE(numPlayingVoices(synth) == 2);
+}
