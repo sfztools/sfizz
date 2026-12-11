@@ -48,3 +48,7 @@ if(SFIZZ_RENDER)
         )
     endif()
 endif()
+
+if(SFIZZ_DEBUG_UI)
+    add_subdirectory(ui)
+endif()
