@@ -478,6 +478,31 @@ void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz_receive_t* broadca
     synth->synth.setBroadcastCallback(broadcast, data);
 }
 
+void sfizz_subscribe(sfizz_synth_t* synth, const char* path, sfizz_client_t* client)
+{
+    synth->synth.subscribe(path, *reinterpret_cast<sfz::Client*>(client));
+}
+
+void sfizz_unsubscribe(sfizz_synth_t* synth, const char* path)
+{
+    synth->synth.unsubscribe(path);
+}
+
+void sfizz_set_log_buffering_enabled(sfizz_synth_t* synth, bool enabled)
+{
+    synth->synth.setLogBufferingEnabled(enabled);
+}
+
+int sfizz_pump_log(sfizz_synth_t* synth, sfizz_log_sink_t* sink, void* data)
+{
+    return synth->synth.pumpLog(sink, data);
+}
+
+uint64_t sfizz_get_dropped_log_count(sfizz_synth_t* synth)
+{
+    return synth->synth.droppedLogCount();
+}
+
 #ifdef __cplusplus
 }
 #endif

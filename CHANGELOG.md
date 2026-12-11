@@ -8,6 +8,12 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Added
 
+- Opt-in, real-time safe logging and tracing: clients can subscribe to log/trace
+  OSC paths (`sfizz_subscribe`, e.g. `/log/voice/started`, `/trace/voice/params`,
+  or a `/#` wildcard subtree), and text log messages can be buffered and pumped
+  from the control thread (`sfizz_set_log_buffering_enabled`, `sfizz_pump_log`).
+  See the `SFIZZ_PATH_LOG_*`/`SFIZZ_PATH_TRACE_*` macros and
+  `sfz::unpackMessageArgs`.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - C++20 Support (#1235 by @KKQ-KKQ)

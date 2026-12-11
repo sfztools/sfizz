@@ -8,6 +8,7 @@
 #include "AudioSpan.h"
 #include "Resources.h"
 #include "Messaging.h"
+#include "sfizz.h"
 #include "utility/NumericId.h"
 #include "utility/LeakDetector.h"
 #include "Filesystem.h"
@@ -765,6 +766,51 @@ public:
      * @param data         The opaque data pointer which is passed to the receiver.
      */
     void setBroadcastCallback(sfizz_receive_t* broadcast, void* data);
+
+    /**
+     * @brief Subscribe a client to a log or trace path (e.g. "/log/voice/started",
+     * or "/log/voice/#" for the whole subtree).
+     *
+     * The client's receive callback is invoked from the real-time thread and
+     * must be real-time safe. Subscribing enables the corresponding messages.
+     * @since 1.3.0
+     *
+     * @param path         The log/trace path.
+     * @param client       The client receiving the messages.
+     */
+    void subscribe(absl::string_view path, Client& client);
+
+    /**
+     * @brief Unsubscribe from a log or trace path.
+     * @since 1.3.0
+     *
+     * @param path         The log/trace path.
+     */
+    void unsubscribe(absl::string_view path);
+
+    /**
+     * @brief Enable or disable buffering of text log messages for pumpLog().
+     * @since 1.3.0
+     *
+     * @param enabled      Whether to buffer text log messages.
+     */
+    void setLogBufferingEnabled(bool enabled);
+
+    /**
+     * @brief Pump the buffered text log records to a sink. Control thread only.
+     * @since 1.3.0
+     *
+     * @param sink         The function receiving the log records.
+     * @param data         The opaque data pointer passed to the sink.
+     * @return             The number of records pumped.
+     */
+    int pumpLog(sfizz_log_sink_t* sink, void* data);
+
+    /**
+     * @brief Number of log records dropped because the buffer was full.
+     * @since 1.3.0
+     */
+    uint64_t droppedLogCount() const noexcept;
 
     struct Impl;
 private:

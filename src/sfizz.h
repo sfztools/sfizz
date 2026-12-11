@@ -1218,6 +1218,55 @@ SFIZZ_EXPORTED_API void sfizz_free_memory(void* ptr);
  */
 
 /**
+ * @brief Well-known paths for the log/trace messages emitted by the synth engine.
+ * @since 1.3.0
+ *
+ * The event messages carry their arguments as OSC type tag strings:
+ * - SFIZZ_PATH_LOG_VOICE_STARTED: "iif" (voice id, note, velocity)
+ * - SFIZZ_PATH_LOG_VOICE_ENDED: "i" (voice id)
+ * - SFIZZ_PATH_TRACE_VOICE_PARAMS: "iiffff" (voice id, note, velocity, gain in dB, pitch ratio, base frequency in Hz)
+ * - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
+ *
+ * A path ending in "/#" subscribes to the path itself and all its subpaths,
+ * e.g. "/log/voice/#" receives all voice events, "/log/#" all log messages.
+ */
+#define SFIZZ_PATH_LOG_VOICE_STARTED   "/log/voice/started"
+#define SFIZZ_PATH_LOG_VOICE_ENDED     "/log/voice/ended"
+#define SFIZZ_PATH_TRACE_VOICE_PARAMS  "/trace/voice/params"
+#define SFIZZ_PATH_LOG_DEBUG           "/log/debug"
+#define SFIZZ_PATH_LOG_INFO            "/log/info"
+#define SFIZZ_PATH_LOG_WARNING         "/log/warning"
+#define SFIZZ_PATH_LOG_ERROR           "/log/error"
+
+/**
+ * @brief Severity level of a text log record
+ * @since 1.3.0
+ */
+typedef enum sfizz_log_level {
+    SFIZZ_LOG_DEBUG = 0, /**< Debug message */
+    SFIZZ_LOG_INFO,      /**< Informational message */
+    SFIZZ_LOG_WARNING,   /**< Warning message */
+    SFIZZ_LOG_ERROR      /**< Error message */
+} sfizz_log_level_t;
+
+/**
+ * @brief A buffered text log record, as pumped by sfizz_pump_log()
+ * @since 1.3.0
+ */
+typedef struct sfizz_log_record {
+    int delay;                  /**< The delay of the message in the block, in samples */
+    sfizz_log_level_t level;    /**< The severity level */
+    uint32_t length;            /**< The length of the text, excluding the terminating null */
+    const char* text;           /**< The text; only valid during the sink call */
+} sfizz_log_record_t;
+
+/**
+ * @brief Function receiving buffered log records from sfizz_pump_log()
+ * @since 1.3.0
+ */
+typedef void (sfizz_log_sink_t)(void* data, const sfizz_log_record_t* record);
+
+/**
  * @brief Client for communicating with the synth engine in either direction
  * @since 1.0.0
  */
@@ -1286,6 +1335,83 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz_receive_t* broadcast, void* data);
+
+/**
+ * @brief Subscribe a client to a log or trace path (see SFIZZ_PATH_LOG_*).
+ * @since 1.3.0
+ *
+ * The client's receive callback is invoked from the real-time thread with the
+ * emitted messages, and must therefore be real-time safe (no allocation, no
+ * locks, no I/O). The path may end in "/#" to subscribe to a whole subtree.
+ * Subscribing is what enables the corresponding messages; without a subscriber
+ * the log calls have no effect.
+ *
+ * @param synth        The synth.
+ * @param path         The log/trace path, e.g. SFIZZ_PATH_LOG_VOICE_STARTED or "/log/voice/#".
+ * @param client       The client receiving the messages.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API void sfizz_subscribe(sfizz_synth_t* synth, const char* path, sfizz_client_t* client);
+
+/**
+ * @brief Unsubscribe a client from a log or trace path.
+ * @since 1.3.0
+ *
+ * @param synth        The synth.
+ * @param path         The log/trace path to unsubscribe from.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API void sfizz_unsubscribe(sfizz_synth_t* synth, const char* path);
+
+/**
+ * @brief Enable or disable buffering of text log messages (/log/debug, /log/info, ...).
+ * @since 1.3.0
+ *
+ * When enabled and no client is subscribed to a text path, the messages are
+ * buffered in a lock-free queue instead of being delivered live, and can be
+ * retrieved from the control thread with sfizz_pump_log(). Buffering is
+ * disabled by default.
+ *
+ * @param synth        The synth.
+ * @param enabled      Whether to buffer text log messages.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API void sfizz_set_log_buffering_enabled(sfizz_synth_t* synth, bool enabled);
+
+/**
+ * @brief Pump the buffered text log messages to a sink.
+ * @since 1.3.0
+ *
+ * Pops all currently buffered log records and passes them to the sink. The
+ * record text is only valid during the sink call.
+ *
+ * @param synth        The synth.
+ * @param sink         The function receiving the log records.
+ * @param data         The opaque data pointer passed to the sink.
+ * @return             The number of records pumped.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API int sfizz_pump_log(sfizz_synth_t* synth, sfizz_log_sink_t* sink, void* data);
+
+/**
+ * @brief Get the number of log records dropped because the buffer was full.
+ * @since 1.3.0
+ *
+ * @param synth        The synth.
+ * @return             The number of dropped log records since the synth was created.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API uint64_t sfizz_get_dropped_log_count(sfizz_synth_t* synth);
 
 /**
  * @}

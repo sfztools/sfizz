@@ -19,6 +19,7 @@
 #include "Resources.h"
 #include "BufferPool.h"
 #include "FilePool.h"
+#include "Logger.h"
 #include "Wavetables.h"
 #include "Tuning.h"
 #include "BeatClock.h"
@@ -438,7 +439,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             break;
         case hash("default_path"):
             defaultPath_ = absl::StrReplaceAll(trim(member.value), { { "\\", "/" } });
-            DBG("Changing default sample path to " << defaultPath_);
+            resources_.getLogger().log(0, LogMessage::Info, "Changing default sample path to '%s'", defaultPath_.c_str());
             break;
         case hash("image"):
             image_ = absl::StrCat(defaultPath_, absl::StrReplaceAll(trim(member.value), { { "\\", "/" } }));
@@ -2282,6 +2283,36 @@ void sfz::Synth::setBroadcastCallback(sfizz_receive_t* broadcast, void* data)
     Impl& impl = *impl_;
     impl.broadcastReceiver = broadcast;
     impl.broadcastData = data;
+}
+
+void sfz::Synth::subscribe(absl::string_view path, Client& client)
+{
+    Impl& impl = *impl_;
+    impl.resources_.getLogger().subscribe(path, client);
+}
+
+void sfz::Synth::unsubscribe(absl::string_view path)
+{
+    Impl& impl = *impl_;
+    impl.resources_.getLogger().unsubscribe(path);
+}
+
+void sfz::Synth::setLogBufferingEnabled(bool enabled)
+{
+    Impl& impl = *impl_;
+    impl.resources_.getLogger().setBufferingEnabled(enabled);
+}
+
+int sfz::Synth::pumpLog(sfizz_log_sink_t* sink, void* data)
+{
+    Impl& impl = *impl_;
+    return impl.resources_.getLogger().pump(sink, data);
+}
+
+uint64_t sfz::Synth::droppedLogCount() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.resources_.getLogger().droppedCount();
 }
 
 void Synth::Impl::collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region)

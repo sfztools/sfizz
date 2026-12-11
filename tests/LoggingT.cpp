@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+// This code is part of the sfizz library and is licensed under a BSD 2-clause
+// license. You should have receive a LICENSE.md file along with the code.
+// If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
+
+#include "sfizz/Logger.h"
+#include "sfizz/Messaging.h"
+#include "sfizz/Synth.h"
+#include "sfizz/AudioBuffer.h"
+#include "sfizz.hpp"
+#include "TestHelpers.h"
+#include "Catch.h"
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace {
+
+struct ReceivedMessage {
+    int delay;
+    std::string path;
+    std::string sig;
+    std::vector<sfizz_arg_t> args;
+};
+
+struct Receiver {
+    std::vector<ReceivedMessage> messages;
+    sfz::Client client { this };
+
+    Receiver()
+    {
+        client.setReceiveCallback(&Receiver::trampoline);
+    }
+
+    static void trampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
+    {
+        auto& self = *static_cast<Receiver*>(data);
+        ReceivedMessage msg;
+        msg.delay = delay;
+        msg.path = path;
+        msg.sig = sig != nullptr ? sig : "";
+        const size_t count = msg.sig.size();
+        if (args != nullptr)
+            msg.args.assign(args, args + count);
+
+        self.messages.push_back(std::move(msg));
+    }
+};
+
+struct LogSink {
+    std::vector<std::string> texts;
+    std::vector<int> delays;
+    std::vector<sfizz_log_level_t> levels;
+
+    static void trampoline(void* data, const sfizz_log_record_t* record)
+    {
+        auto& self = *static_cast<LogSink*>(data);
+        self.texts.emplace_back(record->text, record->length);
+        self.delays.push_back(record->delay);
+        self.levels.push_back(record->level);
+    }
+};
+
+const ReceivedMessage* findMessage(const Receiver& receiver, const char* path)
+{
+    for (const auto& msg : receiver.messages) {
+        if (msg.path == path)
+            return &msg;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+TEST_CASE("[Logging] Typed events are delivered with deduced sig")
+{
+    sfz::Logger logger;
+    Receiver receiver;
+
+    logger.voiceStarted(0, 3, 60, 0.5f); // no subscriber: must be a no-op
+    REQUIRE(receiver.messages.empty());
+
+    logger.subscribe(SFIZZ_PATH_LOG_VOICE_STARTED, receiver.client);
+    REQUIRE(logger.subscribed(SFIZZ_PATH_LOG_VOICE_STARTED));
+
+    logger.voiceStarted(12, 3, 60, 0.5f);
+    REQUIRE(receiver.messages.size() == 1);
+    const auto& msg = receiver.messages[0];
+    REQUIRE(msg.delay == 12);
+    REQUIRE(msg.path == SFIZZ_PATH_LOG_VOICE_STARTED);
+    REQUIRE(msg.sig == "iif");
+    REQUIRE(msg.args.size() == 3);
+    REQUIRE(msg.args[0].i == 3);
+    REQUIRE(msg.args[1].i == 60);
+    REQUIRE(msg.args[2].f == 0.5f);
+
+    logger.unsubscribe(SFIZZ_PATH_LOG_VOICE_STARTED);
+    REQUIRE(!logger.subscribed(SFIZZ_PATH_LOG_VOICE_STARTED));
+    logger.voiceStarted(0, 4, 61, 1.0f);
+    REQUIRE(receiver.messages.size() == 1);
+}
+
+TEST_CASE("[Logging] Wildcard subscriptions receive a whole subtree")
+{
+    sfz::Logger logger;
+    Receiver receiver;
+
+    logger.subscribe("/log/voice/#", receiver.client);
+    logger.subscribe("/trace/#", receiver.client);
+
+    logger.voiceStarted(1, 3, 60, 0.5f);
+    logger.voiceEnded(2, 3);
+    logger.voiceParams(3, 3, 60, 0.5f, -6.0f, 1.0f, 261.6f);
+
+    REQUIRE(receiver.messages.size() == 3);
+    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_VOICE_STARTED);
+    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_LOG_VOICE_ENDED);
+    REQUIRE(receiver.messages[1].sig == "i");
+    REQUIRE(receiver.messages[2].path == SFIZZ_PATH_TRACE_VOICE_PARAMS);
+    REQUIRE(receiver.messages[2].sig == "iiffff");
+    REQUIRE(receiver.messages[2].args[3].f == -6.0f);
+    REQUIRE(receiver.messages[2].args[5].f == 261.6f);
+
+    logger.unsubscribe("/log/voice/#");
+    logger.voiceStarted(4, 5, 62, 1.0f);
+    REQUIRE(receiver.messages.size() == 3);
+}
+
+TEST_CASE("[Logging] Text messages are buffered and pumped")
+{
+    sfz::Logger logger;
+    LogSink sink;
+
+    logger.log(0, sfz::LogMessage::Info, "not buffered %d", 1); // buffering off: no-op
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0);
+
+    logger.setBufferingEnabled(true);
+    logger.log(5, sfz::LogMessage::Info, "hello %d", 42);
+    logger.log(6, sfz::LogMessage::Warning, "careful");
+
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 2);
+    REQUIRE(sink.texts.size() == 2);
+    REQUIRE(sink.texts[0] == "hello 42");
+    REQUIRE(sink.texts[1] == "careful");
+    REQUIRE(sink.delays[0] == 5);
+    REQUIRE(sink.delays[1] == 6);
+    REQUIRE(sink.levels[0] == SFIZZ_LOG_INFO);
+    REQUIRE(sink.levels[1] == SFIZZ_LOG_WARNING);
+
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0); // drained
+}
+
+TEST_CASE("[Logging] Text messages go live when subscribed, not to the buffer")
+{
+    sfz::Logger logger;
+    Receiver receiver;
+    LogSink sink;
+
+    logger.subscribe(SFIZZ_PATH_LOG_INFO, receiver.client);
+    logger.setBufferingEnabled(true);
+    logger.log(7, sfz::LogMessage::Info, "live %s", "message");
+
+    REQUIRE(receiver.messages.size() == 1);
+    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_INFO);
+    REQUIRE(receiver.messages[0].sig == "s");
+    REQUIRE(std::string(receiver.messages[0].args[0].s) == "live message");
+    REQUIRE(receiver.messages[0].delay == 7);
+
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0); // delivered live, not buffered
+}
+
+TEST_CASE("[Logging] Dropped records are counted when the buffer is full")
+{
+    sfz::Logger logger;
+    LogSink sink;
+    logger.setBufferingEnabled(true);
+
+    const int total = sfz::config::loggerQueueSize + 10;
+    for (int i = 0; i < total; ++i)
+        logger.log(0, sfz::LogMessage::Debug, "message %d", i);
+
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == sfz::config::loggerQueueSize);
+    REQUIRE(logger.droppedCount() == 10);
+}
+
+TEST_CASE("[Logging] unpackMessageArgs unpacks typed arguments")
+{
+    sfizz_arg_t args[3];
+    args[0].i = 7;
+    args[1].i = 60;
+    args[2].f = 0.5f;
+
+    int32_t voiceId = 0, note = 0;
+    float velocity = 0.0f;
+    REQUIRE(sfz::unpackMessageArgs("iif", args, voiceId, note, velocity));
+    REQUIRE(voiceId == 7);
+    REQUIRE(note == 60);
+    REQUIRE(velocity == 0.5f);
+
+    REQUIRE_FALSE(sfz::unpackMessageArgs("iif", args, voiceId, note)); // sig not fully consumed
+    REQUIRE_FALSE(sfz::unpackMessageArgs("fif", args, voiceId, note, velocity)); // tag mismatch
+    REQUIRE_FALSE(sfz::unpackMessageArgs(nullptr, args, voiceId));
+}
+
+TEST_CASE("[Logging] Voice events are emitted by the synth")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    synth.loadSfzString(testFile("Logging/base.sfz"), R"(
+        <region> lokey=0 hikey=127 sample=*sine ampeg_release=0.01
+    )");
+
+    Receiver receiver;
+    synth.subscribe(SFIZZ_PATH_LOG_VOICE_STARTED, receiver.client);
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_PARAMS, receiver.client);
+    synth.subscribe("/log/voice/#", receiver.client);
+
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+
+    const auto* started = findMessage(receiver, SFIZZ_PATH_LOG_VOICE_STARTED);
+    REQUIRE(started != nullptr);
+    REQUIRE(started->sig == "iif");
+    REQUIRE(started->args[1].i == 60);
+    REQUIRE(started->args[2].f == Approx(100.0f / 127.0f));
+
+    const auto* params = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_PARAMS);
+    REQUIRE(params != nullptr);
+    REQUIRE(params->sig == "iiffff");
+    REQUIRE(params->args[1].i == 60);
+    REQUIRE(params->args[2].f == Approx(100.0f / 127.0f));
+    REQUIRE(params->args[5].f == Approx(261.6256f).epsilon(1e-4)); // base frequency of note 60
+
+    // the wildcard subscription received the same events
+    int startedCount = 0;
+    for (const auto& msg : receiver.messages) {
+        if (msg.path == SFIZZ_PATH_LOG_VOICE_STARTED)
+            ++startedCount;
+    }
+    REQUIRE(startedCount == 2); // exact path + "/log/voice/#"
+
+    const int startedVoiceId = started->args[0].i; // copy out: the vector may reallocate below
+
+    synth.noteOff(0, 60, 0);
+    for (int i = 0; i < 200; ++i)
+        synth.renderBlock(buffer);
+
+    const auto* ended = findMessage(receiver, SFIZZ_PATH_LOG_VOICE_ENDED);
+    REQUIRE(ended != nullptr);
+    REQUIRE(ended->sig == "i");
+    REQUIRE(ended->args[0].i == startedVoiceId);
+}
+
+TEST_CASE("[Logging] Text log from SFZ parsing is buffered")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+
+    synth.loadSfzString(testFile("Logging/base.sfz"), R"(
+        <control> default_path=Some Dir/
+        <region> lokey=0 hikey=127 sample=*sine
+    )");
+
+    LogSink sink;
+    const int count = synth.pumpLog(&LogSink::trampoline, &sink);
+    REQUIRE(count >= 1);
+    bool found = false;
+    for (const auto& text : sink.texts) {
+        if (text.find("Some Dir/") != std::string::npos)
+            found = true;
+    }
+    REQUIRE(found);
+    REQUIRE(synth.droppedLogCount() == 0);
+}
