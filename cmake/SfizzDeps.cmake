@@ -245,6 +245,44 @@ endif()
 set(ST_AUDIO_FILE_USE_SYSTEM_WAVPACK "${SFIZZ_USE_SYSTEM_WAVPACK}" CACHE BOOL "" FORCE)
 add_subdirectory("external/st_audiofile" EXCLUDE_FROM_ALL)
 
+# Debug UI client dependencies (only needed for sfizz_ui). Kept before the
+# download-only early return so SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY covers them.
+if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY OR SFIZZ_DEBUG_UI)
+    # Dear ImGui, docking branch; no upstream CMake build, the sources are
+    # compiled directly by clients/ui
+    CPMAddPackage(
+        NAME imgui
+        VERSION 1.92.8
+        GITHUB_REPOSITORY ocornut/imgui
+        GIT_TAG v1.92.8-docking
+        DOWNLOAD_ONLY YES
+    )
+    # miniaudio, single-header audio I/O; the implementation TU is compiled by clients/ui
+    CPMAddPackage(
+        NAME miniaudio
+        VERSION 0.11.26
+        GITHUB_REPOSITORY mackron/miniaudio
+        GIT_TAG 0.11.26
+        DOWNLOAD_ONLY YES
+    )
+    # GLFW, windowing/input/GL context for the debug UI
+    CPMAddPackage(
+        NAME glfw
+        VERSION 3.4
+        GITHUB_REPOSITORY glfw/glfw
+        GIT_TAG 3.4
+        FIND_PACKAGE_ARGUMENTS "CONFIG"
+        EXCLUDE_FROM_ALL YES
+        SYSTEM YES
+        DOWNLOAD_ONLY ${SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY}
+        OPTIONS
+            "GLFW_BUILD_EXAMPLES OFF"
+            "GLFW_BUILD_TESTS OFF"
+            "GLFW_BUILD_DOCS OFF"
+            "GLFW_INSTALL OFF"
+    )
+endif()
+
 if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY)
     return()
 endif()

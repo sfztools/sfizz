@@ -18,7 +18,7 @@ This document describes all supported ways to build, package, cross-compile, and
 
 ### Dependency Management (`CPM.cmake`)
 
-External dependencies not vendored in `external/` (`abseil-cpp`, `SIMDE`, `pugixml`, `WavPack`, `dr_libs`, `sfztools/libaiff`, plus optional `cxxopts`, `Catch2` v3, and `benchmark`) are managed through [`cmake/CPM.cmake`](cmake/CPM.cmake). No Git submodules are required.
+External dependencies not vendored in `external/` (`abseil-cpp`, `SIMDE`, `pugixml`, `WavPack`, `dr_libs`, `sfztools/libaiff`, plus optional `cxxopts`, `Catch2` v3, `benchmark`, and — only when `SFIZZ_DEBUG_UI=ON` — `imgui`, `glfw`, `miniaudio`) are managed through [`cmake/CPM.cmake`](cmake/CPM.cmake). No Git submodules are required.
 
 Set `CPM_SOURCE_CACHE` in your environment so dependencies are downloaded once and shared across all build directories:
 
@@ -298,6 +298,7 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_INSTALL` | `${PROJECT_IS_TOP_LEVEL}` | Register `cmake --install` rules for libraries, headers, CMake config, and `sfizz.pc`. |
 | `SFIZZ_JACK` | `ON` on top-level desktop Linux | Build `sfizz_jack` standalone JACK client. |
 | `SFIZZ_RENDER` | `ON` on top-level desktop OSes | Build `sfizz_render` SMF-to-WAV CLI renderer. |
+| `SFIZZ_DEBUG_UI` | `OFF` | Build `sfizz_ui`, a standalone ImGui/GLFW/miniaudio debug UI (fetches `imgui`, `glfw`, `miniaudio` via CPM). |
 | `SFIZZ_TESTS` | `OFF` | Build Catch2 v3 unit test suite (`sfizz_tests`). |
 | `SFIZZ_BENCHMARKS` | `OFF` | Build Google Benchmark suite (`sfizz_benchmarks`). |
 | `SFIZZ_DEMOS` | `OFF` | Build feature demos (CLI demos always; GUI demos when `Qt5`/`JACK` are available). |
