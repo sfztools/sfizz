@@ -12,6 +12,7 @@
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <cstring>
+#include <list>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@ struct ReceivedMessage {
     std::string path;
     std::string sig;
     std::vector<sfizz_arg_t> args;
+    std::list<std::string> stringArgs; // backing storage for 's' args, which are only valid during the callback
 };
 
 struct Receiver {
@@ -43,6 +45,13 @@ struct Receiver {
         const size_t count = msg.sig.size();
         if (args != nullptr)
             msg.args.assign(args, args + count);
+
+        for (size_t i = 0; i < count; ++i) {
+            if ((msg.sig[i] == 's' || msg.sig[i] == 'S') && msg.args[i].s != nullptr) {
+                msg.stringArgs.emplace_back(msg.args[i].s);
+                msg.args[i].s = msg.stringArgs.back().c_str();
+            }
+        }
 
         self.messages.push_back(std::move(msg));
     }

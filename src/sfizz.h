@@ -1218,55 +1218,6 @@ SFIZZ_EXPORTED_API void sfizz_free_memory(void* ptr);
  */
 
 /**
- * @brief Well-known paths for the log/trace messages emitted by the synth engine.
- * @since 1.3.0
- *
- * The event messages carry their arguments as OSC type tag strings:
- * - SFIZZ_PATH_LOG_VOICE_STARTED: "iif" (voice id, note, velocity)
- * - SFIZZ_PATH_LOG_VOICE_ENDED: "i" (voice id)
- * - SFIZZ_PATH_TRACE_VOICE_PARAMS: "iiffff" (voice id, note, velocity, gain in dB, pitch ratio, base frequency in Hz)
- * - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
- *
- * A path ending in "/#" subscribes to the path itself and all its subpaths,
- * e.g. "/log/voice/#" receives all voice events, "/log/#" all log messages.
- */
-#define SFIZZ_PATH_LOG_VOICE_STARTED   "/log/voice/started"
-#define SFIZZ_PATH_LOG_VOICE_ENDED     "/log/voice/ended"
-#define SFIZZ_PATH_TRACE_VOICE_PARAMS  "/trace/voice/params"
-#define SFIZZ_PATH_LOG_DEBUG           "/log/debug"
-#define SFIZZ_PATH_LOG_INFO            "/log/info"
-#define SFIZZ_PATH_LOG_WARNING         "/log/warning"
-#define SFIZZ_PATH_LOG_ERROR           "/log/error"
-
-/**
- * @brief Severity level of a text log record
- * @since 1.3.0
- */
-typedef enum sfizz_log_level {
-    SFIZZ_LOG_DEBUG = 0, /**< Debug message */
-    SFIZZ_LOG_INFO,      /**< Informational message */
-    SFIZZ_LOG_WARNING,   /**< Warning message */
-    SFIZZ_LOG_ERROR      /**< Error message */
-} sfizz_log_level_t;
-
-/**
- * @brief A buffered text log record, as pumped by sfizz_pump_log()
- * @since 1.3.0
- */
-typedef struct sfizz_log_record {
-    int delay;                  /**< The delay of the message in the block, in samples */
-    sfizz_log_level_t level;    /**< The severity level */
-    uint32_t length;            /**< The length of the text, excluding the terminating null */
-    const char* text;           /**< The text; only valid during the sink call */
-} sfizz_log_record_t;
-
-/**
- * @brief Function receiving buffered log records from sfizz_pump_log()
- * @since 1.3.0
- */
-typedef void (sfizz_log_sink_t)(void* data, const sfizz_log_record_t* record);
-
-/**
  * @brief Client for communicating with the synth engine in either direction
  * @since 1.0.0
  */
