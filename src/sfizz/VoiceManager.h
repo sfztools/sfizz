@@ -17,6 +17,8 @@
 
 namespace sfz {
 
+class Logger;
+
 struct VoiceManager final : public Voice::StateListener
 {
     /**
@@ -140,6 +142,13 @@ struct VoiceManager final : public Voice::StateListener
     void requireNumVoices(int numVoices, Resources& resources);
 
     /**
+     * @brief Set the logger used for voice-stealing events (not owned).
+     *
+     * @param logger
+     */
+    void setLogger(Logger* logger) noexcept { logger_ = logger; }
+
+    /**
      * @brief Is this timestamp within the lo/hitimer range for this region based on current group activity
      *
      * @param region
@@ -151,6 +160,7 @@ struct VoiceManager final : public Voice::StateListener
 
 private:
     int numRequiredVoices_ { config::numVoices };
+    Logger* logger_ { nullptr };
     std::vector<Voice> list_;
     std::vector<Voice*> activeVoices_;
     std::vector<Voice*> temp_;

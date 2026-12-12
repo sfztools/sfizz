@@ -1297,6 +1297,43 @@ SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz
  * Subscribing is what enables the corresponding messages; without a subscriber
  * the log calls have no effect.
  *
+ * There are two API surfaces, for two usage patterns:
+ *
+ * 1. Live events (voice start/end/stolen, trace parameters) via subscribe().
+ *    The callback runs on the RT thread, so it should only copy the arguments
+ *    (e.g. with unpackMessageArgs() in C++) into its own lock-free structure:
+ *
+ *    @code
+ *    void onMessage(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
+ *    {
+ *        if (!strcmp(path, SFIZZ_PATH_LOG_VOICE_STARTED)) { // sig "iif"
+ *            int32_t voiceId, note; float velocity;
+ *            sfz::unpackMessageArgs(sig, args, voiceId, note, velocity);
+ *            myRtSafeQueue.push({ delay, voiceId, note, velocity });
+ *        }
+ *    }
+ *    sfizz_client_t* client = sfizz_create_client(myData);
+ *    sfizz_set_receive_callback(client, &onMessage);
+ *    sfizz_subscribe(synth, "/log/voice/#", client); // all voice events
+ *    @endcode
+ *
+ * 2. Text log messages (/log/debug, /log/info, ...) via buffering: enable
+ *    sfizz_set_log_buffering_enabled(), then call sfizz_pump_log() from the
+ *    control thread (e.g. a timer or idle callback) to write them to a file
+ *    or console. This is the pattern used by the sfizz_render offline renderer;
+ *    the JACK client additionally subscribes to voice events and counts them on
+ *    the RT thread:
+ *
+ *    @code
+ *    void onLogRecord(void* data, const sfizz_log_record_t* record)
+ *    {
+ *        fprintf(stderr, "[%d] %.*s\n", record->delay, (int)record->length, record->text);
+ *    }
+ *    sfizz_set_log_buffering_enabled(synth, true);
+ *    // ... later, from the control thread:
+ *    sfizz_pump_log(synth, &onLogRecord, nullptr);
+ *    @endcode
+ *
  * @param synth        The synth.
  * @param path         The log/trace path, e.g. SFIZZ_PATH_LOG_VOICE_STARTED or "/log/voice/#".
  * @param client       The client receiving the messages.

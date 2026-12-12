@@ -35,6 +35,7 @@ enum class LogMessage {
     Error,
     VoiceStarted,
     VoiceEnded,
+    VoiceStolen,
     VoiceParams,
     Sentinel,
 };
@@ -81,27 +82,6 @@ public:
                     w.client->receive<OscTagOf<std::decay_t<Args>>::value...>(delay, path, values...);
             }
         }
-    }
-
-    /** @brief Log a voice start: sig "iif" (voice id, note, velocity). */
-    void voiceStarted(int delay, int voiceId, int note, float velocity) noexcept
-    {
-        send(delay, LogMessage::VoiceStarted, voiceId, note, velocity);
-    }
-
-    /** @brief Log a voice end: sig "i" (voice id). */
-    void voiceEnded(int delay, int voiceId) noexcept
-    {
-        send(delay, LogMessage::VoiceEnded, voiceId);
-    }
-
-    /**
-     * @brief Log the final computed parameters of a voice:
-     * sig "iiffff" (voice id, note, velocity, gain in dB, pitch ratio, base frequency in Hz).
-     */
-    void voiceParams(int delay, int voiceId, int note, float velocity, float gainDb, float pitchRatio, float baseFreq) noexcept
-    {
-        send(delay, LogMessage::VoiceParams, voiceId, note, velocity, gainDb, pitchRatio, baseFreq);
     }
 
     /**
@@ -238,6 +218,7 @@ public:
         case LogMessage::Error: return SFIZZ_PATH_LOG_ERROR;
         case LogMessage::VoiceStarted: return SFIZZ_PATH_LOG_VOICE_STARTED;
         case LogMessage::VoiceEnded: return SFIZZ_PATH_LOG_VOICE_ENDED;
+        case LogMessage::VoiceStolen: return SFIZZ_PATH_LOG_VOICE_STOLEN;
         case LogMessage::VoiceParams: return SFIZZ_PATH_TRACE_VOICE_PARAMS;
         case LogMessage::Sentinel: break;
         }

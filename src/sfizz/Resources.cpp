@@ -37,6 +37,7 @@ struct Resources::Impl {
 Resources::Resources()
     : impl_(new Impl)
 {
+    impl_->filePool.setLogger(&impl_->logger);
 }
 
 Resources::~Resources()

@@ -58,6 +58,34 @@ static jack_client_t* client;
 static SpinMutex processMutex;
 static uint32_t numOutputs { 0 };
 
+// Opt-in synth logging: the receive callback runs on the RT thread, so it only
+// updates atomic counters here; the buffered text logs are printed from the
+// main loop.
+static std::atomic<uint64_t> numVoiceEvents { 0 };
+static std::atomic<int> lastVoiceId { -1 };
+static std::atomic<int> lastNote { -1 };
+
+static void onSynthMessage(void* /*data*/, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
+{
+    if (std::string_view(path) == SFIZZ_PATH_LOG_VOICE_STARTED) { // sig "iif"
+        int32_t voiceId = 0, note = 0;
+        float velocity = 0.0f;
+        if (sfz::unpackMessageArgs(sig, args, voiceId, note, velocity)) {
+            lastVoiceId.store(voiceId, std::memory_order_relaxed);
+            lastNote.store(note, std::memory_order_relaxed);
+        }
+    }
+    numVoiceEvents.fetch_add(1, std::memory_order_relaxed);
+}
+
+static void printLogRecord(void* /*data*/, const sfizz_log_record_t* record)
+{
+    static const char* levelNames[] = { "DEBUG", "INFO", "WARN", "ERROR" };
+    const char* level = (record->level >= SFIZZ_LOG_DEBUG && record->level <= SFIZZ_LOG_ERROR)
+        ? levelNames[record->level] : "?";
+    std::cerr << "[sfizz " << level << "] " << std::string_view(record->text, record->length) << '\n';
+}
+
 int process(jack_nframes_t numFrames, void* arg)
 {
     auto* synth = reinterpret_cast<sfz::Sfizz*>(arg);
@@ -331,6 +359,13 @@ int main(int argc, char** argv)
     synth.setPreloadSize(preload_size);
     synth.setNumVoices(num_voices);
 
+    // Opt-in logging: subscribe to all voice events (counted on the RT
+    // thread) and buffer the text log messages for the main loop below.
+    static sfz::Sfizz::ClientPtr logClient = sfz::Sfizz::createClient(nullptr);
+    sfz::Sfizz::setReceiveCallback(*logClient, &onSynthMessage);
+    synth.subscribe("/log/voice/#", *logClient);
+    synth.setLogBufferingEnabled(true);
+
     numOutputs = num_outputs * 2;
 
     jack_status_t status;
@@ -404,8 +439,11 @@ int main(int argc, char** argv)
     signal(SIGQUIT, done);
 
     while (!shouldClose) {
+        synth.pumpLog(&printLogRecord, nullptr);
         if (verboseState) {
             std::cout << "Active voices: " << synth.getNumActiveVoices() << '\n';
+            std::cout << "Voice events: " << numVoiceEvents.load()
+                      << " (last: voice " << lastVoiceId.load() << ", note " << lastNote.load() << ")\n";
 #ifndef NDEBUG
             std::cout << "Allocated buffers: " << synth.getAllocatedBuffers() << '\n';
             std::cout << "Total size: " << synth.getAllocatedBytes() << '\n';

@@ -7,6 +7,7 @@
 #include "VoiceManager.h"
 #include "SisterVoiceRing.h"
 #include "RegionSet.h"
+#include "Logger.h"
 #include <absl/algorithm/container.h>
 
 namespace sfz {
@@ -196,6 +197,9 @@ void VoiceManager::requireNumVoices(int numVoices, Resources& resources)
 void VoiceManager::checkRegionPolyphony(const Region* region, int delay) noexcept
 {
     Voice* candidate = stealer_->checkRegionPolyphony(region, absl::MakeSpan(activeVoices_));
+    if (candidate != nullptr && logger_ != nullptr)
+        logger_->send(delay, LogMessage::VoiceStolen, candidate->getId().number());
+
     SisterVoiceRing::offAllSisters(candidate, delay);
 }
 
@@ -236,8 +240,12 @@ void VoiceManager::checkNotePolyphony(const Region* region, int delay, const Tri
     unsigned targetPolyphony { *region->notePolyphony - 1 };
     while (notePolyphonyCounter > targetPolyphony && it < temp_.end()) {
         Voice* voice = *it;
-        if (!voice->offedOrFree())
+        if (!voice->offedOrFree()) {
+            if (logger_ != nullptr)
+                logger_->send(delay, LogMessage::VoiceStolen, voice->getId().number());
+
             SisterVoiceRing::offAllSisters(voice, delay);
+        }
 
         notePolyphonyCounter--;
         it++;
@@ -259,6 +267,9 @@ void VoiceManager::checkGroupPolyphony(const Region* region, int delay) noexcept
     auto& group = polyphonyGroups_[region->group];
     Voice* candidate = stealer_->checkPolyphony(
         absl::MakeSpan(group.getActiveVoices()), group.getPolyphonyLimit());
+    if (candidate != nullptr && logger_ != nullptr)
+        logger_->send(delay, LogMessage::VoiceStolen, candidate->getId().number());
+
     SisterVoiceRing::offAllSisters(candidate, delay);
 }
 
@@ -268,6 +279,9 @@ void VoiceManager::checkSetPolyphony(const Region* region, int delay) noexcept
     while (parent != nullptr) {
         Voice* candidate = stealer_->checkPolyphony(
             absl::MakeSpan(parent->getActiveVoices()), parent->getPolyphonyLimit());
+        if (candidate != nullptr && logger_ != nullptr)
+            logger_->send(delay, LogMessage::VoiceStolen, candidate->getId().number());
+
         SisterVoiceRing::offAllSisters(candidate, delay);
         parent = parent->getParent();
     }
@@ -277,6 +291,9 @@ void VoiceManager::checkEnginePolyphony(int delay) noexcept
 {
     Voice* candidate = stealer_->checkPolyphony(
         absl::MakeSpan(activeVoices_), numRequiredVoices_);
+    if (candidate != nullptr && logger_ != nullptr)
+        logger_->send(delay, LogMessage::VoiceStolen, candidate->getId().number());
+
     SisterVoiceRing::offAllSisters(candidate, delay, true);
 }
 

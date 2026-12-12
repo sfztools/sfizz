@@ -87,13 +87,13 @@ TEST_CASE("[Logging] Typed events are delivered with deduced sig")
     sfz::Logger logger;
     Receiver receiver;
 
-    logger.voiceStarted(0, 3, 60, 0.5f); // no subscriber: must be a no-op
+    logger.send(0, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f); // no subscriber: must be a no-op
     REQUIRE(receiver.messages.empty());
 
     logger.subscribe(SFIZZ_PATH_LOG_VOICE_STARTED, receiver.client);
     REQUIRE(logger.subscribed(SFIZZ_PATH_LOG_VOICE_STARTED));
 
-    logger.voiceStarted(12, 3, 60, 0.5f);
+    logger.send(12, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f);
     REQUIRE(receiver.messages.size() == 1);
     const auto& msg = receiver.messages[0];
     REQUIRE(msg.delay == 12);
@@ -106,7 +106,7 @@ TEST_CASE("[Logging] Typed events are delivered with deduced sig")
 
     logger.unsubscribe(SFIZZ_PATH_LOG_VOICE_STARTED);
     REQUIRE(!logger.subscribed(SFIZZ_PATH_LOG_VOICE_STARTED));
-    logger.voiceStarted(0, 4, 61, 1.0f);
+    logger.send(0, sfz::LogMessage::VoiceStarted, 4, 61, 1.0f);
     REQUIRE(receiver.messages.size() == 1);
 }
 
@@ -118,9 +118,9 @@ TEST_CASE("[Logging] Wildcard subscriptions receive a whole subtree")
     logger.subscribe("/log/voice/#", receiver.client);
     logger.subscribe("/trace/#", receiver.client);
 
-    logger.voiceStarted(1, 3, 60, 0.5f);
-    logger.voiceEnded(2, 3);
-    logger.voiceParams(3, 3, 60, 0.5f, -6.0f, 1.0f, 261.6f);
+    logger.send(1, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f);
+    logger.send(2, sfz::LogMessage::VoiceEnded, 3);
+    logger.send(3, sfz::LogMessage::VoiceParams, 3, 60, 0.5f, -6.0f, 1.0f, 261.6f);
 
     REQUIRE(receiver.messages.size() == 3);
     REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_VOICE_STARTED);
@@ -132,7 +132,7 @@ TEST_CASE("[Logging] Wildcard subscriptions receive a whole subtree")
     REQUIRE(receiver.messages[2].args[5].f == 261.6f);
 
     logger.unsubscribe("/log/voice/#");
-    logger.voiceStarted(4, 5, 62, 1.0f);
+    logger.send(4, sfz::LogMessage::VoiceStarted, 5, 62, 1.0f);
     REQUIRE(receiver.messages.size() == 3);
 }
 

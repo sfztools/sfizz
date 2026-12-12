@@ -69,6 +69,7 @@ Synth::Impl::Impl()
     parser_.setListener(this);
     effectFactory_.registerStandardEffectTypes();
     initEffectBuses();
+    voiceManager_.setLogger(&resources_.getLogger());
     resetVoices(config::numVoices);
     resetDefaultCCValues();
     resetAllControllers(0);

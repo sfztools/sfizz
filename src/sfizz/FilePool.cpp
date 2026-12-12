@@ -29,6 +29,7 @@
 #include "AudioBuffer.h"
 #include "AudioSpan.h"
 #include "Config.h"
+#include "Logger.h"
 #include "utility/SwapAndPop.h"
 #include "utility/Debug.h"
 #include "utility/U8Strings.h"
@@ -219,7 +220,9 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
             it.increment(ec);
 
         if (it == fs::directory_iterator {}) {
-            DBG("File not found, could not resolve " << filename);
+            if (logger_ != nullptr)
+                logger_->log(0, LogMessage::Error, "File not found, could not resolve %s", filename.c_str());
+
             return false;
         }
 
@@ -442,7 +445,9 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
 
     const auto preloaded = preloadedFiles.find(*fileId);
     if (preloaded == preloadedFiles.end()) {
-        DBG("[sfizz] File not found in the preloaded files: " << fileId->filename());
+        if (logger_ != nullptr)
+            logger_->log(0, LogMessage::Error, "File not found in the preloaded files: %s", fileId->filename().c_str());
+
         return {};
     }
 
@@ -450,7 +455,10 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
     if (!fileData.fullyLoaded) {
         QueuedFileData queuedData { fileId, &fileData };
         if (!filesToLoad->try_push(queuedData)) {
-            DBG("[sfizz] Could not enqueue the file to load for " << fileId << " (queue capacity " << filesToLoad->capacity() << ")");
+            if (logger_ != nullptr)
+                logger_->log(0, LogMessage::Warning, "Could not enqueue the file to load for %s (queue capacity %d)",
+                              fileId->filename().c_str(), static_cast<int>(filesToLoad->capacity()));
+
             return {};
         }
 
@@ -497,7 +505,10 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
     AudioReaderPtr reader = createAudioReader(file, id->isReverse(), &readError);
 
     if (readError) {
-        DBG("[sfizz] reading the file errored for " << *id << " with code " << readError << ": " << readError.message());
+        if (logger_ != nullptr)
+            logger_->log(0, LogMessage::Error, "Reading the file errored for %s with code %d: %s",
+                          id->filename().c_str(), readError.value(), readError.message().c_str());
+
         return;
     }
 

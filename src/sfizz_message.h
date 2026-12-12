@@ -63,6 +63,7 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
  * The event messages carry their arguments as OSC type tag strings:
  * - SFIZZ_PATH_LOG_VOICE_STARTED: "iif" (voice id, note, velocity)
  * - SFIZZ_PATH_LOG_VOICE_ENDED: "i" (voice id)
+ * - SFIZZ_PATH_LOG_VOICE_STOLEN: "i" (stolen voice id)
  * - SFIZZ_PATH_TRACE_VOICE_PARAMS: "iiffff" (voice id, note, velocity, gain in dB, pitch ratio, base frequency in Hz)
  * - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
  *
@@ -71,6 +72,7 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
  */
 #define SFIZZ_PATH_LOG_VOICE_STARTED   "/log/voice/started"
 #define SFIZZ_PATH_LOG_VOICE_ENDED     "/log/voice/ended"
+#define SFIZZ_PATH_LOG_VOICE_STOLEN    "/log/voice/stolen"
 #define SFIZZ_PATH_TRACE_VOICE_PARAMS  "/trace/voice/params"
 #define SFIZZ_PATH_LOG_DEBUG           "/log/debug"
 #define SFIZZ_PATH_LOG_INFO            "/log/info"
