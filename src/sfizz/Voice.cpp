@@ -7,6 +7,7 @@
 #include "Voice.h"
 #include "Layer.h"
 #include "AudioBuffer.h"
+#include <algorithm>
 #include "Config.h"
 #include "Defaults.h"
 #include "EQPool.h"
@@ -31,6 +32,7 @@
 #include "Wavetables.h"
 #include "Tuning.h"
 #include "BufferPool.h"
+#include "Logger.h"
 #include "SynthConfig.h"
 #include "utility/Macros.h"
 #include "utility/Timing.h"
@@ -538,6 +540,9 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
         impl.sostenutoState_ =
             sostenutoPressed ? Impl::SostenutoState::PreviouslyDown : Impl::SostenutoState::Up;
     }
+
+    resources.getLogger().send(delay, LogMessage::VoiceParams, impl.id_.number(), impl.triggerEvent_.number, impl.triggerEvent_.value,
+                               mag2db(std::max(impl.baseGain_, config::virtuallyZero)), impl.pitchRatio_, impl.baseFrequency_);
 
     return true;
 }
@@ -2034,6 +2039,12 @@ void Voice::Impl::switchState(State s)
 {
     if (s != state_) {
         state_ = s;
+        Logger& logger = resources_.getLogger();
+        if (s == State::playing)
+            logger.send(triggerDelay_.value_or(0), LogMessage::VoiceStarted, id_.number(), triggerEvent_.number, triggerEvent_.value);
+        else if (s == State::idle || s == State::cleanMeUp)
+            logger.send(0, LogMessage::VoiceEnded, id_.number());
+
         if (stateListener_)
             stateListener_->onVoiceStateChanging(id_, s);
     }

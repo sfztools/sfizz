@@ -14,6 +14,7 @@
 #include "Tuning.h"
 #include "BeatClock.h"
 #include "Metronome.h"
+#include "Logger.h"
 #include "modulations/ModMatrix.h"
 
 namespace sfz {
@@ -30,11 +31,13 @@ struct Resources::Impl {
     ModMatrix modMatrix;
     BeatClock beatClock;
     Metronome metronome;
+    Logger logger;
 };
 
 Resources::Resources()
     : impl_(new Impl)
 {
+    impl_->filePool.setLogger(&impl_->logger);
 }
 
 Resources::~Resources()
@@ -131,6 +134,11 @@ const BeatClock& Resources::getBeatClock() const noexcept
 const Metronome& Resources::getMetronome() const noexcept
 {
     return impl_->metronome;
+}
+
+const Logger& Resources::getLogger() const noexcept
+{
+    return impl_->logger;
 }
 
 } // namespace sfz

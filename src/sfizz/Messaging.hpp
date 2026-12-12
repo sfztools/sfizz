@@ -79,4 +79,16 @@ OSC_VOID_TRAITS('I');
 #undef OSC_BYTEARRAY_TRAITS
 #undef OSC_VOID_TRAITS
 
+///
+// Inverse mapping of the OSC scalar traits above: C++ type -> type tag char.
+// Only the decayed argument types are supported, i.e. the types accepted by
+// the `Client::receive<Sig...>` template.
+template <> struct OscTagOf<int32_t> { static constexpr char value = 'i'; };
+template <> struct OscTagOf<int64_t> { static constexpr char value = 'h'; };
+template <> struct OscTagOf<float> { static constexpr char value = 'f'; };
+template <> struct OscTagOf<double> { static constexpr char value = 'd'; };
+template <> struct OscTagOf<const char*> { static constexpr char value = 's'; };
+template <> struct OscTagOf<char*> : OscTagOf<const char*> {};
+template <> struct OscTagOf<const sfizz_blob_t*> { static constexpr char value = 'b'; };
+
 } // namespace sfz

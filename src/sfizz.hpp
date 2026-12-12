@@ -11,7 +11,10 @@
 
 #pragma once
 #include "sfizz_message.h"
+#include <cstddef>
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <memory>
@@ -39,6 +42,110 @@ struct sfizz_synth_t;
 namespace sfz
 {
 class Client;
+
+namespace detail {
+inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, int32_t& out) noexcept
+{
+    if (tag != 'i' && tag != 'c' && tag != 'r')
+        return false;
+
+    out = arg.i;
+    return true;
+}
+inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, int64_t& out) noexcept
+{
+    if (tag != 'h')
+        return false;
+
+    out = arg.h;
+    return true;
+}
+inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, float& out) noexcept
+{
+    if (tag != 'f')
+        return false;
+
+    out = arg.f;
+    return true;
+}
+inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, double& out) noexcept
+{
+    if (tag != 'd')
+        return false;
+
+    out = arg.d;
+    return true;
+}
+inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, const char*& out) noexcept
+{
+    if (tag != 's' && tag != 'S')
+        return false;
+
+    out = arg.s;
+    return true;
+}
+inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, bool& out) noexcept
+{
+    if (tag == 'T') {
+        out = true;
+        return true;
+    }
+    if (tag == 'F') {
+        out = false;
+        return true;
+    }
+    return false;
+}
+inline bool unpackMessageArgsRec(const char*& sig, const sfizz_arg_t*& args) noexcept
+{
+    return *sig == '\0';
+}
+template <class T, class... Rest>
+bool unpackMessageArgsRec(const char*& sig, const sfizz_arg_t*& args, T& out, Rest&... rest) noexcept
+{
+    if (*sig == '\0' || args == nullptr)
+        return false;
+
+    if (!unpackMessageArg(*sig++, *args++, out))
+        return false;
+
+    return unpackMessageArgsRec(sig, args, rest...);
+}
+} // namespace detail
+
+/**
+ * @brief Unpack OSC message arguments into typed references, following the type tag string.
+ * @since 1.3.0
+ *
+ * Supported target types: int32_t ('i','c','r'), int64_t ('h'), float ('f'),
+ * double ('d'), const char* ('s','S'), bool ('T','F').
+ *
+ * @param sig          The OSC type tag string of the message.
+ * @param args         The OSC arguments of the message.
+ * @param out          The references receiving the unpacked values.
+ * @return             True if all arguments were unpacked and the sig was fully consumed.
+ *
+ * @code
+ * void onMessage(int delay, const char* path, const char* sig, const sfizz_arg_t* args)
+ * {
+ *     if (std::string_view(path) == SFIZZ_PATH_LOG_VOICE_STARTED) {
+ *         int32_t voiceId, note; float velocity;
+ *         if (sfz::unpackMessageArgs(sig, args, voiceId, note, velocity))
+ *             ...
+ *     }
+ * }
+ * @endcode
+ */
+template <class... T>
+bool unpackMessageArgs(const char* sig, const sfizz_arg_t* args, T&... out) noexcept
+{
+    if (sig == nullptr)
+        return false;
+
+    const char* s = sig;
+    const sfizz_arg_t* a = args;
+    return detail::unpackMessageArgsRec(s, a, out...);
+}
 /**
  * @brief Synthesizer for SFZ instruments
 *
@@ -1154,6 +1261,66 @@ public:
      * - @b RT: the function must be invoked from the Real-time thread
      */
     void setBroadcastCallback(sfizz_receive_t* broadcast, void* data);
+
+    /**
+     * @brief Subscribe a client to a log or trace path (e.g. SFIZZ_PATH_LOG_VOICE_STARTED,
+     * or "/log/voice/#" for the whole subtree).
+     *
+     * The client's receive callback is invoked from the real-time thread and
+     * must be real-time safe. Subscribing enables the corresponding messages.
+     * @since 1.3.0
+     *
+     * @param path         The log/trace path.
+     * @param client       The client receiving the messages.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    void subscribe(std::string_view path, Client& client);
+
+    /**
+     * @brief Unsubscribe from a log or trace path.
+     * @since 1.3.0
+     *
+     * @param path         The log/trace path.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    void unsubscribe(std::string_view path);
+
+    /**
+     * @brief Enable or disable buffering of text log messages for pumpLog().
+     * @since 1.3.0
+     *
+     * @param enabled      Whether to buffer text log messages.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    void setLogBufferingEnabled(bool enabled);
+
+    /**
+     * @brief Pump the buffered text log records to a sink.
+     * @since 1.3.0
+     *
+     * @param sink         The function receiving the log records.
+     * @param data         The opaque data pointer passed to the sink.
+     * @return             The number of records pumped.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    int pumpLog(sfizz_log_sink_t* sink, void* data);
+
+    /**
+     * @brief Get the number of log records dropped because the buffer was full.
+     * @since 1.3.0
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    uint64_t droppedLogCount() const;
 
     /**
      * @}

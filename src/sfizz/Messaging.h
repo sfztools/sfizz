@@ -13,6 +13,12 @@ template <char Tag> struct OscDataTraits;
 template <char Tag> using OscType = typename OscDataTraits<Tag>::type;
 template <char Tag> using OscDecayedType = typename OscDataTraits<Tag>::decayed_type;
 
+/**
+ * @brief Inverse of OscDataTraits: maps a C++ argument type to its OSC type tag.
+ * Used to deduce the type tag string of outgoing messages from the value types.
+ */
+template <class T> struct OscTagOf;
+
 class Client {
 public:
     explicit Client(void* data) : data_(data) {}

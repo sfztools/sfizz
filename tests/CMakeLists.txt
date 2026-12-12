@@ -41,6 +41,7 @@ set(SFIZZ_TEST_SOURCES
     ModulationsT.cpp
     LFOT.cpp
     MessagingT.cpp
+    LoggingT.cpp
     OversamplerT.cpp
     MemoryT.cpp
     AudioFilesT.cpp

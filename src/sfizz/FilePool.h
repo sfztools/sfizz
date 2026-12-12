@@ -190,6 +190,8 @@ private:
  */
 
 
+class Logger;
+
 class FilePool {
 public:
     /**
@@ -199,6 +201,13 @@ public:
      * as well as the garbage collection thread.
      */
     FilePool();
+
+    /**
+     * @brief Set the logger used for file-loading messages (not owned).
+     *
+     * @param logger
+     */
+    void setLogger(Logger* logger) noexcept { logger_ = logger; }
 
     ~FilePool();
     /**
@@ -344,6 +353,7 @@ public:
      */
     void triggerGarbageCollection() noexcept;
 private:
+    Logger* logger_ { nullptr };
 
     absl::optional<sfz::FileInformation> checkExistingFileInformation(const FileId& fileId) noexcept;
     fs::path samplePath(const std::string& filename) const;

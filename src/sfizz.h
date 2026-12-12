@@ -1288,6 +1288,120 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
 SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz_receive_t* broadcast, void* data);
 
 /**
+ * @brief Subscribe a client to a log or trace path (see SFIZZ_PATH_LOG_*).
+ * @since 1.3.0
+ *
+ * The client's receive callback is invoked from the real-time thread with the
+ * emitted messages, and must therefore be real-time safe (no allocation, no
+ * locks, no I/O). The path may end in "/#" to subscribe to a whole subtree.
+ * Subscribing is what enables the corresponding messages; without a subscriber
+ * the log calls have no effect.
+ *
+ * There are two API surfaces, for two usage patterns:
+ *
+ * 1. Live events (voice start/end/stolen, trace parameters) via subscribe().
+ *    The callback runs on the RT thread, so it should only copy the arguments
+ *    (e.g. with unpackMessageArgs() in C++) into its own lock-free structure:
+ *
+ *    @code
+ *    void onMessage(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
+ *    {
+ *        if (!strcmp(path, SFIZZ_PATH_LOG_VOICE_STARTED)) { // sig "iif"
+ *            int32_t voiceId, note; float velocity;
+ *            sfz::unpackMessageArgs(sig, args, voiceId, note, velocity);
+ *            myRtSafeQueue.push({ delay, voiceId, note, velocity });
+ *        }
+ *    }
+ *    sfizz_client_t* client = sfizz_create_client(myData);
+ *    sfizz_set_receive_callback(client, &onMessage);
+ *    sfizz_subscribe(synth, "/log/voice/#", client); // all voice events
+ *    @endcode
+ *
+ * 2. Text log messages (/log/debug, /log/info, ...) via buffering: enable
+ *    sfizz_set_log_buffering_enabled(), then call sfizz_pump_log() from the
+ *    control thread (e.g. a timer or idle callback) to write them to a file
+ *    or console. This is the pattern used by the sfizz_render offline renderer;
+ *    the JACK client additionally subscribes to voice events and counts them on
+ *    the RT thread:
+ *
+ *    @code
+ *    void onLogRecord(void* data, const sfizz_log_record_t* record)
+ *    {
+ *        fprintf(stderr, "[%d] %.*s\n", record->delay, (int)record->length, record->text);
+ *    }
+ *    sfizz_set_log_buffering_enabled(synth, true);
+ *    // ... later, from the control thread:
+ *    sfizz_pump_log(synth, &onLogRecord, nullptr);
+ *    @endcode
+ *
+ * @param synth        The synth.
+ * @param path         The log/trace path, e.g. SFIZZ_PATH_LOG_VOICE_STARTED or "/log/voice/#".
+ * @param client       The client receiving the messages.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API void sfizz_subscribe(sfizz_synth_t* synth, const char* path, sfizz_client_t* client);
+
+/**
+ * @brief Unsubscribe a client from a log or trace path.
+ * @since 1.3.0
+ *
+ * @param synth        The synth.
+ * @param path         The log/trace path to unsubscribe from.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API void sfizz_unsubscribe(sfizz_synth_t* synth, const char* path);
+
+/**
+ * @brief Enable or disable buffering of text log messages (/log/debug, /log/info, ...).
+ * @since 1.3.0
+ *
+ * When enabled and no client is subscribed to a text path, the messages are
+ * buffered in a lock-free queue instead of being delivered live, and can be
+ * retrieved from the control thread with sfizz_pump_log(). Buffering is
+ * disabled by default.
+ *
+ * @param synth        The synth.
+ * @param enabled      Whether to buffer text log messages.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API void sfizz_set_log_buffering_enabled(sfizz_synth_t* synth, bool enabled);
+
+/**
+ * @brief Pump the buffered text log messages to a sink.
+ * @since 1.3.0
+ *
+ * Pops all currently buffered log records and passes them to the sink. The
+ * record text is only valid during the sink call.
+ *
+ * @param synth        The synth.
+ * @param sink         The function receiving the log records.
+ * @param data         The opaque data pointer passed to the sink.
+ * @return             The number of records pumped.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API int sfizz_pump_log(sfizz_synth_t* synth, sfizz_log_sink_t* sink, void* data);
+
+/**
+ * @brief Get the number of log records dropped because the buffer was full.
+ * @since 1.3.0
+ *
+ * @param synth        The synth.
+ * @return             The number of dropped log records since the synth was created.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API uint64_t sfizz_get_dropped_log_count(sfizz_synth_t* synth);
+
+/**
  * @}
  */
 

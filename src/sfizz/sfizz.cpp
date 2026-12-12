@@ -444,3 +444,28 @@ void sfz::Sfizz::setBroadcastCallback(sfizz_receive_t* broadcast, void* data)
 {
     synth->synth.setBroadcastCallback(broadcast, data);
 }
+
+void sfz::Sfizz::subscribe(std::string_view path, Client& client)
+{
+    synth->synth.subscribe(path, client);
+}
+
+void sfz::Sfizz::unsubscribe(std::string_view path)
+{
+    synth->synth.unsubscribe(path);
+}
+
+void sfz::Sfizz::setLogBufferingEnabled(bool enabled)
+{
+    synth->synth.setLogBufferingEnabled(enabled);
+}
+
+int sfz::Sfizz::pumpLog(sfizz_log_sink_t* sink, void* data)
+{
+    return synth->synth.pumpLog(sink, data);
+}
+
+uint64_t sfz::Sfizz::droppedLogCount() const
+{
+    return synth->synth.droppedLogCount();
+}

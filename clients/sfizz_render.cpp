@@ -14,6 +14,7 @@
 #include <iostream>
 #include <fstream>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #define LOG_ERROR(ostream) std::cerr  << ostream << '\n'
@@ -184,6 +185,9 @@ int main(int argc, char** argv)
         synth.setSampleQuality(sfz::Synth::ProcessMode::ProcessFreewheeling, quality);
         synth.setNumVoices(polyphony);
         synth.enableFreeWheeling();
+        // Opt-in text logging: buffer the synth's log messages and pump them
+        // to stderr once rendering is done (see the end of main).
+        synth.setLogBufferingEnabled(true);
     };
 
     sfz::Synth defaultSynth;
@@ -342,6 +346,17 @@ int main(int argc, char** argv)
 
     drwav_uninit(&outputFile);
     LOG_INFO("Wrote " << numFramesWritten << " frames of sound data in" << outputPath.string());
+
+    // Pump the buffered text log messages of all synths (offline render: this
+    // thread is the control thread here, so writing to stderr is safe).
+    for (auto* synth : activeSynths) {
+        synth->pumpLog([](void*, const sfizz_log_record_t* record) {
+            static const char* levelNames[] = { "DEBUG", "INFO", "WARN", "ERROR" };
+            const char* level = (record->level >= SFIZZ_LOG_DEBUG && record->level <= SFIZZ_LOG_ERROR)
+                ? levelNames[record->level] : "?";
+            std::cerr << "[sfizz " << level << "] " << std::string_view(record->text, record->length) << '\n';
+        }, nullptr);
+    }
 
     return 0;
 }
