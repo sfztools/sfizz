@@ -432,7 +432,7 @@ void App::buildUI()
 
     const float availWidth = ImGui::GetContentRegionAvail().x;
     const float availHeight = ImGui::GetContentRegionAvail().y;
-    leftWidth_ = std::clamp(leftWidth_, 220.0f, std::max(220.0f, availWidth - 480.0f));
+    leftWidth_ = std::clamp(leftWidth_, 250.0f, std::max(250.0f, availWidth - 480.0f));
     rightWidth_ = std::clamp(rightWidth_, 200.0f, std::max(200.0f, availWidth - leftWidth_ - 320.0f));
     const float topHeight = std::max(140.0f, availHeight - pianoHeight_);
 
@@ -443,7 +443,7 @@ void App::buildUI()
     drawSynthSection();
     ImGui::EndChild();
     ImGui::SameLine();
-    vSplitter("##vsplitL", leftWidth_, 220.0f, std::max(220.0f, availWidth - 480.0f));
+    vSplitter("##vsplitL", leftWidth_, 250.0f, std::max(250.0f, availWidth - 480.0f));
     ImGui::SameLine();
 
     // Keep enough slack (splitters + item spacing) so the right sidebar never
@@ -514,8 +514,9 @@ void App::drawSynthSection()
 
     ImGui::Text("Sample rate: %.0f Hz   Block: %u frames", sampleRate_, maxChunkFrames);
     ImGui::Text("Active voices: %d / %d", synth_.getNumActiveVoices(), synth_.getNumVoices());
-    ImGui::Text("Regions: %d   Groups: %d   Masters: %d   Curves: %d",
-        synth_.getNumRegions(), synth_.getNumGroups(), synth_.getNumMasters(), synth_.getNumCurves());
+    ImGui::Text("Regions: %d   Groups: %d   Masters: %d",
+        synth_.getNumRegions(), synth_.getNumGroups(), synth_.getNumMasters());
+    ImGui::Text("Curves: %d", synth_.getNumCurves());
     ImGui::Text("Preloaded samples: %zu", synth_.getNumPreloadedSamples());
 
     const auto& unknown = synth_.getUnknownOpcodes();
@@ -562,7 +563,7 @@ void App::drawCCSection()
         const auto labelIt = ccLabels_.find(static_cast<int>(i));
         char label[160];
         if (labelIt != ccLabels_.end())
-            std::snprintf(label, sizeof(label), "CC %zu (%s)", i, labelIt->second.c_str());
+            std::snprintf(label, sizeof(label), "%s (%zu)", labelIt->second.c_str(), i);
         else
             std::snprintf(label, sizeof(label), "CC %zu", i);
         float value = ccValues_[i];
