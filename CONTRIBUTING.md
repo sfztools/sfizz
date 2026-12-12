@@ -19,10 +19,11 @@ Obviously bugs that are easily reproducible are easier to solve.
 
 - If sfizz fails to play a library correctly, please give us a link to the library and ideally an example of what you except. It helps **tremendously** if you can provide a *minimal* example in the form of a simple custom sfz library that pinpoints the problem exactly, along with instruction or midi files to render.
 - If the plugins crashes, please try to reproduce and detail everything you did up to the crash, as well as the host and sfz library. It can be really helpful to provide session files, again with a minimal example.
-- If the behavior of sfizz is clumsy and annoying, and the user experience feels subpar, please tell us and try to propose some solutions on how it could be improved. As developers, we are viewing and using sfizz in specific ways which may actually be quite far from what users would like, but we're all ears :)
 
 For feature requests, provide details about the expected behavior and possibly example sfz files that will benefit from the new feature.
 Note that we aim at implementing the sfz spec as a whole, and possibly some extensions by e.g. ARIA so normally all sfz features should come at some point.
+
+UI and plugin-related issues should rather go in https://github.com/sfztools/sfizz-ui.
 
 ### Using the C or C++ library
 
@@ -40,26 +41,37 @@ Be sure to post an issue for this so we can improve the API, especially because 
 ## Developing for sfizz
 
 We welcome all code contributions to sfizz, whatever your coding level.
-If there is a specific feature you would like, and you are willing to put in the time (and have some form of initial background in modern C++ code), we can mentor you and provide breadcrumbs through the codebase.
-Sfizz is still very much alpha, and we're refactoring large parts of the code on a regular basis.
+If there is a specific feature you would like, and you are willing to put in the time, we can mentor you and provide breadcrumbs through the codebase.
 We try to keep the public API documented, and most of the internal APIs are also documented, but this can be in flux from time to time.
 If you want to add things we encourage you to ask around through an issue, on Discord, IRC, or by email, so that we may be able to guide you and discuss about how and what to implement.
 
+### AI coding agents
+
+Since this is a rapidly changing topic, expect that the position expressed here can also change rapidly if circumstances require it.
+It can also be a controversial topic, and arguing about it with respect is always fine.
+For reference this is December 2026.
+
+You can use LLMs to assist or drive your code generation, and sfizz does have AI-assisted code.
+The rules of contribution, respect and etiquette always apply:
+- **You are responsible for the content signed in your name**. This means in particular that you should have at least a high-level understanding of how an implementation works and be able to explain it. You should be willing to dig in the details if needed.
+- **Communication between humans should be written by humans**. This applies to issues and PR comments mostly, as well as Discord. It is fine to include LLM-generated parts but mark it so.
+- In a somewhat related rule, **do not throw slop grenades around**. In the context of written communication, there's a famous quote in French from Blaise Pascal where he says in essence "I'm sorry I couldn't take the time to make this letter shorter". As a rule of thumb, the time you spend writing something, be it code or text, should be (much) higher than the time taken by another human to read it. For code, that means you should think about what you write or generate, and refine it until it is as easy to understand for someone else as possible. LLMs make it easy to dump wall of text and large amount of code on other people, but it being easy doesn't make it right or respectful.
+
 ### Building sfizz and managing dependencies
 
-Sfizz requires a C++17 compiler and CMake 3.19+. External dependencies are fetched and cached automatically at configure time via `CPM.cmake` (no `git submodule` initialization is required), or resolved from system packages when requested.
+Sfizz requires a C++17 compiler and CMake 3.19+. External dependencies are fetched and cached automatically at configure time via `CPM.cmake`, or resolved from system packages when requested.
 
 See **[BUILDING.md](BUILDING.md)** for full instructions covering:
 - Desktop development presets (`Ninja Multi-Config`, ASan, benchmarks, `clang-tidy`)
-- Embedding via `add_subdirectory()`, `find_package(sfizz)`, `pkg-config`, or `generic.mk` / `dpf.mk` / `rack.mk`
+- Embedding sfizz in another project via `add_subdirectory()`, `find_package(sfizz)`, `pkg-config`, or `generic.mk` / `dpf.mk` / `rack.mk` Makefile
 - Offline Linux distribution packaging and `libsndfile` builds
-- Cross-compiling for Android, iOS, and macOS Universal Binaries
+- Compiling for Android, iOS, and macOS Universal Binaries
 
 ### Forking and creating pull requests
 
 We do development on the git `develop` branch, and distribute using the `master` branch.
 We mostly avoid directly committing to the `develop` branch and go through pull requests and issues for development-related discussion and choices.
-Try to have public and private discussion about development, and if such discussion happen on IRC or Discord, try to sum them up in a pull request or an issue that we can then refer to.
+Try to have public and private discussion about development, and if such discussion happen on Discord, try to sum them up in a pull request or an issue that we can then refer to.
 Obviously, light technical questions can be asked freely in private, but the goal is to open the discussion for everyone to see.
 
 To start contributing, we encourage you to fork the main sfizz repository on your personal account and clone it locally on your machine
@@ -124,7 +136,7 @@ Some notes :
 - Class and type names start by a capital letter and follow the `PascalCase`, function names and variables in the C++ part follow the `camelCase`, and function names and variables in the C part follows a `snake_case` to blend with the surroundings.
 - Try to keep names meaningful, and code clear if possible.
 - Comment your classes APIs, in a terse and clear way. Comments inside the code are usually not needed *if the code is written clearly with meaningful names*, but if you feel that it's needed please do.
-- You can use `_` in front of private variables, but we do not have a consistent naming for these yet.
+- You can use `_` in front of private variables, but we do not have a consistent naming for these.
 
 All these rules are subject to change upon discussion and integration.
 
