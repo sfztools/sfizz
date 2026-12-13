@@ -34,8 +34,9 @@ struct LogEntry {
  * @brief Log storage + ImGui rendering.
  *
  * The UI thread appends formatted entries directly. The real-time thread
- * (e.g. the synth broadcast callback) pushes pre-truncated entries through a
- * lock-free queue that the UI thread drains once per frame.
+ * (a client subscribed to the synth log/trace paths) pushes pre-truncated
+ * entries through a lock-free queue that the UI thread drains once per frame;
+ * buffered text log records are pumped from the UI thread via pumpLog().
  */
 class LogView {
 public:
@@ -54,8 +55,14 @@ public:
     //! provides the surrounding child window). Call once per frame.
     void drawContents();
 
-    //! sfizz_receive_t-compatible trampoline for Sfizz::setBroadcastCallback.
-    static void broadcastTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
+    //! sfizz_receive_t-compatible trampoline for a client subscribed to log/trace
+    //! paths via Sfizz::subscribe. Real-time thread only: formats the known
+    //! events into a stack buffer, then pushes through the lock-free queue.
+    static void logReceiveTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
+
+    //! sfizz_log_sink_t-compatible trampoline for Sfizz::pumpLog.
+    //! UI/control thread only.
+    static void logSinkTrampoline(void* data, const sfizz_log_record_t* record);
 
 private:
     SpscRing<LogEntry, 1024> rtQueue_;
