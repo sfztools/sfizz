@@ -80,7 +80,6 @@ private:
     };
 
     static void audioTrampoline(void* userData, float* out, uint32_t frameCount);
-    static void broadcastTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
     static void receiveTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
     void buildUI();
@@ -99,6 +98,7 @@ private:
 
     sfz::Sfizz synth_;
     sfz::Sfizz::ClientPtr client_;
+    sfz::Sfizz::ClientPtr logClient_; // receives the synth log/trace events feeding the log pane
     AudioDevice audio_;
     SpinMutex mutex_; // guards loadSfzFile/setNumVoices vs renderBlock
     SpscRing<MidiEvent, 2048> uiEvents_;
@@ -127,6 +127,7 @@ private:
     std::unordered_map<int, std::string> swLabels_;
     int currentSwitch_ = -1;
     double queryTimer_ = 0.0;
+    uint64_t lastDroppedLogCount_ = 0;
 
     // UI state: fixed single-window layout with draggable side splitters.
     double sampleRate_ = 0.0;

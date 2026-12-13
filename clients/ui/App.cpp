@@ -65,9 +65,17 @@ bool App::init(const std::string& initialFile)
 
     synth_.setSampleRate(static_cast<float>(sampleRate_ > 0.0 ? sampleRate_ : 48000.0));
     synth_.setSamplesPerBlock(static_cast<int>(maxChunkFrames));
-    synth_.setBroadcastCallback(&App::broadcastTrampoline, this);
     client_ = sfz::Sfizz::createClient(this);
     sfz::Sfizz::setReceiveCallback(*client_, &App::receiveTrampoline);
+
+    // Engine log/trace feed for the log pane: typed voice/trace events arrive
+    // live on the RT thread through a subscribed client; text log messages are
+    // buffered by the engine and pumped from the UI thread in run().
+    logClient_ = sfz::Sfizz::createClient(&log_);
+    sfz::Sfizz::setReceiveCallback(*logClient_, &LogView::logReceiveTrampoline);
+    synth_.subscribe("/log/voice/#", *logClient_);
+    synth_.subscribe("/trace/#", *logClient_);
+    synth_.setLogBufferingEnabled(true);
     scratchL_.assign(maxChunkFrames, 0.0f);
     scratchR_.assign(maxChunkFrames, 0.0f);
     scope_.setWindow(sampleRate_ > 0.0 ? sampleRate_ : 48000.0, 5.0); // ~5 s of waveform
@@ -91,6 +99,12 @@ int App::run()
         ImGui::NewFrame();
 
         log_.drainRt();
+        synth_.pumpLog(&LogView::logSinkTrampoline, &log_);
+        const uint64_t dropped = synth_.droppedLogCount();
+        if (dropped != lastDroppedLogCount_) {
+            log_.add(LogLevel::Warning, std::to_string(dropped - lastDroppedLogCount_) + " synth log record(s) dropped (buffer full)");
+            lastDroppedLogCount_ = dropped;
+        }
         buildUI();
 
         ImGui::Render();
@@ -120,11 +134,6 @@ void App::shutdown()
 void App::audioTrampoline(void* userData, float* out, uint32_t frameCount)
 {
     static_cast<App*>(userData)->audioCallback(out, frameCount);
-}
-
-void App::broadcastTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
-{
-    LogView::broadcastTrampoline(data, delay, path, sig, args);
 }
 
 void App::receiveTrampoline(void* data, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)

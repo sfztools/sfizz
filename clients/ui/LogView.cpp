@@ -46,23 +46,91 @@ void LogView::drainRt()
     }
 }
 
-void LogView::broadcastTrampoline(void* data, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* /*args*/)
+namespace {
+LogLevel levelFromPath(const char* path) noexcept
+{
+    if (path == nullptr)
+        return LogLevel::Debug;
+
+    if (std::strcmp(path, SFIZZ_PATH_LOG_INFO) == 0)
+        return LogLevel::Info;
+
+    if (std::strcmp(path, SFIZZ_PATH_LOG_WARNING) == 0)
+        return LogLevel::Warning;
+
+    if (std::strcmp(path, SFIZZ_PATH_LOG_ERROR) == 0)
+        return LogLevel::Error;
+
+    return LogLevel::Debug;
+}
+} // namespace
+
+void LogView::logReceiveTrampoline(void* data, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
 {
     auto* self = static_cast<LogView*>(data);
     if (self == nullptr || path == nullptr)
         return;
 
-    // No formatting on the real-time thread; just concatenate path and sig.
-    char text[192];
-    size_t length = 0;
-    for (const char* p = path; *p != '\0' && length < sizeof(text) - 2; ++p)
-        text[length++] = *p;
-    if (sig != nullptr && length < sizeof(text) - 2) {
-        text[length++] = ' ';
-        for (const char* s = sig; *s != '\0' && length < sizeof(text) - 1; ++s)
-            text[length++] = *s;
+    // Real-time thread: format into a fixed stack buffer (bounded snprintf,
+    // as the engine's own RT logger does), then hand over a pre-truncated copy.
+    char text[sizeof(LogEntry::text)];
+    LogLevel level = LogLevel::Debug;
+    int length = -1;
+
+    if (sig != nullptr && args != nullptr) {
+        if (std::strcmp(path, SFIZZ_PATH_LOG_VOICE_STARTED) == 0 && std::strcmp(sig, "iif") == 0)
+            length = std::snprintf(text, sizeof(text), "voice %d started (note %d, velocity %.3f)", args[0].i, args[1].i, args[2].f);
+        else if (std::strcmp(path, SFIZZ_PATH_LOG_VOICE_ENDED) == 0 && std::strcmp(sig, "i") == 0)
+            length = std::snprintf(text, sizeof(text), "voice %d ended", args[0].i);
+        else if (std::strcmp(path, SFIZZ_PATH_LOG_VOICE_STOLEN) == 0 && std::strcmp(sig, "i") == 0) {
+            level = LogLevel::Warning;
+            length = std::snprintf(text, sizeof(text), "voice %d stolen", args[0].i);
+        } else if (std::strcmp(path, SFIZZ_PATH_TRACE_VOICE_PARAMS) == 0 && std::strcmp(sig, "iiffff") == 0) {
+            length = std::snprintf(text, sizeof(text), "voice %d params (note %d, vel %.3f, gain %.1f dB, ratio %.4f, base %.1f Hz)",
+                args[0].i, args[1].i, args[2].f, args[3].f, args[4].f, args[5].f);
+        } else if (sig[0] == 's' && sig[1] == '\0' && args[0].s != nullptr) {
+            level = levelFromPath(path);
+            length = std::snprintf(text, sizeof(text), "%s", args[0].s);
+        }
     }
-    self->pushFromRt(LogLevel::Debug, text, length);
+
+    if (length < 0) {
+        // Unknown message: just concatenate path and sig.
+        size_t count = 0;
+        for (const char* p = path; *p != '\0' && count < sizeof(text) - 2; ++p)
+            text[count++] = *p;
+
+        if (sig != nullptr && count < sizeof(text) - 2) {
+            text[count++] = ' ';
+            for (const char* s = sig; *s != '\0' && count < sizeof(text) - 1; ++s)
+                text[count++] = *s;
+        }
+        length = static_cast<int>(count);
+    }
+
+    if (length <= 0)
+        return;
+
+    if (static_cast<size_t>(length) >= sizeof(text))
+        length = static_cast<int>(sizeof(text)) - 1;
+    self->pushFromRt(level, text, static_cast<size_t>(length));
+}
+
+void LogView::logSinkTrampoline(void* data, const sfizz_log_record_t* record)
+{
+    auto* self = static_cast<LogView*>(data);
+    if (self == nullptr || record == nullptr || record->text == nullptr)
+        return;
+
+    LogLevel level;
+    switch (record->level) {
+    case SFIZZ_LOG_DEBUG: level = LogLevel::Debug; break;
+    case SFIZZ_LOG_INFO: level = LogLevel::Info; break;
+    case SFIZZ_LOG_WARNING: level = LogLevel::Warning; break;
+    case SFIZZ_LOG_ERROR:
+    default: level = LogLevel::Error; break;
+    }
+    self->add(level, std::string(record->text, record->length));
 }
 
 void LogView::drawContents()
