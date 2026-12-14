@@ -94,6 +94,15 @@ struct Voice::Impl
         absl::Span<const float> addingGains, const LoopSeam& seam);
 
     /**
+     * @brief fillInterpolated for a given number of channels, 1 or 2
+     */
+    template <InterpolatorModel M, bool Adding, size_t NumChannels>
+    static void fillInterpolatedChannels(
+        const AudioSpan<const float>& source, const AudioSpan<float>& dest,
+        absl::Span<const int> indices, absl::Span<const float> coeffs,
+        absl::Span<const float> addingGains, const LoopSeam& seam);
+
+    /**
      * @brief Fill a destination with an interpolated source, selecting
      *        interpolation type dynamically by quality level.
      *
@@ -1160,6 +1169,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     const bool loopContinuous = (region_->loopMode == LoopMode::loop_continuous);
     const bool loopSustain = (region_->loopMode == LoopMode::loop_sustain) && !released();
     const bool shouldLoop = !offsetPastEnd && hasLoopSamples && (loopSustain || loopContinuous) && !loopCountReached;
+    const bool shouldCrossfade = shouldLoop && loop.xfSize > 0;
 
     /*
                loop start             loop end
@@ -1185,8 +1195,10 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     absl::Span<int> partitionFlags;
     unsigned numPartitions = 0;
 
-    int singlePartitionStart[1];
-    int singlePartitionFlags[1];
+    // A block which does not loop is a single partition: these hold it, so
+    // that no buffers are taken from the pool.
+    int nonLoopingStart = 0;
+    int nonLoopingFlags = 0;
     SpanHolder<absl::Span<int>> partitionBuffers[2];
     if (shouldLoop) {
         for (auto& buf : partitionBuffers) {
@@ -1197,8 +1209,8 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         partitionStarts = *partitionBuffers[0];
         partitionFlags = *partitionBuffers[1];
     } else {
-        partitionStarts = absl::MakeSpan(singlePartitionStart);
-        partitionFlags = absl::MakeSpan(singlePartitionFlags);
+        partitionStarts = absl::MakeSpan(&nonLoopingStart, 1);
+        partitionFlags = absl::MakeSpan(&nonLoopingFlags, 1);
     }
 
     const auto addPartitionIfNecessary = [&](unsigned blockIndex, int flags) {
@@ -1271,7 +1283,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
             (*indices)[i] = index;
 
             int flags = kPartitionLooping;
-            if (loop.xfSize > 0 && index >= loop.xfOutStart)
+            if (shouldCrossfade && index >= loop.xfOutStart)
                 flags |= kPartitionCrossfade;
 
             if (loop_.restarts > 0)
@@ -1318,7 +1330,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     SpanHolder<absl::Span<float>> xfInGainBuffer;
     SpanHolder<absl::Span<float>> xfOutGainBuffer;
     SpanHolder<absl::Span<int>> xfInIndicesBuffer;
-    if (shouldLoop && loop.xfSize > 0) {
+    if (shouldCrossfade) {
         xfInGainBuffer = bufferPool.getBuffer(numSamples);
         xfOutGainBuffer = bufferPool.getBuffer(numSamples);
         xfInIndicesBuffer = bufferPool.getIndexBuffer(numSamples);
@@ -1337,11 +1349,12 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         absl::Span<const int> ptIndices = indices->subspan(ptStart, ptSize);
         absl::Span<const float> ptCoeffs = coeffs->subspan(ptStart, ptSize);
 
-        LoopSeam seam;
-        seam.start = loop.start;
-        seam.end = loop.end;
-        seam.wrapsAfterEnd = (flags & kPartitionLooping) != 0;
-        seam.wrapsBeforeStart = (flags & kPartitionWrapped) != 0;
+        const LoopSeam seam {
+            loop.start,
+            loop.end,
+            (flags & kPartitionLooping) != 0,
+            (flags & kPartitionWrapped) != 0,
+        };
 
         fillInterpolatedWithQuality<false>(
             source, ptBuffer, ptIndices, ptCoeffs, {}, seam, quality);
@@ -1368,8 +1381,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
             applyGain<float>(xfOutGain, ptBuffer.getSpan(c));
 
         // The fade-in plays the frames before the loop start as they are
-        LoopSeam xfInSeam = seam;
-        xfInSeam.wrapsBeforeStart = false;
+        const LoopSeam xfInSeam { seam.start, seam.end, seam.wrapsAfterEnd, false };
         fillInterpolatedWithQuality<true>(
             source, ptBuffer, xfInIndices, ptCoeffs, xfInGain, xfInSeam, quality);
     }
@@ -1416,12 +1428,23 @@ void Voice::Impl::fillInterpolated(
     absl::Span<const int> indices, absl::Span<const float> coeffs,
     absl::Span<const float> addingGains, const LoopSeam& seam)
 {
-    const int numFrames = static_cast<int>(source.getNumFrames());
-    if (numFrames == 0)
+    if (source.getNumFrames() == 0)
         return;
 
+    if (source.getNumChannels() == 1 || dest.getNumChannels() == 1)
+        fillInterpolatedChannels<M, Adding, 1>(source, dest, indices, coeffs, addingGains, seam);
+    else
+        fillInterpolatedChannels<M, Adding, 2>(source, dest, indices, coeffs, addingGains, seam);
+}
+
+template <InterpolatorModel M, bool Adding, size_t NumChannels>
+void Voice::Impl::fillInterpolatedChannels(
+    const AudioSpan<const float>& source, const AudioSpan<float>& dest,
+    absl::Span<const int> indices, absl::Span<const float> coeffs,
+    absl::Span<const float> addingGains, const LoopSeam& seam)
+{
+    const int numFrames = static_cast<int>(source.getNumFrames());
     const int maxIndex = numFrames - 1;
-    const size_t numChannels = min(source.getNumChannels(), dest.getNumChannels(), size_t { 2 });
 
     // Interpolating at the positions [endZoneFirst, seam.end] reads past the
     // loop end, and at [seam.start, startZoneLast] reads before the loop start.
@@ -1433,63 +1456,56 @@ void Voice::Impl::fillInterpolated(
     const int startZoneLast = seam.wrapsBeforeStart ? seam.start - support.first - 1 : std::numeric_limits<int>::min();
     const int endWindowFirst = endZoneFirst + support.first;
     const int startWindowFirst = seam.start + support.first;
-    float endWindows[2][windowSize];
-    float startWindows[2][windowSize];
+    float endWindows[NumChannels][windowSize];
+    float startWindows[NumChannels][windowSize];
     bool endWindowsReady = false;
     bool startWindowsReady = false;
 
-    const float* sources[2] {};
-    float* outputs[2] {};
-    for (size_t c = 0; c < numChannels; ++c) {
+    const float* sources[NumChannels];
+    float* outputs[NumChannels];
+    for (size_t c = 0; c < NumChannels; ++c) {
         sources[c] = source.getConstSpan(c).data();
         outputs[c] = dest.getChannel(c);
     }
 
-    const auto process = [&](auto numChannelsConstant) {
-        constexpr size_t NumChannels = decltype(numChannelsConstant)::value;
+    for (size_t i = 0, n = indices.size(); i < n; ++i) {
+        ASSERT(indices[i] >= 0 && indices[i] <= maxIndex);
+        const int index = clamp(indices[i], 0, maxIndex);
 
-        for (size_t i = 0, n = indices.size(); i < n; ++i) {
-            ASSERT(indices[i] >= 0 && indices[i] <= maxIndex);
-            const int index = clamp(indices[i], 0, maxIndex);
+        const float* frames[NumChannels];
+        if (index >= endZoneFirst && index <= seam.end) {
+            if (!endWindowsReady) {
+                for (size_t c = 0; c < NumChannels; ++c)
+                    copyAcrossLoopSeam(sources[c], numFrames, endWindowFirst, windowSize,
+                        seam.start, seam.end, seam.wrapsBeforeStart, true, endWindows[c]);
 
-            const float* frames[NumChannels];
-            if (index >= endZoneFirst && index <= seam.end) {
-                if (!endWindowsReady) {
-                    for (size_t c = 0; c < NumChannels; ++c)
-                        copyAcrossLoopSeam(sources[c], numFrames, endWindowFirst, windowSize,
-                            seam.start, seam.end, seam.wrapsBeforeStart, true, endWindows[c]);
-                    endWindowsReady = true;
-                }
-                for (size_t c = 0; c < NumChannels; ++c)
-                    frames[c] = &endWindows[c][index - endWindowFirst];
-            } else if (index <= startZoneLast && index >= seam.start) {
-                if (!startWindowsReady) {
-                    for (size_t c = 0; c < NumChannels; ++c)
-                        copyAcrossLoopSeam(sources[c], numFrames, startWindowFirst, windowSize,
-                            seam.start, seam.end, true, seam.wrapsAfterEnd, startWindows[c]);
-                    startWindowsReady = true;
-                }
-                for (size_t c = 0; c < NumChannels; ++c)
-                    frames[c] = &startWindows[c][index - startWindowFirst];
-            } else {
-                for (size_t c = 0; c < NumChannels; ++c)
-                    frames[c] = &sources[c][index];
+                endWindowsReady = true;
             }
+            for (size_t c = 0; c < NumChannels; ++c)
+                frames[c] = &endWindows[c][index - endWindowFirst];
+        } else if (index <= startZoneLast && index >= seam.start) {
+            if (!startWindowsReady) {
+                for (size_t c = 0; c < NumChannels; ++c)
+                    copyAcrossLoopSeam(sources[c], numFrames, startWindowFirst, windowSize,
+                        seam.start, seam.end, true, seam.wrapsAfterEnd, startWindows[c]);
 
-            for (size_t c = 0; c < NumChannels; ++c) {
-                const float output = interpolate<M>(frames[c], coeffs[i]);
-                if constexpr (Adding)
-                    outputs[c][i] += addingGains[i] * output;
-                else
-                    outputs[c][i] = output;
+                startWindowsReady = true;
             }
+            for (size_t c = 0; c < NumChannels; ++c)
+                frames[c] = &startWindows[c][index - startWindowFirst];
+        } else {
+            for (size_t c = 0; c < NumChannels; ++c)
+                frames[c] = &sources[c][index];
         }
-    };
 
-    if (numChannels == 1)
-        process(std::integral_constant<size_t, 1> {});
-    else
-        process(std::integral_constant<size_t, 2> {});
+        for (size_t c = 0; c < NumChannels; ++c) {
+            const float output = interpolate<M>(frames[c], coeffs[i]);
+            if constexpr (Adding)
+                outputs[c][i] += addingGains[i] * output;
+            else
+                outputs[c][i] = output;
+        }
+    }
 }
 
 template <bool Adding>
@@ -2145,6 +2161,12 @@ int Voice::getSourcePosition() const noexcept
 {
     Impl& impl = *impl_;
     return impl.sourcePosition_;
+}
+
+uint32_t Voice::getLoopRestarts() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.loop_.restarts;
 }
 
 unsigned Voice::getStartTimestampSamples() const noexcept

@@ -14,6 +14,7 @@
 // which reads identical values at every tap if the seam is handled.
 
 #include "sfizz/Synth.h"
+#include "sfizz/Voice.h"
 #include "sfizz/Filesystem.h"
 #include "Catch.h"
 #include <catch2/generators/catch_generators.hpp>
@@ -21,6 +22,7 @@
 #include <st_audiofile_libs.h>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -224,4 +226,49 @@ TEST_CASE("[Loop seam] Interpolation reads across the loop seam (issue #1091)")
         const int sourceFrames = loopCount * kPeriod + (sineEnd - 40) - 36;
         requireEqual(looped, reference, firstFrame, static_cast<size_t>(sourceFrames / pitchRatio(tune)) - 1, 1e-5f);
     }
+}
+
+TEST_CASE("[Loop seam] Reads across the seam after billions of loop restarts")
+{
+    // A 1-frame loop played at the maximum rate restarts about 2^24 times per
+    // block, so the restart count passes 2^32 within 300 blocks. It saturates
+    // instead of wrapping around, which could land on 0 and make the voice
+    // read the frame before the loop again as if it never wrapped.
+    TempDir dir;
+    auto frames = makeSample(64, 0, 0);
+    frames[10] = 0.5f;
+    writeWav(dir.path / "looped.wav", frames);
+    {
+        fs::ofstream stream(dir.path / "looped.sfz");
+        stream << "<region> sample=looped.wav loop_mode=loop_continuous loop_start=10 loop_end=10"
+                  " sample_quality=2 pitch_keycenter=0 pitch_keytrack=1200 transpose=127"
+                  " amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100";
+    }
+
+    constexpr int blockSize = 1024;
+    sfz::Synth synth;
+    synth.setSampleRate(kSampleRate);
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzFile(dir.path / "looped.sfz"));
+    synth.noteOn(0, 60, 127);
+
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(blockSize) };
+    synth.renderBlock(buffer);
+    float expected = 0.0f;
+    for (int block = 1; block < 300; ++block) {
+        synth.renderBlock(buffer);
+        const auto left = buffer.getConstSpan(0);
+        // Past the first block, the voice plays the looped frame and nothing else
+        if (block == 1)
+            expected = left[0];
+
+        REQUIRE(expected != 0.0f);
+        for (size_t i = 0; i < left.size(); ++i) {
+            INFO("block " << block << " frame " << i);
+            REQUIRE(left[i] == Approx(expected).margin(1e-6f));
+        }
+    }
+
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    REQUIRE(synth.getVoiceView(0)->getLoopRestarts() == std::numeric_limits<uint32_t>::max());
 }

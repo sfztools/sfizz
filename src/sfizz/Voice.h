@@ -436,6 +436,11 @@ public:
      * @return int
      */
     int getSourcePosition() const noexcept;
+    /**
+     * @brief Get the number of times the voice restarted its loop,
+     *        saturating at the maximum of uint32_t
+     */
+    uint32_t getLoopRestarts() const noexcept;
 
     /**
      * @brief Get the timestamp in midistate transport sample time when the voice was started, in samples
