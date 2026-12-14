@@ -70,6 +70,7 @@ Synth::Impl::Impl()
     effectFactory_.registerStandardEffectTypes();
     initEffectBuses();
     voiceManager_.setLogger(&resources_.getLogger());
+    effectFactory_.setLogger(&resources_.getLogger());
     resetVoices(config::numVoices);
     resetDefaultCCValues();
     resetAllControllers(0);
@@ -104,9 +105,12 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
     switch (hash(header)) {
     case hash("global"):
         globalOpcodes_ = members;
+        globalOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeGlobal);
         groupOpcodes_.clear();
+        groupOpcodesLogged_ = false;
         masterOpcodes_.clear();
+        masterOpcodesLogged_ = false;
         handleGlobalOpcodes(members);
         break;
     case hash("control"):
@@ -115,13 +119,16 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         break;
     case hash("master"):
         masterOpcodes_ = members;
+        masterOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeMaster);
         groupOpcodes_.clear();
+        groupOpcodesLogged_ = false;
         handleMasterOpcodes(members);
         numMasters_++;
         break;
     case hash("group"):
         groupOpcodes_ = members;
+        groupOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeGroup);
         handleGroupOpcodes(members, masterOpcodes_);
         numGroups_++;
@@ -139,20 +146,22 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         handleSampleOpcodes(members);
         break;
     default:
-        std::cerr << "Unknown header: " << header << '\n';
+        resources_.getLogger().log(LogMessage::Warning, "Unknown header: %s", header.c_str());
     }
 }
 
 void Synth::Impl::onParseError(const SourceRange& range, const std::string& message)
 {
     const auto relativePath = range.start.filePath->lexically_relative(parser_.originalDirectory());
-    std::cerr << "Parse error in " << relativePath << " at line " << range.start.lineNumber + 1 << ": " << message << '\n';
+    resources_.getLogger().log(LogMessage::Error, "Parse error in %s at line %d: %s",
+        u8EncodedString(relativePath).c_str(), static_cast<int>(range.start.lineNumber + 1), message.c_str());
 }
 
 void Synth::Impl::onParseWarning(const SourceRange& range, const std::string& message)
 {
     const auto relativePath = range.start.filePath->lexically_relative(parser_.originalDirectory());
-    std::cerr << "Parse warning in " << relativePath << " at line " << range.start.lineNumber + 1 << ": " << message << '\n';
+    resources_.getLogger().log(LogMessage::Warning, "Parse warning in %s at line %d: %s",
+        u8EncodedString(relativePath).c_str(), static_cast<int>(range.start.lineNumber + 1), message.c_str());
 }
 
 void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
@@ -164,22 +173,33 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     Region* lastRegion = &lastLayer->getRegion();
 
     //
-    auto parseOpcodes = [&](const std::vector<Opcode>& opcodes) {
+    auto parseOpcodes = [&](const std::vector<Opcode>& opcodes, bool logWarnings) {
         for (auto& opcode : opcodes) {
             const auto unknown = absl::c_find_if(unknownOpcodes_, [&](absl::string_view sv) { return sv.compare(opcode.name) == 0; });
-            if (unknown != unknownOpcodes_.end()) {
+            if (unknown != unknownOpcodes_.end())
                 continue;
-            }
 
-            if (!lastRegion->parseOpcode(opcode))
+            switch (lastRegion->parseOpcode(opcode)) {
+            case Region::ParseResult::Ok:
+                break;
+            case Region::ParseResult::UnknownOpcode:
                 unknownOpcodes_.emplace_back(opcode.name);
+                break;
+            case Region::ParseResult::UnknownValue:
+                if (logWarnings)
+                    resources_.getLogger().log(LogMessage::Warning, "Unknown value '%s' for opcode '%s'", opcode.value.c_str(), opcode.name.c_str());
+                break;
+            }
         }
     };
 
-    parseOpcodes(globalOpcodes_);
-    parseOpcodes(masterOpcodes_);
-    parseOpcodes(groupOpcodes_);
-    parseOpcodes(regionOpcodes);
+    parseOpcodes(globalOpcodes_, !globalOpcodesLogged_);
+    globalOpcodesLogged_ = true;
+    parseOpcodes(masterOpcodes_, !masterOpcodesLogged_);
+    masterOpcodesLogged_ = true;
+    parseOpcodes(groupOpcodes_, !groupOpcodesLogged_);
+    groupOpcodesLogged_ = true;
+    parseOpcodes(regionOpcodes, true);
 
     // Constrain the velocity range to the velocity crossfades, as voices
     // outside the crossfade ranges would have zero gain
@@ -322,6 +342,9 @@ void Synth::Impl::clear()
     globalOpcodes_.clear();
     masterOpcodes_.clear();
     groupOpcodes_.clear();
+    globalOpcodesLogged_ = false;
+    masterOpcodesLogged_ = false;
+    groupOpcodesLogged_ = false;
     unknownOpcodes_.clear();
     modificationTime_ = absl::nullopt;
     playheadMoved_ = false;
@@ -406,6 +429,14 @@ void Synth::Impl::handleGroupOpcodes(const std::vector<Opcode>& members, const s
 
 void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
 {
+    auto readBool = [this](const Opcode& opc, OpcodeSpec<bool> spec) {
+        auto result = opc.readOptional(spec);
+        if (!result && !opc.value.empty())
+            resources_.getLogger().log(LogMessage::Warning, "Unknown value '%s' for opcode '%s'", opc.value.c_str(), opc.name.c_str());
+
+        return result.value_or(spec);
+    };
+
     for (auto& rawMember : members) {
         const Opcode member = rawMember.cleanUp(kOpcodeScopeControl);
 
@@ -440,7 +471,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             break;
         case hash("default_path"):
             defaultPath_ = absl::StrReplaceAll(trim(member.value), { { "\\", "/" } });
-            resources_.getLogger().log(0, LogMessage::Info, "Changing default sample path to '%s'", defaultPath_.c_str());
+            resources_.getLogger().log(LogMessage::Info, "Changing default sample path to '%s'", defaultPath_.c_str());
             break;
         case hash("image"):
             image_ = absl::StrCat(defaultPath_, absl::StrReplaceAll(trim(member.value), { { "\\", "/" } }));
@@ -457,7 +488,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
         case hash("hint_ram_based"):
         {
             FilePool& filePool = resources_.getFilePool();
-            filePool.setRamLoading(member.read(Default::ramBased));
+            filePool.setRamLoading(readBool(member, Default::ramBased));
         } break;
         case hash("hint_stealing"):
             switch(hash(member.value)) {
@@ -471,21 +502,21 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 voiceManager_.setStealingAlgorithm(StealingAlgorithm::EnvelopeAndAge);
                 break;
             default:
-                DBG("Unsupported value for hint_stealing: " << member.value);
+                resources_.getLogger().log(LogMessage::Warning, "Unsupported value for hint_stealing: %s", member.value.c_str());
             }
             break;
         case hash("hint_sustain_cancels_release"):
         {
             SynthConfig& config = resources_.getSynthConfig();
-            config.sustainCancelsRelease = member.read(Default::sustainCancelsRelease);
+            config.sustainCancelsRelease = readBool(member, Default::sustainCancelsRelease);
         }
             break;
         case hash("hint_transpose_keyswitches"):
-            transposeKeyswitches_ = member.read(Default::transposeKeyswitches);
+            transposeKeyswitches_ = readBool(member, Default::transposeKeyswitches);
             break;
         default:
             // Unsupported control opcode
-            DBG("Unsupported control opcode: " << member.name);
+            resources_.getLogger().log(LogMessage::Warning, "Unsupported control opcode: %s", member.name.c_str());
         }
     }
 }
@@ -558,7 +589,7 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
     else if (busName.size() > 2 && busName.substr(0, 2) == "fx" && absl::SimpleAtoi(busName.substr(2), &busIndex) && busIndex >= 1 && busIndex <= config::maxEffectBuses) {
         // an effect bus fxN, with N usually in [1,4]
     } else {
-        DBG("Unsupported effect bus: " << busName);
+        resources_.getLogger().log(LogMessage::Warning, "Unsupported effect bus: %.*s", static_cast<int>(busName.size()), busName.data());
         return;
     }
 
@@ -594,10 +625,7 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
         return;
 
     if (hasData && sampleData.empty()) {
-        DBG("The sample data provided for sample " << name
-            << " doesn't use base64 encoding, which is the only one sfizz knows how to decode.\n "
-            << "If it does, please use base64data= instead of data=."
-        );
+        resources_.getLogger().log(LogMessage::Warning, "Sample '%.*s' data is not base64-encoded; use base64data= instead of data=", static_cast<int>(name.size()), name.data());
         return;
     }
 
@@ -629,11 +657,8 @@ void Synth::Impl::prepareSfzLoad(const fs::path& path)
 
     clear();
 
-#ifndef NDEBUG
-    if (reloading) {
-        DBG("[sfizz] Reloading the current file");
-    }
-#endif
+    if (reloading)
+        resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
 
     if (!reloading) {
 
@@ -675,7 +700,7 @@ bool Synth::loadSfzFile(const fs::path& file)
     success = success && !impl.layers_.empty();
 
     if (!success) {
-        DBG("[sfizz] Loading failed");
+        impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
         auto& filePool = impl.resources_.getFilePool();
         parser.clear();
         filePool.clear();
@@ -703,7 +728,7 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
 
     if (!success) {
         auto& filePool = impl.resources_.getFilePool();
-        DBG("[sfizz] Loading failed");
+        impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
         parser.clear();
         filePool.clear();
         return false;
@@ -739,7 +764,7 @@ void Synth::Impl::finalizeSfzLoad()
 
     auto removeCurrentRegion = [this, &currentRegionIndex, &currentRegionCount]() {
         const Region& region = layers_[currentRegionIndex]->getRegion();
-        DBG("Removing the region with sample " << *region.sampleId);
+        resources_.getLogger().log(LogMessage::Debug, "Removing the region with sample %s", region.sampleId->filename().c_str());
         layers_.erase(layers_.begin() + currentRegionIndex);
         --currentRegionCount;
     };
@@ -929,10 +954,12 @@ void Synth::Impl::finalizeSfzLoad()
 
     // Remove bad regions with unknown files
     if (currentRegionCount < layers_.size()) {
-        DBG("Removing " << (layers_.size() - currentRegionCount)
-            << " out of " << layers_.size() << " regions");
+        resources_.getLogger().log(LogMessage::Debug, "Removing %zu out of %zu regions",
+            layers_.size() - currentRegionCount, layers_.size());
     }
     layers_.resize(currentRegionCount);
+    for (size_t i = 0; i < layers_.size(); ++i)
+        layers_[i]->setIndex(static_cast<int>(i));
 
     // collect all CCs used in regions, with matrix not yet connected
     BitArray<config::numCCs> usedCCs;
@@ -1169,7 +1196,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     auto tempMixSpan = bufferPool.getStereoBuffer(numFrames);
     auto rampSpan = bufferPool.getBuffer(numFrames);
     if (!tempSpan || !tempMixSpan || !rampSpan) {
-        DBG("[sfizz] Could not get a temporary buffer; exiting callback... ");
+        impl.resources_.getLogger().log(LogMessage::Warning, "Could not get a temporary buffer; exiting callback");
         return;
     }
 
@@ -2121,7 +2148,7 @@ void Synth::Impl::setupModMatrix()
                 gen = genPolyAftertouch_.get();
                 break;
             default:
-                DBG("[sfizz] Have unknown type of source generator");
+                resources_.getLogger().log(LogMessage::Warning, "Unknown type of source generator");
                 break;
             }
 
@@ -2134,18 +2161,18 @@ void Synth::Impl::setupModMatrix()
 
             ASSERT(source);
             if (!source) {
-                DBG("[sfizz] Failed to register modulation source");
+                resources_.getLogger().log(LogMessage::Warning, "Failed to register modulation source");
                 continue;
             }
 
             ASSERT(target);
             if (!target) {
-                DBG("[sfizz] Failed to register modulation target");
+                resources_.getLogger().log(LogMessage::Warning, "Failed to register modulation target");
                 continue;
             }
 
             if (!mm.connect(source, target, conn.sourceDepth, conn.sourceDepthMod, conn.velToDepth)) {
-                DBG("[sfizz] Failed to connect modulation source and target");
+                resources_.getLogger().log(LogMessage::Warning, "Failed to connect modulation source and target");
                 ASSERTFALSE;
             }
         }
@@ -2178,7 +2205,7 @@ void Synth::enableFreeWheeling() noexcept
     SynthConfig& synthConfig = impl.resources_.getSynthConfig();
     if (!synthConfig.freeWheeling) {
         synthConfig.freeWheeling = true;
-        DBG("Enabling freewheeling");
+        impl.resources_.getLogger().log(LogMessage::Debug, "Enabling freewheeling");
     }
 }
 void Synth::disableFreeWheeling() noexcept
@@ -2187,7 +2214,7 @@ void Synth::disableFreeWheeling() noexcept
     SynthConfig& synthConfig = impl.resources_.getSynthConfig();
     if (synthConfig.freeWheeling) {
         synthConfig.freeWheeling = false;
-        DBG("Disabling freewheeling");
+        impl.resources_.getLogger().log(LogMessage::Debug, "Disabling freewheeling");
     }
 }
 

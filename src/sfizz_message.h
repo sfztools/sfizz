@@ -56,28 +56,31 @@ typedef union {
  */
 typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
-/**
- * @brief Well-known paths for the log/trace messages emitted by the synth engine.
- * @since 1.3.0
- *
- * The event messages carry their arguments as OSC type tag strings:
- * - SFIZZ_PATH_LOG_VOICE_STARTED: "iif" (voice id, note, velocity)
- * - SFIZZ_PATH_LOG_VOICE_ENDED: "i" (voice id)
- * - SFIZZ_PATH_LOG_VOICE_STOLEN: "i" (stolen voice id)
- * - SFIZZ_PATH_TRACE_VOICE_PARAMS: "iiffff" (voice id, note, velocity, gain in dB, pitch ratio, base frequency in Hz)
- * - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
- *
- * A path ending in "/#" subscribes to the path itself and all its subpaths,
- * e.g. "/log/voice/#" receives all voice events, "/log/#" all log messages.
- */
-#define SFIZZ_PATH_LOG_VOICE_STARTED   "/log/voice/started"
-#define SFIZZ_PATH_LOG_VOICE_ENDED     "/log/voice/ended"
-#define SFIZZ_PATH_LOG_VOICE_STOLEN    "/log/voice/stolen"
-#define SFIZZ_PATH_TRACE_VOICE_PARAMS  "/trace/voice/params"
+/// @brief Well-known paths for the log/trace messages emitted by the synth engine.
+/// @since 1.3.0
+///
+/// Text log messages live under /log and carry a single string ("s"):
+/// - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
+///
+/// Typed engine trace events live under /trace and carry OSC arguments:
+/// - SFIZZ_PATH_TRACE_VOICE_STARTED: "iiif" (voice id, region index, note, velocity)
+/// - SFIZZ_PATH_TRACE_VOICE_ENDED: "i" (voice id)
+/// - SFIZZ_PATH_TRACE_VOICE_STOLEN: "i" (stolen voice id)
+/// - SFIZZ_PATH_TRACE_VOICE_PARAMS: "ifff" (voice id, gain in dB, pitch ratio, base frequency in Hz)
+///
+/// OSC wildcard subscriptions are supported:
+/// - A trailing "/*" matches direct children (OSC 1.0), e.g. "/log/*" for all
+///   text logs or "/trace/voice/*" for all voice events.
+/// - A trailing "//*" matches the whole subtree at any depth (OSC 1.1), e.g.
+///   "/trace//*" for all trace events or "//*" for everything.
 #define SFIZZ_PATH_LOG_DEBUG           "/log/debug"
 #define SFIZZ_PATH_LOG_INFO            "/log/info"
 #define SFIZZ_PATH_LOG_WARNING         "/log/warning"
 #define SFIZZ_PATH_LOG_ERROR           "/log/error"
+#define SFIZZ_PATH_TRACE_VOICE_STARTED "/trace/voice/started"
+#define SFIZZ_PATH_TRACE_VOICE_ENDED   "/trace/voice/ended"
+#define SFIZZ_PATH_TRACE_VOICE_STOLEN  "/trace/voice/stolen"
+#define SFIZZ_PATH_TRACE_VOICE_PARAMS  "/trace/voice/params"
 
 /**
  * @brief Severity level of a text log record

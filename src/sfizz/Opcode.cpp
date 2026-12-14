@@ -375,7 +375,6 @@ absl::optional<Trigger> Opcode::readOptional(OpcodeSpec<Trigger>, absl::string_v
     case hash("release_key"): return Trigger::release_key;
     }
 
-    DBG("Unknown trigger value: " << value);
     return absl::nullopt;
 }
 
@@ -389,7 +388,6 @@ absl::optional<CrossfadeCurve> Opcode::readOptional(OpcodeSpec<CrossfadeCurve>, 
     case hash("gain"): return CrossfadeCurve::gain;
     }
 
-    DBG("Unknown crossfade power curve: " << value);
     return absl::nullopt;
 }
 
@@ -404,7 +402,6 @@ absl::optional<OffMode> Opcode::readOptional(OpcodeSpec<OffMode>, absl::string_v
     case hash("time"): return OffMode::time;
     }
 
-    DBG("Unknown off mode: " << value);
     return absl::nullopt;
 }
 
@@ -468,7 +465,6 @@ absl::optional<FilterType> Opcode::readOptional(OpcodeSpec<FilterType>, absl::st
     case hash("peq"): return kFilterPeq;
     }
 
-    DBG("Unknown/unsupported filter type: " << value);
     return absl::nullopt;
 }
 
@@ -483,7 +479,6 @@ absl::optional<EqType> Opcode::readOptional(OpcodeSpec<EqType>, absl::string_vie
     case hash("hshelf"): return kEqHshelf;
     }
 
-    DBG("Unknown EQ type: " << value);
     return absl::nullopt;
 }
 
@@ -497,7 +492,6 @@ absl::optional<VelocityOverride> Opcode::readOptional(OpcodeSpec<VelocityOverrid
     case hash("previous"): return VelocityOverride::previous;
     }
 
-    DBG("Unknown velocity override: " << value);
     return absl::nullopt;
 }
 
@@ -512,7 +506,6 @@ absl::optional<SelfMask> Opcode::readOptional(OpcodeSpec<SelfMask>, absl::string
     case hash("off"): return SelfMask::dontMask;
     }
 
-    DBG("Unknown velocity override: " << value);
     return absl::nullopt;
 }
 
@@ -528,7 +521,6 @@ absl::optional<LoopMode> Opcode::readOptional(OpcodeSpec<LoopMode>, absl::string
     case hash("loop_sustain"): return LoopMode::loop_sustain;
     }
 
-    DBG("Unknown loop mode: " << value);
     return absl::nullopt;
 }
 

@@ -33,6 +33,7 @@
 #include "FileMetadata.h"
 #include "SIMDHelpers.h"
 #include "SpinMutex.h"
+#include "LoggerMixin.h"
 #include "utility/Timing.h"
 #include "utility/LeakDetector.h"
 #include "utility/MemoryHelpers.h"
@@ -190,9 +191,7 @@ private:
  */
 
 
-class Logger;
-
-class FilePool {
+class FilePool : public LoggerMixin {
 public:
     /**
      * @brief Construct a new File Pool object.
@@ -201,13 +200,6 @@ public:
      * as well as the garbage collection thread.
      */
     FilePool();
-
-    /**
-     * @brief Set the logger used for file-loading messages (not owned).
-     *
-     * @param logger
-     */
-    void setLogger(Logger* logger) noexcept { logger_ = logger; }
 
     ~FilePool();
     /**
@@ -338,7 +330,7 @@ public:
      * @brief Assign the current thread a priority which is appropriate
      * for background sample file processing.
      */
-    static void raiseCurrentThreadPriority() noexcept;
+    void raiseCurrentThreadPriority() noexcept;
     /**
      * @brief Change whether all samples are loaded in ram.
      * This will trigger a purge and reloading.
@@ -353,8 +345,6 @@ public:
      */
     void triggerGarbageCollection() noexcept;
 private:
-    Logger* logger_ { nullptr };
-
     absl::optional<sfz::FileInformation> checkExistingFileInformation(const FileId& fileId) noexcept;
     fs::path samplePath(const std::string& filename) const;
     fs::path rootDirectory;
@@ -365,6 +355,7 @@ private:
     // Signals
     volatile bool dispatchFlag { true };
     volatile bool garbageFlag { true };
+    std::atomic<bool> priorityWarningLogged_ { false };
     RTSemaphore dispatchBarrier;
     RTSemaphore semGarbageBarrier;
 

@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <locale>
 #include <sstream>
-#include <iostream>
 
 namespace sfz {
 
@@ -34,7 +33,7 @@ bool DecentSamplerInstrumentFormat::matchesFilePath(const fs::path& path) const
     return absl::EqualsIgnoreCase(ext, ".dspreset");
 }
 
-std::unique_ptr<InstrumentImporter> DecentSamplerInstrumentFormat::createImporter() const
+std::unique_ptr<InstrumentImporter> DecentSamplerInstrumentFormat::doCreateImporter() const
 {
     return absl::make_unique<DecentSamplerInstrumentImporter>();
 }
@@ -49,13 +48,13 @@ std::string DecentSamplerInstrumentImporter::convertToSfz(const fs::path& path) 
     pugi::xml_parse_result result = doc.load_file(path.c_str());
 
     if (!result) {
-        std::cerr << "[sfizz] dspreset: cannot load xml\n";
+        log(LogMessage::Error, "dspreset: cannot load xml %s (%s)", u8EncodedString(path).c_str(), result.description());
         return {};
     }
 
     pugi::xml_node rootNode(doc.child("DecentSampler"));
     if (!rootNode) {
-        std::cerr << "[sfizz] dspreset: missing <DecentSampler> element\n";
+        log(LogMessage::Error, "dspreset: missing <DecentSampler> element in %s", u8EncodedString(path).c_str());
         return {};
     }
 

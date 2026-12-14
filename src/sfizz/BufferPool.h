@@ -9,6 +9,7 @@
 #include "Buffer.h"
 #include "AudioBuffer.h"
 #include "AudioSpan.h"
+#include "LoggerMixin.h"
 #include "utility/Debug.h"
 #include <array>
 #include <memory>
@@ -58,7 +59,7 @@ private:
     int* available { nullptr };
 };
 
-class BufferPool {
+class BufferPool : public LoggerMixin {
 public:
     BufferPool()
     {
@@ -83,13 +84,13 @@ public:
     {
         const auto availableIt = absl::c_find(monoAvailable, 1);
         if (availableIt == monoAvailable.end()) {
-            DBG("[sfizz] No free buffers available...");
+            log(LogMessage::Warning, "No free buffers available in the pool");
             return {};
         }
         const auto freeIndex = std::distance(monoAvailable.begin(), availableIt);
 
         if (monoBuffers[freeIndex].size() < numFrames) {
-            DBG("[sfizz] Someone asked for a buffer of size " << numFrames << "; only " << monoBuffers[freeIndex].size() << " available...");
+            log(LogMessage::Warning, "Asked for a buffer of size %zu; only %zu available", numFrames, monoBuffers[freeIndex].size());
             return {};
         }
 
@@ -104,13 +105,13 @@ public:
     {
         const auto availableIt = absl::c_find(indexAvailable, 1);
         if (availableIt == indexAvailable.end()) {
-            DBG("[sfizz] No available index buffers in the pool");
+            log(LogMessage::Warning, "No available index buffers in the pool");
             return {};
         }
         const auto freeIndex = std::distance(indexAvailable.begin(), availableIt);
 
         if (indexBuffers[freeIndex].size() < numFrames) {
-            DBG("[sfizz] Someone asked for a index buffer of size " << numFrames << "; only " << indexBuffers[freeIndex].size() << " available...");
+            log(LogMessage::Warning, "Asked for an index buffer of size %zu; only %zu available", numFrames, indexBuffers[freeIndex].size());
             return {};
         }
 
@@ -125,13 +126,13 @@ public:
     {
         const auto availableIt = absl::c_find(stereoAvailable, 1);
         if (availableIt == stereoAvailable.end()) {
-            DBG("[sfizz] No available stereo buffers in the pool");
+            log(LogMessage::Warning, "No available stereo buffers in the pool");
             return {};
         }
         const auto freeIndex = std::distance(stereoAvailable.begin(), availableIt);
 
         if (stereoBuffers[freeIndex].getNumFrames() < numFrames) {
-            DBG("[sfizz] Someone asked for a stereo buffer of size " << numFrames << "; only " << stereoBuffers[freeIndex].getNumFrames() << " available...");
+            log(LogMessage::Warning, "Asked for a stereo buffer of size %zu; only %zu available", numFrames, stereoBuffers[freeIndex].getNumFrames());
             return {};
         }
 

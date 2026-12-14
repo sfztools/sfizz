@@ -17,7 +17,9 @@ public:
     static AudioFileInstrumentFormat& getInstance();
     const char* name() const noexcept override;
     bool matchesFilePath(const fs::path& path) const override;
-    std::unique_ptr<InstrumentImporter> createImporter() const override;
+
+protected:
+    std::unique_ptr<InstrumentImporter> doCreateImporter() const override;
 };
 
 ///

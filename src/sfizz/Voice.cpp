@@ -564,8 +564,11 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
             sostenutoPressed ? Impl::SostenutoState::PreviouslyDown : Impl::SostenutoState::Up;
     }
 
-    resources.getLogger().send(delay, LogMessage::VoiceParams, impl.id_.number(), impl.triggerEvent_.number, impl.triggerEvent_.value,
-                               mag2db(std::max(impl.baseGain_, config::virtuallyZero)), impl.pitchRatio_, impl.baseFrequency_);
+    Logger& logger = resources.getLogger();
+    if (logger.hasSubscribers(LogMessage::VoiceParams)) {
+        logger.send(delay, LogMessage::VoiceParams, impl.id_.number(),
+                    mag2db(std::max(impl.baseGain_, config::virtuallyZero)), impl.pitchRatio_, impl.baseFrequency_);
+    }
 
     return true;
 }
@@ -1129,13 +1132,13 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         return;
 
     if (!currentPromise_) {
-        DBG("[Voice] Missing promise during fillWithData");
+        resources_.getLogger().log(LogMessage::Warning, "Missing promise during fillWithData");
         return;
     }
 
     auto source = currentPromise_->getData();
     if (source.getNumFrames() == 0) {
-        DBG("[Voice] Empty source in promise");
+        resources_.getLogger().log(LogMessage::Warning, "Empty source in promise");
         return;
     }
 
@@ -2050,31 +2053,18 @@ void Voice::Impl::setupOscillatorUnison()
         waveRightGain_[i] = g;
     }
 
-#if 0
-    fprintf(stderr, "\n");
-    fprintf(stderr, "# Left:\n");
-    for (int i = m - 1; i >= 0; --i) {
-        if (waveLeftGain[i] != 0)
-            fprintf(stderr, "[%d] %10g cents, %10g dB\n", i, detunes[i], 20.0f * std::log10(waveLeftGain[i]));
-    }
-    fprintf(stderr, "\n");
-    fprintf(stderr, "# Right:\n");
-    for (int i = 0; i < m; ++i) {
-        if (waveRightGain[i] != 0)
-            fprintf(stderr, "[%d] %10g cents, %10g dB\n", i, detunes[i], 20.0f * std::log10(waveRightGain[i]));
-    }
-#endif
 }
 
 void Voice::Impl::switchState(State s)
 {
     if (s != state_) {
+        const State prevState = state_;
         state_ = s;
         Logger& logger = resources_.getLogger();
         if (s == State::playing)
-            logger.send(triggerDelay_.value_or(0), LogMessage::VoiceStarted, id_.number(), triggerEvent_.number, triggerEvent_.value);
-        else if (s == State::idle || s == State::cleanMeUp)
-            logger.send(0, LogMessage::VoiceEnded, id_.number());
+            logger.send(triggerDelay_.value_or(0), LogMessage::VoiceStarted, id_.number(), layer_ ? layer_->getIndex() : -1, triggerEvent_.number, triggerEvent_.value);
+        else if (prevState == State::playing && (s == State::idle || s == State::cleanMeUp))
+            logger.send(LogMessage::VoiceEnded, id_.number());
 
         if (stateListener_)
             stateListener_->onVoiceStateChanging(id_, s);

@@ -73,54 +73,6 @@ struct SisterVoiceRing {
             });
         }
     }
-
-    /**
-     * @brief Check if a sister voice ring is well formed
-     *
-     * @param start
-     * @return true
-     * @return false
-     */
-    static bool checkRingValidity(const Voice* start) noexcept
-    {
-        if (start == nullptr)
-            return true;
-
-        unsigned idx { 0 };
-        const Voice* ring[config::maxVoices];
-        ring[idx] = start;
-        while (idx < config::maxVoices) {
-            const auto* newVoice = ring[idx]->getNextSisterVoice();
-
-            if (newVoice == nullptr) {
-                DBG("Error in ring: " << static_cast<const void*>(ring[idx])
-                        << " next sister is null");
-                return false;
-            }
-
-            if (newVoice->getPreviousSisterVoice() != ring[idx]) {
-                DBG("Error in ring: " << static_cast<const void*>(newVoice)
-                        << " refers " << static_cast<const void*>(newVoice->getPreviousSisterVoice())
-                        << " as previous sister voice instead of "
-                        << static_cast<const void*>(ring[idx]));
-                return false;
-            }
-
-            if (newVoice == start)
-                break;
-
-            for (unsigned i = 1; i < idx; ++i) {
-                if (ring[i] == newVoice) {
-                    DBG("Error in ring: " << static_cast<const void*>(newVoice)
-                        << " already present in ring at index " << i);
-                    return false;
-                }
-            }
-            ring[++idx] = newVoice;
-        }
-
-        return true;
-    }
 };
 
 /**

@@ -67,10 +67,10 @@ static std::atomic<int> lastNote { -1 };
 
 static void onSynthMessage(void* /*data*/, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
 {
-    if (std::string_view(path) == SFIZZ_PATH_LOG_VOICE_STARTED) { // sig "iif"
-        int32_t voiceId = 0, note = 0;
+    if (std::string_view(path) == SFIZZ_PATH_TRACE_VOICE_STARTED) { // sig "iiif"
+        int32_t voiceId = 0, regionIndex = 0, note = 0;
         float velocity = 0.0f;
-        if (sfz::unpackMessageArgs(sig, args, voiceId, note, velocity)) {
+        if (sfz::unpackMessageArgs(sig, args, voiceId, regionIndex, note, velocity)) {
             lastVoiceId.store(voiceId, std::memory_order_relaxed);
             lastNote.store(note, std::memory_order_relaxed);
         }
@@ -359,11 +359,21 @@ int main(int argc, char** argv)
     synth.setPreloadSize(preload_size);
     synth.setNumVoices(num_voices);
 
-    // Opt-in logging: subscribe to all voice events (counted on the RT
-    // thread) and buffer the text log messages for the main loop below.
-    static sfz::Sfizz::ClientPtr logClient = sfz::Sfizz::createClient(nullptr);
-    sfz::Sfizz::setReceiveCallback(*logClient, &onSynthMessage);
-    synth.subscribe("/log/voice/#", *logClient);
+    // Opt-in logging: subscribe to voice trace events only when verbose state
+    // output is requested, and buffer text log messages for the main loop.
+    struct VoiceTraceSubscription {
+        sfz::Sfizz::ClientPtr client;
+        ~VoiceTraceSubscription()
+        {
+            if (client)
+                synth.unsubscribe("/trace/voice/*");
+        }
+    } voiceTrace;
+    if (verboseState) {
+        voiceTrace.client = sfz::Sfizz::createClient(nullptr);
+        sfz::Sfizz::setReceiveCallback(*voiceTrace.client, &onSynthMessage);
+        synth.subscribe("/trace/voice/*", *voiceTrace.client);
+    }
     synth.setLogBufferingEnabled(true);
 
     numOutputs = num_outputs * 2;

@@ -29,7 +29,6 @@
 #include "AudioBuffer.h"
 #include "AudioSpan.h"
 #include "Config.h"
-#include "Logger.h"
 #include "utility/SwapAndPop.h"
 #include "utility/Debug.h"
 #include "utility/U8Strings.h"
@@ -207,7 +206,7 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
 
         auto it = path.empty() ? fs::directory_iterator { dot, ec } : fs::directory_iterator { path, ec };
         if (ec) {
-            DBG("Error creating a directory iterator for " << filename << " (Error code: " << ec.message() << ")");
+            log(LogMessage::Error, "Error creating a directory iterator for %s (error code: %s)", filename.c_str(), ec.message().c_str());
             return false;
         }
 
@@ -220,9 +219,7 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
             it.increment(ec);
 
         if (it == fs::directory_iterator {}) {
-            if (logger_ != nullptr)
-                logger_->log(0, LogMessage::Error, "File not found, could not resolve %s", filename.c_str());
-
+            log(LogMessage::Error, "File not found, could not resolve %s", filename.c_str());
             return false;
         }
 
@@ -231,11 +228,12 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
 
     const auto newPath = fs::relative(path, rootDirectory, ec);
     if (ec) {
-        DBG("Error extracting the new relative path for " << filename << " (Error code: " << ec.message() << ")");
+        log(LogMessage::Error, "Error extracting the new relative path for %s (error code: %s)", filename.c_str(), ec.message().c_str());
         return false;
     }
-    DBG("Updating " << filename << " to " << newPath);
-    filename = u8EncodedString(newPath);
+    std::string newFilename = u8EncodedString(newPath);
+    log(LogMessage::Debug, "Updating %s to %s", filename.c_str(), newFilename.c_str());
+    filename = std::move(newFilename);
     return true;
 }
 
@@ -377,7 +375,7 @@ void sfz::FilePool::removeUnusedPreloadedData() noexcept
     for (auto it = preloadedFiles.begin(), end = preloadedFiles.end(); it != end; ) {
         auto copyIt = it++;
         if (copyIt->second.preloadCallCount == 0) {
-            DBG("[sfizz] Removing unused preloaded data: " << copyIt->first.filename());
+            log(LogMessage::Debug, "Freeing preloaded %s", copyIt->first.filename().c_str());
             preloadedFiles.erase(copyIt);
         }
     }
@@ -385,7 +383,7 @@ void sfz::FilePool::removeUnusedPreloadedData() noexcept
     for (auto it = loadedFiles.begin(), end = loadedFiles.end(); it != end; ) {
         auto copyIt = it++;
         if (copyIt->second.preloadCallCount == 0) {
-            DBG("[sfizz] Removing unused loaded data: " << copyIt->first.filename());
+            log(LogMessage::Debug, "Freeing loaded %s", copyIt->first.filename().c_str());
             loadedFiles.erase(copyIt);
         }
     }
@@ -433,7 +431,7 @@ sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::
     insertedPair.first->second.preloadCallCount++;
     insertedPair.first->second.status = FileData::Status::Preloaded;
     insertedPair.first->second.fullyLoaded = true;
-    DBG("Added a file " << fileId.filename());
+    log(LogMessage::Debug, "Added a file %s", fileId.filename().c_str());
     return { &insertedPair.first->second };
 }
 
@@ -445,9 +443,7 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
 
     const auto preloaded = preloadedFiles.find(*fileId);
     if (preloaded == preloadedFiles.end()) {
-        if (logger_ != nullptr)
-            logger_->log(0, LogMessage::Error, "File not found in the preloaded files: %s", fileId->filename().c_str());
-
+        log(LogMessage::Error, "File not found in the preloaded files: %s", fileId->filename().c_str());
         return {};
     }
 
@@ -455,10 +451,8 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
     if (!fileData.fullyLoaded) {
         QueuedFileData queuedData { fileId, &fileData };
         if (!filesToLoad->try_push(queuedData)) {
-            if (logger_ != nullptr)
-                logger_->log(0, LogMessage::Warning, "Could not enqueue the file to load for %s (queue capacity %d)",
-                              fileId->filename().c_str(), static_cast<int>(filesToLoad->capacity()));
-
+            log(LogMessage::Warning, "Could not enqueue the file to load for %s (queue capacity %d)",
+                fileId->filename().c_str(), static_cast<int>(filesToLoad->capacity()));
             return {};
         }
 
@@ -505,10 +499,8 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
     AudioReaderPtr reader = createAudioReader(file, id->isReverse(), &readError);
 
     if (readError) {
-        if (logger_ != nullptr)
-            logger_->log(0, LogMessage::Error, "Reading the file errored for %s with code %d: %s",
-                          id->filename().c_str(), readError.value(), readError.message().c_str());
-
+        log(LogMessage::Error, "Reading the file errored for %s with code %d: %s",
+            id->filename().c_str(), readError.value(), readError.message().c_str());
         return;
     }
 
@@ -521,7 +513,7 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
         while (currentStatus == FileData::Status::Invalid) {
             // Spin until the state changes
             if (spinCounter > 1024) {
-                DBG("[sfizz] " << *id << " is stuck on Invalid? Leaving the load");
+                log(LogMessage::Warning, "%s is stuck on Invalid; leaving the load", id->filename().c_str());
                 return;
             }
 
@@ -546,9 +538,11 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
             break;
     }
 
+    log(LogMessage::Debug, "Starting to load %s", id->filename().c_str());
     streamFromFile(*reader, data.data->fileData, &data.data->availableFrames);
 
     data.data->status = FileData::Status::Done;
+    log(LogMessage::Debug, "Loaded %s", id->filename().c_str());
 
     std::lock_guard<SpinMutex> guard { garbageAndLastUsedMutex };
     if (absl::c_find(lastUsedFiles, *id) == lastUsedFiles.end())
@@ -637,15 +631,18 @@ void sfz::FilePool::raiseCurrentThreadPriority() noexcept
     HANDLE thread = GetCurrentThread();
     const int priority = THREAD_PRIORITY_ABOVE_NORMAL; /*THREAD_PRIORITY_HIGHEST*/
     if (!SetThreadPriority(thread, priority)) {
-        std::system_error error(GetLastError(), std::system_category());
-        DBG("[sfizz] Cannot set current thread priority: " << error.what());
+        if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed)) {
+            std::system_error error(GetLastError(), std::system_category());
+            log(LogMessage::Warning, "Cannot set current thread priority: %s", error.what());
+        }
     }
 #elif defined(__ANDROID__)
     int tid = gettid(); // Android specific function to get thread ID
     int priority = -2;  // android.os.Process.THREAD_PRIORITY_FOREGROUND
     if (setpriority(PRIO_PROCESS, tid, priority) != 0) {
         // setpriority sets errno on failure
-        DBG("[sfizz] Cannot set current thread priority: " << std::strerror(errno));
+        if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed))
+            log(LogMessage::Warning, "Cannot set current thread priority: %s", std::strerror(errno));
     }
 #else
     pthread_t thread = pthread_self();
@@ -653,7 +650,9 @@ void sfz::FilePool::raiseCurrentThreadPriority() noexcept
     sched_param param;
 
     if (pthread_getschedparam(thread, &policy, &param) != 0) {
-        DBG("[sfizz] Cannot get current thread scheduling parameters");
+        if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed))
+            log(LogMessage::Warning, "Cannot get current thread scheduling parameters");
+
         return;
     }
 
@@ -663,7 +662,9 @@ void sfz::FilePool::raiseCurrentThreadPriority() noexcept
     param.sched_priority = minprio + config::backgroundLoaderPthreadPriority * (maxprio - minprio) / 100;
 
     if (pthread_setschedparam(thread, policy, &param) != 0) {
-        DBG("[sfizz] Cannot set current thread scheduling parameters");
+        if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed))
+            log(LogMessage::Warning, "Cannot set current thread scheduling parameters");
+
         return;
     }
 #endif

@@ -6,6 +6,7 @@
 
 #pragma once
 #include "../Filesystem.h"
+#include "sfizz/LoggerMixin.h"
 #include <string>
 #include <vector>
 #include <memory>
@@ -65,14 +66,19 @@ public:
 
     /**
      * @brief Create a new importer for instrument files of this format
+     *
+     * @param logger Optional logger for the importer's diagnostics (not owned)
      */
-    virtual std::unique_ptr<InstrumentImporter> createImporter() const = 0;
+    std::unique_ptr<InstrumentImporter> createImporter(Logger* logger = nullptr) const;
+
+protected:
+    virtual std::unique_ptr<InstrumentImporter> doCreateImporter() const = 0;
 };
 
 /**
  * Importer of non-SFZ instruments
  */
-class InstrumentImporter {
+class InstrumentImporter : public LoggerMixin {
 public:
     virtual ~InstrumentImporter() {}
 

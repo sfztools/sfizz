@@ -38,4 +38,13 @@ const InstrumentFormat* InstrumentFormatRegistry::getMatchingFormat(const fs::pa
     return resultFormat;
 }
 
+std::unique_ptr<InstrumentImporter> InstrumentFormat::createImporter(Logger* logger) const
+{
+    auto importer = doCreateImporter();
+    if (importer != nullptr)
+        importer->setLogger(logger);
+
+    return importer;
+}
+
 } // namespace sfz

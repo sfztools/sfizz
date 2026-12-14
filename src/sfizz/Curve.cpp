@@ -265,15 +265,6 @@ void CurveSet::addCurveFromHeader(absl::Span<const Opcode> members)
     if (const Opcode* opc = findOpcode(hash("curve_index")))
         curveIndex = opc->read(Default::curveCC);
 
-#if 0 // potential sfizz extension
-    if (const Opcode* opc = findOpcode(hash("sfizz:curve_interpolator"))) {
-        if (opc->value == "spline")
-            itp = Curve::Interpolator::Spline;
-        else if (opc->value != "linear")
-            DBG("Invalid value for curve interpolator: " << opc.value);
-    }
-#endif
-
     addCurve(Curve::buildCurveFromHeader(members, itp), curveIndex);
 }
 

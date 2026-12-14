@@ -85,6 +85,8 @@ set(SFIZZ_HEADERS
     sfizz/LFOCommon.h
     sfizz/LFOCommon.hpp
     sfizz/LFODescription.h
+    sfizz/Logger.h
+    sfizz/LoggerMixin.h
     sfizz/MathHelpers.h
     sfizz/Metronome.h
     sfizz/MidiState.h
@@ -164,6 +166,7 @@ set(SFIZZ_SOURCES
     sfizz/WindowedSinc.cpp
     sfizz/Interpolators.cpp
     sfizz/Layer.cpp
+    sfizz/Logger.cpp
     sfizz/Resources.cpp
     sfizz/modulations/ModId.cpp
     sfizz/modulations/ModKey.cpp

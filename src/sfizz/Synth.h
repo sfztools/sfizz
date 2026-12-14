@@ -8,7 +8,6 @@
 #include "AudioSpan.h"
 #include "Resources.h"
 #include "Messaging.h"
-#include "sfizz.h"
 #include "utility/NumericId.h"
 #include "utility/LeakDetector.h"
 #include "Filesystem.h"
@@ -779,17 +778,15 @@ public:
      */
     void setBroadcastCallback(sfizz_receive_t* broadcast, void* data);
 
-    /**
-     * @brief Subscribe a client to a log or trace path (e.g. "/log/voice/started",
-     * or "/log/voice/#" for the whole subtree).
-     *
-     * The client's receive callback is invoked from the real-time thread and
-     * must be real-time safe. Subscribing enables the corresponding messages.
-     * @since 1.3.0
-     *
-     * @param path         The log/trace path.
-     * @param client       The client receiving the messages.
-     */
+    /// @brief Subscribe a client to a log or trace path (e.g. "/trace/voice/started",
+    /// "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).
+    ///
+    /// The client's receive callback is invoked from the real-time thread and
+    /// must be real-time safe. Subscribing enables the corresponding messages.
+    /// @since 1.3.0
+    ///
+    /// @param path         The log/trace path.
+    /// @param client       The client receiving the messages.
     void subscribe(absl::string_view path, Client& client);
 
     /**

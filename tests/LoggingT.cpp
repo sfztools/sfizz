@@ -5,9 +5,11 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Logger.h"
+#include "sfizz/LoggerMixin.h"
 #include "sfizz/Messaging.h"
 #include "sfizz/Synth.h"
 #include "sfizz/AudioBuffer.h"
+#include "sfizz.h"
 #include "sfizz.hpp"
 #include "TestHelpers.h"
 #include "Catch.h"
@@ -90,50 +92,86 @@ TEST_CASE("[Logging] Typed events are delivered with deduced sig")
     logger.send(0, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f); // no subscriber: must be a no-op
     REQUIRE(receiver.messages.empty());
 
-    logger.subscribe(SFIZZ_PATH_LOG_VOICE_STARTED, receiver.client);
-    REQUIRE(logger.subscribed(SFIZZ_PATH_LOG_VOICE_STARTED));
+    logger.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
+    REQUIRE(logger.subscribed(SFIZZ_PATH_TRACE_VOICE_STARTED));
 
     logger.send(12, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f);
     REQUIRE(receiver.messages.size() == 1);
     const auto& msg = receiver.messages[0];
     REQUIRE(msg.delay == 12);
-    REQUIRE(msg.path == SFIZZ_PATH_LOG_VOICE_STARTED);
+    REQUIRE(msg.path == SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(msg.sig == "iif");
     REQUIRE(msg.args.size() == 3);
     REQUIRE(msg.args[0].i == 3);
     REQUIRE(msg.args[1].i == 60);
     REQUIRE(msg.args[2].f == 0.5f);
 
-    logger.unsubscribe(SFIZZ_PATH_LOG_VOICE_STARTED);
-    REQUIRE(!logger.subscribed(SFIZZ_PATH_LOG_VOICE_STARTED));
+    logger.unsubscribe(SFIZZ_PATH_TRACE_VOICE_STARTED);
+    REQUIRE(!logger.subscribed(SFIZZ_PATH_TRACE_VOICE_STARTED));
     logger.send(0, sfz::LogMessage::VoiceStarted, 4, 61, 1.0f);
     REQUIRE(receiver.messages.size() == 1);
 }
 
-TEST_CASE("[Logging] Wildcard subscriptions receive a whole subtree")
+TEST_CASE("[Logging] OSC wildcard subscriptions match single-level /* and recursive //*")
 {
     sfz::Logger logger;
     Receiver receiver;
+    LogSink sink;
 
-    logger.subscribe("/log/voice/#", receiver.client);
-    logger.subscribe("/trace/#", receiver.client);
+    // Single-level "/*" does not cross segment boundaries, and MQTT "/#" is ignored
+    logger.subscribe("/trace/*", receiver.client);
+    logger.subscribe("/trace/voice/#", receiver.client);
+    logger.send(1, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f);
+    REQUIRE(receiver.messages.empty());
 
+    // Unrelated wildcard must not cause text logs to be buffered when buffering is disabled
+    logger.log(sfz::LogMessage::Info, "not buffered");
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0);
+
+    logger.unsubscribe("/trace/*");
+
+    // Single-level "/trace/voice/*" matches all voice trace events
+    logger.subscribe("/trace/voice/*", receiver.client);
     logger.send(1, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f);
     logger.send(2, sfz::LogMessage::VoiceEnded, 3);
     logger.send(3, sfz::LogMessage::VoiceParams, 3, 60, 0.5f, -6.0f, 1.0f, 261.6f);
+    logger.log(sfz::LogMessage::Info, "ignored by /trace/voice/*");
 
     REQUIRE(receiver.messages.size() == 3);
-    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_VOICE_STARTED);
-    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_LOG_VOICE_ENDED);
+    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_TRACE_VOICE_STARTED);
+    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_TRACE_VOICE_ENDED);
     REQUIRE(receiver.messages[1].sig == "i");
     REQUIRE(receiver.messages[2].path == SFIZZ_PATH_TRACE_VOICE_PARAMS);
     REQUIRE(receiver.messages[2].sig == "iiffff");
     REQUIRE(receiver.messages[2].args[3].f == -6.0f);
     REQUIRE(receiver.messages[2].args[5].f == 261.6f);
 
-    logger.unsubscribe("/log/voice/#");
+    // Recursive "/trace//*" matches nested paths; unsubscribing "/trace/voice/*" leaves "/trace//*" active
+    logger.subscribe("/trace//*", receiver.client);
+    logger.unsubscribe("/trace/voice/*");
     logger.send(4, sfz::LogMessage::VoiceStarted, 5, 62, 1.0f);
-    REQUIRE(receiver.messages.size() == 3);
+    REQUIRE(receiver.messages.size() == 4);
+    REQUIRE(receiver.messages[3].path == SFIZZ_PATH_TRACE_VOICE_STARTED);
+
+    logger.unsubscribe("/trace//*");
+    logger.send(5, sfz::LogMessage::VoiceStarted, 6, 63, 1.0f);
+    REQUIRE(receiver.messages.size() == 4);
+
+    // "/log/*" matches only text logs, "//*" matches everything
+    logger.subscribe("/log/*", receiver.client);
+    logger.log(sfz::LogMessage::Warning, "text only");
+    logger.send(6, sfz::LogMessage::VoiceEnded, 6);
+    REQUIRE(receiver.messages.size() == 5);
+    REQUIRE(receiver.messages[4].path == SFIZZ_PATH_LOG_WARNING);
+    REQUIRE(receiver.messages[4].sig == "s");
+
+    logger.unsubscribe("/log/*");
+    logger.subscribe("//*", receiver.client);
+    logger.log(sfz::LogMessage::Debug, "all text");
+    logger.send(7, sfz::LogMessage::VoiceStolen, 7);
+    REQUIRE(receiver.messages.size() == 7);
+    REQUIRE(receiver.messages[5].path == SFIZZ_PATH_LOG_DEBUG);
+    REQUIRE(receiver.messages[6].path == SFIZZ_PATH_TRACE_VOICE_STOLEN);
 }
 
 TEST_CASE("[Logging] Text messages are buffered and pumped")
@@ -222,33 +260,40 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     )");
 
     Receiver receiver;
-    synth.subscribe(SFIZZ_PATH_LOG_VOICE_STARTED, receiver.client);
+    Receiver secondReceiver;
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
     synth.subscribe(SFIZZ_PATH_TRACE_VOICE_PARAMS, receiver.client);
-    synth.subscribe("/log/voice/#", receiver.client);
+    synth.subscribe("/trace/voice/*", receiver.client);
+    synth.subscribe("/trace/voice/*", secondReceiver.client);
 
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
 
-    const auto* started = findMessage(receiver, SFIZZ_PATH_LOG_VOICE_STARTED);
+    const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(started != nullptr);
-    REQUIRE(started->sig == "iif");
-    REQUIRE(started->args[1].i == 60);
-    REQUIRE(started->args[2].f == Approx(100.0f / 127.0f));
+    REQUIRE(started->sig == "iiif");
+    REQUIRE(started->args[1].i == 0);
+    REQUIRE(started->args[2].i == 60);
+    REQUIRE(started->args[3].f == Approx(100.0f / 127.0f));
 
     const auto* params = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_PARAMS);
     REQUIRE(params != nullptr);
-    REQUIRE(params->sig == "iiffff");
-    REQUIRE(params->args[1].i == 60);
-    REQUIRE(params->args[2].f == Approx(100.0f / 127.0f));
-    REQUIRE(params->args[5].f == Approx(261.6256f).epsilon(1e-4)); // base frequency of note 60
+    REQUIRE(params->sig == "ifff");
+    REQUIRE(params->args[0].i == started->args[0].i);
+    REQUIRE(params->args[3].f == Approx(261.6256f).epsilon(1e-4)); // base frequency of note 60
 
-    // the wildcard subscription received the same events
-    int startedCount = 0;
-    for (const auto& msg : receiver.messages) {
-        if (msg.path == SFIZZ_PATH_LOG_VOICE_STARTED)
-            ++startedCount;
-    }
-    REQUIRE(startedCount == 2); // exact path + "/log/voice/#"
+    // Overlapping exact + wildcard subscriptions for the same client deliver once;
+    // a second client subscribed to the wildcard also receives the event.
+    auto countPath = [](const Receiver& r, const char* path) {
+        int n = 0;
+        for (const auto& msg : r.messages) {
+            if (msg.path == path)
+                ++n;
+        }
+        return n;
+    };
+    REQUIRE(countPath(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED) == 1);
+    REQUIRE(countPath(secondReceiver, SFIZZ_PATH_TRACE_VOICE_STARTED) == 1);
 
     const int startedVoiceId = started->args[0].i; // copy out: the vector may reallocate below
 
@@ -256,10 +301,50 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     for (int i = 0; i < 200; ++i)
         synth.renderBlock(buffer);
 
-    const auto* ended = findMessage(receiver, SFIZZ_PATH_LOG_VOICE_ENDED);
+    const auto* ended = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_ENDED);
     REQUIRE(ended != nullptr);
     REQUIRE(ended->sig == "i");
     REQUIRE(ended->args[0].i == startedVoiceId);
+    // VoiceEnded must be emitted exactly once (not on both cleanMeUp and idle).
+    REQUIRE(countPath(receiver, SFIZZ_PATH_TRACE_VOICE_ENDED) == 1);
+    REQUIRE(countPath(secondReceiver, SFIZZ_PATH_TRACE_VOICE_ENDED) == 1);
+}
+
+TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after invalid regions are dropped")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    // Region 0 has a missing sample and will be dropped during finalizeSfzLoad();
+    // the remaining two regions must report indices 0 and 1 matching /region0 and /region1.
+    synth.loadSfzString(testFile("Logging/compacted.sfz"), R"(
+        <region> key=58 sample=does_not_exist.wav
+        <region> key=60 sample=*sine
+        <region> key=62 sample=*saw
+    )");
+    REQUIRE(synth.getNumRegions() == 2);
+
+    Receiver receiver;
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
+
+    synth.noteOn(0, 62, 100);
+    synth.renderBlock(buffer);
+
+    const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
+    REQUIRE(started != nullptr);
+    int32_t voiceId = -1, regionIndex = -1, note = -1;
+    float velocity = 0.0f;
+    REQUIRE(sfz::unpackMessageArgs(started->sig.c_str(), started->args.data(), voiceId, regionIndex, note, velocity));
+    REQUIRE(regionIndex == 1);
+    REQUIRE(note == 62);
+
+    // Query /region<regionIndex>/sample via OSC and verify it resolves to *saw
+    Receiver oscReply;
+    const std::string samplePath = "/region" + std::to_string(regionIndex) + "/sample";
+    synth.dispatchMessage(oscReply.client, 0, samplePath.c_str(), "", nullptr);
+    REQUIRE(oscReply.messages.size() == 1);
+    REQUIRE(oscReply.messages[0].sig == "s");
+    REQUIRE(std::string(oscReply.messages[0].args[0].s) == "*saw");
 }
 
 TEST_CASE("[Logging] Text log from SFZ parsing is buffered")
@@ -282,4 +367,198 @@ TEST_CASE("[Logging] Text log from SFZ parsing is buffered")
     }
     REQUIRE(found);
     REQUIRE(synth.droppedLogCount() == 0);
+}
+
+TEST_CASE("[Logging] Delay-less overloads and literal zero-arg log messages")
+{
+    sfz::Logger logger;
+    Receiver receiver;
+    LogSink sink;
+
+    logger.subscribe(SFIZZ_PATH_TRACE_VOICE_ENDED, receiver.client);
+    logger.setBufferingEnabled(true);
+
+    logger.send(sfz::LogMessage::VoiceEnded, 9);
+    REQUIRE(receiver.messages.size() == 1);
+    REQUIRE(receiver.messages[0].delay == 0);
+    REQUIRE(receiver.messages[0].args[0].i == 9);
+
+    // Zero-arg log routes through "%s" so literal '%' characters are preserved
+    logger.log(sfz::LogMessage::Warning, "100% literal %s");
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 1);
+    REQUIRE(sink.delays[0] == 0);
+    REQUIRE(sink.levels[0] == SFIZZ_LOG_WARNING);
+    REQUIRE(sink.texts[0] == "100% literal %s");
+}
+
+TEST_CASE("[Logging] LoggerMixin forwards when attached and is a no-op when unset")
+{
+    struct Dummy : sfz::LoggerMixin {
+        void emit() const
+        {
+            send(sfz::LogMessage::VoiceEnded, 4);
+            send(3, sfz::LogMessage::VoiceStolen, 5);
+            log(sfz::LogMessage::Info, "hello %d", 1);
+            log(2, sfz::LogMessage::Error, "oops");
+        }
+    };
+
+    Dummy dummy;
+    dummy.emit(); // no logger attached: must be a no-op
+
+    sfz::Logger logger;
+    Receiver receiver;
+    LogSink sink;
+    logger.subscribe("/trace/voice/*", receiver.client);
+    logger.setBufferingEnabled(true);
+
+    dummy.setLogger(&logger);
+    dummy.emit();
+
+    REQUIRE(receiver.messages.size() == 2);
+    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_TRACE_VOICE_ENDED);
+    REQUIRE(receiver.messages[0].delay == 0);
+    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_TRACE_VOICE_STOLEN);
+    REQUIRE(receiver.messages[1].delay == 3);
+
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 2);
+    REQUIRE(sink.texts[0] == "hello 1");
+    REQUIRE(sink.delays[0] == 0);
+    REQUIRE(sink.levels[0] == SFIZZ_LOG_INFO);
+    REQUIRE(sink.texts[1] == "oops");
+    REQUIRE(sink.delays[1] == 2);
+    REQUIRE(sink.levels[1] == SFIZZ_LOG_ERROR);
+}
+
+TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logged")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+
+    synth.loadSfzString(testFile("Logging/diagnostics.sfz"), R"(
+        orphan=1
+        <bogus>
+        <control> hint_ram_based=maybe
+        <effect> type=not_a_real_effect
+        <group> loop_mode=bogus_loop
+        <region> sample=*sine trigger=bogus_trigger fil_type=not_a_filter
+        <region> sample=*saw
+    )");
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+
+    auto countMessages = [&](sfizz_log_level_t level, const char* needle) {
+        int count = 0;
+        for (size_t i = 0; i < sink.texts.size(); ++i) {
+            if (sink.levels[i] == level && sink.texts[i].find(needle) != std::string::npos)
+                ++count;
+        }
+        return count;
+    };
+
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Parse warning") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown header: bogus") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'maybe' for opcode 'hint_ram_based'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unsupported effect type: not_a_real_effect") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_loop' for opcode 'loop_mode'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_trigger' for opcode 'trigger'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'not_a_filter' for opcode 'fil_type'") == 1);
+}
+
+TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not warn")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+
+    synth.loadSfzString(testFile("Logging/sentinels.sfz"), R"(
+        <region> sample=*sine hikey=-1 on_locc64=64 on_hicc64=127
+        <region> sample=*saw key=-1 on_locc64=64 on_hicc64=127
+    )");
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+
+    for (size_t i = 0; i < sink.texts.size(); ++i) {
+        CAPTURE(sink.texts[i]);
+        REQUIRE(sink.levels[i] != SFIZZ_LOG_WARNING);
+        REQUIRE(sink.levels[i] != SFIZZ_LOG_ERROR);
+    }
+}
+
+TEST_CASE("[Logging] Disabled region does not emit VoiceEnded without VoiceStarted")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    synth.loadSfzString(testFile("Logging/disabled.sfz"), R"(
+        <region> sample=*sine end=0
+    )");
+
+    Receiver receiver;
+    synth.subscribe("/trace/voice/*", receiver.client);
+
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(receiver.messages.empty());
+}
+
+TEST_CASE("[Logging] Duplicate wildcard subscriptions deduplicate and subscribed() reflects wildcards")
+{
+    sfz::Logger logger;
+    Receiver receiver;
+
+    logger.subscribe("/trace/voice/*", receiver.client);
+    logger.subscribe("/trace/voice/*", receiver.client);
+    REQUIRE(logger.subscribed("/trace/voice/*"));
+    REQUIRE(logger.subscribed(SFIZZ_PATH_TRACE_VOICE_STARTED));
+
+    logger.send(sfz::LogMessage::VoiceStarted, 1, 60, 0.5f);
+    REQUIRE(receiver.messages.size() == 1);
+
+    logger.unsubscribe("/trace/voice/*");
+    REQUIRE_FALSE(logger.subscribed("/trace/voice/*"));
+    REQUIRE_FALSE(logger.subscribed(SFIZZ_PATH_TRACE_VOICE_STARTED));
+}
+
+TEST_CASE("[Logging] C API guards against null pointers")
+{
+    sfizz_synth_t* synth = sfizz_create_synth();
+    sfizz_client_t* client = sfizz_create_client(nullptr);
+
+    sfizz_subscribe(nullptr, SFIZZ_PATH_LOG_INFO, client);
+    sfizz_subscribe(synth, nullptr, client);
+    sfizz_subscribe(synth, SFIZZ_PATH_LOG_INFO, nullptr);
+    sfizz_unsubscribe(nullptr, SFIZZ_PATH_LOG_INFO);
+    sfizz_unsubscribe(synth, nullptr);
+    sfizz_set_log_buffering_enabled(nullptr, true);
+    REQUIRE(sfizz_pump_log(nullptr, nullptr, nullptr) == 0);
+    REQUIRE(sfizz_get_dropped_log_count(nullptr) == 0);
+
+    sfizz_delete_client(client);
+    sfizz_free(synth);
+}
+
+TEST_CASE("[Logging] Literal text messages preserve percent characters verbatim")
+{
+    sfz::Logger logger;
+    logger.setBufferingEnabled(true);
+
+    logger.log(sfz::LogMessage::Info, "100% literal %s %d");
+    logger.log(sfz::LogMessage::Warning, "formatted %d%%", 50);
+
+    LogSink sink;
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 2);
+    REQUIRE(sink.texts.size() == 2);
+    REQUIRE(sink.texts[0] == "100% literal %s %d");
+    REQUIRE(sink.texts[1] == "formatted 50%");
+}
+
+TEST_CASE("[Logging] Region::parseOpcode reports Ok, UnknownOpcode, and UnknownValue")
+{
+    sfz::Region region { 0 };
+    REQUIRE(region.parseOpcode({ "loop_mode", "loop_continuous" }) == sfz::Region::ParseResult::Ok);
+    REQUIRE(region.parseOpcode({ "loop_mode", "bogus_loop" }) == sfz::Region::ParseResult::UnknownValue);
+    REQUIRE(region.parseOpcode({ "fil_type", "not_a_filter" }) == sfz::Region::ParseResult::UnknownValue);
+    REQUIRE(region.parseOpcode({ "not_a_real_opcode", "123" }) == sfz::Region::ParseResult::UnknownOpcode);
 }

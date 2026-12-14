@@ -7,6 +7,7 @@
 #pragma once
 #include "Config.h"
 #include "Buffer.h"
+#include "LoggerMixin.h"
 #include "MathHelpers.h"
 #include "utility/LeakDetector.h"
 #include <absl/types/span.h>
@@ -249,7 +250,7 @@ private:
  * @brief Holds predefined and loaded wavetables.
  *
  */
-struct WavetablePool {
+struct WavetablePool : LoggerMixin {
     WavetablePool();
 
     /**

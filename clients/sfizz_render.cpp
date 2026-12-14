@@ -211,7 +211,19 @@ int main(int argc, char** argv)
         }
     }
 
-    ERROR_IF(!defaultSynth.loadSfzFile(sfzPath), "There was an error loading the SFZ file " << sfzPath.string());
+    auto pumpSynthLogs = [](sfz::Synth& synth) {
+        synth.pumpLog([](void*, const sfizz_log_record_t* record) {
+            static const char* levelNames[] = { "DEBUG", "INFO", "WARN", "ERROR" };
+            const char* level = (record->level >= SFIZZ_LOG_DEBUG && record->level <= SFIZZ_LOG_ERROR)
+                ? levelNames[record->level] : "?";
+            std::cerr << "[sfizz " << level << "] " << std::string_view(record->text, record->length) << '\n';
+        }, nullptr);
+    };
+
+    if (!defaultSynth.loadSfzFile(sfzPath)) {
+        pumpSynthLogs(defaultSynth);
+        ERROR_IF(true, "There was an error loading the SFZ file " << sfzPath.string());
+    }
     LOG_INFO(defaultSynth.getNumRegions() << " regions in the default SFZ.");
 
     std::array<std::unique_ptr<sfz::Synth>, numMidiChannels> channelSynths;
@@ -224,9 +236,12 @@ int main(int argc, char** argv)
 
         auto synth = std::make_unique<sfz::Synth>();
         setupSynth(*synth);
-        ERROR_IF(!synth->loadSfzFile(channelSfzPaths[channel]),
+        if (!synth->loadSfzFile(channelSfzPaths[channel])) {
+            pumpSynthLogs(*synth);
+            ERROR_IF(true,
                 "There was an error loading the SFZ file " << channelSfzPaths[channel].string()
                 << " for MIDI channel " << (channel + 1));
+        }
         LOG_INFO(synth->getNumRegions() << " regions in the SFZ for MIDI channel " << (channel + 1)
                 << " (" << channelSfzPaths[channel].string() << ")");
         synthTable[channel] = synth.get();
@@ -349,14 +364,8 @@ int main(int argc, char** argv)
 
     // Pump the buffered text log messages of all synths (offline render: this
     // thread is the control thread here, so writing to stderr is safe).
-    for (auto* synth : activeSynths) {
-        synth->pumpLog([](void*, const sfizz_log_record_t* record) {
-            static const char* levelNames[] = { "DEBUG", "INFO", "WARN", "ERROR" };
-            const char* level = (record->level >= SFIZZ_LOG_DEBUG && record->level <= SFIZZ_LOG_ERROR)
-                ? levelNames[record->level] : "?";
-            std::cerr << "[sfizz " << level << "] " << std::string_view(record->text, record->length) << '\n';
-        }, nullptr);
-    }
+    for (auto* synth : activeSynths)
+        pumpSynthLogs(*synth);
 
     return 0;
 }
