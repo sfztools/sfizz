@@ -444,6 +444,12 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
     case hash("width"):
         width = opcode.read(Default::width);
         break;
+    case hash("pan_law"):
+        panLaw = opcode.read(Default::panLaw);
+        break;
+    case hash("width_law"):
+        widthLaw = opcode.readOptional(Default::widthLaw);
+        break;
     case_any_ccN("width"):
         processGenericCc(opcode, Default::widthMod, ModKey::createNXYZ(ModId::Width, id));
         break;

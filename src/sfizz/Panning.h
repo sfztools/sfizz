@@ -50,7 +50,8 @@ inline void width(absl::Span<const float> widthEnvelope, absl::Span<float> leftB
 /**
  * @brief Same as width(), but mixes the channels linearly: (1 + width) / 2 of
  * the channel and (1 - width) / 2 of the other one. Identical channels keep
- * their level at every width. This matches Common SFZ players.
+ * their level at every width. The width is not clamped, so values beyond
+ * +/-100% widen the stereo image.
  *
  * @param widthEnvelope
  * @param leftBuffer
@@ -62,6 +63,22 @@ inline void widthLinear(absl::Span<const float> widthEnvelope, absl::Span<float>
 {
     CHECK_SPAN_SIZES(widthEnvelope, leftBuffer, rightBuffer);
     widthLinear(widthEnvelope.data(), leftBuffer.data(), rightBuffer.data(), minSpanSize(widthEnvelope, leftBuffer, rightBuffer));
+}
+
+/**
+ * @brief Pans with a balance law (pan_law=balance): unity at center, and the
+ * channel opposite to the pan direction is attenuated linearly.
+ *
+ * @param panEnvelope
+ * @param leftBuffer
+ * @param rightBuffer
+ * @param size
+ */
+void panBalance(const float* panEnvelope, float* leftBuffer, float* rightBuffer, unsigned size) noexcept;
+inline void panBalance(absl::Span<const float> panEnvelope, absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) noexcept
+{
+    CHECK_SPAN_SIZES(panEnvelope, leftBuffer, rightBuffer);
+    panBalance(panEnvelope.data(), leftBuffer.data(), rightBuffer.data(), minSpanSize(panEnvelope, leftBuffer, rightBuffer));
 }
 
 }

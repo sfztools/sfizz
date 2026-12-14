@@ -209,6 +209,8 @@ BoolSpec legacyLevels { false, {0, 1}, kEnforceBounds };
 ESpec<Trigger> trigger { Trigger::attack, {Trigger::attack, Trigger::release_key}, 0};
 ESpec<CrossfadeCurve> crossfadeCurve { CrossfadeCurve::power, {CrossfadeCurve::gain, CrossfadeCurve::power}, 0};
 ESpec<OffMode> offMode { OffMode::fast, {OffMode::fast, OffMode::time}, 0};
+ESpec<WidthLaw> widthLaw { WidthLaw::linear, {WidthLaw::linear, WidthLaw::power}, 0};
+ESpec<PanLaw> panLaw { PanLaw::mma, {PanLaw::mma, PanLaw::balance}, 0};
 ESpec<LoopMode> loopMode { LoopMode::no_loop, {LoopMode::no_loop, LoopMode::loop_sustain}, 0};
 ESpec<VelocityOverride> velocityOverride { VelocityOverride::current, {VelocityOverride::current, VelocityOverride::previous}, 0};
 ESpec<SelfMask> selfMask { SelfMask::mask, {SelfMask::mask, SelfMask::dontMask}, 0};

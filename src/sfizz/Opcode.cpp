@@ -411,6 +411,35 @@ absl::optional<OffMode> Opcode::readOptional(OpcodeSpec<OffMode>, absl::string_v
 INSTANTIATE_FOR_ENUM(OffMode)
 
 template <>
+absl::optional<WidthLaw> Opcode::readOptional(OpcodeSpec<WidthLaw>, absl::string_view value)
+{
+    switch (hash(value)) {
+    case hash("linear"): return WidthLaw::linear;
+    case hash("power"): return WidthLaw::power;
+    }
+
+    DBG("Unknown width law: " << value);
+    return absl::nullopt;
+}
+
+INSTANTIATE_FOR_ENUM(WidthLaw)
+
+template <>
+absl::optional<PanLaw> Opcode::readOptional(OpcodeSpec<PanLaw>, absl::string_view value)
+{
+    switch (hash(value)) {
+    case hash("mma"): return PanLaw::mma;
+    case hash("balance"): return PanLaw::balance;
+    case hash("no_law"): return PanLaw::balance; // deprecated in ARIA, read as balance
+    }
+
+    DBG("Unknown pan law: " << value);
+    return absl::nullopt;
+}
+
+INSTANTIATE_FOR_ENUM(PanLaw)
+
+template <>
 absl::optional<FilterType> Opcode::readOptional(OpcodeSpec<FilterType>, absl::string_view value)
 {
     switch (hash(value)) {

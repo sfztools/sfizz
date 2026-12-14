@@ -316,7 +316,9 @@ struct Region {
     float volume { Default::volume }; // volume
     float amplitude { Default::amplitude }; // amplitude
     float pan { Default::pan }; // pan
+    PanLaw panLaw { Default::panLaw }; // pan_law
     float width { Default::width }; // width
+    absl::optional<WidthLaw> widthLaw; // width_law; unset follows the synth's legacy levels setting
     float position { Default::position }; // position
     uint8_t ampKeycenter { Default::key }; // amp_keycenter
     float ampKeytrack { Default::ampKeytrack }; // amp_keytrack

@@ -193,6 +193,11 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/pan_curvecc&", "") { m.reply(ModId::Pan, ModParam::Curve, Default::pan); } break;
         MATCH("/region&/width", "") { m.reply(&Region::width, Default::width); } break;
         MATCH("/region&/width", "f") { m.set(&Region::width, Default::width); } break;
+        MATCH("/region&/pan_law", "") { m.reply(&Region::panLaw); } break;
+        MATCH("/region&/pan_law", "s") { m.set(&Region::panLaw, Default::panLaw); } break;
+        MATCH("/region&/width_law", "") { m.reply(&Region::widthLaw); } break;
+        MATCH("/region&/width_law", "s") { m.set(&Region::widthLaw, Default::widthLaw); } break;
+        MATCH("/region&/width_law", "N") { m.set(&Region::widthLaw, Default::widthLaw); } break;
         MATCH("/region&/width_cc&", "") { m.reply(ModId::Width, ModParam::Depth, Default::width); } break;
         MATCH("/region&/width_stepcc&", "") { m.reply(ModId::Width, ModParam::Step, Default::width); } break;
         MATCH("/region&/width_smoothcc&", "") { m.reply(ModId::Width, ModParam::Smooth, Default::width); } break;

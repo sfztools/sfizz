@@ -987,6 +987,12 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
+    if (region_->panLaw == PanLaw::balance) {
+        // Unity at center, no make-up gain
+        panBalance(*modulationSpan, leftBuffer, rightBuffer);
+        return;
+    }
+
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
     // By default, keep the -3dB of the pan law at center (unity when hard
@@ -1018,7 +1024,11 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
-    pan(*modulationSpan, leftBuffer, rightBuffer);
+    const bool balance = region_->panLaw == PanLaw::balance;
+    if (balance)
+        panBalance(*modulationSpan, leftBuffer, rightBuffer);
+    else
+        pan(*modulationSpan, leftBuffer, rightBuffer);
 
     // Apply the width/position process
     fill(*modulationSpan, region_->width);
@@ -1026,7 +1036,9 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
-    if (resources_.getSynthConfig().legacyLevels)
+    const WidthLaw widthLaw = region_->widthLaw.value_or(
+        resources_.getSynthConfig().legacyLevels ? WidthLaw::power : WidthLaw::linear);
+    if (widthLaw == WidthLaw::power)
         width(*modulationSpan, leftBuffer, rightBuffer);
     else
         widthLinear(*modulationSpan, leftBuffer, rightBuffer);
@@ -1035,6 +1047,11 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
     if (float* mod = mm.getModulation(positionTarget_)) {
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
+    }
+    if (balance) {
+        // Unity at center, no make-up gain
+        panBalance(*modulationSpan, leftBuffer, rightBuffer);
+        return;
     }
     pan(*modulationSpan, leftBuffer, rightBuffer);
 

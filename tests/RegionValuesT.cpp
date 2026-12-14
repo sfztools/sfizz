@@ -315,6 +315,36 @@ TEST_CASE("Read values", "[parsing][OSC]")
         REQUIRE( d.read<std::string>("/region5/off_mode") == "fast" );
     }
 
+    SECTION("Pan law")
+    {
+        d.load(R"(
+            <region> sample=kick.wav
+            <region> sample=kick.wav pan_law=mma
+            <region> sample=kick.wav pan_law=balance
+            <region> sample=kick.wav pan_law=no_law
+            <region> sample=kick.wav pan_law=nothing
+        )");
+        REQUIRE( d.read<std::string>("/region0/pan_law") == "mma" );
+        REQUIRE( d.read<std::string>("/region1/pan_law") == "mma" );
+        REQUIRE( d.read<std::string>("/region2/pan_law") == "balance" );
+        REQUIRE( d.read<std::string>("/region3/pan_law") == "balance" );
+        REQUIRE( d.read<std::string>("/region4/pan_law") == "mma" );
+    }
+
+    SECTION("Width law")
+    {
+        d.load(R"(
+            <region> sample=kick.wav
+            <region> sample=kick.wav width_law=linear
+            <region> sample=kick.wav width_law=power
+            <region> sample=kick.wav width_law=nothing
+        )");
+        REQUIRE( d.read<OSC>("/region0/width_law") == OSC::None );
+        REQUIRE( d.read<std::string>("/region1/width_law") == "linear" );
+        REQUIRE( d.read<std::string>("/region2/width_law") == "power" );
+        REQUIRE( d.read<OSC>("/region3/width_law") == OSC::None );
+    }
+
     SECTION("Off time")
     {
         d.load(R"(
