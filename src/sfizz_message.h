@@ -59,6 +59,20 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 /// @brief Well-known paths for the log/trace/event messages emitted by the synth engine.
 /// @since 1.3.0
 ///
+/// The messages are split in three namespaces, by audience:
+/// - /log: human-readable text, for consoles and log files.
+/// - /trace: engine diagnostics, for debugging tools and visualizers. Traces
+///   can be sent for every note or every block, and their arguments refer to
+///   engine internals (voice ids, region indices) whose meaning may change
+///   between versions.
+/// - /event: engine state changes a host or UI reacts to, e.g. to refresh its
+///   display. Events are rare and form a stable interface: an argument that
+///   also has a read path in sfizz_send_message() carries the same value
+///   (e.g. "/sw/last/current" or "/num_regions"), and a client can query the
+///   rest of the engine state in response.
+/// A new message whose subscribers would mostly be hosts goes under /event;
+/// one that exposes engine internals or is sent at audio rate goes under /trace.
+///
 /// Text log messages live under /log and carry a single string ("s"):
 /// - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
 ///
