@@ -1079,13 +1079,13 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         return;
 
     if (!currentPromise_) {
-        DBG("[Voice] Missing promise during fillWithData");
+        resources_.getLogger().log(0, LogMessage::Warning, "[Voice] Missing promise during fillWithData");
         return;
     }
 
     auto source = currentPromise_->getData();
     if (source.getNumFrames() == 0) {
-        DBG("[Voice] Empty source in promise");
+        resources_.getLogger().log(0, LogMessage::Warning, "[Voice] Empty source in promise");
         return;
     }
 
@@ -2019,20 +2019,6 @@ void Voice::Impl::setupOscillatorUnison()
         waveRightGain_[i] = g;
     }
 
-#if 0
-    fprintf(stderr, "\n");
-    fprintf(stderr, "# Left:\n");
-    for (int i = m - 1; i >= 0; --i) {
-        if (waveLeftGain[i] != 0)
-            fprintf(stderr, "[%d] %10g cents, %10g dB\n", i, detunes[i], 20.0f * std::log10(waveLeftGain[i]));
-    }
-    fprintf(stderr, "\n");
-    fprintf(stderr, "# Right:\n");
-    for (int i = 0; i < m; ++i) {
-        if (waveRightGain[i] != 0)
-            fprintf(stderr, "[%d] %10g cents, %10g dB\n", i, detunes[i], 20.0f * std::log10(waveRightGain[i]));
-    }
-#endif
 }
 
 void Voice::Impl::switchState(State s)

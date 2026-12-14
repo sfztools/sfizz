@@ -7,6 +7,7 @@
 #pragma once
 #include "AudioBuffer.h"
 #include "Defaults.h"
+#include "LoggerMixin.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include <array>
@@ -59,7 +60,7 @@ public:
 /**
    @brief SFZ effects factory
  */
-class EffectFactory {
+class EffectFactory : public LoggerMixin {
 public:
     /**
        @brief Registers all available standard effects into the factory.

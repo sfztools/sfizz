@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz_import.h"
+#include "sfizz/sfizz_private.hpp"
 #include "ForeignInstrument.h"
 
 bool sfizz_load_or_import_file(sfizz_synth_t* synth, const char* path, const char** format)
@@ -20,6 +21,7 @@ bool sfizz_load_or_import_file(sfizz_synth_t* synth, const char* path, const cha
     }
     else {
         auto importer = ifmt->createImporter();
+        importer->setLogger(&synth->synth.getResources().getLogger());
         std::string virtualPath = std::string(path) + ".sfz";
         std::string sfzText = importer->convertToSfz(path);
         if (!sfizz_load_string(synth, virtualPath.c_str(), sfzText.c_str()))

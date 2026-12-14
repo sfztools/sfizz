@@ -6,6 +6,7 @@
 
 #pragma once
 #include "../Filesystem.h"
+#include "sfizz/LoggerMixin.h"
 #include <string>
 #include <vector>
 #include <memory>
@@ -72,7 +73,7 @@ public:
 /**
  * Importer of non-SFZ instruments
  */
-class InstrumentImporter {
+class InstrumentImporter : public LoggerMixin {
 public:
     virtual ~InstrumentImporter() {}
 
