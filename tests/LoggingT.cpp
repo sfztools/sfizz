@@ -560,5 +560,83 @@ TEST_CASE("[Logging] Region::parseOpcode reports Ok, UnknownOpcode, and UnknownV
     REQUIRE(region.parseOpcode({ "loop_mode", "loop_continuous" }) == sfz::Region::ParseResult::Ok);
     REQUIRE(region.parseOpcode({ "loop_mode", "bogus_loop" }) == sfz::Region::ParseResult::UnknownValue);
     REQUIRE(region.parseOpcode({ "fil_type", "not_a_filter" }) == sfz::Region::ParseResult::UnknownValue);
+    REQUIRE(region.parseOpcode({ "pan_law", "bogus_pan" }) == sfz::Region::ParseResult::UnknownValue);
+    REQUIRE(region.parseOpcode({ "width_law", "bogus_width" }) == sfz::Region::ParseResult::UnknownValue);
     REQUIRE(region.parseOpcode({ "not_a_real_opcode", "123" }) == sfz::Region::ParseResult::UnknownOpcode);
+}
+
+TEST_CASE("[Logging] Tuning file and mapping errors are logged via Synth")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+
+    REQUIRE_FALSE(synth.loadScalaFile(testFile("Tuning/does_not_exist.scl")));
+    REQUIRE_FALSE(synth.loadKbmFile(testFile("Tuning/does_not_exist.kbm")));
+    REQUIRE_FALSE(synth.loadKbmString("not a valid kbm"));
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+    REQUIRE(sink.texts.size() >= 3);
+
+    auto hasErrorContaining = [&](const char* needle) {
+        for (size_t i = 0; i < sink.texts.size(); ++i) {
+            if (sink.levels[i] == SFIZZ_LOG_ERROR && sink.texts[i].find(needle) != std::string::npos)
+                return true;
+        }
+        return false;
+    };
+    REQUIRE(hasErrorContaining("Cannot open scale file"));
+    REQUIRE(hasErrorContaining("Cannot open KBM file"));
+    REQUIRE(hasErrorContaining("Tuning:"));
+}
+
+TEST_CASE("[Logging] Unmapped KBM keys emit no voice trace events")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFile("Logging/kbm_trace.sfz"), R"(
+        <region> sample=*sine lokey=0 hikey=127
+    )");
+
+    const std::string kbmText =
+        "! D4 (62) is unmapped\n"
+        "12\n0\n127\n60\n69\n440.0\n12\n"
+        "0\n1\nx\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+    REQUIRE(synth.loadKbmString(kbmText));
+
+    Receiver receiver;
+    synth.subscribe("/trace/voice/*", receiver.client);
+
+    synth.noteOn(0, 62, 100);
+    synth.noteOff(10, 62, 0);
+    synth.renderBlock(buffer);
+    REQUIRE(receiver.messages.empty());
+
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED) != nullptr);
+    REQUIRE(findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_PARAMS) != nullptr);
+}
+
+TEST_CASE("[Logging] Offset at or past sampleEnd emits balanced VoiceStarted and VoiceEnded")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(256);
+    synth.enableFreeWheeling();
+    synth.loadSfzString(testFile("offset_trace.sfz"), R"(
+        <region> sample=looped_flute.wav end=500 offset=500 ampeg_release=0.5 loop_mode=loop_continuous loop_start=100 loop_end=200
+    )");
+
+    Receiver receiver;
+    synth.subscribe("/trace/voice/*", receiver.client);
+
+    sfz::AudioBuffer<float> buffer { 2, 256 };
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+
+    const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
+    const auto* ended = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_ENDED);
+    REQUIRE(started != nullptr);
+    REQUIRE(ended != nullptr);
+    REQUIRE(started->args[0].i == ended->args[0].i);
 }

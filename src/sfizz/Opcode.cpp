@@ -415,7 +415,6 @@ absl::optional<WidthLaw> Opcode::readOptional(OpcodeSpec<WidthLaw>, absl::string
     case hash("power"): return WidthLaw::power;
     }
 
-    DBG("Unknown width law: " << value);
     return absl::nullopt;
 }
 
@@ -430,7 +429,6 @@ absl::optional<PanLaw> Opcode::readOptional(OpcodeSpec<PanLaw>, absl::string_vie
     case hash("no_law"): return PanLaw::balance; // deprecated in ARIA, read as balance
     }
 
-    DBG("Unknown pan law: " << value);
     return absl::nullopt;
 }
 

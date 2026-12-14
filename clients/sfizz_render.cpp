@@ -6,6 +6,7 @@
 #include "sfizz/utility/U8Strings.h"
 #include "MidiHelpers.h"
 #include <st_audiofile_libs.h>
+#define CXXOPTS_NO_REGEX
 #include <cxxopts.hpp>
 #include <fmidi/fmidi.h>
 #include <array>
@@ -216,10 +217,9 @@ int main(int argc, char** argv)
         }, nullptr);
     };
 
-    if (!defaultSynth.loadSfzFile(sfzPath)) {
-        pumpSynthLogs(defaultSynth);
-        ERROR_IF(true, "There was an error loading the SFZ file " << sfzPath.string());
-    }
+    const bool defaultLoaded = defaultSynth.loadSfzFile(sfzPath);
+    pumpSynthLogs(defaultSynth);
+    ERROR_IF(!defaultLoaded, "There was an error loading the SFZ file " << sfzPath.string());
     LOG_INFO(defaultSynth.getNumRegions() << " regions in the default SFZ.");
 
     std::array<std::unique_ptr<sfz::Synth>, numMidiChannels> channelSynths;
@@ -235,12 +235,11 @@ int main(int argc, char** argv)
         const fs::path& channelPath = *channelSfzPaths[channel];
         auto synth = std::make_unique<sfz::Synth>();
         setupSynth(*synth);
-        if (!synth->loadSfzFile(channelPath)) {
-            pumpSynthLogs(*synth);
-            ERROR_IF(true,
-                "There was an error loading the SFZ file " << channelPath.string()
-                << " for MIDI channel " << (channel + 1));
-        }
+        const bool channelLoaded = synth->loadSfzFile(channelPath);
+        pumpSynthLogs(*synth);
+        ERROR_IF(!channelLoaded,
+            "There was an error loading the SFZ file " << channelPath.string()
+            << " for MIDI channel " << (channel + 1));
         LOG_INFO(synth->getNumRegions() << " regions in the SFZ for MIDI channel " << (channel + 1)
                 << " (" << channelPath.string() << ")");
         synthTable[channel] = synth.get();
