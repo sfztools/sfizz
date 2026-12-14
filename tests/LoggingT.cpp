@@ -592,6 +592,7 @@ TEST_CASE("[Logging] Tuning file and mapping errors are logged via Synth")
 
 TEST_CASE("[Logging] Unmapped KBM keys emit no voice trace events")
 {
+    Receiver receiver;
     sfz::Synth synth;
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
     synth.loadSfzString(testFile("Logging/kbm_trace.sfz"), R"(
@@ -604,7 +605,6 @@ TEST_CASE("[Logging] Unmapped KBM keys emit no voice trace events")
         "0\n1\nx\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
     REQUIRE(synth.loadKbmString(kbmText));
 
-    Receiver receiver;
     synth.subscribe("/trace/voice/*", receiver.client);
 
     synth.noteOn(0, 62, 100);
@@ -620,6 +620,7 @@ TEST_CASE("[Logging] Unmapped KBM keys emit no voice trace events")
 
 TEST_CASE("[Logging] Offset at or past sampleEnd emits balanced VoiceStarted and VoiceEnded")
 {
+    Receiver receiver;
     sfz::Synth synth;
     synth.setSamplesPerBlock(256);
     synth.enableFreeWheeling();
@@ -627,7 +628,6 @@ TEST_CASE("[Logging] Offset at or past sampleEnd emits balanced VoiceStarted and
         <region> sample=looped_flute.wav end=500 offset=500 ampeg_release=0.5 loop_mode=loop_continuous loop_start=100 loop_end=200
     )");
 
-    Receiver receiver;
     synth.subscribe("/trace/voice/*", receiver.client);
 
     sfz::AudioBuffer<float> buffer { 2, 256 };
@@ -639,4 +639,21 @@ TEST_CASE("[Logging] Offset at or past sampleEnd emits balanced VoiceStarted and
     REQUIRE(started != nullptr);
     REQUIRE(ended != nullptr);
     REQUIRE(started->args[0].i == ended->args[0].i);
+}
+
+TEST_CASE("[Logging] Synth destruction does not invoke subscriber callbacks")
+{
+    Receiver receiver;
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(testFile("Logging/teardown.sfz"), R"(
+            <region> sample=*sine key=60
+        )");
+        synth.subscribe("/trace/voice/*", receiver.client);
+        synth.noteOn(0, 60, 100);
+        REQUIRE(findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED) != nullptr);
+        receiver.messages.clear();
+    }
+    // Destroying synth while voice is active must not fire VoiceEnded on teardown.
+    REQUIRE(receiver.messages.empty());
 }

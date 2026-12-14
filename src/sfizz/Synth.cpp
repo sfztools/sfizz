@@ -87,6 +87,7 @@ Synth::Impl::Impl()
 
 Synth::Impl::~Impl()
 {
+    resources_.getLogger().unsubscribeAll();
     voiceManager_.reset();
     resources_.getFilePool().emptyFileLoadingQueues();
 }

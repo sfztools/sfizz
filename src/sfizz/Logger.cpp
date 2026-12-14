@@ -236,6 +236,12 @@ void Logger::unsubscribe(std::string_view path)
     syncSlots();
 }
 
+void Logger::unsubscribeAll() noexcept
+{
+    impl_->subscriptions.clear();
+    syncSlots();
+}
+
 void Logger::syncSlots() noexcept
 {
     uint32_t newMask = 0;
