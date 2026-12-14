@@ -29,7 +29,6 @@ namespace sfz {
 
 class RegionSet;
 class MidiState;
-class Logger;
 
 /**
  * @brief Regions are the basic building blocks for the SFZ parsing and handling code.
@@ -120,17 +119,23 @@ struct Region {
      */
     float getBendInCents(float bend) const noexcept;
 
+    enum class ParseResult {
+        Ok,
+        UnknownOpcode,
+        UnknownValue,
+    };
+
     /**
      * @brief Parse a new opcode into the region to fill in the proper parameters.
      * This must be called multiple times for each opcode applying to this region.
      *
      * @param opcode
      * @param cleanOpcode whether the opcode should be canonicalized
-     * @param logger optional logger for unknown enum opcode value warnings
-     * @return true if the opcode was properly read and stored.
-     * @return false
+     * @return ParseResult::Ok if recognized and valid, ParseResult::UnknownValue if
+     *         the opcode name is known but its enum/boolean value is unrecognized
+     *         (falling back to the default), or ParseResult::UnknownOpcode otherwise.
      */
-    bool parseOpcode(const Opcode& opcode, bool cleanOpcode = true, Logger* logger = nullptr);
+    ParseResult parseOpcode(const Opcode& opcode, bool cleanOpcode = true);
     /**
      * @brief Process a generic CC opcode, and fill the modulation parameters.
      *
@@ -352,12 +357,13 @@ struct Region {
     std::string defaultPath;
 
 private:
-    bool parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, Logger* logger);
-    bool parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo, Logger* logger);
-    bool parseEGOpcode(const Opcode& opcode, EGDescription& eg, Logger* logger);
-    bool parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg, Logger* logger);
-    bool parseLFOOpcodeV2(const Opcode& opcode, Logger* logger);
-    bool parseEGOpcodeV2(const Opcode& opcode, Logger* logger);
+    bool parseOpcodeInternal(const Opcode& opcode, bool& unknownValue);
+    bool parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, bool& unknownValue);
+    bool parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo, bool& unknownValue);
+    bool parseEGOpcode(const Opcode& opcode, EGDescription& eg, bool& unknownValue);
+    bool parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg, bool& unknownValue);
+    bool parseLFOOpcodeV2(const Opcode& opcode, bool& unknownValue);
+    bool parseEGOpcodeV2(const Opcode& opcode, bool& unknownValue);
 
     LEAK_DETECTOR(Region);
 };

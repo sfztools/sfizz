@@ -171,28 +171,35 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     Layer* lastLayer = new Layer(regionNumber, defaultPath_, midiState);
     layers_.emplace_back(lastLayer);
     Region* lastRegion = &lastLayer->getRegion();
-    Logger* logger = &resources_.getLogger();
 
     //
-    auto parseOpcodes = [&](const std::vector<Opcode>& opcodes, Logger* opcodeLogger) {
+    auto parseOpcodes = [&](const std::vector<Opcode>& opcodes, bool logWarnings) {
         for (auto& opcode : opcodes) {
             const auto unknown = absl::c_find_if(unknownOpcodes_, [&](absl::string_view sv) { return sv.compare(opcode.name) == 0; });
-            if (unknown != unknownOpcodes_.end()) {
+            if (unknown != unknownOpcodes_.end())
                 continue;
-            }
 
-            if (!lastRegion->parseOpcode(opcode, true, opcodeLogger))
+            switch (lastRegion->parseOpcode(opcode)) {
+            case Region::ParseResult::Ok:
+                break;
+            case Region::ParseResult::UnknownOpcode:
                 unknownOpcodes_.emplace_back(opcode.name);
+                break;
+            case Region::ParseResult::UnknownValue:
+                if (logWarnings)
+                    resources_.getLogger().log(LogMessage::Warning, "Unknown value '%s' for opcode '%s'", opcode.value.c_str(), opcode.name.c_str());
+                break;
+            }
         }
     };
 
-    parseOpcodes(globalOpcodes_, globalOpcodesLogged_ ? nullptr : logger);
+    parseOpcodes(globalOpcodes_, !globalOpcodesLogged_);
     globalOpcodesLogged_ = true;
-    parseOpcodes(masterOpcodes_, masterOpcodesLogged_ ? nullptr : logger);
+    parseOpcodes(masterOpcodes_, !masterOpcodesLogged_);
     masterOpcodesLogged_ = true;
-    parseOpcodes(groupOpcodes_, groupOpcodesLogged_ ? nullptr : logger);
+    parseOpcodes(groupOpcodes_, !groupOpcodesLogged_);
     groupOpcodesLogged_ = true;
-    parseOpcodes(regionOpcodes, logger);
+    parseOpcodes(regionOpcodes, true);
 
     // Constrain the velocity range to the velocity crossfades, as voices
     // outside the crossfade ranges would have zero gain

@@ -426,7 +426,7 @@ TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logge
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unsupported effect type: not_a_real_effect") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_loop' for opcode 'loop_mode'") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_trigger' for opcode 'trigger'") == 1);
-    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'not_a_filter' for opcode 'fil1_type'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'not_a_filter' for opcode 'fil_type'") == 1);
 }
 
 TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not warn")
@@ -515,4 +515,13 @@ TEST_CASE("[Logging] Literal text messages preserve percent characters verbatim"
     REQUIRE(sink.texts.size() == 2);
     REQUIRE(sink.texts[0] == "100% literal %s %d");
     REQUIRE(sink.texts[1] == "formatted 50%");
+}
+
+TEST_CASE("[Logging] Region::parseOpcode reports Ok, UnknownOpcode, and UnknownValue")
+{
+    sfz::Region region { 0 };
+    REQUIRE(region.parseOpcode({ "loop_mode", "loop_continuous" }) == sfz::Region::ParseResult::Ok);
+    REQUIRE(region.parseOpcode({ "loop_mode", "bogus_loop" }) == sfz::Region::ParseResult::UnknownValue);
+    REQUIRE(region.parseOpcode({ "fil_type", "not_a_filter" }) == sfz::Region::ParseResult::UnknownValue);
+    REQUIRE(region.parseOpcode({ "not_a_real_opcode", "123" }) == sfz::Region::ParseResult::UnknownOpcode);
 }
