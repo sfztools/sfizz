@@ -10,7 +10,6 @@
 #include "utility/U8Strings.h"
 #include "absl/memory/memory.h"
 #include <algorithm>
-#include <cassert>
 
 namespace sfz {
 
@@ -27,7 +26,12 @@ void Parser::clear()
     _included.clear();
     _pathsIncluded.clear();
     _currentDefinitions = _externalDefinitions;
-    rebuildDefinitionMetadata();
+    _maxDefineNameLength = 0;
+    for (const auto& definition : _currentDefinitions)
+        _maxDefineNameLength = std::max(_maxDefineNameLength, definition.first.size());
+
+    _expansionSize = 0;
+    _expansionSizeExceeded = false;
     _currentHeader.reset();
     _currentOpcodes.clear();
     _errorCount = 0;
@@ -61,7 +65,7 @@ void Parser::parseVirtualFile(const fs::path& path, std::unique_ptr<Reader> read
     if (_listener)
         _listener->onParseBegin();
 
-    includeNewFile(path, std::move(reader), {});
+    includeNewFile(path, std::move(reader));
     processTopLevel();
     flushCurrentHeader();
 
@@ -69,7 +73,7 @@ void Parser::parseVirtualFile(const fs::path& path, std::unique_ptr<Reader> read
         _listener->onParseEnd();
 }
 
-void Parser::includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const SourceRange& includeStmtRange, uint32_t macroTraceId)
+void Parser::includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const TokenRange* includeStmt)
 {
     fs::path fullPath =
         (path.empty() || path.is_absolute()) ? path : _originalDirectory / path;
@@ -81,27 +85,26 @@ void Parser::includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader
             return;
     }
 
-    auto makeErrorRange = [&]() -> SourceRange {
-        if (!includeStmtRange) {
-            SourceLocation loc;
-            loc.filePath = std::make_shared<fs::path>(fullPath);
-            return { loc, loc };
+    auto includeError = [&](const std::string& message) {
+        if (includeStmt) {
+            emitError(*_included.back(), *includeStmt, message);
+            return;
         }
 
-        return includeStmtRange;
+        SourceLocation loc;
+        loc.filePath = std::make_shared<fs::path>(fullPath);
+        emitError({ loc, loc }, message);
     };
 
-    const SourceStream* currentStream = _included.empty() ? nullptr : _included.back().get();
-
     if (_included.size() == _maxIncludeDepth) {
-        emitError(makeErrorRange(), withMacroContext(currentStream, macroTraceId, "Exceeded maximum include depth (" + std::to_string(_maxIncludeDepth) + ")"));
+        includeError("Exceeded maximum include depth (" + std::to_string(_maxIncludeDepth) + ")");
         return;
     }
 
     if (!reader) {
         auto fileReader = absl::make_unique<FileReader>(fullPath);
         if (fileReader->hasError()) {
-            emitError(makeErrorRange(), withMacroContext(currentStream, macroTraceId, "Cannot open file for reading: " + fullPath.string()));
+            includeError("Cannot open file for reading: " + fullPath.string());
             return;
         }
 
@@ -114,26 +117,49 @@ void Parser::includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader
 
 void Parser::addDefinition(absl::string_view id, absl::string_view value)
 {
-    _currentDefinitions[id] = std::string(value);
-    recordDefinitionMetadata(id);
+    // ARIA: a reference to the variable being redefined is replaced by its
+    // previous value, so `#define $X $X-b` appends to `$X`. Other references
+    // are kept, and expanded when the variable is used.
+    std::string newValue;
+    auto previous = _currentDefinitions.find(id);
+
+    if (previous == _currentDefinitions.end())
+        newValue = std::string(value);
+    else {
+        for (size_t i = 0; i < value.size();) {
+            if (value[i] != '$') {
+                newValue.push_back(value[i++]);
+                continue;
+            }
+
+            const absl::string_view name = matchVariable(value.substr(i + 1));
+            if (name == id)
+                newValue += previous->second;
+            else {
+                newValue.push_back('$');
+                newValue.append(name.data(), name.size());
+            }
+
+            i += 1 + name.size();
+        }
+    }
+
+    _currentDefinitions[id] = std::move(newValue);
+    _maxDefineNameLength = std::max(_maxDefineNameLength, id.size());
 }
 
-void Parser::rebuildDefinitionMetadata()
+absl::string_view Parser::matchVariable(absl::string_view text) const
 {
-    _maxDefineNameLength = 0;
-    _defineNameChars.fill(false);
+    // ARIA: the variable is the shortest sequence of characters which is defined
+    const size_t maxLength = std::min(text.size(), _maxDefineNameLength);
 
-    for (const auto& entry : _currentDefinitions)
-        recordDefinitionMetadata(entry.first);
-}
+    for (size_t length = 1; length <= maxLength && !isWhitespaceChar(text[length - 1]); ++length) {
+        absl::string_view name = text.substr(0, length);
+        if (_currentDefinitions.find(name) != _currentDefinitions.end())
+            return name;
+    }
 
-void Parser::recordDefinitionMetadata(absl::string_view id)
-{
-    if (id.size() > _maxDefineNameLength)
-        _maxDefineNameLength = id.size();
-
-    for (char c : id)
-        _defineNameChars[static_cast<unsigned char>(c)] = true;
+    return {};
 }
 
 void Parser::processTopLevel()
@@ -141,7 +167,7 @@ void Parser::processTopLevel()
     while (!_included.empty()) {
         SourceStream& stream = *_included.back();
 
-        while (skipWhitespaceExpanded(stream) || skipComment(stream));
+        while (extractWhile(stream, true, isWhitespaceChar) || skipComment(stream));
 
         LocatedChar next;
         if (!peekCharExpanded(stream, next)) {
@@ -171,103 +197,56 @@ void Parser::processDirective()
     if (!getCharExpanded(stream, first))
         return;
 
-    const CharSpan startSpan = first.span;
-    CharSpan endSpan = startSpan;
+    TokenRange range(first.span);
 
     if (first.ch != '#') {
-        emitError(stream, startSpan, endSpan, "Expected `#` at start of directive.");
+        emitError(stream, range, "Expected `#` at start of directive.");
         recover();
         return;
     }
 
+    // The directive name is not expanded, so that `#define$X` does not expand `$X`
     std::string directive;
-    LocatedChar lc;
-    while (peekCharExpanded(stream, lc) && isIdentifierChar(static_cast<char>(lc.ch))) {
-        getCharExpanded(stream, lc);
-        endSpan = lc.span;
-        directive.push_back(static_cast<char>(lc.ch));
-    }
+    extractWhile(stream, false, isIdentifierChar, &directive, &range);
 
     if (directive == "define") {
-        while (stream.peekCharRaw(lc) && isSpaceChar(static_cast<char>(lc.ch))) {
-            stream.getCharRaw(lc);
-            endSpan = lc.span;
-        }
+        // ARIA: the name and the value are single words, which are not expanded
+        extractWhile(stream, false, isSpaceChar, nullptr, &range);
 
         std::string id;
-        bool hasDollar = false;
-        if (stream.peekCharRaw(lc) && lc.ch == '$') {
-            stream.getCharRaw(lc);
-            endSpan = lc.span;
-            hasDollar = true;
+        if (extractExactChar(stream, false, '$', range))
+            id = extractWord(stream, &range);
 
-            while (stream.getCommentType() == SourceStream::CommentType::None
-                && stream.peekCharRaw(lc)
-                && !isWhitespaceChar(static_cast<char>(lc.ch))) {
-                stream.getCharRaw(lc);
-                endSpan = lc.span;
-                id.push_back(static_cast<char>(lc.ch));
-            }
-        }
-
-        if (!hasDollar || id.empty()) {
-            emitError(stream, startSpan, endSpan, "Expected $identifier after #define.");
+        if (id.empty()) {
+            emitError(stream, range, "Expected $identifier after #define.");
             recover();
             return;
         }
 
-        while (stream.peekCharRaw(lc) && isSpaceChar(static_cast<char>(lc.ch)))
-            stream.getCharRaw(lc);
-
-        // ARIA: stop reading the #define value at the first whitespace or comment
-        std::string value;
-        while (stream.getCommentType() == SourceStream::CommentType::None
-            && stream.peekCharRaw(lc)
-            && !isWhitespaceChar(static_cast<char>(lc.ch))) {
-            stream.getCharRaw(lc);
-            value.push_back(static_cast<char>(lc.ch));
-        }
-
-        addDefinition(id, value);
+        extractWhile(stream, false, isSpaceChar);
+        addDefinition(id, extractWord(stream));
     }
     else if (directive == "include") {
-        while (peekCharExpanded(stream, lc) && isSpaceChar(static_cast<char>(lc.ch))) {
-            getCharExpanded(stream, lc);
-            endSpan = lc.span;
-        }
+        extractWhile(stream, true, isSpaceChar, nullptr, &range);
 
         std::string path;
-        bool valid = false;
-
-        if (peekCharExpanded(stream, lc) && lc.ch == '"') {
-            getCharExpanded(stream, lc);
-            endSpan = lc.span;
-
-            while (peekCharExpanded(stream, lc) && lc.ch != '"' && lc.ch != '\r' && lc.ch != '\n') {
-                getCharExpanded(stream, lc);
-                endSpan = lc.span;
-                path.push_back(static_cast<char>(lc.ch));
-            }
-
-            if (peekCharExpanded(stream, lc) && lc.ch == '"') {
-                getCharExpanded(stream, lc);
-                endSpan = lc.span;
-                valid = true;
-            }
+        bool valid = extractExactChar(stream, true, '"', range);
+        if (valid) {
+            extractWhile(stream, true, [](char c) { return c != '"' && c != '\r' && c != '\n'; }, &path, &range);
+            valid = extractExactChar(stream, true, '"', range);
         }
 
         if (!valid) {
-            emitError(stream, startSpan, endSpan, "Expected \"file.sfz\" after #include.");
+            emitError(stream, range, "Expected \"file.sfz\" after #include.");
             recover();
             return;
         }
 
-        const uint32_t traceId = endSpan.macroTraceId != 0 ? endSpan.macroTraceId : startSpan.macroTraceId;
         std::replace(path.begin(), path.end(), '\\', '/');
-        includeNewFile(u8Path(path), nullptr, stream.makeRange(startSpan, endSpan), traceId);
+        includeNewFile(u8Path(path), nullptr, &range);
     }
     else {
-        emitError(stream, startSpan, endSpan, "Unrecognized directive `" + directive + "`");
+        emitError(stream, range, "Unrecognized directive `" + directive + "`");
         recover();
     }
 }
@@ -280,34 +259,25 @@ void Parser::processHeader()
     if (!getCharExpanded(stream, first))
         return;
 
-    const CharSpan startSpan = first.span;
-    CharSpan endSpan = startSpan;
+    TokenRange range(first.span);
 
     if (first.ch != '<') {
-        emitError(stream, startSpan, endSpan, "Expected `<` at start of header.");
+        emitError(stream, range, "Expected `<` at start of header.");
         recover();
         return;
     }
 
     std::string name;
-    LocatedChar lc;
-    while (peekCharExpanded(stream, lc) && lc.ch != '\r' && lc.ch != '\n' && lc.ch != '>') {
-        getCharExpanded(stream, lc);
-        endSpan = lc.span;
-        name.push_back(static_cast<char>(lc.ch));
-    }
+    extractWhile(stream, true, [](char c) { return c != '\r' && c != '\n' && c != '>'; }, &name, &range);
 
-    if (!peekCharExpanded(stream, lc) || lc.ch != '>') {
-        emitError(stream, startSpan, endSpan, "Expected `>` at end of header.");
+    if (!extractExactChar(stream, true, '>', range)) {
+        emitError(stream, range, "Expected `>` at end of header.");
         recover();
         return;
     }
 
-    getCharExpanded(stream, lc);
-    endSpan = lc.span;
-
     if (!isIdentifier(name)) {
-        emitError(stream, startSpan, endSpan, "The header name `" + name + "` is not a valid identifier.");
+        emitError(stream, range, "The header name `" + name + "` is not a valid identifier.");
         recover();
         return;
     }
@@ -316,7 +286,7 @@ void Parser::processHeader()
 
     _currentHeader = name;
     if (_listener)
-        _listener->onParseHeader(stream.makeRange(startSpan, endSpan), name);
+        _listener->onParseHeader(stream.makeRange(range), name);
 }
 
 void Parser::processOpcode()
@@ -327,199 +297,112 @@ void Parser::processOpcode()
     if (!peekCharExpanded(stream, first))
         return;
 
-    const CharSpan opcodeStartSpan = first.span;
-    CharSpan opcodeEndSpan {
-        first.span.startLine,
-        first.span.startColumn,
-        first.span.startLine,
-        first.span.startColumn,
-        first.span.macroTraceId,
-    };
-
+    TokenRange nameRange(first.span.startPoint());
     std::string name;
-    LocatedChar lc;
-    while (peekCharExpanded(stream, lc) && isIdentifierChar(static_cast<char>(lc.ch))) {
-        getCharExpanded(stream, lc);
-        opcodeEndSpan = lc.span;
-        name.push_back(static_cast<char>(lc.ch));
-    }
+    extractWhile(stream, true, isIdentifierChar, &name, &nameRange);
 
     if (name.empty()) {
-        emitError(stream, opcodeStartSpan, opcodeEndSpan, "Expected opcode name.");
+        emitError(stream, nameRange, "Expected opcode name.");
         recover();
         return;
     }
 
-    LocatedChar eqChar;
-    const bool hasNext = peekCharExpanded(stream, eqChar);
-    if (!hasNext || eqChar.ch != '=') {
-        const uint32_t traceId = opcodeEndSpan.macroTraceId != 0
-            ? opcodeEndSpan.macroTraceId
-            : (hasNext && eqChar.span.macroTraceId != 0 ? eqChar.span.macroTraceId : opcodeStartSpan.macroTraceId);
-        emitError(stream, opcodeStartSpan, opcodeEndSpan, "Expected `=` after opcode name.", traceId);
+    TokenRange equalRange;
+    if (!extractExactChar(stream, true, '=', equalRange)) {
+        emitError(stream, nameRange, "Expected `=` after opcode name.");
         recover();
         return;
     }
 
-    getCharExpanded(stream, eqChar);
-
-    CharSpan valueStartSpan {
-        eqChar.span.endLine,
-        eqChar.span.endColumn,
-        eqChar.span.endLine,
-        eqChar.span.endColumn,
-        eqChar.span.macroTraceId,
-    };
-    CharSpan valueEndSpan = valueStartSpan;
-    bool hasValue = false;
-
-    // If we're parsing a base64 data field, ignore comments and $ expansions until the next header/directive
-    if (name == "base64data") {
-        std::string valueRaw;
-        while (stream.peekCharRaw(lc) && lc.ch != '<' && lc.ch != '#') {
-            stream.getCharRaw(lc);
-            if (!hasValue) {
-                valueStartSpan = lc.span;
-                hasValue = true;
-            }
-
-            valueEndSpan = lc.span;
-            valueRaw.push_back(static_cast<char>(lc.ch));
-        }
-
-        _currentOpcodes.emplace_back(name, valueRaw);
-
-        if (_listener) {
-            _listener->onParseOpcode(
-                stream.makeRange(opcodeStartSpan, opcodeEndSpan),
-                stream.makeRange(valueStartSpan, valueEndSpan),
-                name,
-                valueRaw);
-        }
-
-        return;
-    }
-
+    TokenRange valueRange(equalRange.end.endPoint());
     std::string value;
-    auto appendChar = [&](const LocatedChar& c) {
-        if (!hasValue) {
-            valueStartSpan = c.span;
-            hasValue = true;
-        }
 
-        valueEndSpan = c.span;
-        value.push_back(static_cast<char>(c.ch));
-    };
-
-    std::vector<LocatedChar> pending;
-    for (;;) {
-        if (stream.getCommentType() != SourceStream::CommentType::None)
-            break;
-
-        if (!peekCharExpanded(stream, lc))
-            break;
-
-        if (lc.ch == '/' && stream.getCommentType() != SourceStream::CommentType::None)
-            break;
-
-        if (lc.ch == '\r' || lc.ch == '\n' || lc.ch == '<')
-            break;
-
-        if (!isSpaceChar(static_cast<char>(lc.ch))) {
-            getCharExpanded(stream, lc);
-            appendChar(lc);
-            continue;
-        }
-
-        // Speculatively buffer spaces to determine whether another syntax element follows
-        pending.clear();
-        while (peekCharExpanded(stream, lc) && isSpaceChar(static_cast<char>(lc.ch))) {
-            getCharExpanded(stream, lc);
-            pending.push_back(lc);
-        }
-
-        if (stream.getCommentType() != SourceStream::CommentType::None) {
-            stream.putBackExpanded(pending);
-            break;
-        }
-
-        if (!peekCharExpanded(stream, lc) || lc.ch == '\r' || lc.ch == '\n' || lc.ch == '<') {
-            stream.putBackExpanded(pending);
-            break;
-        }
-
-        if (lc.ch == '/' && stream.getCommentType() != SourceStream::CommentType::None) {
-            stream.putBackExpanded(pending);
-            break;
-        }
-
-        if (lc.ch == '#') {
-            getCharExpanded(stream, lc);
-            pending.push_back(lc);
-
-            std::string dir;
-            while (peekCharExpanded(stream, lc) && isIdentifierChar(static_cast<char>(lc.ch))) {
-                getCharExpanded(stream, lc);
-                pending.push_back(lc);
-                dir.push_back(static_cast<char>(lc.ch));
-            }
-
-            if (dir == "define" || dir == "include") {
-                stream.putBackExpanded(pending);
-                break;
-            }
-
-            for (const LocatedChar& p : pending)
-                appendChar(p);
-
-            continue;
-        }
-
-        if (isIdentifierChar(static_cast<char>(lc.ch))) {
-            while (peekCharExpanded(stream, lc) && isIdentifierChar(static_cast<char>(lc.ch))) {
-                getCharExpanded(stream, lc);
-                pending.push_back(lc);
-            }
-
-            if (peekCharExpanded(stream, lc) && lc.ch == '=') {
-                stream.putBackExpanded(pending);
-                break;
-            }
-
-            for (const LocatedChar& p : pending)
-                appendChar(p);
-
-            continue;
-        }
-
-        for (const LocatedChar& p : pending)
-            appendChar(p);
+    if (name == "base64data") {
+        // ignore comments and `$` until the next header or directive
+        extractWhile(stream, false, [](char c) { return c != '<' && c != '#'; }, &value, &valueRange);
     }
+    else {
+        extractOpcodeValue(stream, value, valueRange);
 
-    if (!_currentHeader)
-        emitWarning(stream, opcodeStartSpan, valueEndSpan, "The opcode is not under any header.");
+        if (!_currentHeader) {
+            TokenRange opcodeRange = nameRange;
+            opcodeRange.extend(valueRange.end);
+            emitWarning(stream, opcodeRange, "The opcode is not under any header.");
+        }
+    }
 
     _currentOpcodes.emplace_back(name, value);
 
-    if (_listener) {
-        _listener->onParseOpcode(
-            stream.makeRange(opcodeStartSpan, opcodeEndSpan),
-            stream.makeRange(valueStartSpan, valueEndSpan),
-            name,
-            value);
+    if (_listener)
+        _listener->onParseOpcode(stream.makeRange(nameRange), stream.makeRange(valueRange), name, value);
+}
+
+void Parser::extractOpcodeValue(SourceStream& stream, std::string& value, TokenRange& range)
+{
+    auto append = [&](const LocatedChar& lc) {
+        range.extend(lc.span);
+        value.push_back(lc.ch);
+    };
+
+    std::vector<LocatedChar> pending;
+    LocatedChar lc;
+    while (getValueChar(stream, lc)) {
+        if (!isSpaceChar(lc.ch)) {
+            append(lc);
+            continue;
+        }
+
+        // Spaces end the value if they are trailing or followed by another statement
+        pending.assign(1, lc);
+        bool hasNext;
+        while ((hasNext = getValueChar(stream, lc)) && isSpaceChar(lc.ch))
+            pending.push_back(lc);
+
+        if (hasNext)
+            pending.push_back(lc);
+
+        if (!hasNext || startsStatement(stream, pending)) {
+            stream.putBack(pending);
+            break;
+        }
+
+        for (const LocatedChar& p : pending)
+            append(p);
     }
 }
 
-std::string Parser::withMacroContext(const SourceStream* stream, uint32_t macroTraceId, const std::string& message) const
+bool Parser::startsStatement(SourceStream& stream, std::vector<LocatedChar>& pending)
 {
-    if (!stream || macroTraceId == 0)
+    const char first = pending.back().ch;
+    const bool directive = first == '#';
+    if (!directive && !isIdentifierChar(first))
+        return false;
+
+    // Read the rest of the directive or opcode name into `pending`
+    std::string word;
+    LocatedChar lc;
+    while (directive ? stream.getChar(lc) : getCharExpanded(stream, lc)) {
+        if (!isIdentifierChar(lc.ch)) {
+            stream.putBack(lc);
+            break;
+        }
+
+        pending.push_back(lc);
+        word.push_back(lc.ch);
+    }
+
+    if (directive)
+        return word == "define" || word == "include";
+
+    return peekCharExpanded(stream, lc) && lc.ch == '=';
+}
+
+std::string Parser::withMacroContext(const SourceStream& stream, const TokenRange& range, const std::string& message)
+{
+    if (range.macroTraceId == 0)
         return message;
 
-    const std::string& trace = stream->macroTrace(macroTraceId);
-    if (trace.empty())
-        return message;
-
-    return message + " (in expansion of " + trace + ")";
+    return message + " (in expansion of " + stream.macroTrace(range.macroTraceId) + ")";
 }
 
 void Parser::emitError(const SourceRange& range, const std::string& message)
@@ -529,12 +412,9 @@ void Parser::emitError(const SourceRange& range, const std::string& message)
         _listener->onParseError(range, message);
 }
 
-void Parser::emitError(const SourceStream& stream, const CharSpan& startSpan, const CharSpan& endSpan, const std::string& message, uint32_t macroTraceId)
+void Parser::emitError(const SourceStream& stream, const TokenRange& range, const std::string& message)
 {
-    const uint32_t effectiveTraceId = macroTraceId != 0
-        ? macroTraceId
-        : (endSpan.macroTraceId != 0 ? endSpan.macroTraceId : startSpan.macroTraceId);
-    emitError(stream.makeRange(startSpan, endSpan), withMacroContext(&stream, effectiveTraceId, message));
+    emitError(stream.makeRange(range), withMacroContext(stream, range, message));
 }
 
 void Parser::emitWarning(const SourceRange& range, const std::string& message)
@@ -544,24 +424,18 @@ void Parser::emitWarning(const SourceRange& range, const std::string& message)
         _listener->onParseWarning(range, message);
 }
 
-void Parser::emitWarning(const SourceStream& stream, const CharSpan& startSpan, const CharSpan& endSpan, const std::string& message, uint32_t macroTraceId)
+void Parser::emitWarning(const SourceStream& stream, const TokenRange& range, const std::string& message)
 {
-    const uint32_t effectiveTraceId = macroTraceId != 0
-        ? macroTraceId
-        : (endSpan.macroTraceId != 0 ? endSpan.macroTraceId : startSpan.macroTraceId);
-    emitWarning(stream.makeRange(startSpan, endSpan), withMacroContext(&stream, effectiveTraceId, message));
+    emitWarning(stream.makeRange(range), withMacroContext(stream, range, message));
 }
 
 void Parser::recover()
 {
     SourceStream& stream = *_included.back();
 
-    // unwind any active macro expansion frames, then skip the rest of the current file line
+    // drop the macro expansions in progress, then skip the rest of the line
     stream.unwindMacros();
-
-    LocatedChar lc;
-    while (stream.peekCharRaw(lc) && lc.ch != '\n')
-        stream.getCharRaw(lc);
+    extractWhile(stream, false, [](char c) { return c != '\n'; });
 }
 
 void Parser::flushCurrentHeader()
@@ -578,16 +452,14 @@ void Parser::flushCurrentHeader()
 
 bool Parser::getCharExpanded(SourceStream& stream, LocatedChar& out)
 {
-    for (;;) {
-        bool alreadyExpanded = false;
-        if (!stream.getCharBuffered(out, alreadyExpanded))
-            return false;
-
-        if (alreadyExpanded || out.ch != '$')
+    while (stream.getChar(out)) {
+        if (out.ch != '$')
             return true;
 
-        expandDollarInStream(stream, out.span);
+        expandDollar(stream, out.span);
     }
+
+    return false;
 }
 
 bool Parser::peekCharExpanded(SourceStream& stream, LocatedChar& out)
@@ -595,141 +467,198 @@ bool Parser::peekCharExpanded(SourceStream& stream, LocatedChar& out)
     if (!getCharExpanded(stream, out))
         return false;
 
-    stream.putBackExpanded(out);
+    stream.putBack(out);
     return true;
 }
 
-void Parser::expandDollarInStream(SourceStream& stream, const CharSpan& dollarSpan)
+void Parser::expandDollar(SourceStream& stream, const CharSpan& dollarSpan)
 {
+    // ARIA: the variable is the shortest sequence of characters after `$` which is defined
     std::vector<LocatedChar> probed;
-    std::string candidate;
-    probed.reserve(std::min<size_t>(_maxDefineNameLength, 64));
-    candidate.reserve(std::min<size_t>(_maxDefineNameLength, 64));
-
+    std::string name;
     auto def = _currentDefinitions.end();
     LocatedChar lc;
 
-    // ARIA: accumulate characters after $ until matching the shortest known variable name
-    while (candidate.size() < _maxDefineNameLength
-        && stream.peekCharRaw(lc)
-        && _defineNameChars[lc.ch]) {
-        stream.getCharRaw(lc);
+    while (name.size() < _maxDefineNameLength && stream.getChar(lc)) {
+        if (isWhitespaceChar(lc.ch)) {
+            stream.putBack(lc);
+            break;
+        }
+
         probed.push_back(lc);
-        candidate.push_back(static_cast<char>(lc.ch));
-        def = _currentDefinitions.find(candidate);
+        name.push_back(lc.ch);
+        def = _currentDefinitions.find(name);
         if (def != _currentDefinitions.end())
             break;
     }
 
-    if (def != _currentDefinitions.end()) {
-        CharSpan site = dollarSpan;
-        if (!probed.empty()) {
-            site.endLine = probed.back().span.endLine;
-            site.endColumn = probed.back().span.endColumn;
-        }
+    if (def == _currentDefinitions.end()) {
+        stream.putBack(probed);
 
-        if (stream.isMacroActive(candidate)) {
-            emitError(stream, site, site, "Recursive macro expansion of $" + candidate + ".", dollarSpan.macroTraceId);
-            return;
-        }
+        TokenRange range(dollarSpan);
+        std::string undefName;
+        extractWhile(stream, false, isIdentifierChar, &undefName, &range);
 
-        if (stream.macroDepth() >= _maxExpansionDepth) {
-            emitError(stream, site, site, "Exceeded maximum macro expansion depth (" + std::to_string(_maxExpansionDepth) + ").", dollarSpan.macroTraceId);
-            return;
-        }
+        if (undefName.empty())
+            emitWarning(stream, range, "Expected variable name after $.");
+        else
+            emitWarning(stream, range, "The variable `" + undefName + "` is not defined.");
 
-        stream.pushMacro(candidate, def->second, site);
         return;
     }
 
-    stream.putBackRaw(probed);
+    CharSpan site = dollarSpan;
+    site.endLine = probed.back().span.endLine;
+    site.endColumn = probed.back().span.endColumn;
 
-    std::string undefName;
-    CharSpan endSpan = dollarSpan;
-    while (stream.peekCharRaw(lc) && isIdentifierChar(static_cast<char>(lc.ch))) {
-        stream.getCharRaw(lc);
-        endSpan = lc.span;
-        undefName.push_back(static_cast<char>(lc.ch));
+    // Diagnostics are reported in the context of the enclosing expansion
+    TokenRange siteRange(site);
+    siteRange.macroTraceId = stream.currentTraceId();
+
+    const std::string& content = def->second;
+
+    // Once the size limit is reached, report every variable left unexpanded
+    if (_expansionSizeExceeded && !content.empty()) {
+        emitWarning(stream, siteRange, "The variable `" + name + "` is not expanded: maximum macro expansion size exceeded.");
+        return;
     }
 
-    if (undefName.empty())
-        emitWarning(stream, dollarSpan, endSpan, "Expected variable name after $.", dollarSpan.macroTraceId);
-    else
-        emitWarning(stream, dollarSpan, endSpan, "The variable `" + undefName + "` is not defined.", dollarSpan.macroTraceId);
+    if (content.size() > _maxExpansionSize - _expansionSize) {
+        emitError(stream, siteRange, "Exceeded maximum macro expansion size (" + std::to_string(_maxExpansionSize) + " bytes).");
+        _expansionSizeExceeded = true;
+        stream.abortMacros();
+        return;
+    }
+
+    switch (stream.pushMacro(name, content, site, _maxExpansionDepth)) {
+    case SourceStream::PushResult::Pushed:
+        _expansionSize += content.size();
+        break;
+    case SourceStream::PushResult::Recursive:
+        emitError(stream, siteRange, "Recursive macro expansion of $" + name + ".");
+        stream.abortMacros();
+        break;
+    case SourceStream::PushResult::TooDeep:
+        emitError(stream, siteRange, "Exceeded maximum macro expansion depth (" + std::to_string(_maxExpansionDepth) + ").");
+        stream.abortMacros();
+        break;
+    }
 }
 
-size_t Parser::skipWhitespaceExpanded(SourceStream& stream)
+template <class P>
+size_t Parser::extractWhile(SourceStream& stream, bool expand, const P& pred, std::string* dst, TokenRange* range)
 {
+    if (!expand)
+        return stream.extractRawWhile(pred, dst, range);
+
     size_t count = 0;
     LocatedChar lc;
 
-    while (peekCharExpanded(stream, lc) && isWhitespaceChar(static_cast<char>(lc.ch))) {
-        getCharExpanded(stream, lc);
+    while (getCharExpanded(stream, lc)) {
+        if (!pred(lc.ch)) {
+            stream.putBack(lc);
+            break;
+        }
+
+        if (dst)
+            dst->push_back(lc.ch);
+
+        if (range)
+            range->extend(lc.span);
+
         ++count;
     }
 
     return count;
 }
 
-size_t Parser::skipComment(SourceStream& stream)
+bool Parser::extractExactChar(SourceStream& stream, bool expand, char c, TokenRange& range)
 {
-    const SourceStream::CommentType commentType = stream.getCommentType();
-    if (commentType == SourceStream::CommentType::None)
-        return 0;
+    LocatedChar lc;
+    if (!(expand ? getCharExpanded(stream, lc) : stream.getChar(lc)))
+        return false;
 
-    LocatedChar c1;
-    LocatedChar c2;
-    stream.getCharRaw(c1);
-    stream.getCharRaw(c2);
-
-    const CharSpan startSpan = c1.span;
-    CharSpan endSpan = c2.span;
-    size_t count = 2;
-    bool terminated = false;
-
-    switch (commentType) {
-    case SourceStream::CommentType::Line:
-        while (!terminated) {
-            LocatedChar c;
-            if (!stream.getCharRaw(c))
-                terminated = true;
-            else {
-                ++count;
-                endSpan = c.span;
-                terminated = c.ch == '\r' || c.ch == '\n';
-            }
-        }
-        break;
-    case SourceStream::CommentType::Block:
-        {
-            unsigned char prev = 0;
-            LocatedChar curr;
-            bool hasCurr = stream.getCharRaw(curr);
-            if (hasCurr) {
-                ++count;
-                endSpan = curr.span;
-            }
-
-            while (!terminated && hasCurr) {
-                prev = curr.ch;
-                hasCurr = stream.getCharRaw(curr);
-                if (hasCurr) {
-                    ++count;
-                    endSpan = curr.span;
-                    terminated = prev == '*' && curr.ch == '/';
-                }
-            }
-        }
-        break;
-    default:
-        assert(false);
-        break;
+    if (lc.ch != c) {
+        stream.putBack(lc);
+        return false;
     }
 
-    if (!terminated)
-        emitError(stream, startSpan, endSpan, "Unterminated block comment.");
+    range.extend(lc.span);
+    return true;
+}
 
-    return count;
+std::string Parser::extractWord(SourceStream& stream, TokenRange* range)
+{
+    std::string word;
+    LocatedChar lc;
+
+    while (stream.getChar(lc)) {
+        if (isWhitespaceChar(lc.ch) || startsComment(stream, lc)) {
+            stream.putBack(lc);
+            break;
+        }
+
+        word.push_back(lc.ch);
+        if (range)
+            range->extend(lc.span);
+    }
+
+    return word;
+}
+
+bool Parser::getValueChar(SourceStream& stream, LocatedChar& out)
+{
+    if (!getCharExpanded(stream, out))
+        return false;
+
+    if (out.ch == '\r' || out.ch == '\n' || out.ch == '<' || startsComment(stream, out)) {
+        stream.putBack(out);
+        return false;
+    }
+
+    return true;
+}
+
+bool Parser::startsComment(SourceStream& stream, const LocatedChar& lc)
+{
+    LocatedChar next;
+    return lc.ch == '/' && stream.peekChar(next) && (next.ch == '/' || next.ch == '*');
+}
+
+bool Parser::skipComment(SourceStream& stream)
+{
+    LocatedChar lc;
+    if (!stream.getChar(lc))
+        return false;
+
+    if (!startsComment(stream, lc)) {
+        stream.putBack(lc);
+        return false;
+    }
+
+    TokenRange range(lc.span);
+    stream.getChar(lc);
+    range.extend(lc.span);
+
+    if (lc.ch == '/') {
+        // line comment: up to and including the end of line
+        extractWhile(stream, false, [](char c) { return c != '\r' && c != '\n'; });
+        stream.getChar(lc);
+        return true;
+    }
+
+    // block comment
+    char prev = 0;
+    while (stream.getChar(lc)) {
+        range.extend(lc.span);
+        if (prev == '*' && lc.ch == '/')
+            return true;
+
+        prev = lc.ch;
+    }
+
+    emitError(stream, range, "Unterminated block comment.");
+    return true;
 }
 
 bool Parser::isIdentifierChar(char c)

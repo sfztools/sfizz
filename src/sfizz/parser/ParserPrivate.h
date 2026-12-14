@@ -7,8 +7,10 @@
 #pragma once
 #include "Parser.h"
 #include "../Filesystem.h"
-#include "absl/strings/string_view.h"
+#include <absl/strings/string_view.h>
 #include <absl/container/flat_hash_map.h>
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -19,7 +21,7 @@
 namespace sfz {
 
 /**
- * @brief Utility to extract characters and strings from a source of any kind.
+ * @brief Byte source of an SFZ file, which keeps track of the current location.
  */
 class Reader {
 public:
@@ -27,7 +29,7 @@ public:
     virtual ~Reader() {}
 
     /**
-     * @brief Get the current source location.
+     * @brief Get the location of the next character.
      */
     const SourceLocation& location() const { return _loc; }
 
@@ -37,76 +39,45 @@ public:
     static constexpr int kEof = std::char_traits<char>::eof();
 
     /**
-     * @brief Extract the next character.
+     * @brief Extract the next character, or `kEof`.
      */
-    int getChar();
+    int getChar()
+    {
+        if (_chunk.empty()) {
+            _chunk = nextChunk();
+            if (_chunk.empty())
+                return kEof;
+        }
+
+        const char c = _chunk.front();
+        _chunk.remove_prefix(1);
+
+        if (c == '\n') {
+            _loc.lineNumber += 1;
+            _loc.columnNumber = 0;
+        }
+        else
+            _loc.columnNumber += 1;
+
+        return static_cast<unsigned char>(c);
+    }
 
     /**
-     * @brief Get the next character without extracting it.
+     * @brief Extract characters as long as `pred` holds, and return how many.
      */
-    int peekChar();
-
-    /**
-     * @brief Put a previously extracted character back into the reader.
-     */
-    void putBackChar(int c);
-
-    /**
-     * @brief Put some previously extracted characters back into the reader.
-     */
-    void putBackChars(absl::string_view characters);
-
-    /**
-     * @brief Extract as long as a predicate holds on the next character.
-     */
-    template <class P> size_t extractWhile(std::string* dst, const P& pred);
-
-    /**
-     * @brief Extract until as a predicate does not hold on the next character.
-     */
-    template <class P> size_t extractUntil(std::string* dst, const P& pred);
-
-    /**
-     * @brief Extract a character if it is equal to the expected value.
-     */
-    bool extractExactChar(char c);
-
-    /**
-     * @brief Skip characters which belong to a given set
-     */
-    size_t skipChars(absl::string_view chars);
-
-    /**
-     * @brief Skip as long as a predicate holds on the next character.
-     */
-    template <class P> size_t skipWhile(const P& pred);
-
-    /**
-     * @brief Skip until as a predicate does not hold on the next character.
-     */
-    template <class P> size_t skipUntil(const P& pred);
-
-    /**
-     * @brief Check if the reader has no more characters.
-     */
-    bool hasEof();
-
-    /**
-     * @brief Check if the reader has one of the following characters next.
-     */
-    bool hasOneOfChars(absl::string_view chars);
+    template <class P>
+    size_t extractWhile(const P& pred, std::string* dst);
 
 protected:
-    virtual int getNextStreamByte() = 0;
+    /**
+     * @brief Get the next bytes of the source, which remain valid until the
+     *        next call; empty at the end.
+     */
+    virtual absl::string_view nextChunk() = 0;
 
 private:
-    void updateSourceLocationAdding(int byte);
-    void updateSourceLocationRemoving(int byte);
-
-private:
-    std::string _accum; // new characters at the front, old at the back
     SourceLocation _loc;
-    std::vector<int> _lineNumColumns;
+    absl::string_view _chunk;
 };
 
 /**
@@ -118,10 +89,11 @@ public:
     bool hasError();
 
 protected:
-    int getNextStreamByte() override;
+    absl::string_view nextChunk() override;
 
 private:
     fs::ifstream _fileStream;
+    std::array<char, 4096> _buffer;
 };
 
 /**
@@ -132,92 +104,224 @@ public:
     explicit StringViewReader(const fs::path& filePath, absl::string_view sfzView);
 
 protected:
-    int getNextStreamByte() override;
+    absl::string_view nextChunk() override;
 
 private:
     absl::string_view _sfzView;
-    size_t position { 0 };
 };
 
 /**
- * @brief File coordinate span and optional macro expansion trace id for a character.
+ * @brief Location of a character in its file, and the macro expansion it comes from.
+ *
+ * A character produced by a macro is located at the `$name` which was expanded.
  */
 struct CharSpan {
-    size_t startLine = 0;
-    size_t startColumn = 0;
-    size_t endLine = 0;
-    size_t endColumn = 0;
-    uint32_t macroTraceId = 0;
+    uint32_t startLine = 0;
+    uint32_t startColumn = 0;
+    uint32_t endLine = 0;
+    uint32_t endColumn = 0;
+    uint32_t macroTraceId = 0; // 0 when the character comes directly from the file
+
+    CharSpan startPoint() const { return { startLine, startColumn, startLine, startColumn, macroTraceId }; }
+    CharSpan endPoint() const { return { endLine, endColumn, endLine, endColumn, macroTraceId }; }
 };
 
 /**
- * @brief Character tagged with its file coordinate span.
+ * @brief Character tagged with its location.
  */
 struct LocatedChar {
-    unsigned char ch = 0;
+    char ch = 0;
     CharSpan span;
 };
 
 /**
- * @brief Per-file character stream with macro expansion frames and location-preserving pushback.
+ * @brief Range of characters making up a syntax element, for diagnostics.
+ */
+struct TokenRange {
+    CharSpan start;
+    CharSpan end;
+    uint32_t macroTraceId = 0; // first macro which contributed a character
+
+    TokenRange() = default;
+    explicit TokenRange(const CharSpan& span)
+        : start(span)
+        , end(span)
+        , macroTraceId(span.macroTraceId)
+    {
+    }
+
+    void extend(const CharSpan& span)
+    {
+        end = span;
+        if (macroTraceId == 0)
+            macroTraceId = span.macroTraceId;
+    }
+};
+
+/**
+ * @brief Character stream of one file, with macro expansions and put-back.
+ *
+ * The stream is a stack of levels: the file at the bottom, and one level per
+ * active macro expansion above it. Each level has its own put-back buffer, so
+ * characters put back before a macro is expanded are read after its content.
  */
 class SourceStream {
 public:
-    enum class CommentType {
-        None,
-        Line,
-        Block,
-    };
-
     explicit SourceStream(std::unique_ptr<Reader> reader);
 
-    const std::shared_ptr<fs::path>& filePath() const noexcept { return _reader->location().filePath; }
-    SourceLocation currentFileLocation() const { return _reader->location(); }
-    SourceLocation makeStartLocation(const CharSpan& span) const;
-    SourceLocation makeEndLocation(const CharSpan& span) const;
-    SourceRange makeRange(const CharSpan& startSpan, const CharSpan& endSpan) const;
+    SourceRange makeRange(const CharSpan& start, const CharSpan& end) const;
+    SourceRange makeRange(const TokenRange& range) const { return makeRange(range.start, range.end); }
 
-    bool getCharRaw(LocatedChar& out);
-    bool peekCharRaw(LocatedChar& out);
-    void putBackRaw(const LocatedChar& lc);
-    void putBackRaw(const std::vector<LocatedChar>& chars);
+    /**
+     * @brief Extract the next character, without expanding macros.
+     */
+    bool getChar(LocatedChar& out);
 
-    void putBackExpanded(const LocatedChar& lc);
-    void putBackExpanded(const std::vector<LocatedChar>& chars);
+    /**
+     * @brief Get the next character without extracting it, without expanding macros.
+     */
+    bool peekChar(LocatedChar& out);
 
-    bool getCharBuffered(LocatedChar& out, bool& alreadyExpanded);
+    /**
+     * @brief Put back a character, or several in reading order.
+     */
+    void putBack(const LocatedChar& lc) { _levels.back().pushback.push_back(lc); }
+    void putBack(const std::vector<LocatedChar>& chars);
 
-    CommentType getCommentType();
+    /**
+     * @brief Extract characters as long as `pred` holds, without expanding macros.
+     */
+    template <class P>
+    size_t extractRawWhile(const P& pred, std::string* dst, TokenRange* range);
 
-    bool isMacroActive(absl::string_view name) const;
-    size_t macroDepth() const noexcept { return _macros.size(); }
-    void pushMacro(absl::string_view name, absl::string_view content, const CharSpan& expansionSite);
-    const std::string& macroTrace(uint32_t traceId) const;
+    enum class PushResult {
+        Pushed,
+        Recursive,
+        TooDeep,
+    };
 
+    /**
+     * @brief Start reading the content of a macro, expanded at `site`.
+     */
+    PushResult pushMacro(absl::string_view name, absl::string_view content, const CharSpan& site, size_t maxDepth);
+
+    /**
+     * @brief Trace id of the innermost macro expansion being read, or 0.
+     */
+    uint32_t currentTraceId() const { return _levels.back().site.macroTraceId; }
+
+    /**
+     * @brief Get the trace of nested expansions, such as `$a -> $b`.
+     */
+    std::string macroTrace(uint32_t traceId) const;
+
+    /**
+     * @brief Drop the rest of all macro expansions in progress.
+     */
+    void abortMacros() { _levels.resize(1); }
+
+    /**
+     * @brief Drop the rest of all macro expansions, including their characters
+     *        which were put back.
+     */
     void unwindMacros();
 
 private:
-    bool getCharFromFrames(LocatedChar& out);
+    bool getFileChar(LocatedChar& out);
 
-    struct MacroFrame {
-        std::string name;
+    struct Level {
+        std::string name; // empty for the file level
         std::string content;
         size_t cursor = 0;
-        CharSpan expansionSite;
+        CharSpan site;
+        std::vector<LocatedChar> pushback; // next character at back()
+
+        bool exhausted() const { return pushback.empty() && cursor == content.size(); }
     };
 
-    struct BufferedChar {
-        LocatedChar lc;
-        bool expanded = false;
+    struct TraceNode {
+        uint32_t parent = 0;
+        std::string name;
     };
 
     std::unique_ptr<Reader> _reader;
-    std::vector<MacroFrame> _macros;
-    std::vector<BufferedChar> _pushback; // LIFO: next char at back()
-    std::vector<std::string> _macroTraces; // index 0 = empty (file)
-    absl::flat_hash_map<std::pair<uint32_t, std::string>, uint32_t> _macroTraceCache;
+    std::vector<Level> _levels; // [0] = file
+    std::vector<TraceNode> _traces; // [0] = file
+    absl::flat_hash_map<std::pair<uint32_t, std::string>, uint32_t> _traceIds;
 };
 
-}  // namespace sfz
+template <class P>
+size_t Reader::extractWhile(const P& pred, std::string* dst)
+{
+    size_t count = 0;
 
-#include "ParserPrivate.hpp"
+    for (;;) {
+        if (_chunk.empty()) {
+            _chunk = nextChunk();
+            if (_chunk.empty())
+                return count;
+        }
+
+        size_t n = 0;
+        while (n < _chunk.size() && pred(_chunk[n]))
+            ++n;
+
+        const absl::string_view extracted = _chunk.substr(0, n);
+        const size_t lastNewline = extracted.rfind('\n');
+        if (lastNewline == extracted.npos)
+            _loc.columnNumber += n;
+        else {
+            _loc.lineNumber += std::count(extracted.begin(), extracted.end(), '\n');
+            _loc.columnNumber = n - lastNewline - 1;
+        }
+
+        if (dst)
+            dst->append(extracted.data(), n);
+
+        _chunk.remove_prefix(n);
+        count += n;
+
+        if (!_chunk.empty())
+            return count;
+    }
+}
+
+template <class P>
+size_t SourceStream::extractRawWhile(const P& pred, std::string* dst, TokenRange* range)
+{
+    size_t count = 0;
+    LocatedChar lc;
+
+    // Characters from macros or put back, if any
+    while (_levels.size() > 1 || !_levels.front().pushback.empty()) {
+        if (!getChar(lc))
+            return count;
+
+        if (!pred(lc.ch)) {
+            putBack(lc);
+            return count;
+        }
+
+        if (dst)
+            dst->push_back(lc.ch);
+
+        if (range)
+            range->extend(lc.span);
+
+        ++count;
+    }
+
+    // Then directly from the file, in bulk
+    const size_t fileCount = _reader->extractWhile(pred, dst);
+    if (range && fileCount > 0) {
+        const SourceLocation& loc = _reader->location();
+        CharSpan end;
+        end.endLine = static_cast<uint32_t>(loc.lineNumber);
+        end.endColumn = static_cast<uint32_t>(loc.columnNumber);
+        range->extend(end.endPoint());
+    }
+
+    return count + fileCount;
+}
+
+}  // namespace sfz
