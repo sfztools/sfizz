@@ -185,6 +185,22 @@ public:
         }
     }
 
+    void reply(const PanLaw& law)
+    {
+        switch (law) {
+        case PanLaw::mma: reply("mma"); break;
+        case PanLaw::balance: reply("balance"); break;
+        }
+    }
+
+    void reply(const WidthLaw& law)
+    {
+        switch (law) {
+        case WidthLaw::linear: reply("linear"); break;
+        case WidthLaw::power: reply("power"); break;
+        }
+    }
+
     void reply(const FilterType& type)
     {
         switch (type) {

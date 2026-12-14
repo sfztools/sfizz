@@ -34,6 +34,9 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/sustain_cancels_release", "s") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;
         MATCH("/sustain_cancels_release", "T") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;
         MATCH("/sustain_cancels_release", "F") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;
+        MATCH("/legacy_levels", "") { m.reply(&SynthConfig::legacyLevels); } break;
+        MATCH("/legacy_levels", "T") { m.set(&SynthConfig::legacyLevels, Default::legacyLevels); } break;
+        MATCH("/legacy_levels", "F") { m.set(&SynthConfig::legacyLevels, Default::legacyLevels); } break;
         MATCH("/sample_quality", "i") { m.set(&SynthConfig::liveSampleQuality, Default::sampleQuality); } break;
         MATCH("/oscillator_quality", "") { m.reply(&SynthConfig::liveOscillatorQuality); } break;
         MATCH("/oscillator_quality", "i") { m.set(&SynthConfig::liveOscillatorQuality, Default::oscillatorQuality); } break;
@@ -190,6 +193,11 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/pan_curvecc&", "") { m.reply(ModId::Pan, ModParam::Curve, Default::pan); } break;
         MATCH("/region&/width", "") { m.reply(&Region::width, Default::width); } break;
         MATCH("/region&/width", "f") { m.set(&Region::width, Default::width); } break;
+        MATCH("/region&/pan_law", "") { m.reply(&Region::panLaw); } break;
+        MATCH("/region&/pan_law", "s") { m.set(&Region::panLaw, Default::panLaw); } break;
+        MATCH("/region&/width_law", "") { m.reply(&Region::widthLaw); } break;
+        MATCH("/region&/width_law", "s") { m.set(&Region::widthLaw, Default::widthLaw); } break;
+        MATCH("/region&/width_law", "N") { m.set(&Region::widthLaw, Default::widthLaw); } break;
         MATCH("/region&/width_cc&", "") { m.reply(ModId::Width, ModParam::Depth, Default::width); } break;
         MATCH("/region&/width_stepcc&", "") { m.reply(ModId::Width, ModParam::Step, Default::width); } break;
         MATCH("/region&/width_smoothcc&", "") { m.reply(ModId::Width, ModParam::Smooth, Default::width); } break;

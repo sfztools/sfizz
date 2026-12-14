@@ -204,10 +204,13 @@ FloatSpec loTimer { 0.0f, {0.0f, float_max}, 0 };
 FloatSpec hiTimer { float_max, {0.0f, float_max}, 0 };
 BoolSpec ramBased { false, {0, 1}, kEnforceBounds };
 BoolSpec transposeKeyswitches { false, {0, 1}, kEnforceBounds };
+BoolSpec legacyLevels { false, {0, 1}, kEnforceBounds };
 
 ESpec<Trigger> trigger { Trigger::attack, {Trigger::attack, Trigger::release_key}, 0};
 ESpec<CrossfadeCurve> crossfadeCurve { CrossfadeCurve::power, {CrossfadeCurve::gain, CrossfadeCurve::power}, 0};
 ESpec<OffMode> offMode { OffMode::fast, {OffMode::fast, OffMode::time}, 0};
+ESpec<WidthLaw> widthLaw { WidthLaw::linear, {WidthLaw::linear, WidthLaw::power}, 0};
+ESpec<PanLaw> panLaw { PanLaw::mma, {PanLaw::mma, PanLaw::balance}, 0};
 ESpec<LoopMode> loopMode { LoopMode::no_loop, {LoopMode::no_loop, LoopMode::loop_sustain}, 0};
 ESpec<VelocityOverride> velocityOverride { VelocityOverride::current, {VelocityOverride::current, VelocityOverride::previous}, 0};
 ESpec<SelfMask> selfMask { SelfMask::mask, {SelfMask::mask, SelfMask::dontMask}, 0};

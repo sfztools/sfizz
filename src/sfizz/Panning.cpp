@@ -165,4 +165,25 @@ void width(const float* widthEnvelope, float* leftBuffer, float* rightBuffer, un
     }
 }
 
+void widthLinear(const float* widthEnvelope, float* leftBuffer, float* rightBuffer, unsigned size) noexcept
+{
+    for (unsigned i = 0; i < size; ++i) {
+        // Not clamped: |width| > 100% widens the stereo image
+        const float w = (widthEnvelope[i] + 1.0f) * 0.5f;
+        const float l = leftBuffer[i];
+        const float r = rightBuffer[i];
+        leftBuffer[i] = l * w + r * (1.0f - w);
+        rightBuffer[i] = l * (1.0f - w) + r * w;
+    }
+}
+
+void panBalance(const float* panEnvelope, float* leftBuffer, float* rightBuffer, unsigned size) noexcept
+{
+    for (unsigned i = 0; i < size; ++i) {
+        const float p = clamp(panEnvelope[i], -1.0f, 1.0f);
+        leftBuffer[i] *= std::min(1.0f, 1.0f - p);
+        rightBuffer[i] *= std::min(1.0f, 1.0f + p);
+    }
+}
+
 }

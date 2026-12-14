@@ -255,6 +255,16 @@ void sfizz_set_sustain_cancels_release(sfizz_synth_t* synth, bool value)
     return synth->synth.setSustainCancelsRelease(value);
 }
 
+void sfizz_set_legacy_levels(sfizz_synth_t* synth, bool value)
+{
+    synth->synth.setLegacyLevels(value);
+}
+
+bool sfizz_get_legacy_levels(sfizz_synth_t* synth)
+{
+    return synth->synth.getLegacyLevels();
+}
+
 void sfizz_set_volume(sfizz_synth_t* synth, float volume)
 {
     synth->synth.setVolume(volume);
