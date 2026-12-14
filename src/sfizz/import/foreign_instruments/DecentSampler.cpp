@@ -35,9 +35,11 @@ bool DecentSamplerInstrumentFormat::matchesFilePath(const fs::path& path) const
     return absl::EqualsIgnoreCase(ext, ".dspreset");
 }
 
-std::unique_ptr<InstrumentImporter> DecentSamplerInstrumentFormat::createImporter() const
+std::unique_ptr<InstrumentImporter> DecentSamplerInstrumentFormat::createImporter(Logger* logger) const
 {
-    return absl::make_unique<DecentSamplerInstrumentImporter>();
+    auto importer = absl::make_unique<DecentSamplerInstrumentImporter>();
+    importer->setLogger(logger);
+    return importer;
 }
 
 ///
@@ -50,13 +52,13 @@ std::string DecentSamplerInstrumentImporter::convertToSfz(const fs::path& path) 
     pugi::xml_parse_result result = doc.load_file(path.c_str());
 
     if (!result) {
-        log(0, LogMessage::Error, "dspreset: cannot load xml %s (%s)", path.string().c_str(), result.description());
+        log(LogMessage::Error, "dspreset: cannot load xml %s (%s)", path.string().c_str(), result.description());
         return {};
     }
 
     pugi::xml_node rootNode(doc.child("DecentSampler"));
     if (!rootNode) {
-        log(0, LogMessage::Error, "dspreset: missing <DecentSampler> element in %s", path.string().c_str());
+        log(LogMessage::Error, "dspreset: missing <DecentSampler> element in %s", path.string().c_str());
         return {};
     }
 

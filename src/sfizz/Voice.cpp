@@ -1079,13 +1079,13 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         return;
 
     if (!currentPromise_) {
-        resources_.getLogger().log(0, LogMessage::Warning, "[Voice] Missing promise during fillWithData");
+        resources_.getLogger().log(LogMessage::Warning, "[Voice] Missing promise during fillWithData");
         return;
     }
 
     auto source = currentPromise_->getData();
     if (source.getNumFrames() == 0) {
-        resources_.getLogger().log(0, LogMessage::Warning, "[Voice] Empty source in promise");
+        resources_.getLogger().log(LogMessage::Warning, "[Voice] Empty source in promise");
         return;
     }
 
@@ -2029,7 +2029,7 @@ void Voice::Impl::switchState(State s)
         if (s == State::playing)
             logger.send(triggerDelay_.value_or(0), LogMessage::VoiceStarted, id_.number(), triggerEvent_.number, triggerEvent_.value);
         else if (s == State::idle || s == State::cleanMeUp)
-            logger.send(0, LogMessage::VoiceEnded, id_.number());
+            logger.send(LogMessage::VoiceEnded, id_.number());
 
         if (stateListener_)
             stateListener_->onVoiceStateChanging(id_, s);

@@ -141,21 +141,21 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         handleSampleOpcodes(members);
         break;
     default:
-        resources_.getLogger().log(0, LogMessage::Warning, "Unknown header: %s", header.c_str());
+        resources_.getLogger().log(LogMessage::Warning, "Unknown header: %s", header.c_str());
     }
 }
 
 void Synth::Impl::onParseError(const SourceRange& range, const std::string& message)
 {
     const auto relativePath = range.start.filePath->lexically_relative(parser_.originalDirectory());
-    resources_.getLogger().log(0, LogMessage::Error, "Parse error in %s at line %d: %s",
+    resources_.getLogger().log(LogMessage::Error, "Parse error in %s at line %d: %s",
         relativePath.string().c_str(), static_cast<int>(range.start.lineNumber + 1), message.c_str());
 }
 
 void Synth::Impl::onParseWarning(const SourceRange& range, const std::string& message)
 {
     const auto relativePath = range.start.filePath->lexically_relative(parser_.originalDirectory());
-    resources_.getLogger().log(0, LogMessage::Warning, "Parse warning in %s at line %d: %s",
+    resources_.getLogger().log(LogMessage::Warning, "Parse warning in %s at line %d: %s",
         relativePath.string().c_str(), static_cast<int>(range.start.lineNumber + 1), message.c_str());
 }
 
@@ -444,7 +444,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             break;
         case hash("default_path"):
             defaultPath_ = absl::StrReplaceAll(trim(member.value), { { "\\", "/" } });
-            resources_.getLogger().log(0, LogMessage::Info, "Changing default sample path to '%s'", defaultPath_.c_str());
+            resources_.getLogger().log(LogMessage::Info, "Changing default sample path to '%s'", defaultPath_.c_str());
             break;
         case hash("image"):
             image_ = absl::StrCat(defaultPath_, absl::StrReplaceAll(trim(member.value), { { "\\", "/" } }));
@@ -475,7 +475,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 voiceManager_.setStealingAlgorithm(StealingAlgorithm::EnvelopeAndAge);
                 break;
             default:
-                resources_.getLogger().log(0, LogMessage::Warning, "Unsupported value for hint_stealing: %s", member.value.c_str());
+                resources_.getLogger().log(LogMessage::Warning, "Unsupported value for hint_stealing: %s", member.value.c_str());
             }
             break;
         case hash("hint_sustain_cancels_release"):
@@ -489,7 +489,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             break;
         default:
             // Unsupported control opcode
-            resources_.getLogger().log(0, LogMessage::Warning, "Unsupported control opcode: %s", member.name.c_str());
+            resources_.getLogger().log(LogMessage::Warning, "Unsupported control opcode: %s", member.name.c_str());
         }
     }
 }
@@ -562,7 +562,7 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
     else if (busName.size() > 2 && busName.substr(0, 2) == "fx" && absl::SimpleAtoi(busName.substr(2), &busIndex) && busIndex >= 1 && busIndex <= config::maxEffectBuses) {
         // an effect bus fxN, with N usually in [1,4]
     } else {
-        resources_.getLogger().log(0, LogMessage::Warning, "Unsupported effect bus: %.*s", static_cast<int>(busName.size()), busName.data());
+        resources_.getLogger().log(LogMessage::Warning, "Unsupported effect bus: %.*s", static_cast<int>(busName.size()), busName.data());
         return;
     }
 
@@ -598,7 +598,7 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
         return;
 
     if (hasData && sampleData.empty()) {
-        resources_.getLogger().log(0, LogMessage::Warning, "The sample data provided for sample %.*s doesn't use base64 encoding, which is the only one sfizz knows how to decode. If it does, please use base64data= instead of data=", static_cast<int>(name.size()), name.data());
+        resources_.getLogger().log(LogMessage::Warning, "The sample data provided for sample %.*s doesn't use base64 encoding, which is the only one sfizz knows how to decode. If it does, please use base64data= instead of data=", static_cast<int>(name.size()), name.data());
         return;
     }
 
@@ -631,7 +631,7 @@ void Synth::Impl::prepareSfzLoad(const fs::path& path)
     clear();
 
     if (reloading)
-        resources_.getLogger().log(0, LogMessage::Info, "Reloading the current file");
+        resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
 
     if (!reloading) {
 
@@ -673,7 +673,7 @@ bool Synth::loadSfzFile(const fs::path& file)
     success = success && !impl.layers_.empty();
 
     if (!success) {
-        impl.resources_.getLogger().log(0, LogMessage::Error, "Loading failed");
+        impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
         auto& filePool = impl.resources_.getFilePool();
         parser.clear();
         filePool.clear();
@@ -701,7 +701,7 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
 
     if (!success) {
         auto& filePool = impl.resources_.getFilePool();
-        impl.resources_.getLogger().log(0, LogMessage::Error, "Loading failed");
+        impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
         parser.clear();
         filePool.clear();
         return false;
@@ -737,7 +737,7 @@ void Synth::Impl::finalizeSfzLoad()
 
     auto removeCurrentRegion = [this, &currentRegionIndex, &currentRegionCount]() {
         const Region& region = layers_[currentRegionIndex]->getRegion();
-        resources_.getLogger().log(0, LogMessage::Debug, "Removing the region with sample %s", region.sampleId->filename().c_str());
+        resources_.getLogger().log(LogMessage::Debug, "Removing the region with sample %s", region.sampleId->filename().c_str());
         layers_.erase(layers_.begin() + currentRegionIndex);
         --currentRegionCount;
     };
@@ -927,7 +927,7 @@ void Synth::Impl::finalizeSfzLoad()
 
     // Remove bad regions with unknown files
     if (currentRegionCount < layers_.size()) {
-        resources_.getLogger().log(0, LogMessage::Debug, "Removing %zu out of %zu regions",
+        resources_.getLogger().log(LogMessage::Debug, "Removing %zu out of %zu regions",
             layers_.size() - currentRegionCount, layers_.size());
     }
     layers_.resize(currentRegionCount);
@@ -1167,7 +1167,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     auto tempMixSpan = bufferPool.getStereoBuffer(numFrames);
     auto rampSpan = bufferPool.getBuffer(numFrames);
     if (!tempSpan || !tempMixSpan || !rampSpan) {
-        impl.resources_.getLogger().log(0, LogMessage::Warning, "Could not get a temporary buffer; exiting callback");
+        impl.resources_.getLogger().log(LogMessage::Warning, "Could not get a temporary buffer; exiting callback");
         return;
     }
 
@@ -2109,7 +2109,7 @@ void Synth::Impl::setupModMatrix()
                 gen = genPolyAftertouch_.get();
                 break;
             default:
-                resources_.getLogger().log(0, LogMessage::Warning, "Unknown type of source generator");
+                resources_.getLogger().log(LogMessage::Warning, "Unknown type of source generator");
                 break;
             }
 
@@ -2122,18 +2122,18 @@ void Synth::Impl::setupModMatrix()
 
             ASSERT(source);
             if (!source) {
-                resources_.getLogger().log(0, LogMessage::Warning, "Failed to register modulation source");
+                resources_.getLogger().log(LogMessage::Warning, "Failed to register modulation source");
                 continue;
             }
 
             ASSERT(target);
             if (!target) {
-                resources_.getLogger().log(0, LogMessage::Warning, "Failed to register modulation target");
+                resources_.getLogger().log(LogMessage::Warning, "Failed to register modulation target");
                 continue;
             }
 
             if (!mm.connect(source, target, conn.sourceDepth, conn.sourceDepthMod, conn.velToDepth)) {
-                resources_.getLogger().log(0, LogMessage::Warning, "Failed to connect modulation source and target");
+                resources_.getLogger().log(LogMessage::Warning, "Failed to connect modulation source and target");
                 ASSERTFALSE;
             }
         }
@@ -2166,7 +2166,7 @@ void Synth::enableFreeWheeling() noexcept
     SynthConfig& synthConfig = impl.resources_.getSynthConfig();
     if (!synthConfig.freeWheeling) {
         synthConfig.freeWheeling = true;
-        impl.resources_.getLogger().log(0, LogMessage::Debug, "Enabling freewheeling");
+        impl.resources_.getLogger().log(LogMessage::Debug, "Enabling freewheeling");
     }
 }
 void Synth::disableFreeWheeling() noexcept
@@ -2175,7 +2175,7 @@ void Synth::disableFreeWheeling() noexcept
     SynthConfig& synthConfig = impl.resources_.getSynthConfig();
     if (synthConfig.freeWheeling) {
         synthConfig.freeWheeling = false;
-        impl.resources_.getLogger().log(0, LogMessage::Debug, "Disabling freewheeling");
+        impl.resources_.getLogger().log(LogMessage::Debug, "Disabling freewheeling");
     }
 }
 

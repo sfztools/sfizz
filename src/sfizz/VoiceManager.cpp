@@ -172,7 +172,7 @@ Voice* VoiceManager::findFreeVoice() noexcept
     if (freeVoice != nullptr)
         return freeVoice;
 
-    log(0, LogMessage::Warning, "Engine hard polyphony reached");
+    log(LogMessage::Warning, "Engine hard polyphony reached");
     return {};
 }
 

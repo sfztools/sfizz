@@ -66,8 +66,10 @@ public:
 
     /**
      * @brief Create a new importer for instrument files of this format
+     *
+     * @param logger Optional logger for the importer's diagnostics (not owned)
      */
-    virtual std::unique_ptr<InstrumentImporter> createImporter() const = 0;
+    virtual std::unique_ptr<InstrumentImporter> createImporter(Logger* logger = nullptr) const = 0;
 };
 
 /**

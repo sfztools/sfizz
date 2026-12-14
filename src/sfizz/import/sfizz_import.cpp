@@ -20,8 +20,7 @@ bool sfizz_load_or_import_file(sfizz_synth_t* synth, const char* path, const cha
             *format = nullptr;
     }
     else {
-        auto importer = ifmt->createImporter();
-        importer->setLogger(&synth->synth.getResources().getLogger());
+        auto importer = ifmt->createImporter(&synth->synth.getResources().getLogger());
         std::string virtualPath = std::string(path) + ".sfz";
         std::string sfzText = importer->convertToSfz(path);
         if (!sfizz_load_string(synth, virtualPath.c_str(), sfzText.c_str()))

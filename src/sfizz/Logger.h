@@ -85,6 +85,15 @@ public:
     }
 
     /**
+     * @brief Send a typed event to the subscribed clients, with no delay.
+     */
+    template <class... Args>
+    void send(LogMessage msg, Args&&... values) noexcept
+    {
+        send(0, msg, std::forward<Args>(values)...);
+    }
+
+    /**
      * @brief Log a formatted text message (level must be one of Debug..Error).
      *
      * The format string and arguments are consumed with a bounded snprintf into
@@ -137,6 +146,15 @@ public:
         std::memcpy(record.text, text, static_cast<size_t>(length) + 1);
         if (!queue_.try_push(std::move(record)))
             dropped_.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    /**
+     * @brief Log a formatted text message, with no delay.
+     */
+    template <class... Args>
+    void log(LogMessage level, const char* fmt, Args... args) noexcept
+    {
+        log(0, level, fmt, args...);
     }
 
     /// @brief Whether a client is subscribed to the exact path. Control thread only.

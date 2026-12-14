@@ -65,7 +65,7 @@ std::unique_ptr<Effect> EffectFactory::makeEffect(absl::Span<const Opcode> membe
     }
 
     if (!opcode) {
-        log(0, LogMessage::Warning, "The effect does not specify a type");
+        log(LogMessage::Warning, "The effect does not specify a type");
         return absl::make_unique<sfz::fx::Nothing>();
     }
 
@@ -73,13 +73,13 @@ std::unique_ptr<Effect> EffectFactory::makeEffect(absl::Span<const Opcode> membe
 
     const auto it = absl::c_find_if(_entries, [&](const FactoryEntry& entry) { return entry.name == type; });
     if (it == _entries.end()) {
-        log(0, LogMessage::Warning, "Unsupported effect type: %.*s", static_cast<int>(type.size()), type.data());
+        log(LogMessage::Warning, "Unsupported effect type: %.*s", static_cast<int>(type.size()), type.data());
         return absl::make_unique<sfz::fx::Nothing>();
     }
 
     auto fx = it->make(members);
     if (!fx) {
-        log(0, LogMessage::Warning, "Could not instantiate effect of type: %.*s", static_cast<int>(type.size()), type.data());
+        log(LogMessage::Warning, "Could not instantiate effect of type: %.*s", static_cast<int>(type.size()), type.data());
         return absl::make_unique<sfz::fx::Nothing>();
     }
 

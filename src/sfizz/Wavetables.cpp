@@ -540,7 +540,7 @@ bool WavetablePool::createFileWave(FilePool& filePool, const std::string& filena
         return false;
 
     if (fileHandle->information.numChannels > 1)
-        log(0, LogMessage::Warning, "Only the first channel of %s will be used to create the wavetable", filename.c_str());
+        log(LogMessage::Warning, "Only the first channel of %s will be used to create the wavetable", filename.c_str());
 
     auto audioData = fileHandle->preloadedData.getConstSpan(0);
 

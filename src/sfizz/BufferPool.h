@@ -84,13 +84,13 @@ public:
     {
         const auto availableIt = absl::c_find(monoAvailable, 1);
         if (availableIt == monoAvailable.end()) {
-            log(0, LogMessage::Warning, "No free buffers available in the pool");
+            log(LogMessage::Warning, "No free buffers available in the pool");
             return {};
         }
         const auto freeIndex = std::distance(monoAvailable.begin(), availableIt);
 
         if (monoBuffers[freeIndex].size() < numFrames) {
-            log(0, LogMessage::Warning, "Asked for a buffer of size %zu; only %zu available", numFrames, monoBuffers[freeIndex].size());
+            log(LogMessage::Warning, "Asked for a buffer of size %zu; only %zu available", numFrames, monoBuffers[freeIndex].size());
             return {};
         }
 
@@ -105,13 +105,13 @@ public:
     {
         const auto availableIt = absl::c_find(indexAvailable, 1);
         if (availableIt == indexAvailable.end()) {
-            log(0, LogMessage::Warning, "No available index buffers in the pool");
+            log(LogMessage::Warning, "No available index buffers in the pool");
             return {};
         }
         const auto freeIndex = std::distance(indexAvailable.begin(), availableIt);
 
         if (indexBuffers[freeIndex].size() < numFrames) {
-            log(0, LogMessage::Warning, "Asked for an index buffer of size %zu; only %zu available", numFrames, indexBuffers[freeIndex].size());
+            log(LogMessage::Warning, "Asked for an index buffer of size %zu; only %zu available", numFrames, indexBuffers[freeIndex].size());
             return {};
         }
 
@@ -126,13 +126,13 @@ public:
     {
         const auto availableIt = absl::c_find(stereoAvailable, 1);
         if (availableIt == stereoAvailable.end()) {
-            log(0, LogMessage::Warning, "No available stereo buffers in the pool");
+            log(LogMessage::Warning, "No available stereo buffers in the pool");
             return {};
         }
         const auto freeIndex = std::distance(stereoAvailable.begin(), availableIt);
 
         if (stereoBuffers[freeIndex].getNumFrames() < numFrames) {
-            log(0, LogMessage::Warning, "Asked for a stereo buffer of size %zu; only %zu available", numFrames, stereoBuffers[freeIndex].getNumFrames());
+            log(LogMessage::Warning, "Asked for a stereo buffer of size %zu; only %zu available", numFrames, stereoBuffers[freeIndex].getNumFrames());
             return {};
         }
 

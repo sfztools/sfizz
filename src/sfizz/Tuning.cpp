@@ -113,7 +113,7 @@ bool Tuning::Impl::shouldReloadScala()
     std::error_code ec;
     const auto newTime = fs::last_write_time(*scalaFile_, ec);
     if (newTime > modificationTime_) {
-        log(0, LogMessage::Debug, "Scala file changed");
+        log(LogMessage::Debug, "Scala file changed");
         modificationTime_ = newTime;
         return true;
     }
@@ -129,7 +129,7 @@ bool Tuning::Impl::shouldReloadKbm()
     std::error_code ec;
     const auto newTime = fs::last_write_time(*kbmFile_, ec);
     if (newTime > kbmModificationTime_) {
-        log(0, LogMessage::Debug, "KBM file changed");
+        log(LogMessage::Debug, "KBM file changed");
         kbmModificationTime_ = newTime;
         return true;
     }
@@ -206,7 +206,7 @@ bool Tuning::loadScalaFile(const fs::path& path)
     fs::ifstream stream(extendedLengthPath(path));
 
     if (stream.bad()) {
-        impl_->log(0, LogMessage::Error, "Cannot open scale file: %s", path.string().c_str());
+        impl_->log(LogMessage::Error, "Cannot open scale file: %s", path.string().c_str());
         goto failure;
     }
 
@@ -214,12 +214,12 @@ bool Tuning::loadScalaFile(const fs::path& path)
         scl = Tunings::readSCLStream(stream);
     }
     catch (Tunings::TuningError& error) {
-        impl_->log(0, LogMessage::Error, "Tuning: %s", error.what());
+        impl_->log(LogMessage::Error, "Tuning: %s", error.what());
         goto failure;
     }
 
     if (scl.count <= 0) {
-        impl_->log(0, LogMessage::Error, "The scale file is empty: %s", path.string().c_str());
+        impl_->log(LogMessage::Error, "The scale file is empty: %s", path.string().c_str());
         goto failure;
     }
 
@@ -240,12 +240,12 @@ bool Tuning::loadScalaString(const std::string& text)
         scl = Tunings::readSCLStream(stream);
     }
     catch (Tunings::TuningError& error) {
-        impl_->log(0, LogMessage::Error, "Tuning: %s", error.what());
+        impl_->log(LogMessage::Error, "Tuning: %s", error.what());
         goto failure;
     }
 
     if (scl.count <= 0) {
-        impl_->log(0, LogMessage::Error, "Error loading scala string: %s", text.c_str());
+        impl_->log(LogMessage::Error, "Error loading scala string: %s", text.c_str());
         goto failure;
     }
 
@@ -263,7 +263,7 @@ bool Tuning::loadKbmFile(const fs::path& path)
     fs::ifstream stream(extendedLengthPath(path));
 
     if (stream.bad()) {
-        impl_->log(0, LogMessage::Error, "Cannot open KBM file: %s", path.string().c_str());
+        impl_->log(LogMessage::Error, "Cannot open KBM file: %s", path.string().c_str());
         goto failure;
     }
 
@@ -271,7 +271,7 @@ bool Tuning::loadKbmFile(const fs::path& path)
         kbm = Tunings::readKBMStream(stream);
     }
     catch (Tunings::TuningError& error) {
-        impl_->log(0, LogMessage::Error, "Tuning: %s", error.what());
+        impl_->log(LogMessage::Error, "Tuning: %s", error.what());
         goto failure;
     }
 
@@ -292,7 +292,7 @@ bool Tuning::loadKbmString(const std::string& text)
         kbm = Tunings::readKBMStream(stream);
     }
     catch (Tunings::TuningError& error) {
-        impl_->log(0, LogMessage::Error, "Tuning: %s", error.what());
+        impl_->log(LogMessage::Error, "Tuning: %s", error.what());
         goto failure;
     }
 

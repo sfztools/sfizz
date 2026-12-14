@@ -37,6 +37,16 @@ public:
     }
 
     /**
+     * @brief Forward a typed event to the logger with no delay, if one is set.
+     */
+    template <class... Args>
+    void send(LogMessage msg, Args&&... args) const noexcept
+    {
+        if (logger_ != nullptr)
+            logger_->send(msg, std::forward<Args>(args)...);
+    }
+
+    /**
      * @brief Forward a formatted text message to the logger, if one is set.
      */
     template <class... Args>
@@ -44,6 +54,16 @@ public:
     {
         if (logger_ != nullptr)
             logger_->log(delay, level, fmt, args...);
+    }
+
+    /**
+     * @brief Forward a formatted text message to the logger with no delay, if one is set.
+     */
+    template <class... Args>
+    void log(LogMessage level, const char* fmt, Args... args) const noexcept
+    {
+        if (logger_ != nullptr)
+            logger_->log(level, fmt, args...);
     }
 
 protected:

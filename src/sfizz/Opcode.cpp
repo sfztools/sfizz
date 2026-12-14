@@ -23,7 +23,7 @@ namespace sfz {
 void Opcode::logUnknownValue() const
 {
     if (logger_ != nullptr)
-        logger_->log(0, LogMessage::Warning, "Unknown value '%.*s' for opcode '%s'",
+        logger_->log(LogMessage::Warning, "Unknown value '%.*s' for opcode '%s'",
             static_cast<int>(value.size()), value.data(), name.c_str());
 }
 
