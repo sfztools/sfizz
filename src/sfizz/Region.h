@@ -357,13 +357,12 @@ struct Region {
     std::string defaultPath;
 
 private:
-    bool parseOpcodeInternal(const Opcode& opcode, bool& unknownValue);
-    bool parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, bool& unknownValue);
-    bool parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo, bool& unknownValue);
-    bool parseEGOpcode(const Opcode& opcode, EGDescription& eg, bool& unknownValue);
-    bool parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg, bool& unknownValue);
-    bool parseLFOOpcodeV2(const Opcode& opcode, bool& unknownValue);
-    bool parseEGOpcodeV2(const Opcode& opcode, bool& unknownValue);
+    ParseResult parseLFOOpcode(const Opcode& opcode, LFODescription& lfo);
+    ParseResult parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo);
+    ParseResult parseEGOpcode(const Opcode& opcode, EGDescription& eg);
+    ParseResult parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg);
+    ParseResult parseLFOOpcodeV2(const Opcode& opcode);
+    ParseResult parseEGOpcodeV2(const Opcode& opcode);
 
     LEAK_DETECTOR(Region);
 };

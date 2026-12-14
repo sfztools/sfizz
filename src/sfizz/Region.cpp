@@ -20,22 +20,45 @@
 #include <random>
 #include <cassert>
 
+#include <utility>
+
 namespace {
 
 template <class T>
-absl::optional<T> readOptionalChecked(const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec, bool& unknownValue)
+std::pair<absl::optional<T>, sfz::Region::ParseResult>
+readOptionalChecked(const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec)
 {
-    auto result = opcode.readOptional(spec);
-    if (!result && !opcode.value.empty())
-        unknownValue = true;
-
-    return result;
+    auto value = opcode.readOptional(spec);
+    auto status = (!value && !opcode.value.empty())
+        ? sfz::Region::ParseResult::UnknownValue
+        : sfz::Region::ParseResult::Ok;
+    return { value, status };
 }
 
 template <class T>
-T readChecked(const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec, bool& unknownValue)
+std::pair<T, sfz::Region::ParseResult>
+readChecked(const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec)
 {
-    return readOptionalChecked(opcode, spec, unknownValue).value_or(spec);
+    auto [value, status] = readOptionalChecked(opcode, spec);
+    return { value.value_or(spec), status };
+}
+
+template <class T>
+sfz::Region::ParseResult
+readInto(absl::optional<T>& dst, const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec)
+{
+    auto [value, status] = readOptionalChecked(opcode, spec);
+    dst = value;
+    return status;
+}
+
+template <class T>
+sfz::Region::ParseResult
+readInto(T& dst, const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec)
+{
+    auto [value, status] = readChecked(opcode, spec);
+    dst = value;
+    return status;
 }
 
 } // namespace
@@ -75,15 +98,7 @@ sfz::Region::Region(int regionNumber, absl::string_view defaultPath)
 sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
 {
     const Opcode opcode = cleanOpcode ? rawOpcode.cleanUp(kOpcodeScopeRegion) : rawOpcode;
-    bool unknownValue = false;
-    if (!parseOpcodeInternal(opcode, unknownValue))
-        return ParseResult::UnknownOpcode;
 
-    return unknownValue ? ParseResult::UnknownValue : ParseResult::Ok;
-}
-
-bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
-{
     switch (opcode.lettersOnlyHash) {
 
     // Sound source: sample playback
@@ -113,7 +128,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("delay_oncc&"): // also delay_cc&
         if (opcode.parameters.back() > config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         delayCC[opcode.parameters.back()] = opcode.read(Default::delayMod);
         break;
@@ -128,7 +143,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("offset_oncc&"): // also offset_cc&
         if (opcode.parameters.back() > config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         offsetCC[opcode.parameters.back()] = opcode.read(Default::offsetMod);
         break;
@@ -137,7 +152,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("end_oncc&"): // also end_cc&
         if (opcode.parameters.back() > config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         endCC[opcode.parameters.back()] = opcode.read(Default::sampleEndMod);
         break;
@@ -146,8 +161,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         loopMode = LoopMode::one_shot;
         break;
     case hash("loop_mode"): // also loopmode
-        loopMode = readOptionalChecked(opcode, Default::loopMode, unknownValue);
-        break;
+        return readInto(loopMode, opcode, Default::loopMode);
     case hash("loop_end"): // also loopend
         loopRange.setEnd(opcode.read(Default::loopEnd));
         break;
@@ -159,13 +173,13 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("loop_start_oncc&"): // also loop_start_cc&, loop_startcc&
         if (opcode.parameters.back() > config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         loopStartCC[opcode.parameters.back()] = opcode.read(Default::loopMod);
         break;
     case hash("loop_end_oncc&"): // also loop_end_cc&, loop_lengthcc&, loop_length_oncc&, loop_length_cc&
         if (opcode.parameters.back() > config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         loopEndCC[opcode.parameters.back()] = opcode.read(Default::loopMod);
         break;
@@ -181,8 +195,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         }
         break;
     case hash("oscillator"):
-        oscillatorEnabled = readChecked(opcode, Default::oscillator, unknownValue);
-        break;
+        return readInto(oscillatorEnabled, opcode, Default::oscillator);
     case hash("oscillator_mode"):
         oscillatorMode = opcode.read(Default::oscillatorMode);
         break;
@@ -218,8 +231,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         offBy = opcode.readOptional(Default::group);
         break;
     case hash("off_mode"): // also offmode
-        offMode = readChecked(opcode, Default::offMode, unknownValue);
-        break;
+        return readInto(offMode, opcode, Default::offMode);
     case hash("off_time"):
         offMode = OffMode::time;
         offTime = opcode.read(Default::offTime);
@@ -231,11 +243,9 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         notePolyphony = opcode.read(Default::notePolyphony);
         break;
     case hash("note_selfmask"):
-        selfMask = readChecked(opcode, Default::selfMask, unknownValue);
-        break;
+        return readInto(selfMask, opcode, Default::selfMask);
     case hash("rt_dead"):
-        rtDead = readChecked(opcode, Default::rtDead, unknownValue);
-        break;
+        return readInto(rtDead, opcode, Default::rtDead);
     // Region logic: key mapping
     case hash("lokey"):
         keyRange.setStart(opcode.read(Default::loKey));
@@ -280,28 +290,28 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("locc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         ccConditions[opcode.parameters.back()].setStart(
             opcode.read(Default::loCC)
         );
         break;
     case hash("hicc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         ccConditions[opcode.parameters.back()].setEnd(
             opcode.read(Default::hiCC)
         );
         break;
     case hash("lohdcc&"): // also lorealcc&
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         ccConditions[opcode.parameters.back()].setStart(
             opcode.read(Default::loNormalized)
         );
         break;
     case hash("hihdcc&"): // also hirealcc&
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         ccConditions[opcode.parameters.back()].setEnd(
             opcode.read(Default::hiNormalized)
         );
@@ -354,8 +364,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         usesPreviousKeySwitches = previousKeyswitch.has_value();
         break;
     case hash("sw_vel"):
-        velocityOverride = readChecked(opcode, Default::velocityOverride, unknownValue);
-        break;
+        return readInto(velocityOverride, opcode, Default::velocityOverride);
 
     case hash("sustain_cc"):
         sustainCC = opcode.read(Default::sustainCC);
@@ -370,11 +379,9 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         sostenutoThreshold = opcode.read(Default::sostenutoThreshold);
         break;
     case hash("sustain_sw"):
-        checkSustain = readChecked(opcode, Default::checkSustain, unknownValue);
-        break;
+        return readInto(checkSustain, opcode, Default::checkSustain);
     case hash("sostenuto_sw"):
-        checkSostenuto = readChecked(opcode, Default::checkSostenuto, unknownValue);
-        break;
+        return readInto(checkSostenuto, opcode, Default::checkSostenuto);
     // Region logic: internal conditions
     case hash("lochanaft"):
         aftertouchRange.setStart(opcode.read(Default::loChannelAftertouch));
@@ -409,11 +416,10 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     // Region logic: triggers
     case hash("trigger"):
-        trigger = readChecked(opcode, Default::trigger, unknownValue);
-        break;
+        return readInto(trigger, opcode, Default::trigger);
     case hash("start_locc&"): // also on_locc&
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         triggerOnCC = true;
         ccTriggers[opcode.parameters.back()].setStart(
             opcode.read(Default::loCC)
@@ -421,7 +427,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("start_hicc&"): // also on_hicc&
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         triggerOnCC = true;
         ccTriggers[opcode.parameters.back()].setEnd(
             opcode.read(Default::hiCC)
@@ -429,7 +435,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("start_lohdcc&"): // also on_lohdcc&
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         triggerOnCC = true;
         ccTriggers[opcode.parameters.back()].setStart(
             opcode.read(Default::loNormalized)
@@ -437,7 +443,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("start_hihdcc&"): // also on_hihdcc&
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         ccTriggers[opcode.parameters.back()].setEnd(
             opcode.read(Default::hiNormalized)
         );
@@ -485,13 +491,13 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("amp_veltrack_oncc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         ampVeltrackCC[opcode.parameters.back()].modifier = opcode.read(Default::ampVeltrackMod);
         break;
     case hash("amp_veltrack_curvecc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         ampVeltrackCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
         break;
@@ -501,7 +507,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
     case hash("amp_velcurve_&"):
         {
             if (opcode.parameters.back() > 127)
-                return false;
+                return ParseResult::UnknownOpcode;
 
             const auto inputVelocity = static_cast<uint8_t>(opcode.parameters.back());
             velocityPoints.emplace_back(inputVelocity, opcode.read(Default::ampVelcurve));
@@ -532,42 +538,39 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         crossfadeVelOutRange.setEnd(opcode.read(Default::xfoutHi));
         break;
     case hash("xf_keycurve"):
-        crossfadeKeyCurve = readChecked(opcode, Default::crossfadeCurve, unknownValue);
-        break;
+        return readInto(crossfadeKeyCurve, opcode, Default::crossfadeCurve);
     case hash("xf_velcurve"):
-        crossfadeVelCurve = readChecked(opcode, Default::crossfadeCurve, unknownValue);
-        break;
+        return readInto(crossfadeVelCurve, opcode, Default::crossfadeCurve);
     case hash("xfin_locc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         crossfadeCCInRange[opcode.parameters.back()].setStart(
             opcode.read(Default::xfinLo)
         );
         break;
     case hash("xfin_hicc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         crossfadeCCInRange[opcode.parameters.back()].setEnd(
             opcode.read(Default::xfinHi)
         );
         break;
     case hash("xfout_locc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         crossfadeCCOutRange[opcode.parameters.back()].setStart(
             opcode.read(Default::xfoutLo)
         );
         break;
     case hash("xfout_hicc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
         crossfadeCCOutRange[opcode.parameters.back()].setEnd(
             opcode.read(Default::xfoutHi)
         );
         break;
     case hash("xf_cccurve"):
-        crossfadeCCCurve = readChecked(opcode, Default::crossfadeCurve, unknownValue);
-        break;
+        return readInto(crossfadeCCCurve, opcode, Default::crossfadeCurve);
     case hash("rt_decay"):
         rtDecay = opcode.read(Default::rtDecay);
         break;
@@ -604,7 +607,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.empty() ? 0 : (opcode.parameters.back() - 1);
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
             filters[filterIndex].cutoff = opcode.read(Default::filterCutoff);
         }
         break;
@@ -612,7 +615,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.empty() ? 0 : (opcode.parameters.back() - 1);
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
             filters[filterIndex].resonance = opcode.read(Default::filterResonance);
         }
         break;
@@ -620,7 +623,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             processGenericCc(opcode, Default::filterCutoffMod, ModKey::createNXYZ(ModId::FilCutoff, id, filterIndex));
         }
@@ -629,7 +632,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             processGenericCc(opcode, Default::filterResonanceMod, ModKey::createNXYZ(ModId::FilResonance, id, filterIndex));
         }
@@ -638,7 +641,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             const ModKey source = ModKey::createNXYZ(ModId::ChannelAftertouch);
             const ModKey target = ModKey::createNXYZ(ModId::FilCutoff, id, filterIndex);
@@ -649,7 +652,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             const ModKey source = ModKey::createNXYZ(ModId::PolyAftertouch, id);
             const ModKey target = ModKey::createNXYZ(ModId::FilCutoff, id, filterIndex);
@@ -660,7 +663,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
             filters[filterIndex].keytrack = opcode.read(Default::filterKeytrack);
         }
         break;
@@ -668,7 +671,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
             filters[filterIndex].keycenter = opcode.read(Default::key);
         }
         break;
@@ -676,7 +679,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
             filters[filterIndex].veltrack = opcode.read(Default::filterVeltrack);
         }
         break;
@@ -684,11 +687,11 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             const auto cc = opcode.parameters.back();
             if (cc >= config::numCCs)
-                return false;
+                return ParseResult::UnknownOpcode;
 
             filters[filterIndex].veltrackCC[cc].modifier = opcode.read(Default::filterVeltrackMod);
         }
@@ -697,11 +700,11 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             const auto cc = opcode.parameters.back();
             if (cc >= config::numCCs)
-                return false;
+                return ParseResult::UnknownOpcode;
 
             filters[filterIndex].veltrackCC[cc].curve = opcode.read(Default::curveCC);
         }
@@ -710,7 +713,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
             filters[filterIndex].random = opcode.read(Default::filterRandom);
         }
         break;
@@ -718,7 +721,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
             filters[filterIndex].gain = opcode.read(Default::filterGain);
         }
         break;
@@ -726,7 +729,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             processGenericCc(opcode, Default::filterGainMod, ModKey::createNXYZ(ModId::FilGain, id, filterIndex));
         }
@@ -735,18 +738,17 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return false;
+                return ParseResult::UnknownOpcode;
 
-            filters[filterIndex].type = readChecked(opcode, Default::filter, unknownValue);
+            return readInto(filters[filterIndex].type, opcode, Default::filter);
         }
-        break;
 
     // Performance parameters: EQ
     case hash("eq&_bw"):
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
             equalizers[eqIndex].bandwidth = opcode.read(Default::eqBandwidth);
         }
         break;
@@ -754,7 +756,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             processGenericCc(opcode, Default::eqBandwidthMod, ModKey::createNXYZ(ModId::EqBandwidth, id, eqIndex));
         }
@@ -763,7 +765,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
             equalizers[eqIndex].frequency = opcode.read(Default::eqFrequency);
         }
         break;
@@ -771,7 +773,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             processGenericCc(opcode, Default::eqFrequencyMod, ModKey::createNXYZ(ModId::EqFrequency, id, eqIndex));
         }
@@ -780,7 +782,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
             equalizers[eqIndex].vel2frequency = opcode.read(Default::eqVel2Frequency);
         }
         break;
@@ -788,7 +790,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
             equalizers[eqIndex].gain = opcode.read(Default::eqGain);
         }
         break;
@@ -796,7 +798,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
 
             processGenericCc(opcode, Default::eqGainMod, ModKey::createNXYZ(ModId::EqGain, id, eqIndex));
         }
@@ -805,7 +807,7 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
             equalizers[eqIndex].vel2gain = opcode.read(Default::eqVel2Gain);
         }
         break;
@@ -813,12 +815,10 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         {
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return false;
+                return ParseResult::UnknownOpcode;
 
-            equalizers[eqIndex].type = readChecked(opcode, Default::eq, unknownValue);
-
-       }
-        break;
+            return readInto(equalizers[eqIndex].type, opcode, Default::eq);
+        }
 
     // Performance parameters: pitch
     case hash("pitch_keycenter"):
@@ -837,13 +837,13 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("pitch_veltrack_oncc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         pitchVeltrackCC[opcode.parameters.back()].modifier = opcode.read(Default::pitchVeltrackMod);
         break;
     case hash("pitch_veltrack_curvecc&"):
         if (opcode.parameters.back() >= config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         pitchVeltrackCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
         break;
@@ -896,53 +896,53 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
     default: {
         // Amplitude Envelope
         if (absl::StartsWith(opcode.name, "ampeg_")) {
-            if (parseEGOpcode(opcode, amplitudeEG, unknownValue))
-                return true;
+            if (auto res = parseEGOpcode(opcode, amplitudeEG); res != ParseResult::UnknownOpcode)
+                return res;
         }
         // Pitch Envelope
         if (absl::StartsWith(opcode.name, "pitcheg_")) {
-            if (parseEGOpcode(opcode, pitchEG, unknownValue)) {
+            if (auto res = parseEGOpcode(opcode, pitchEG); res != ParseResult::UnknownOpcode) {
                 getOrCreateConnection(
                     ModKey::createNXYZ(ModId::PitchEG, id),
                     ModKey::createNXYZ(ModId::Pitch, id));
-                return true;
+                return res;
             }
         }
         // Filter Envelope
         if (absl::StartsWith(opcode.name, "fileg_")) {
-            if (parseEGOpcode(opcode, filterEG, unknownValue)) {
+            if (auto res = parseEGOpcode(opcode, filterEG); res != ParseResult::UnknownOpcode) {
                 getOrCreateConnection(
                     ModKey::createNXYZ(ModId::FilEG, id),
                     ModKey::createNXYZ(ModId::FilCutoff, id, 0));
-                return true;
+                return res;
             }
         }
 
         // Amplitude LFO
         if (absl::StartsWith(opcode.name, "amplfo_")) {
-            if (parseLFOOpcode(opcode, amplitudeLFO, unknownValue)) {
+            if (auto res = parseLFOOpcode(opcode, amplitudeLFO); res != ParseResult::UnknownOpcode) {
                 getOrCreateConnection(
                     ModKey::createNXYZ(ModId::AmpLFO, id),
                     ModKey::createNXYZ(ModId::Volume, id));
-                return true;
+                return res;
             }
         }
         // Pitch LFO
         if (absl::StartsWith(opcode.name, "pitchlfo_")) {
-            if (parseLFOOpcode(opcode, pitchLFO, unknownValue)) {
+            if (auto res = parseLFOOpcode(opcode, pitchLFO); res != ParseResult::UnknownOpcode) {
                 getOrCreateConnection(
                     ModKey::createNXYZ(ModId::PitchLFO, id),
                     ModKey::createNXYZ(ModId::Pitch, id));
-                return true;
+                return res;
             }
         }
         // Filter LFO
         if (absl::StartsWith(opcode.name, "fillfo_")) {
-            if (parseLFOOpcode(opcode, filterLFO, unknownValue)) {
+            if (auto res = parseLFOOpcode(opcode, filterLFO); res != ParseResult::UnknownOpcode) {
                 getOrCreateConnection(
                     ModKey::createNXYZ(ModId::FilLFO, id),
                     ModKey::createNXYZ(ModId::FilCutoff, id, 0));
-                return true;
+                return res;
             }
         }
 
@@ -951,24 +951,24 @@ bool sfz::Region::parseOpcodeInternal(const Opcode& opcode, bool& unknownValue)
 
         // Modulation: LFO
         if (absl::StartsWith(letterOnlyName, "lfo&_")) {
-            if (parseLFOOpcodeV2(opcode, unknownValue))
-                return true;
+            if (auto res = parseLFOOpcodeV2(opcode); res != ParseResult::UnknownOpcode)
+                return res;
         }
         // Modulation: Flex EG
         if (absl::StartsWith(letterOnlyName, "eg&_")) {
-            if (parseEGOpcodeV2(opcode, unknownValue))
-                return true;
+            if (auto res = parseEGOpcodeV2(opcode); res != ParseResult::UnknownOpcode)
+                return res;
         }
 
-        return false;
+        return ParseResult::UnknownOpcode;
     }
 
     }
 
-    return true;
+    return ParseResult::Ok;
 }
 
-bool sfz::Region::parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, bool& unknownValue)
+sfz::Region::ParseResult sfz::Region::parseLFOOpcode(const Opcode& opcode, LFODescription& lfo)
 {
     #define case_any_lfo(param)                     \
         case hash("amplfo_" param):                 \
@@ -1013,7 +1013,7 @@ bool sfz::Region::parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, bool
     }
     else {
         ASSERTFALSE;
-        return false;
+        return ParseResult::UnknownOpcode;
     }
 
     //
@@ -1059,19 +1059,18 @@ bool sfz::Region::parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, bool
 
     // sfizz extension
     case_any_lfo("wave"):
-        lfo.sub[0].wave = readChecked(opcode, Default::lfoWave, unknownValue);
-        break;
+        return readInto(lfo.sub[0].wave, opcode, Default::lfoWave);
 
     default:
-        return false;
+        return ParseResult::UnknownOpcode;
     }
 
     #undef case_any_lfo
 
-    return true;
+    return ParseResult::Ok;
 }
 
-bool sfz::Region::parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo, bool& unknownValue)
+sfz::Region::ParseResult sfz::Region::parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo)
 {
     bool create = lfo == absl::nullopt;
     if (create) {
@@ -1079,11 +1078,11 @@ bool sfz::Region::parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescrip
         lfo->sub[0].wave = LFOWave::Sine; // the LFO v1 default
     }
 
-    bool parsed = parseLFOOpcode(opcode, *lfo, unknownValue);
-    if (!parsed && create)
+    const ParseResult result = parseLFOOpcode(opcode, *lfo);
+    if (result == ParseResult::UnknownOpcode && create)
         lfo = absl::nullopt;
 
-    return parsed;
+    return result;
 }
 
 template<class Member, class T, class U>
@@ -1096,7 +1095,7 @@ bool parseEGModifierCurveHelper(const sfz::Opcode& opcode, sfz::CCMap<sfz::Modif
     return true;
 }
 
-bool sfz::Region::parseEGOpcode(const Opcode& opcode, EGDescription& eg, bool& unknownValue)
+sfz::Region::ParseResult sfz::Region::parseEGOpcode(const Opcode& opcode, EGDescription& eg)
 {
     #define case_any_eg(param)                      \
         case hash("ampeg_" param):                  \
@@ -1153,64 +1152,63 @@ bool sfz::Region::parseEGOpcode(const Opcode& opcode, EGDescription& eg, bool& u
         break;
     case_any_eg("attack_oncc&"): // also attackcc&
         if (!setModifier(eg.ccAttack, Default::egTimeMod))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("attack_curvecc&"):
         if (!setCurve(eg.ccAttack))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("decay_oncc&"): // also decaycc&
         if (!setModifier(eg.ccDecay, Default::egTimeMod))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("decay_curvecc&"):
         if (!setCurve(eg.ccDecay))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("delay_oncc&"): // also delaycc&
         if (!setModifier(eg.ccDelay, Default::egTimeMod))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("delay_curvecc&"):
         if (!setCurve(eg.ccDelay))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("hold_oncc&"): // also holdcc&
         if (!setModifier(eg.ccHold, Default::egTimeMod))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("hold_curvecc&"): // also attackcc&
         if (!setCurve(eg.ccHold))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("release_oncc&"): // also releasecc&
         if (!setModifier(eg.ccRelease, Default::egTimeMod))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("release_curvecc&"): // also attackcc&
         if (!setCurve(eg.ccRelease))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("start_oncc&"): // also startcc&
         if (!setModifier(eg.ccStart, Default::egPercentMod))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("start_curvecc&"): // also startcc&
         if (!setCurve(eg.ccStart))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("sustain_oncc&"): // also sustaincc&
         if (!setModifier(eg.ccSustain, Default::egPercentMod))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case_any_eg("sustain_curvecc&"): // also attackcc&
         if (!setCurve(eg.ccSustain))
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
 
     case_any_eg("dynamic"):
-        eg.dynamic = readChecked(opcode, Default::egDynamic, unknownValue);
-        break;
+        return readInto(eg.dynamic, opcode, Default::egDynamic);
 
     case hash("pitcheg_depth"):
         getOrCreateConnection(
@@ -1248,35 +1246,35 @@ bool sfz::Region::parseEGOpcode(const Opcode& opcode, EGDescription& eg, bool& u
         break;
 
     default:
-        return false;
+        return ParseResult::UnknownOpcode;
     }
 
-    return true;
+    return ParseResult::Ok;
 
     #undef case_any_eg
 }
 
-bool sfz::Region::parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg, bool& unknownValue)
+sfz::Region::ParseResult sfz::Region::parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg)
 {
     bool create = eg == absl::nullopt;
     if (create)
         eg = EGDescription();
 
-    bool parsed = parseEGOpcode(opcode, *eg, unknownValue);
-    if (!parsed && create)
+    const ParseResult result = parseEGOpcode(opcode, *eg);
+    if (result == ParseResult::UnknownOpcode && create)
         eg = absl::nullopt;
 
-    return parsed;
+    return result;
 }
 
-bool sfz::Region::parseLFOOpcodeV2(const Opcode& opcode, bool& unknownValue)
+sfz::Region::ParseResult sfz::Region::parseLFOOpcodeV2(const Opcode& opcode)
 {
     const unsigned lfoNumber1Based = opcode.parameters.front();
 
     if (lfoNumber1Based <= 0)
-        return false;
+        return ParseResult::UnknownOpcode;
     if (!extendIfNecessary(lfos, lfoNumber1Based, Default::numLFOs))
-        return false;
+        return ParseResult::UnknownOpcode;
 
     const unsigned lfoNumber = lfoNumber1Based - 1;
     LFODescription& lfo = lfos[lfoNumber];
@@ -1357,7 +1355,7 @@ bool sfz::Region::parseLFOOpcodeV2(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("lfo&_delay_oncc&"):
         if (opcode.parameters.back() > config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         lfo.delayCC[opcode.parameters.back()] = opcode.read(Default::lfoDelayMod);
         break;
@@ -1366,7 +1364,7 @@ bool sfz::Region::parseLFOOpcodeV2(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("lfo&_fade_oncc&"):
         if (opcode.parameters.back() > config::numCCs)
-            return false;
+            return ParseResult::UnknownOpcode;
 
         lfo.fadeCC[opcode.parameters.back()] = opcode.read(Default::lfoFadeMod);
         break;
@@ -1382,31 +1380,30 @@ bool sfz::Region::parseLFOOpcodeV2(const Opcode& opcode, bool& unknownValue)
         if (float* step = getOrCreateLFOStep())
             *step = opcode.read(Default::lfoStepX);
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case hash("lfo&_wave&"): // also lfo&_wave
         if (LFODescription::Sub* sub = getOrCreateLFOSub())
-            sub->wave = readChecked(opcode, Default::lfoWave, unknownValue);
+            return readInto(sub->wave, opcode, Default::lfoWave);
         else
-            return false;
-        break;
+            return ParseResult::UnknownOpcode;
     case hash("lfo&_offset&"): // also lfo&_offset
         if (LFODescription::Sub* sub = getOrCreateLFOSub())
             sub->offset = opcode.read(Default::lfoOffset);
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case hash("lfo&_ratio&"): // also lfo&_ratio
         if (LFODescription::Sub* sub = getOrCreateLFOSub())
             sub->ratio = opcode.read(Default::lfoRatio);
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case hash("lfo&_scale&"): // also lfo&_scale
         if (LFODescription::Sub* sub = getOrCreateLFOSub())
             sub->scale = opcode.read(Default::lfoScale);
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
 
     // Modulation: LFO (targets)
@@ -1448,79 +1445,79 @@ bool sfz::Region::parseLFOOpcodeV2(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("lfo&_cutoff&"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target(ModKey::createNXYZ(ModId::FilCutoff, id, opcode.parameters[1] - 1), Default::filterCutoffMod);
         break;
     case_any_ccN("lfo&_cutoff&"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target_cc(ModKey::createNXYZ(ModId::FilCutoff, id, opcode.parameters[1] - 1), Default::filterCutoffMod);
         break;
     case hash("lfo&_resonance&"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target(ModKey::createNXYZ(ModId::FilResonance, id, opcode.parameters[1] - 1), Default::filterResonanceMod);
         break;
     case_any_ccN("lfo&_resonance&"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target_cc(ModKey::createNXYZ(ModId::FilResonance, id, opcode.parameters[1] - 1), Default::filterResonanceMod);
         break;
     case hash("lfo&_fil&gain"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target(ModKey::createNXYZ(ModId::FilGain, id, opcode.parameters[1] - 1), Default::filterGainMod);
         break;
     case_any_ccN("lfo&_fil&gain"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target_cc(ModKey::createNXYZ(ModId::FilGain, id, opcode.parameters[1] - 1), Default::filterGainMod);
         break;
     case hash("lfo&_eq&gain"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target(ModKey::createNXYZ(ModId::EqGain, id, opcode.parameters[1] - 1), Default::eqGainMod);
         break;
     case_any_ccN("lfo&_eq&gain"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target_cc(ModKey::createNXYZ(ModId::EqGain, id, opcode.parameters[1] - 1), Default::eqGainMod);
         break;
     case hash("lfo&_eq&freq"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target(ModKey::createNXYZ(ModId::EqFrequency, id, opcode.parameters[1] - 1), Default::eqFrequencyMod);
         break;
     case_any_ccN("lfo&_eq&freq"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target_cc(ModKey::createNXYZ(ModId::EqFrequency, id, opcode.parameters[1] - 1), Default::eqFrequencyMod);
         break;
     case hash("lfo&_eq&bw"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target(ModKey::createNXYZ(ModId::EqBandwidth, id, opcode.parameters[1] - 1), Default::eqBandwidthMod);
         break;
     case_any_ccN("lfo&_eq&bw"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         LFO_target_cc(ModKey::createNXYZ(ModId::EqBandwidth, id, opcode.parameters[1] - 1), Default::eqBandwidthMod);
         break;
 
     default:
-        return false;
+        return ParseResult::UnknownOpcode;
     }
 
-    return true;
+    return ParseResult::Ok;
 }
 
-bool sfz::Region::parseEGOpcodeV2(const Opcode& opcode, bool& unknownValue)
+sfz::Region::ParseResult sfz::Region::parseEGOpcodeV2(const Opcode& opcode)
 {
     const unsigned egNumber1Based = opcode.parameters.front();
     if (egNumber1Based <= 0)
-        return false;
+        return ParseResult::UnknownOpcode;
     if (!extendIfNecessary(flexEGs, egNumber1Based, Default::numFlexEGs))
-        return false;
+        return ParseResult::UnknownOpcode;
 
     const unsigned egNumber = egNumber1Based - 1;
     FlexEGDescription& eg = flexEGs[egNumber];
@@ -1562,8 +1559,7 @@ bool sfz::Region::parseEGOpcodeV2(const Opcode& opcode, bool& unknownValue)
 
     // Flex envelopes
     case hash("eg&_dynamic"):
-        eg.dynamic = readChecked(opcode, Default::flexEGDynamic, unknownValue);
-        break;
+        return readInto(eg.dynamic, opcode, Default::flexEGDynamic);
     case hash("eg&_sustain"):
         eg.sustain = opcode.read(Default::flexEGSustain);
         break;
@@ -1571,39 +1567,39 @@ bool sfz::Region::parseEGOpcodeV2(const Opcode& opcode, bool& unknownValue)
         if (FlexEGPoint* point = getOrCreateEGPoint())
             point->time = opcode.read(Default::flexEGPointTime);
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case hash("eg&_time&_oncc&"):
         if (FlexEGPoint* point = getOrCreateEGPoint()) {
             auto ccNumber = opcode.parameters.back();
             if (ccNumber >= config::numCCs)
-                return false;
+                return ParseResult::UnknownOpcode;
             point->ccTime[ccNumber] = opcode.read(Default::flexEGPointTimeMod);
         }
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case hash("eg&_level&"):
         if (FlexEGPoint* point = getOrCreateEGPoint())
             point->level = opcode.read(Default::flexEGPointLevel);
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case hash("eg&_level&_oncc&"):
         if (FlexEGPoint* point = getOrCreateEGPoint()) {
             auto ccNumber = opcode.parameters.back();
             if (ccNumber >= config::numCCs)
-                return false;
+                return ParseResult::UnknownOpcode;
             point->ccLevel[ccNumber] = opcode.read(Default::flexEGPointLevelMod);
         }
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
     case hash("eg&_shape&"):
         if (FlexEGPoint* point = getOrCreateEGPoint())
             point->setShape(opcode.read(Default::flexEGPointShape));
         else
-            return false;
+            return ParseResult::UnknownOpcode;
         break;
 
     // Modulation: Flex EG (targets)
@@ -1645,68 +1641,68 @@ bool sfz::Region::parseEGOpcodeV2(const Opcode& opcode, bool& unknownValue)
         break;
     case hash("eg&_cutoff&"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target(ModKey::createNXYZ(ModId::FilCutoff, id, opcode.parameters[1] - 1), Default::filterCutoffMod);
         break;
     case_any_ccN("eg&_cutoff&"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target_cc(ModKey::createNXYZ(ModId::FilCutoff, id, opcode.parameters[1] - 1), Default::filterCutoffMod);
         break;
     case hash("eg&_resonance&"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target(ModKey::createNXYZ(ModId::FilResonance, id, opcode.parameters[1] - 1), Default::filterResonanceMod);
         break;
     case_any_ccN("eg&_resonance&"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target_cc(ModKey::createNXYZ(ModId::FilResonance, id, opcode.parameters[1] - 1), Default::filterResonanceMod);
         break;
     case hash("eg&_fil&gain"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target(ModKey::createNXYZ(ModId::FilGain, id, opcode.parameters[1] - 1), Default::filterGainMod);
         break;
     case_any_ccN("eg&_fil&gain"):
         if (!ensureFilter())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target_cc(ModKey::createNXYZ(ModId::FilGain, id, opcode.parameters[1] - 1), Default::filterGainMod);
         break;
     case hash("eg&_eq&gain"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target(ModKey::createNXYZ(ModId::EqGain, id, opcode.parameters[1] - 1), Default::eqGainMod);
         break;
     case_any_ccN("eg&_eq&gain"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target_cc(ModKey::createNXYZ(ModId::EqGain, id, opcode.parameters[1] - 1), Default::eqGainMod);
         break;
     case hash("eg&_eq&freq"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target(ModKey::createNXYZ(ModId::EqFrequency, id, opcode.parameters[1] - 1), Default::eqFrequencyMod);
         break;
     case_any_ccN("eg&_eq&freq"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target_cc(ModKey::createNXYZ(ModId::EqFrequency, id, opcode.parameters[1] - 1), Default::eqFrequencyMod);
         break;
     case hash("eg&_eq&bw"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target(ModKey::createNXYZ(ModId::EqBandwidth, id, opcode.parameters[1] - 1), Default::eqBandwidthMod);
         break;
     case_any_ccN("eg&_eq&bw"):
         if (!ensureEQ())
-            return false;
+            return ParseResult::UnknownOpcode;
         EG_target_cc(ModKey::createNXYZ(ModId::EqBandwidth, id, opcode.parameters[1] - 1), Default::eqBandwidthMod);
         break;
 
     case hash("eg&_ampeg"):
     {
-        auto ampeg = readChecked(opcode, Default::flexEGAmpeg, unknownValue);
+        auto [ampeg, status] = readChecked(opcode, Default::flexEGAmpeg);
         if (eg.ampeg != ampeg) {
             eg.ampeg = ampeg;
             flexAmpEG = absl::nullopt;
@@ -1715,29 +1711,29 @@ bool sfz::Region::parseEGOpcodeV2(const Opcode& opcode, bool& unknownValue)
                     flexAmpEG = static_cast<uint8_t>(i);
             }
         }
-        break;
+        return status;
     }
 
     case hash("eg&_freq_lfo&"):
         if (opcode.parameters[1] == 0 || lfos.size() < static_cast<size_t>(opcode.parameters[1] - 1))
-            return false;
+            return ParseResult::UnknownOpcode;
 
         EG_target(ModKey::createNXYZ(ModId::LFOFrequency, id, opcode.parameters[1] - 1), Default::lfoFreqMod);
         break;
 
     case_any_ccN("eg&_freq_lfo&"):
         if (opcode.parameters[1] == 0 || lfos.size() < static_cast<size_t>(opcode.parameters[1] - 1))
-            return false;
+            return ParseResult::UnknownOpcode;
 
         EG_target_cc(ModKey::createNXYZ(ModId::LFOFrequency, id, opcode.parameters[1] - 1), Default::lfoFreqMod);
         break;
 
 
     default:
-        return false;
+        return ParseResult::UnknownOpcode;
     }
 
-    return true;
+    return ParseResult::Ok;
 }
 
 bool sfz::Region::processGenericCc(const Opcode& opcode, OpcodeSpec<float> spec, const ModKey& target)
