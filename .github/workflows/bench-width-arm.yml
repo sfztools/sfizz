@@ -1,0 +1,35 @@
+name: Width benchmark (arm64, temporary)
+on:
+  push:
+    branches:
+      - 'paulfd/bench-width-arm'
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libbenchmark-dev ninja-build
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install google-benchmark ninja
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSFIZZ_BENCHMARKS=ON -DSFIZZ_JACK=OFF -DSFIZZ_RENDER=OFF -DSFIZZ_TESTS=OFF
+          cmake --build build --target bm_width
+      - name: CPU
+        run: uname -a; (lscpu || sysctl -n machdep.cpu.brand_string) 2>/dev/null | head -20
+      - name: Check NEON is enabled
+        run: echo '#include "SIMDConfig.h"
+          int main(){ return SFIZZ_HAVE_NEON ? 0 : 1; }' > neon.cpp && c++ -Isrc/sfizz neon.cpp -o neon && ./neon && echo "SFIZZ_HAVE_NEON=1"
+      - name: Run
+        run: $(find build -name bm_width -type f) --benchmark_repetitions=5 --benchmark_report_aggregates_only=true
