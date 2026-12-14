@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <deque>
 #include <string>
+#include <vector>
 
 enum class LogLevel : uint8_t {
     Debug,
@@ -27,7 +28,9 @@ enum class LogLevel : uint8_t {
 
 struct LogEntry {
     LogLevel level;
-    char text[192];
+    char text[256];
+    int region = -1; //!< voice started events: region index, to append its sample on the UI thread
+    const char* source = nullptr; //!< emitting engine component (static storage), null if untagged
 };
 
 /**
@@ -42,14 +45,19 @@ class LogView {
 public:
     static constexpr size_t maxEntries = 5000;
 
-    //! UI thread only. Formats and appends an entry.
-    void add(LogLevel level, const std::string& text);
+    //! UI thread only. Formats and appends an entry; `source` must have static
+    //! storage (an engine log source name).
+    void add(LogLevel level, const std::string& text, const char* source = nullptr);
 
     //! Real-time thread only. Copies at most sizeof(text)-1 bytes, no formatting.
-    void pushFromRt(LogLevel level, const char* text, size_t length) noexcept;
+    void pushFromRt(LogLevel level, const char* text, size_t length, int region = -1) noexcept;
 
-    //! UI thread only: move pending RT entries into the visible log.
-    void drainRt();
+    //! UI thread only: move pending RT entries into the visible log, appending
+    //! the sample name of the region of voice started events when known.
+    void drainRt(const std::vector<std::string>& regionSamples);
+
+    //! Whether the voice events checkbox is ticked: the owner (un)subscribes accordingly.
+    bool voiceEvents() const noexcept { return voiceEvents_; }
 
     //! ImGui rendering of the log contents (no window of its own; the caller
     //! provides the surrounding child window). Call once per frame.
@@ -69,4 +77,6 @@ private:
     std::deque<LogEntry> entries_;
     char filter_[128] = {};
     bool autoscroll_ = true;
+    bool voiceEvents_ = true;
+    bool filePoolMessages_ = true;
 };

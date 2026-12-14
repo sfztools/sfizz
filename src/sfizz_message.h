@@ -73,8 +73,10 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 /// A new message whose subscribers would mostly be hosts goes under /event;
 /// one that exposes engine internals or is sent at audio rate goes under /trace.
 ///
-/// Text log messages live under /log and carry a single string ("s"):
-/// - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
+/// Text log messages live under /log and carry two strings ("ss"):
+/// - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "ss" (text, source), where the
+///   source names the emitting component (e.g. "filepool") and is the empty
+///   string for untagged messages. The signature is always "ss".
 ///
 /// Typed engine trace events live under /trace and carry OSC arguments:
 /// - SFIZZ_PATH_TRACE_VOICE_STARTED: "iiif" (voice id, region index, note, velocity)
@@ -129,6 +131,7 @@ typedef struct sfizz_log_record {
     sfizz_log_level_t level;    /**< The severity level */
     uint32_t length;            /**< The length of the text, excluding the terminating null */
     const char* text;           /**< The text; only valid during the sink call */
+    const char* source;         /**< The emitting component (e.g. "filepool"), or NULL if untagged; static storage */
 } sfizz_log_record_t;
 
 /**

@@ -42,7 +42,6 @@ add_executable(sfizz_ui
     LogView.cpp
     PianoWidget.cpp
     Scope.cpp
-    SfzFileInfo.cpp
 )
 target_include_directories(sfizz_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(sfizz_ui PRIVATE

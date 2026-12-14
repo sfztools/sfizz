@@ -17,7 +17,6 @@
 #include "MidiEvent.h"
 #include "PianoWidget.h"
 #include "Scope.h"
-#include "SfzFileInfo.h"
 #include "SpscRing.h"
 #include "sfizz.hpp"
 #include <SpinMutex.h>
@@ -73,7 +72,7 @@ private:
         char path[64];
         char sig[9];
         double nums[4];
-        char str[96];
+        char str[256];
         uint8_t blob[64];
         uint32_t blobSize;
         int nargs;
@@ -81,6 +80,9 @@ private:
 
     static void audioTrampoline(void* userData, float* out, uint32_t frameCount);
     static void receiveTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
+    //! Engine events (/event/loaded on the control thread, /event/keyswitch on
+    //! the real-time thread): only sets atomics, picked up in scheduleQueries().
+    static void eventTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
     void buildUI();
     void drawFileSection();
@@ -93,12 +95,18 @@ private:
     static void vSplitter(const char* id, float& value, float minValue, float maxValue);
 
     void loadSfzFile(const std::string& path);
+    void resetInstrumentState();
+    void querySampleNames();
+    void syncLogSubscriptions();
     void addRecent(const std::string& path);
     void enqueueQuery(const char* path);
 
     sfz::Sfizz synth_;
     sfz::Sfizz::ClientPtr client_;
     sfz::Sfizz::ClientPtr logClient_; // receives the synth log/trace events feeding the log pane
+    sfz::Sfizz::ClientPtr eventClient_; // receives /event/loaded and /event/keyswitch
+    static constexpr const char* voiceTracePath = "/trace/voice/*";
+    bool voiceSubscribed_ = false;
     AudioDevice audio_;
     SpinMutex mutex_; // guards loadSfzFile/setNumVoices vs renderBlock
     SpscRing<MidiEvent, 2048> uiEvents_;
@@ -106,7 +114,6 @@ private:
     SpscRing<ReplyMsg, 256> replyQueue_;
     Scope scope_;
     LogView log_;
-    SfzFileInfo sfzInfo_;
 
     GLFWwindow* window_ = nullptr;
     std::vector<float> scratchL_;
@@ -116,11 +123,17 @@ private:
     std::atomic<float> pendingVolume_ { 0.0f };
     std::atomic<bool> volumeDirty_ { false };
     std::atomic<bool> allSoundOffRequested_ { false };
+    static constexpr int noKeyswitchEvent = -2; // -1 is a valid "no current switch"
+    std::atomic<bool> slotsDirty_ { false }; // a file was loaded: query the slots again
+    std::atomic<int> keyswitchEvent_ { noKeyswitchEvent }; // latest /event/keyswitch value
 
     // Engine introspection state, UI thread only.
     std::array<bool, numCCs> usedCCs_ {};
     std::array<float, numCCs> ccValues_ {};
     std::array<bool, numCCs> ccLabelKnown_ {};
+    std::array<bool, numNotes> playableNotes_ {}; // keys mapped by a region (/key/slots)
+    std::vector<std::string> regionSamples_; // /region<N>/sample, for the voice started log
+    size_t nextSampleQuery_ = 0; // next region to query, batched over frames
     std::array<bool, numNotes> keySwitchNotes_ {};
     std::array<bool, numNotes> swLabelKnown_ {};
     std::unordered_map<int, std::string> ccLabels_;

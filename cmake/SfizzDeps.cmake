@@ -252,9 +252,9 @@ if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY OR SFIZZ_DEBUG_UI)
     # compiled directly by clients/ui
     CPMAddPackage(
         NAME imgui
-        VERSION 1.92.8
+        VERSION 1.93.1
         GITHUB_REPOSITORY ocornut/imgui
-        GIT_TAG v1.92.8-docking
+        GIT_TAG v1.93.1-docking
         DOWNLOAD_ONLY YES
     )
     # miniaudio, single-header audio I/O; the implementation TU is compiled by clients/ui

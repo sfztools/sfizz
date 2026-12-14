@@ -64,6 +64,7 @@ struct LogSink {
     std::vector<std::string> texts;
     std::vector<int> delays;
     std::vector<sfizz_log_level_t> levels;
+    std::vector<const char*> sources; // static storage, null when untagged
 
     static void trampoline(void* data, const sfizz_log_record_t* record)
     {
@@ -71,6 +72,7 @@ struct LogSink {
         self.texts.emplace_back(record->text, record->length);
         self.delays.push_back(record->delay);
         self.levels.push_back(record->level);
+        self.sources.push_back(record->source);
     }
 };
 
@@ -164,7 +166,7 @@ TEST_CASE("[Logging] OSC wildcard subscriptions match single-level /* and recurs
     logger.send(6, sfz::LogMessage::VoiceEnded, 6);
     REQUIRE(receiver.messages.size() == 5);
     REQUIRE(receiver.messages[4].path == SFIZZ_PATH_LOG_WARNING);
-    REQUIRE(receiver.messages[4].sig == "s");
+    REQUIRE(receiver.messages[4].sig == "ss");
 
     logger.unsubscribe("/log/*");
     logger.subscribe("//*", receiver.client);
@@ -199,6 +201,66 @@ TEST_CASE("[Logging] Text messages are buffered and pumped")
     REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0); // drained
 }
 
+TEST_CASE("[Logging] Text messages carry their optional source")
+{
+    sfz::Logger logger;
+    logger.setBufferingEnabled(true);
+    logger.log(0, sfz::LogMessage::Info, "untagged");
+    logger.log(1, sfz::LogMessage::Info, sfz::LogSource { "filepool" }, "tagged");
+    logger.log(2, sfz::LogMessage::Debug, sfz::LogSource { "filepool" }, "tagged %d", 3);
+    logger.log(3, sfz::LogMessage::Warning, "formatted %s", "untagged");
+
+    LogSink sink;
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 4);
+    REQUIRE(sink.sources[0] == nullptr);
+    REQUIRE(sink.sources[1] != nullptr);
+    REQUIRE(std::string(sink.sources[1]) == "filepool");
+    REQUIRE(sink.texts[2] == "tagged 3");
+    REQUIRE(std::string(sink.sources[2]) == "filepool");
+    REQUIRE(sink.texts[3] == "formatted untagged");
+    REQUIRE(sink.sources[3] == nullptr);
+
+    // Live: always "ss", the source being empty when untagged
+    Receiver receiver;
+    logger.subscribe("/log/*", receiver.client);
+    logger.log(0, sfz::LogMessage::Info, "untagged");
+    logger.log(0, sfz::LogMessage::Error, sfz::LogSource { "filepool" }, "tagged %s", "live");
+    REQUIRE(receiver.messages.size() == 2);
+    const char* text = nullptr;
+    const char* source = nullptr;
+    REQUIRE(sfz::unpackMessageArgs(receiver.messages[0].sig.c_str(), receiver.messages[0].args.data(), text, source));
+    REQUIRE(std::string(text) == "untagged");
+    REQUIRE(std::string(source).empty());
+    REQUIRE(sfz::unpackMessageArgs(receiver.messages[1].sig.c_str(), receiver.messages[1].args.data(), text, source));
+    REQUIRE(std::string(text) == "tagged live");
+    REQUIRE(std::string(source) == "filepool");
+}
+
+TEST_CASE("[Logging] File pool messages are tagged with their source")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    synth.loadSfzString(testFile("Logging/filepool_source.sfz"), R"(
+        <region> sample=does_not_exist.wav
+        <region> sample=*sine bogus_opcode=1
+    )");
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+    bool foundFilePool = false;
+    bool foundUntagged = false;
+    for (size_t i = 0; i < sink.texts.size(); ++i) {
+        if (sink.texts[i].find("does_not_exist.wav") != std::string::npos && sink.sources[i] != nullptr
+            && std::string(sink.sources[i]) == "filepool")
+            foundFilePool = true;
+
+        if (sink.sources[i] == nullptr)
+            foundUntagged = true;
+    }
+    REQUIRE(foundFilePool);
+    REQUIRE(foundUntagged); // engine messages outside the file pool stay untagged
+}
+
 TEST_CASE("[Logging] Text messages go live when subscribed, not to the buffer")
 {
     sfz::Logger logger;
@@ -211,8 +273,9 @@ TEST_CASE("[Logging] Text messages go live when subscribed, not to the buffer")
 
     REQUIRE(receiver.messages.size() == 1);
     REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_INFO);
-    REQUIRE(receiver.messages[0].sig == "s");
+    REQUIRE(receiver.messages[0].sig == "ss");
     REQUIRE(std::string(receiver.messages[0].args[0].s) == "live message");
+    REQUIRE(std::string(receiver.messages[0].args[1].s).empty()); // untagged
     REQUIRE(receiver.messages[0].delay == 7);
 
     REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0); // delivered live, not buffered

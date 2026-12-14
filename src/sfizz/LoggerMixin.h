@@ -27,6 +27,18 @@ public:
     void setLogger(Logger* logger) noexcept { logger_ = logger; }
 
 protected:
+    LoggerMixin() = default;
+
+    /**
+     * @brief Tag the text messages of the derived class with a source name.
+     *
+     * @param source A string literal naming the component, e.g. "filepool".
+     */
+    explicit LoggerMixin(const char* source) noexcept
+        : source_ { source }
+    {
+    }
+
     ~LoggerMixin() = default;
 
     /**
@@ -55,7 +67,7 @@ protected:
     void log(int delay, LogMessage level, const char* text) const noexcept
     {
         if (logger_ != nullptr)
-            logger_->log(delay, level, text);
+            logger_->log(delay, level, source_, text);
     }
 
     /**
@@ -64,7 +76,7 @@ protected:
     void log(LogMessage level, const char* text) const noexcept
     {
         if (logger_ != nullptr)
-            logger_->log(level, text);
+            logger_->log(0, level, source_, text);
     }
 
     /**
@@ -74,7 +86,7 @@ protected:
     void log(int delay, LogMessage level, const char* fmt, Arg arg, Args... args) const noexcept
     {
         if (logger_ != nullptr)
-            logger_->logFormatted(delay, level, fmt, arg, args...);
+            logger_->logFormatted(delay, level, source_, fmt, arg, args...);
     }
 
     /**
@@ -84,10 +96,11 @@ protected:
     void log(LogMessage level, const char* fmt, Arg arg, Args... args) const noexcept
     {
         if (logger_ != nullptr)
-            logger_->logFormatted(0, level, fmt, arg, args...);
+            logger_->logFormatted(0, level, source_, fmt, arg, args...);
     }
 
     Logger* logger_ { nullptr };
+    LogSource source_ {};
 };
 
 } // namespace sfz

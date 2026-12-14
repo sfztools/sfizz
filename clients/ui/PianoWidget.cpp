@@ -21,6 +21,8 @@ const ImU32 kKeyswitch = IM_COL32(255, 150, 150, 255); // light red
 const ImU32 kPressed = IM_COL32(90, 160, 250, 255); // accent
 const ImU32 kBorder = IM_COL32(60, 60, 60, 255);
 const ImU32 kLabel = IM_COL32(120, 120, 120, 255);
+const ImU32 kShortcutLabel = IM_COL32(40, 40, 48, 255);
+const ImU32 kShortcutLabelOnBlack = IM_COL32(210, 210, 215, 255);
 } // namespace
 
 bool PianoWidget::isBlackKey(int note) noexcept
@@ -54,30 +56,86 @@ void PianoWidget::noteOff(EventQueue& out, int note)
     out.push(event);
 }
 
-float PianoWidget::totalWidth() const noexcept
+namespace {
+// qwerty shortcuts, by semitone from the base note.
+struct Shortcut {
+    ImGuiKey key;
+    const char* label;
+};
+const Shortcut kShortcuts[] = {
+    { ImGuiKey_A, "A" }, { ImGuiKey_W, "W" }, { ImGuiKey_S, "S" }, { ImGuiKey_E, "E" },
+    { ImGuiKey_D, "D" }, { ImGuiKey_F, "F" }, { ImGuiKey_T, "T" }, { ImGuiKey_G, "G" },
+    { ImGuiKey_Y, "Y" }, { ImGuiKey_H, "H" }, { ImGuiKey_U, "U" }, { ImGuiKey_J, "J" },
+    { ImGuiKey_K, "K" }, { ImGuiKey_O, "O" }, { ImGuiKey_L, "L" }, { ImGuiKey_P, "P" },
+    { ImGuiKey_Semicolon, ";" },
+};
+constexpr float kBlackWidthRatio = 0.62f;
+constexpr float kBlackHeightRatio = 0.62f;
+} // namespace
+
+int PianoWidget::firstDisplayedNote() const noexcept
 {
-    const int lastNote = std::min(baseNote_ + 12 * octaves_ - 1, 127);
-    int whiteCount = 0;
-    for (int n = baseNote_; n <= lastNote; ++n) {
-        if (!isBlackKey(n))
-            ++whiteCount;
-    }
-    return static_cast<float>(whiteCount) * keyWidth;
+    // Always start on a C, and keep the fixed range within MIDI notes.
+    const int lastStart = (127 - 12 * octaves + 1) / 12 * 12;
+    return std::clamp((baseNote_ - shortcutsOffset) / 12 * 12, 0, lastStart);
 }
 
-void PianoWidget::draw(EventQueue& out, const SfzFileInfo& info, const bool* keyswitchNotes)
+float PianoWidget::totalWidth() const noexcept
+{
+    return static_cast<float>(7 * octaves) * keyWidth; // 7 white keys per octave
+}
+
+int PianoWidget::noteAt(ImVec2 pos, ImVec2 origin, float height) const noexcept
+{
+    const float x = pos.x - origin.x;
+    const float y = pos.y - origin.y;
+    if (x < 0.0f || x >= totalWidth() || y < 0.0f || y >= height)
+        return -1;
+
+    const int firstNote = firstDisplayedNote();
+    const int lastNote = firstNote + 12 * octaves - 1;
+    // Black keys sit on top of the white key boundaries: test them first.
+    const float blackWidth = keyWidth * kBlackWidthRatio;
+    if (y < height * kBlackHeightRatio) {
+        int whiteIndex = 0;
+        for (int n = firstNote; n <= lastNote; ++n) {
+            if (!isBlackKey(n)) {
+                ++whiteIndex;
+                continue;
+            }
+            const float x0 = whiteIndex * keyWidth - blackWidth * 0.5f;
+            if (x >= x0 && x < x0 + blackWidth)
+                return n;
+        }
+    }
+
+    const int wi = static_cast<int>(x / keyWidth);
+    int whiteIndex = 0;
+    for (int n = firstNote; n <= lastNote; ++n) {
+        if (isBlackKey(n))
+            continue;
+
+        if (whiteIndex++ == wi)
+            return n;
+    }
+    return -1;
+}
+
+void PianoWidget::draw(EventQueue& out, const bool* playableNotes, const bool* keyswitchNotes)
 {
     // --- control row -------------------------------------------------------
     char buf[16];
-    ImGui::Text("Base: %s", noteName(baseNote_, buf, sizeof(buf)));
+    ImGui::Text("Keys from: %s", noteName(baseNote_, buf, sizeof(buf)));
     ImGui::SameLine();
-    if (ImGui::Button("Octave -") && baseNote_ >= 12) {
+    const bool octaveDown = ImGui::Button("Octave -") || ImGui::IsKeyPressed(ImGuiKey_Z, false);
+    ImGui::SameLine();
+    const bool octaveUp = ImGui::Button("Octave +") || ImGui::IsKeyPressed(ImGuiKey_X, false);
+    if (octaveDown && baseNote_ >= 12)
         baseNote_ -= 12;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Octave +") && baseNote_ + 12 * octaves_ <= 127) {
+
+    if (octaveUp && baseNote_ + 12 <= maxBaseNote)
         baseNote_ += 12;
-    }
+
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
     ImGui::SliderInt("Velocity", &velocity_, 1, 127);
@@ -87,48 +145,19 @@ void PianoWidget::draw(EventQueue& out, const SfzFileInfo& info, const bool* key
         out.push(event);
     }
 
-    const int firstNote = baseNote_;
-    const int lastNote = std::min(baseNote_ + 12 * octaves_ - 1, 127);
-
-    int whiteCount = 0;
-    for (int n = firstNote; n <= lastNote; ++n) {
-        if (!isBlackKey(n))
-            ++whiteCount;
-    }
-    if (whiteCount == 0)
-        whiteCount = 1;
-
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float whiteWidth = kKeyWidth; // fixed key width: the piano keeps a constant size
-    const float height = std::max(avail.y - 4.0f, 40.0f);
-
     // --- input: qwerty keyboard ---------------------------------------------
-    static const struct { ImGuiKey key; int semitone; } keyMap[] = {
-        { ImGuiKey_A, 0 }, { ImGuiKey_W, 1 }, { ImGuiKey_S, 2 }, { ImGuiKey_E, 3 },
-        { ImGuiKey_D, 4 }, { ImGuiKey_F, 5 }, { ImGuiKey_T, 6 }, { ImGuiKey_G, 7 },
-        { ImGuiKey_Y, 8 }, { ImGuiKey_H, 9 }, { ImGuiKey_U, 10 }, { ImGuiKey_J, 11 },
-        { ImGuiKey_K, 12 }, { ImGuiKey_O, 13 }, { ImGuiKey_L, 14 }, { ImGuiKey_P, 15 },
-        { ImGuiKey_Semicolon, 16 },
-    };
-    for (const auto& mapped : keyMap) {
-        const int note = baseNote_ + mapped.semitone;
-        if (note > 127)
-            continue;
-
-        if (ImGui::IsKeyPressed(mapped.key, false) && !keyboardNotes_[note]) {
-            keyboardNotes_[note] = true;
-            noteOn(out, note, velocity_);
+    // Each key remembers the note it started, so changing octave while a key
+    // is held still releases the right note.
+    for (int i = 0; i < numShortcuts; ++i) {
+        if (ImGui::IsKeyPressed(kShortcuts[i].key, false) && keyboardNotes_[i] < 0) {
+            keyboardNotes_[i] = baseNote_ + i;
+            noteOn(out, keyboardNotes_[i], velocity_);
         }
-        if (ImGui::IsKeyReleased(mapped.key) && keyboardNotes_[note]) {
-            keyboardNotes_[note] = false;
-            noteOff(out, note);
+        if (ImGui::IsKeyReleased(kShortcuts[i].key) && keyboardNotes_[i] >= 0) {
+            noteOff(out, keyboardNotes_[i]);
+            keyboardNotes_[i] = -1;
         }
     }
-
-    if (ImGui::IsKeyPressed(ImGuiKey_Z, false) && baseNote_ >= 12)
-        baseNote_ -= 12;
-    if (ImGui::IsKeyPressed(ImGuiKey_X, false) && baseNote_ + 12 * octaves_ <= 127)
-        baseNote_ += 12;
 
     const bool spaceHeld = ImGui::IsKeyDown(ImGuiKey_Space);
     if (spaceHeld != sustainKeyHeld_) {
@@ -138,101 +167,95 @@ void PianoWidget::draw(EventQueue& out, const SfzFileInfo& info, const bool* key
     }
 
     // --- widget ------------------------------------------------------------
-    const float pianoWidth = whiteCount * whiteWidth;
-    ImGui::InvisibleButton("##pianokb", ImVec2(pianoWidth, height));
-    const bool hovered = ImGui::IsItemHovered();
+    const int firstNote = firstDisplayedNote();
+    const int lastNote = firstNote + 12 * octaves - 1;
+    const float height = std::max(ImGui::GetContentRegionAvail().y - 4.0f, 40.0f);
+    ImGui::InvisibleButton("##pianokb", ImVec2(totalWidth(), height));
     const ImVec2 origin = ImGui::GetItemRectMin();
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
 
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    // --- input: mouse (glissando: the held note follows the pointer) --------
+    // The invisible button stays active while the left button is held, even
+    // once the pointer leaves the keyboard.
+    const int target = ImGui::IsItemActive() ? noteAt(ImGui::GetIO().MousePos, origin, height) : -1;
+    if (target != mouseNote_) {
+        if (mouseNote_ >= 0)
+            noteOff(out, mouseNote_);
 
+        if (target >= 0)
+            noteOn(out, target, velocity_);
+
+        mouseNote_ = target;
+    }
+
+    auto isPressed = [&](int note) {
+        if (note == mouseNote_)
+            return true;
+
+        for (int held : keyboardNotes_) {
+            if (held == note)
+                return true;
+        }
+        return false;
+    };
     auto keyColor = [&](int note, bool white) -> ImU32 {
-        const bool pressed = keyboardNotes_[note] || mouseNotes_[note];
-        if (pressed) {
+        if (isPressed(note))
             return kPressed;
-        }
-        if (keyswitchNotes != nullptr && keyswitchNotes[note]) {
+
+        if (keyswitchNotes != nullptr && keyswitchNotes[note])
             return kKeyswitch;
-        }
-        const bool valid = info.isValid(note);
-        if (white) {
+
+        const bool valid = playableNotes == nullptr || playableNotes[note];
+        if (white)
             return valid ? kWhiteValid : kWhiteInvalid;
-        }
+
         return valid ? kBlackValid : kBlackInvalid;
     };
+    // Shortcut letter of `note`, or null.
+    auto shortcutLabel = [&](int note) -> const char* {
+        const int index = note - baseNote_;
+        return (index >= 0 && index < numShortcuts) ? kShortcuts[index].label : nullptr;
+    };
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    const float lineHeight = ImGui::GetTextLineHeight();
+    auto centeredText = [&](float x0, float width, float y, ImU32 color, const char* text) {
+        const float textWidth = ImGui::CalcTextSize(text).x;
+        drawList->AddText(ImVec2(x0 + (width - textWidth) * 0.5f, y), color, text);
+    };
 
-    // White keys first, then black keys on top.
+    // White keys first, then black keys on top. Labels: the octave number on
+    // C keys at the bottom, the qwerty shortcut just above it.
     int whiteIndex = 0;
     for (int n = firstNote; n <= lastNote; ++n) {
         if (isBlackKey(n))
             continue;
-        const float x0 = origin.x + whiteIndex * whiteWidth;
-        const ImU32 fill = keyColor(n, true);
-        drawList->AddRectFilled(ImVec2(x0, origin.y), ImVec2(x0 + whiteWidth, origin.y + height), fill);
-        drawList->AddRect(ImVec2(x0, origin.y), ImVec2(x0 + whiteWidth, origin.y + height), kBorder);
+
+        const float x0 = origin.x + whiteIndex * keyWidth;
+        drawList->AddRectFilled(ImVec2(x0, origin.y), ImVec2(x0 + keyWidth, origin.y + height), keyColor(n, true));
+        drawList->AddRect(ImVec2(x0, origin.y), ImVec2(x0 + keyWidth, origin.y + height), kBorder);
+        const float octaveY = origin.y + height - lineHeight - 2.0f;
         if (n % 12 == 0) {
-            char label[8];
-            noteName(n, label, sizeof(label));
-            drawList->AddText(ImVec2(x0 + 3.0f, origin.y + height - ImGui::GetTextLineHeight() - 2.0f), kLabel, label);
+            char label[4];
+            std::snprintf(label, sizeof(label), "%d", n / 12 - 1);
+            centeredText(x0, keyWidth, octaveY, kLabel, label);
         }
+        if (const char* shortcut = shortcutLabel(n))
+            centeredText(x0, keyWidth, octaveY - lineHeight, kShortcutLabel, shortcut);
+
         ++whiteIndex;
     }
 
-    const float blackWidth = whiteWidth * 0.62f;
-    const float blackHeight = height * 0.62f;
+    const float blackWidth = keyWidth * kBlackWidthRatio;
+    const float blackHeight = height * kBlackHeightRatio;
     whiteIndex = 0;
     for (int n = firstNote; n <= lastNote; ++n) {
-        if (isBlackKey(n)) {
-            const float x0 = origin.x + whiteIndex * whiteWidth - blackWidth * 0.5f;
-            const ImU32 fill = keyColor(n, false);
-            drawList->AddRectFilled(ImVec2(x0, origin.y), ImVec2(x0 + blackWidth, origin.y + blackHeight), fill);
-            drawList->AddRect(ImVec2(x0, origin.y), ImVec2(x0 + blackWidth, origin.y + blackHeight), kBorder);
-        } else {
+        if (!isBlackKey(n)) {
             ++whiteIndex;
+            continue;
         }
-    }
-
-    // --- input: mouse ------------------------------------------------------
-    if (hovered) {
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            // Black keys sit on top of the white key boundaries: test them first.
-            int hit = -1;
-            whiteIndex = 0;
-            for (int n = firstNote; n <= lastNote && hit < 0; ++n) {
-                if (isBlackKey(n)) {
-                    const float x0 = origin.x + whiteIndex * whiteWidth - blackWidth * 0.5f;
-                    if (mouse.x >= x0 && mouse.x <= x0 + blackWidth && mouse.y <= origin.y + blackHeight)
-                        hit = n;
-                } else {
-                    ++whiteIndex;
-                }
-            }
-            if (hit < 0) {
-                const int wi = static_cast<int>((mouse.x - origin.x) / whiteWidth);
-                if (wi >= 0 && wi < whiteCount) {
-                    whiteIndex = 0;
-                    for (int n = firstNote; n <= lastNote; ++n) {
-                        if (!isBlackKey(n)) {
-                            if (whiteIndex == wi)
-                                hit = n;
-
-                            ++whiteIndex;
-                        }
-                    }
-                }
-            }
-            if (hit >= 0 && !mouseNotes_[hit]) {
-                mouseNotes_[hit] = true;
-                noteOn(out, hit, velocity_);
-            }
-        }
-        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-            for (auto& [note, pressed] : mouseNotes_) {
-                if (pressed) {
-                    pressed = false;
-                    noteOff(out, note);
-                }
-            }
-        }
+        const float x0 = origin.x + whiteIndex * keyWidth - blackWidth * 0.5f;
+        drawList->AddRectFilled(ImVec2(x0, origin.y), ImVec2(x0 + blackWidth, origin.y + blackHeight), keyColor(n, false));
+        drawList->AddRect(ImVec2(x0, origin.y), ImVec2(x0 + blackWidth, origin.y + blackHeight), kBorder);
+        if (const char* shortcut = shortcutLabel(n))
+            centeredText(x0, blackWidth, origin.y + blackHeight - lineHeight - 2.0f, kShortcutLabelOnBlack, shortcut);
     }
 }

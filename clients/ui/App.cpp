@@ -12,6 +12,7 @@
 #include "imgui_impl_opengl3_loader.h" // embedded GL loader: provides the GL symbols below
 #include <GLFW/glfw3.h>
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +20,11 @@
 
 bool App::init(const std::string& initialFile)
 {
+    // Wayland: libdecor (GTK or cairo plugin) stalls event polling for
+    // 150-400 ms per step during interactive resizing; GLFW's built-in
+    // fallback decorations resize smoothly. Ignored on other platforms.
+    glfwInitHint(GLFW_WAYLAND_LIBDECOR, GLFW_WAYLAND_DISABLE_LIBDECOR);
+
     if (!glfwInit()) {
         std::fprintf(stderr, "sfizz_ui: failed to initialize GLFW\n");
         return false;
@@ -46,6 +52,7 @@ bool App::init(const std::string& initialFile)
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr; // fixed layout: nothing worth persisting, and no stray imgui.ini
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     ImGui::StyleColorsDark();
 
@@ -73,8 +80,15 @@ bool App::init(const std::string& initialFile)
     // buffered by the engine and pumped from the UI thread in run().
     logClient_ = sfz::Sfizz::createClient(&log_);
     sfz::Sfizz::setReceiveCallback(*logClient_, &LogView::logReceiveTrampoline);
-    synth_.subscribe("/log/voice/#", *logClient_);
-    synth_.subscribe("/trace/#", *logClient_);
+    synth_.subscribe(voiceTracePath, *logClient_);
+    voiceSubscribed_ = true;
+
+    // Slots (keys, CCs, keyswitches) only change on load: query them when the
+    // engine says so instead of polling; track keyswitch changes the same way.
+    eventClient_ = sfz::Sfizz::createClient(this);
+    sfz::Sfizz::setReceiveCallback(*eventClient_, &App::eventTrampoline);
+    synth_.subscribe(SFIZZ_PATH_EVENT_LOADED, *eventClient_);
+    synth_.subscribe(SFIZZ_PATH_EVENT_KEYSWITCH, *eventClient_);
     synth_.setLogBufferingEnabled(true);
     scratchL_.assign(maxChunkFrames, 0.0f);
     scratchR_.assign(maxChunkFrames, 0.0f);
@@ -98,7 +112,7 @@ int App::run()
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        log_.drainRt();
+        log_.drainRt(regionSamples_);
         synth_.pumpLog(&LogView::logSinkTrampoline, &log_);
         const uint64_t dropped = synth_.droppedLogCount();
         if (dropped != lastDroppedLogCount_) {
@@ -106,6 +120,7 @@ int App::run()
             lastDroppedLogCount_ = dropped;
         }
         buildUI();
+        syncLogSubscriptions();
 
         ImGui::Render();
         int width = 0, height = 0;
@@ -256,6 +271,28 @@ void App::addRecent(const std::string& path)
         recentFiles_.pop_back();
 }
 
+// Follow the log pane checkboxes: the engine only emits what is subscribed.
+void App::syncLogSubscriptions()
+{
+    if (log_.voiceEvents() == voiceSubscribed_)
+        return;
+
+    voiceSubscribed_ = log_.voiceEvents();
+    if (voiceSubscribed_)
+        synth_.subscribe(voiceTracePath, *logClient_);
+    else
+        synth_.unsubscribe(voiceTracePath);
+}
+
+void App::eventTrampoline(void* data, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
+{
+    auto* app = static_cast<App*>(data);
+    if (std::strcmp(path, SFIZZ_PATH_EVENT_LOADED) == 0)
+        app->slotsDirty_.store(true);
+    else if (std::strcmp(path, SFIZZ_PATH_EVENT_KEYSWITCH) == 0 && std::strcmp(sig, "i") == 0)
+        app->keyswitchEvent_.store(args[0].i);
+}
+
 void App::enqueueQuery(const char* path)
 {
     QueryMsg query {};
@@ -272,24 +309,28 @@ void App::loadSfzFile(const std::string& path)
     const auto& unknown = synth_.getUnknownOpcodes();
     mutex_.unlock();
 
+    // The engine clears its instrument before loading, even when it fails.
+    resetInstrumentState();
     if (!ok) {
+        loadedSfz_.clear();
         log_.add(LogLevel::Error, "Failed to load " + path + " (file not found or no regions)");
         return;
     }
 
+    regionSamples_.assign(static_cast<size_t>(std::max(regions, 0)), std::string());
     loadedSfz_ = path;
     collapseFileNext_ = true; // fold the File section once a file is loaded
     addRecent(path);
     log_.add(LogLevel::Info, "Loaded " + std::to_string(regions) + " region(s) from " + path);
     if (!unknown.empty())
         log_.add(LogLevel::Warning, std::to_string(unknown.size()) + " unknown opcode(s), see Synth section");
+}
 
-    // Rescan the file for playable key ranges and reset the introspection state.
-    if (sfzInfo_.parse(path))
-        log_.add(LogLevel::Info, "Scanned key ranges from " + path);
-    else
-        log_.add(LogLevel::Warning, "Could not scan key ranges from " + path);
-
+// Introspection state of the loaded instrument; refilled from the engine by
+// the queries sent on /event/loaded.
+void App::resetInstrumentState()
+{
+    playableNotes_.fill(false);
     usedCCs_.fill(false);
     ccValues_.fill(0.0f);
     ccLabelKnown_.fill(false);
@@ -298,18 +339,50 @@ void App::loadSfzFile(const std::string& path)
     ccLabels_.clear();
     swLabels_.clear();
     currentSwitch_ = -1;
+    regionSamples_.clear();
+    nextSampleQuery_ = 0;
+}
+
+// Sample name of every region, for the voice started log entries. Batched so
+// large instruments do not flood the 64-entry query queue (also used by the
+// other queries) nor the reply ring.
+void App::querySampleNames()
+{
+    constexpr size_t batch = 32;
+    char path[64];
+    for (size_t sent = 0; sent < batch && nextSampleQuery_ < regionSamples_.size(); ++sent) {
+        std::snprintf(path, sizeof(path), "/region%zu/sample", nextSampleQuery_);
+        QueryMsg query {};
+        std::strncpy(query.path, path, sizeof(query.path) - 1);
+        if (!queryQueue_.push(query))
+            break;
+
+        ++nextSampleQuery_;
+    }
 }
 
 void App::scheduleQueries()
 {
+    if (slotsDirty_.exchange(false)) {
+        enqueueQuery("/key/slots");
+        enqueueQuery("/cc/slots");
+        enqueueQuery("/sw/last/slots");
+        enqueueQuery("/sw/last/current"); // initial state; changes come as events
+    }
+
+    querySampleNames();
+
+    const int keyswitch = keyswitchEvent_.exchange(noKeyswitchEvent);
+    if (keyswitch != noKeyswitchEvent)
+        currentSwitch_ = keyswitch;
+
+    // Polled: CC values (changed by incoming MIDI, no event) and the labels
+    // not received yet.
     queryTimer_ += ImGui::GetIO().DeltaTime;
     if (queryTimer_ < 0.2)
         return;
 
     queryTimer_ = 0.0;
-    enqueueQuery("/cc/slots");
-    enqueueQuery("/sw/last/slots");
-    enqueueQuery("/sw/last/current");
     char path[64];
     for (size_t i = 0; i < numCCs; ++i) {
         if (!usedCCs_[i])
@@ -347,6 +420,12 @@ void App::handleReply(const ReplyMsg& msg)
     if (std::strcmp(msg.path, "/cc/slots") == 0 && msg.sig[0] == 'b') {
         for (size_t i = 0; i < numCCs; ++i) {
             usedCCs_[i] = (i / 8 < msg.blobSize) && ((msg.blob[i / 8] >> (i % 8)) & 1u);
+        }
+        return;
+    }
+    if (std::strcmp(msg.path, "/key/slots") == 0 && msg.sig[0] == 'b') {
+        for (size_t i = 0; i < numNotes; ++i) {
+            playableNotes_[i] = (i / 8 < msg.blobSize) && ((msg.blob[i / 8] >> (i % 8)) & 1u);
         }
         return;
     }
@@ -390,6 +469,14 @@ void App::handleReply(const ReplyMsg& msg)
         }
         return;
     }
+    if (std::strncmp(msg.path, "/region", 7) == 0 && std::isdigit(static_cast<unsigned char>(msg.path[7]))) {
+        char* rest = nullptr;
+        const unsigned long index = std::strtoul(msg.path + 7, &rest, 10);
+        if (std::strcmp(rest, "/sample") == 0 && msg.sig[0] == 's' && index < regionSamples_.size())
+            regionSamples_[index] = msg.str;
+
+        return;
+    }
     if (std::strncmp(msg.path, "/sw/last/", 9) == 0 && std::isdigit(static_cast<unsigned char>(msg.path[9]))) {
         const char* rest = msg.path + 9;
         const int index = std::atoi(rest);
@@ -406,10 +493,14 @@ void App::handleReply(const ReplyMsg& msg)
     }
 }
 
+namespace {
+constexpr float kSplitterWidth = 5.0f;
+}
+
 // Draggable vertical splitter: adjusts `value` (a width) with the mouse X delta.
 void App::vSplitter(const char* id, float& value, float minValue, float maxValue)
 {
-    ImGui::InvisibleButton(id, ImVec2(5.0f, -1.0f));
+    ImGui::InvisibleButton(id, ImVec2(kSplitterWidth, -1.0f));
     if (ImGui::IsItemHovered())
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     if (ImGui::IsItemActive()) {
@@ -434,16 +525,26 @@ void App::buildUI()
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
-    constexpr ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize
-        | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking
-        | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    constexpr ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+        | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::Begin("sfizz debug UI", nullptr, windowFlags);
+    ImGui::PopStyleVar(2);
+
+    // The Wayland fallback decorations have no close button (right-click the
+    // title bar for the compositor's window menu): offer Ctrl+Q as well.
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, ImGuiInputFlags_RouteGlobal))
+        glfwSetWindowShouldClose(window_, GLFW_TRUE);
 
     const float availWidth = ImGui::GetContentRegionAvail().x;
     const float availHeight = ImGui::GetContentRegionAvail().y;
     leftWidth_ = std::clamp(leftWidth_, 220.0f, std::max(220.0f, availWidth - 480.0f));
     rightWidth_ = std::clamp(rightWidth_, 200.0f, std::max(200.0f, availWidth - leftWidth_ - 320.0f));
-    const float topHeight = std::max(140.0f, availHeight - pianoHeight_);
+    const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
+    // The bottom row starts one item spacing below the top row: account for it
+    // so the content fits exactly and no scrollbar appears.
+    const float topHeight = std::max(140.0f, availHeight - pianoHeight_ - spacing.y);
 
     ImGui::BeginChild("##top", ImVec2(0.0f, topHeight), false);
 
@@ -455,9 +556,9 @@ void App::buildUI()
     vSplitter("##vsplitL", leftWidth_, 220.0f, std::max(220.0f, availWidth - 480.0f));
     ImGui::SameLine();
 
-    // Keep enough slack (splitters + item spacing) so the right sidebar never
-    // wraps or overhangs off-screen.
-    const float centerWidth = std::max(140.0f, availWidth - leftWidth_ - rightWidth_ - 53.0f);
+    // Exact remainder: two splitters plus the item spacing around them, so the
+    // right sidebar ends flush with the bottom row.
+    const float centerWidth = std::max(140.0f, availWidth - leftWidth_ - rightWidth_ - 2.0f * kSplitterWidth - 4.0f * spacing.x);
     ImGui::BeginChild("##center", ImVec2(centerWidth, -1.0f), true);
     log_.drawContents();
     ImGui::EndChild();
@@ -476,11 +577,11 @@ void App::buildUI()
     const float pianoWidth = piano_.totalWidth();
     ImGui::BeginChild("##bottom", ImVec2(0.0f, pianoHeight_), false);
     ImGui::BeginChild("##piano", ImVec2(pianoWidth, -1.0f), true);
-    piano_.draw(uiEvents_, sfzInfo_, keySwitchNotes_.data());
+    // No file loaded: every key counts as playable.
+    piano_.draw(uiEvents_, loadedSfz_.empty() ? nullptr : playableNotes_.data(), keySwitchNotes_.data());
     ImGui::EndChild();
     ImGui::SameLine();
-    const float scopeWidth = std::max(120.0f, availWidth - pianoWidth - 16.0f);
-    ImGui::BeginChild("##scope", ImVec2(scopeWidth, -1.0f), true);
+    ImGui::BeginChild("##scope", ImVec2(0.0f, -1.0f), true); // fills the rest of the row
     scope_.drawContents();
     ImGui::EndChild();
     ImGui::EndChild(); // ##bottom
@@ -521,11 +622,25 @@ void App::drawSynthSection()
 {
     ImGui::SeparatorText("Synth");
 
-    ImGui::Text("Sample rate: %.0f Hz   Block: %u frames", sampleRate_, maxChunkFrames);
-    ImGui::Text("Active voices: %d / %d", synth_.getNumActiveVoices(), synth_.getNumVoices());
-    ImGui::Text("Regions: %d   Groups: %d   Masters: %d   Curves: %d",
-        synth_.getNumRegions(), synth_.getNumGroups(), synth_.getNumMasters(), synth_.getNumCurves());
-    ImGui::Text("Preloaded samples: %zu", synth_.getNumPreloadedSamples());
+    // One stat per row so the section fits a narrow sidebar.
+    if (ImGui::BeginTable("##synthStats", 2, ImGuiTableFlags_SizingStretchProp)) {
+        const auto row = [](const char* label, const char* fmt, auto... args) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextDisabled("%s", label);
+            ImGui::TableNextColumn();
+            ImGui::Text(fmt, args...);
+        };
+        row("Sample rate", "%.0f Hz", sampleRate_);
+        row("Block", "%u frames", maxChunkFrames);
+        row("Active voices", "%d / %d", synth_.getNumActiveVoices(), synth_.getNumVoices());
+        row("Regions", "%d", synth_.getNumRegions());
+        row("Groups", "%d", synth_.getNumGroups());
+        row("Masters", "%d", synth_.getNumMasters());
+        row("Curves", "%d", synth_.getNumCurves());
+        row("Preloaded samples", "%zu", synth_.getNumPreloadedSamples());
+        ImGui::EndTable();
+    }
 
     const auto& unknown = synth_.getUnknownOpcodes();
     if (!unknown.empty() && ImGui::CollapsingHeader("Unknown opcodes", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -547,9 +662,12 @@ void App::drawSynthSection()
     }
     if (ImGui::Button("All sound off"))
         allSoundOffRequested_.store(true);
-    ImGui::SameLine();
-    if (!loadedSfz_.empty() && ImGui::Button("Reload"))
-        loadSfzFile(loadedSfz_);
+
+    if (!loadedSfz_.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button("Reload"))
+            loadSfzFile(loadedSfz_);
+    }
 
     if (ImGui::SliderInt("Pitch bend", &pitchBend_, -8192, 8191)) {
         const int centered = pitchBend_ + 8192;

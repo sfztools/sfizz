@@ -15,18 +15,17 @@
 #pragma once
 
 #include "MidiEvent.h"
-#include "SfzFileInfo.h"
 #include "SpscRing.h"
-#include <unordered_map>
+#include "imgui.h"
 
 class PianoWidget {
 public:
     using EventQueue = SpscRing<MidiEvent, 2048>;
 
     //! ImGui rendering + input handling. Queues note events into `out`.
-    //! `info` describes which keys are playable, `keyswitchNotes` which keys
-    //! act as keyswitches (both may be null).
-    void draw(EventQueue& out, const SfzFileInfo& info, const bool* keyswitchNotes);
+    //! `playableNotes` tells which keys are mapped by a region (null: all of
+    //! them), `keyswitchNotes` which keys act as keyswitches (may be null).
+    void draw(EventQueue& out, const bool* playableNotes, const bool* keyswitchNotes);
 
     int baseNote() const noexcept { return baseNote_; }
 
@@ -41,11 +40,20 @@ private:
     static bool isBlackKey(int note) noexcept;
     static const char* noteName(int note, char* buf, size_t len);
 
-    int baseNote_ = 36; // C2
-    int octaves_ = 6; // fixed range, fixed size
+    //! First displayed note: the shortcut range sits about in the middle.
+    int firstDisplayedNote() const noexcept;
+    //! Note under `pos` on the keyboard drawn at `origin`, or -1.
+    int noteAt(ImVec2 pos, ImVec2 origin, float height) const noexcept;
+
+    static constexpr int numShortcuts = 17; // A..; covers C to E of the next octave
+    static constexpr int octaves = 6; // fixed displayed range, fixed size
+    static constexpr int shortcutsOffset = 24; // displayed notes left of the shortcut range
+    static constexpr int maxBaseNote = 96; // C7: keeps the whole shortcut range displayed
+
+    int baseNote_ = 60; // C4: first note played by the qwerty shortcuts
     int velocity_ = 100;
     bool sustainPedal_ = false;
     bool sustainKeyHeld_ = false;
-    std::unordered_map<int, bool> mouseNotes_;
-    std::unordered_map<int, bool> keyboardNotes_;
+    int mouseNote_ = -1; // note held by the mouse (glissando moves it)
+    int keyboardNotes_[numShortcuts] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 };

@@ -13,6 +13,7 @@
 
 #include "App.h"
 #include <cstdio>
+#include <memory>
 #include <string>
 
 int main(int argc, char** argv)
@@ -26,10 +27,10 @@ int main(int argc, char** argv)
             std::fprintf(stderr, "sfizz_ui: ignoring argument '%s' (expected a .sfz file)\n", arg.c_str());
     }
 
-    App app;
-    if (!app.init(initialFile))
+    auto app = std::make_unique<App>(); // large lock-free rings: keep them off the stack
+    if (!app->init(initialFile))
         return 1;
-    const int result = app.run();
-    app.shutdown();
+    const int result = app->run();
+    app->shutdown();
     return result;
 }

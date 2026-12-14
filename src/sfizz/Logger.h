@@ -44,6 +44,18 @@ enum class LogMessage {
 };
 
 /**
+ * @brief Component a text log message comes from, e.g. "filepool".
+ *
+ * A distinct type rather than a plain string so that a source can never be
+ * mistaken for a format string in the log() overloads. The name must have
+ * static storage duration (a string literal): only the pointer is kept.
+ * A null name means the message is untagged.
+ */
+struct LogSource {
+    const char* name { nullptr };
+};
+
+/**
  * @brief Opt-in, real-time safe logger.
  *
  * Two channels:
@@ -104,15 +116,23 @@ public:
     /**
      * @brief Log a literal text message (level must be one of Debug..Error).
      */
-    void log(int delay, LogMessage level, const char* text) noexcept;
+    void log(int delay, LogMessage level, const char* text) noexcept
+    {
+        log(delay, level, LogSource {}, text);
+    }
 
     /**
      * @brief Log a literal text message, with no delay.
      */
     void log(LogMessage level, const char* text) noexcept
     {
-        log(0, level, text);
+        log(0, level, LogSource {}, text);
     }
+
+    /**
+     * @brief Log a literal text message tagged with its source component.
+     */
+    void log(int delay, LogMessage level, LogSource source, const char* text) noexcept;
 
     /**
      * @brief Log a formatted text message (level must be one of Debug..Error).
@@ -125,7 +145,7 @@ public:
     template <class Arg, class... Args>
     void log(int delay, LogMessage level, const char* fmt, Arg arg, Args... args) noexcept
     {
-        logFormatted(delay, level, fmt, arg, args...);
+        logFormatted(delay, level, LogSource {}, fmt, arg, args...);
     }
 
     /**
@@ -134,13 +154,23 @@ public:
     template <class Arg, class... Args>
     void log(LogMessage level, const char* fmt, Arg arg, Args... args) noexcept
     {
-        logFormatted(0, level, fmt, arg, args...);
+        logFormatted(0, level, LogSource {}, fmt, arg, args...);
     }
 
     /**
-     * @brief Log a printf-formatted text message directly.
+     * @brief Log a formatted text message tagged with its source component.
      */
-    void logFormatted(int delay, LogMessage level, const char* fmt, ...) noexcept SFIZZ_PRINTF_FORMAT(4, 5);
+    template <class Arg, class... Args>
+    void log(int delay, LogMessage level, LogSource source, const char* fmt, Arg arg, Args... args) noexcept
+    {
+        logFormatted(delay, level, source, fmt, arg, args...);
+    }
+
+    /**
+     * @brief Log a printf-formatted text message directly (untagged if
+     * @p source has no name).
+     */
+    void logFormatted(int delay, LogMessage level, LogSource source, const char* fmt, ...) noexcept SFIZZ_PRINTF_FORMAT(5, 6);
 
     /// @brief Whether a client is subscribed to @p path (exact path or wildcard). Control thread only.
     bool subscribed(std::string_view path) const noexcept;
@@ -198,7 +228,7 @@ private:
     struct Queue;
     struct Impl;
 
-    void deliverText(int delay, LogMessage level, LogRecord& record, uint32_t length, bool hasLive, bool buffering) noexcept;
+    void deliverText(int delay, LogMessage level, LogSource source, LogRecord& record, uint32_t length, bool hasLive, bool buffering) noexcept;
     void syncSlots() noexcept;
 
     using Slot = std::array<std::atomic<Client*>, maxSubscribersPerMessage>;
