@@ -103,7 +103,11 @@ public:
             return;
 
         char text[config::maxLogTextSize];
-        int length = std::snprintf(text, sizeof(text), fmt, args...);
+        int length;
+        if constexpr (sizeof...(Args) == 0)
+            length = std::snprintf(text, sizeof(text), "%s", fmt);
+        else
+            length = std::snprintf(text, sizeof(text), fmt, args...);
         if (length <= 0)
             return;
 
