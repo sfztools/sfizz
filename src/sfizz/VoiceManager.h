@@ -199,6 +199,8 @@ private:
      */
     void checkEnginePolyphony(int delay) noexcept;
 
+    void stealVoice(Voice* candidate, int delay, bool fast = false) noexcept;
+
 public:
     // Vector shortcuts
     typename decltype(list_)::iterator begin() { return list_.begin(); }

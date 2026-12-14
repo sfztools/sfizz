@@ -9,6 +9,7 @@
 #include "sfizz/Messaging.h"
 #include "sfizz/Synth.h"
 #include "sfizz/AudioBuffer.h"
+#include "sfizz.h"
 #include "sfizz.hpp"
 #include "TestHelpers.h"
 #include "Catch.h"
@@ -259,9 +260,11 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     )");
 
     Receiver receiver;
+    Receiver secondReceiver;
     synth.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
     synth.subscribe(SFIZZ_PATH_TRACE_VOICE_PARAMS, receiver.client);
     synth.subscribe("/trace/voice/*", receiver.client);
+    synth.subscribe("/trace/voice/*", secondReceiver.client);
 
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
@@ -279,13 +282,18 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     REQUIRE(params->args[2].f == Approx(100.0f / 127.0f));
     REQUIRE(params->args[5].f == Approx(261.6256f).epsilon(1e-4)); // base frequency of note 60
 
-    // the wildcard subscription received the same events
-    int startedCount = 0;
-    for (const auto& msg : receiver.messages) {
-        if (msg.path == SFIZZ_PATH_TRACE_VOICE_STARTED)
-            ++startedCount;
-    }
-    REQUIRE(startedCount == 2); // exact path + "/trace/voice/*"
+    // Overlapping exact + wildcard subscriptions for the same client deliver once;
+    // a second client subscribed to the wildcard also receives the event.
+    auto countPath = [](const Receiver& r, const char* path) {
+        int n = 0;
+        for (const auto& msg : r.messages) {
+            if (msg.path == path)
+                ++n;
+        }
+        return n;
+    };
+    REQUIRE(countPath(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED) == 1);
+    REQUIRE(countPath(secondReceiver, SFIZZ_PATH_TRACE_VOICE_STARTED) == 1);
 
     const int startedVoiceId = started->args[0].i; // copy out: the vector may reallocate below
 
@@ -297,6 +305,9 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     REQUIRE(ended != nullptr);
     REQUIRE(ended->sig == "i");
     REQUIRE(ended->args[0].i == startedVoiceId);
+    // VoiceEnded must be emitted exactly once (not on both cleanMeUp and idle).
+    REQUIRE(countPath(receiver, SFIZZ_PATH_TRACE_VOICE_ENDED) == 1);
+    REQUIRE(countPath(secondReceiver, SFIZZ_PATH_TRACE_VOICE_ENDED) == 1);
 }
 
 TEST_CASE("[Logging] Text log from SFZ parsing is buffered")
@@ -436,4 +447,72 @@ TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not war
         REQUIRE(sink.levels[i] != SFIZZ_LOG_WARNING);
         REQUIRE(sink.levels[i] != SFIZZ_LOG_ERROR);
     }
+}
+
+TEST_CASE("[Logging] Disabled region does not emit VoiceEnded without VoiceStarted")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    synth.loadSfzString(testFile("Logging/disabled.sfz"), R"(
+        <region> sample=*sine end=0
+    )");
+
+    Receiver receiver;
+    synth.subscribe("/trace/voice/*", receiver.client);
+
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(receiver.messages.empty());
+}
+
+TEST_CASE("[Logging] Duplicate wildcard subscriptions deduplicate and subscribed() reflects wildcards")
+{
+    sfz::Logger logger;
+    Receiver receiver;
+
+    logger.subscribe("/trace/voice/*", receiver.client);
+    logger.subscribe("/trace/voice/*", receiver.client);
+    REQUIRE(logger.subscribed("/trace/voice/*"));
+    REQUIRE(logger.subscribed(SFIZZ_PATH_TRACE_VOICE_STARTED));
+
+    logger.send(sfz::LogMessage::VoiceStarted, 1, 60, 0.5f);
+    REQUIRE(receiver.messages.size() == 1);
+
+    logger.unsubscribe("/trace/voice/*");
+    REQUIRE_FALSE(logger.subscribed("/trace/voice/*"));
+    REQUIRE_FALSE(logger.subscribed(SFIZZ_PATH_TRACE_VOICE_STARTED));
+}
+
+TEST_CASE("[Logging] C API guards against null pointers")
+{
+    sfizz_synth_t* synth = sfizz_create_synth();
+    sfizz_client_t* client = sfizz_create_client(nullptr);
+
+    sfizz_subscribe(nullptr, SFIZZ_PATH_LOG_INFO, client);
+    sfizz_subscribe(synth, nullptr, client);
+    sfizz_subscribe(synth, SFIZZ_PATH_LOG_INFO, nullptr);
+    sfizz_unsubscribe(nullptr, SFIZZ_PATH_LOG_INFO);
+    sfizz_unsubscribe(synth, nullptr);
+    sfizz_set_log_buffering_enabled(nullptr, true);
+    REQUIRE(sfizz_pump_log(nullptr, nullptr, nullptr) == 0);
+    REQUIRE(sfizz_get_dropped_log_count(nullptr) == 0);
+
+    sfizz_delete_client(client);
+    sfizz_free(synth);
+}
+
+TEST_CASE("[Logging] Literal text messages preserve percent characters verbatim")
+{
+    sfz::Logger logger;
+    logger.setBufferingEnabled(true);
+
+    logger.log(sfz::LogMessage::Info, "100% literal %s %d");
+    logger.log(sfz::LogMessage::Warning, "formatted %d%%", 50);
+
+    LogSink sink;
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 2);
+    REQUIRE(sink.texts.size() == 2);
+    REQUIRE(sink.texts[0] == "100% literal %s %d");
+    REQUIRE(sink.texts[1] == "formatted 50%");
 }

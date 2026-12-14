@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 // This code is part of the sfizz library and is licensed under a BSD 2-clause
-// license. You should have received a LICENSE.md file along with the code.
+// license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
@@ -50,23 +50,41 @@ protected:
     }
 
     /**
-     * @brief Forward a formatted text message to the logger, if one is set.
+     * @brief Forward a literal text message to the logger, if one is set.
      */
-    template <class... Args>
-    void log(int delay, LogMessage level, const char* fmt, Args... args) const noexcept
+    void log(int delay, LogMessage level, const char* text) const noexcept
     {
         if (logger_ != nullptr)
-            logger_->log(delay, level, fmt, args...);
+            logger_->log(delay, level, text);
+    }
+
+    /**
+     * @brief Forward a literal text message to the logger with no delay, if one is set.
+     */
+    void log(LogMessage level, const char* text) const noexcept
+    {
+        if (logger_ != nullptr)
+            logger_->log(level, text);
+    }
+
+    /**
+     * @brief Forward a formatted text message to the logger, if one is set.
+     */
+    template <class Arg, class... Args>
+    void log(int delay, LogMessage level, const char* fmt, Arg arg, Args... args) const noexcept
+    {
+        if (logger_ != nullptr)
+            logger_->logFormatted(delay, level, fmt, arg, args...);
     }
 
     /**
      * @brief Forward a formatted text message to the logger with no delay, if one is set.
      */
-    template <class... Args>
-    void log(LogMessage level, const char* fmt, Args... args) const noexcept
+    template <class Arg, class... Args>
+    void log(LogMessage level, const char* fmt, Arg arg, Args... args) const noexcept
     {
         if (logger_ != nullptr)
-            logger_->log(level, fmt, args...);
+            logger_->logFormatted(0, level, fmt, arg, args...);
     }
 
     Logger* logger_ { nullptr };

@@ -8,7 +8,6 @@
 #include "AudioSpan.h"
 #include "Resources.h"
 #include "Messaging.h"
-#include "sfizz.h"
 #include "utility/NumericId.h"
 #include "utility/LeakDetector.h"
 #include "Filesystem.h"

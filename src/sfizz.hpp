@@ -84,7 +84,7 @@ inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, const char*& out)
     out = arg.s;
     return true;
 }
-inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, bool& out) noexcept
+inline bool unpackMessageArg(char tag, const sfizz_arg_t&, bool& out) noexcept
 {
     if (tag == 'T') {
         out = true;
@@ -96,7 +96,7 @@ inline bool unpackMessageArg(char tag, const sfizz_arg_t& arg, bool& out) noexce
     }
     return false;
 }
-inline bool unpackMessageArgsRec(const char*& sig, const sfizz_arg_t*& args) noexcept
+inline bool unpackMessageArgsRec(const char*& sig, const sfizz_arg_t*&) noexcept
 {
     return *sig == '\0';
 }
@@ -1265,8 +1265,11 @@ public:
     /// @brief Subscribe a client to a log or trace path (e.g. SFIZZ_PATH_TRACE_VOICE_STARTED,
     /// "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).
     ///
-    /// The client's receive callback is invoked from the real-time thread and
-    /// must be real-time safe. Subscribing enables the corresponding messages.
+    /// The client's receive callback is invoked synchronously from whichever
+    /// thread emits the message and must be real-time safe. Trace events under
+    /// "/trace/*" run on the real-time thread; live subscribers to "/log/*" may
+    /// be called concurrently from the real-time, background loading, or control
+    /// threads. Subscribing enables the corresponding messages.
     /// @since 1.3.0
     ///
     /// @param path         The log/trace path.

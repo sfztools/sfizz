@@ -301,6 +301,9 @@ struct Synth::Impl final: public Parser::Listener {
     using LayerPtr = std::unique_ptr<Layer>;
     using RegionPtr = std::unique_ptr<Region>;
     using RegionSetPtr = std::unique_ptr<RegionSet>;
+    // Singletons passed as references to the voices (declared before voiceManager_ and effectFactory_ so Logger outlives them)
+    Resources resources_;
+
     std::vector<LayerPtr> layers_;
     VoiceManager voiceManager_;
 
@@ -330,9 +333,6 @@ struct Synth::Impl final: public Parser::Listener {
 
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
-
-    // Singletons passed as references to the voices
-    Resources resources_;
 
     // Root path
     std::string rootPath_;

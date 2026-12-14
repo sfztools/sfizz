@@ -1290,10 +1290,14 @@ SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz
 /// @brief Subscribe a client to a log or trace path (see SFIZZ_PATH_LOG_* and SFIZZ_PATH_TRACE_*).
 /// @since 1.3.0
 ///
-/// The client's receive callback is invoked from the real-time thread with the
-/// emitted messages, and must therefore be real-time safe (no allocation, no
-/// locks, no I/O). The path may end in "/*" to match direct children (OSC 1.0)
-/// or "//*" to match a whole subtree at any depth (OSC 1.1).
+/// The client's receive callback is invoked synchronously from whichever thread
+/// emits the message, and must therefore be real-time safe (no allocation, no
+/// locks, no I/O). Trace events under "/trace/*" are emitted on the real-time
+/// thread; text log messages under "/log/*" may be emitted concurrently from
+/// the real-time thread, background sample-loading threads, or the control
+/// thread, so live subscribers to "/log/*" must also be thread-safe. The path
+/// may end in "/*" to match direct children (OSC 1.0) or "//*" to match a whole
+/// subtree at any depth (OSC 1.1).
 /// Subscribing is what enables the corresponding messages; without a subscriber
 /// the log calls have no effect.
 ///
@@ -1301,15 +1305,16 @@ SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz
 ///
 /// 1. Live events (voice start/end/stolen, trace parameters) via subscribe().
 ///    The callback runs on the RT thread, so it should only copy the arguments
-///    (e.g. with unpackMessageArgs() in C++) into its own lock-free structure:
+///    into its own lock-free structure:
 ///
 ///    @code
 ///    void onMessage(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 ///    {
-///        if (!strcmp(path, SFIZZ_PATH_TRACE_VOICE_STARTED)) { // sig "iif"
-///            int32_t voiceId, note; float velocity;
-///            sfz::unpackMessageArgs(sig, args, voiceId, note, velocity);
-///            myRtSafeQueue.push({ delay, voiceId, note, velocity });
+///        if (!strcmp(path, SFIZZ_PATH_TRACE_VOICE_STARTED) && !strcmp(sig, "iif")) {
+///            int32_t voiceId = args[0].i;
+///            int32_t note = args[1].i;
+///            float velocity = args[2].f;
+///            pushToRtSafeQueue(data, delay, voiceId, note, velocity);
 ///        }
 ///    }
 ///    sfizz_client_t* client = sfizz_create_client(myData);
@@ -1331,7 +1336,7 @@ SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz
 ///    }
 ///    sfizz_set_log_buffering_enabled(synth, true);
 ///    // ... later, from the control thread:
-///    sfizz_pump_log(synth, &onLogRecord, nullptr);
+///    sfizz_pump_log(synth, &onLogRecord, NULL);
 ///    @endcode
 ///
 /// @param synth        The synth.

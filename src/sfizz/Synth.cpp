@@ -175,14 +175,13 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
 
     //
     auto parseOpcodes = [&](const std::vector<Opcode>& opcodes, Logger* opcodeLogger) {
-        lastRegion->setLogger(opcodeLogger);
         for (auto& opcode : opcodes) {
             const auto unknown = absl::c_find_if(unknownOpcodes_, [&](absl::string_view sv) { return sv.compare(opcode.name) == 0; });
             if (unknown != unknownOpcodes_.end()) {
                 continue;
             }
 
-            if (!lastRegion->parseOpcode(opcode))
+            if (!lastRegion->parseOpcode(opcode, true, opcodeLogger))
                 unknownOpcodes_.emplace_back(opcode.name);
         }
     };
@@ -194,7 +193,6 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     parseOpcodes(groupOpcodes_, groupOpcodesLogged_ ? nullptr : logger);
     groupOpcodesLogged_ = true;
     parseOpcodes(regionOpcodes, logger);
-    lastRegion->setLogger(nullptr);
 
     // Constrain the velocity range to the velocity crossfades, as voices
     // outside the crossfade ranges would have zero gain

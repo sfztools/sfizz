@@ -121,76 +121,78 @@ struct Region {
     float getBendInCents(float bend) const noexcept;
 
     /**
-     * @brief Set the logger used for unknown opcode value diagnostics (not owned).
-     */
-    void setLogger(Logger* logger) noexcept { logger_ = logger; }
-
-    /**
      * @brief Parse a new opcode into the region to fill in the proper parameters.
      * This must be called multiple times for each opcode applying to this region.
      *
      * @param opcode
      * @param cleanOpcode whether the opcode should be canonicalized
+     * @param logger optional logger for unknown enum opcode value warnings
      * @return true if the opcode was properly read and stored.
      * @return false
      */
-    bool parseOpcode(const Opcode& opcode, bool cleanOpcode = true);
+    bool parseOpcode(const Opcode& opcode, bool cleanOpcode = true, Logger* logger = nullptr);
     /**
      * @brief Parse a opcode which is specific to a particular SFZv1 LFO:
      * amplfo, pitchlfo, fillfo.
      *
      * @param opcode
      * @param lfo
+     * @param logger optional logger for unknown enum opcode value warnings
      * @return true if the opcode was properly read and stored.
      * @return false
      */
-    bool parseLFOOpcode(const Opcode& opcode, LFODescription& lfo);
+    bool parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, Logger* logger = nullptr);
     /**
      * @brief Parse a opcode which is specific to a particular SFZv1 LFO:
      * amplfo, pitchlfo, fillfo.
      *
      * @param opcode
      * @param lfo
+     * @param logger optional logger for unknown enum opcode value warnings
      * @return true if the opcode was properly read and stored.
      * @return false
      */
-    bool parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo);
+    bool parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo, Logger* logger = nullptr);
     /**
      * @brief Parse a opcode which is specific to a particular SFZv1 EG:
      * ampeg, pitcheg, fileg.
      *
      * @param opcode
      * @param eg
+     * @param logger optional logger for unknown enum opcode value warnings
      * @return true if the opcode was properly read and stored.
      * @return false
      */
-    bool parseEGOpcode(const Opcode& opcode, EGDescription& eg);
+    bool parseEGOpcode(const Opcode& opcode, EGDescription& eg, Logger* logger = nullptr);
     /**
      * @brief Parse a opcode which is specific to a particular SFZv1 EG:
      * ampeg, pitcheg, fileg.
      *
      * @param opcode
      * @param eg
+     * @param logger optional logger for unknown enum opcode value warnings
      * @return true if the opcode was properly read and stored.
      * @return false
      */
-    bool parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg);
+    bool parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg, Logger* logger = nullptr);
     /**
      * @brief Parse a opcode which is specific to a particular SFZv2 LFO: lfoN.
      *
      * @param opcode
+     * @param logger optional logger for unknown enum opcode value warnings
      * @return true if the opcode was properly read and stored.
      * @return false
      */
-    bool parseLFOOpcodeV2(const Opcode& opcode);
+    bool parseLFOOpcodeV2(const Opcode& opcode, Logger* logger = nullptr);
     /**
      * @brief Parse a opcode which is specific to a particular SFZv2 EG: egN.
      *
      * @param opcode
+     * @param logger optional logger for unknown enum opcode value warnings
      * @return true if the opcode was properly read and stored.
      * @return false
      */
-    bool parseEGOpcodeV2(const Opcode& opcode);
+    bool parseEGOpcodeV2(const Opcode& opcode, Logger* logger = nullptr);
     /**
      * @brief Process a generic CC opcode, and fill the modulation parameters.
      *
@@ -412,14 +414,6 @@ struct Region {
     std::string defaultPath;
 
 private:
-    template <class T>
-    absl::optional<T> readOptionalLogged(const Opcode& opcode, OpcodeSpec<T> spec) const;
-
-    template <class T>
-    T readLogged(const Opcode& opcode, OpcodeSpec<T> spec) const;
-
-    Logger* logger_ { nullptr };
-
     LEAK_DETECTOR(Region);
 };
 

@@ -166,6 +166,7 @@ set(SFIZZ_SOURCES
     sfizz/WindowedSinc.cpp
     sfizz/Interpolators.cpp
     sfizz/Layer.cpp
+    sfizz/Logger.cpp
     sfizz/Resources.cpp
     sfizz/modulations/ModId.cpp
     sfizz/modulations/ModKey.cpp
@@ -540,7 +541,7 @@ add_library(sfizz_import STATIC EXCLUDE_FROM_ALL
 add_library(sfizz::import ALIAS sfizz_import)
 target_include_directories(sfizz_import PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sfizz_import
-    PUBLIC absl::strings absl::memory sfizz::filesystem sfizz::atomic_queue
+    PUBLIC absl::strings absl::memory sfizz::filesystem
     PRIVATE sfizz::internal pugixml::pugixml sfizz_compile_options)
 
 # Shared library

@@ -359,11 +359,21 @@ int main(int argc, char** argv)
     synth.setPreloadSize(preload_size);
     synth.setNumVoices(num_voices);
 
-    // Opt-in logging: subscribe to all voice events (counted on the RT
-    // thread) and buffer the text log messages for the main loop below.
-    static sfz::Sfizz::ClientPtr logClient = sfz::Sfizz::createClient(nullptr);
-    sfz::Sfizz::setReceiveCallback(*logClient, &onSynthMessage);
-    synth.subscribe("/trace/voice/*", *logClient);
+    // Opt-in logging: subscribe to voice trace events only when verbose state
+    // output is requested, and buffer text log messages for the main loop.
+    struct VoiceTraceSubscription {
+        sfz::Sfizz::ClientPtr client;
+        ~VoiceTraceSubscription()
+        {
+            if (client)
+                synth.unsubscribe("/trace/voice/*");
+        }
+    } voiceTrace;
+    if (verboseState) {
+        voiceTrace.client = sfz::Sfizz::createClient(nullptr);
+        sfz::Sfizz::setReceiveCallback(*voiceTrace.client, &onSynthMessage);
+        synth.subscribe("/trace/voice/*", *voiceTrace.client);
+    }
     synth.setLogBufferingEnabled(true);
 
     numOutputs = num_outputs * 2;
