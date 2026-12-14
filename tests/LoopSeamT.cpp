@@ -171,13 +171,13 @@ TEST_CASE("[Loop seam] Interpolation reads across the loop seam (issue #1091)")
 
     SECTION("Loop in the middle of the sample, without crossfade")
     {
-        // After the first pass, reading the junk before the loop is a bug
+        // The case of issue #1091, with no crossfade by default. After the
+        // first pass, reading the junk before the loop is a bug.
         writeWav(dir.path / "looped.wav", makeSample(256, 40, 50));
         writeWav(dir.path / "reference.wav", makeSample(referenceFrames, 40, referenceFrames));
 
         const auto looped = render(dir.path / "looped.sfz",
             "<region> sample=looped.wav offset=40 loop_mode=loop_continuous loop_start=40 loop_end=49"
-            " loop_crossfade=0"
                 + opcodes,
             numOutputFrames, blockSize);
         const auto reference = render(dir.path / "reference.sfz",

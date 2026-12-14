@@ -37,8 +37,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - Interpolation reads across loop boundaries: taps past the loop end come from
   the loop start, and after a wrap taps before the loop start come from the
   loop end (#1091)
-- `loop_crossfade=0` now disables the loop crossfade instead of clamping to 1 ms
-  (the default stays 1 ms)
+- `loop_crossfade` defaults to 0, as in other players, and `loop_crossfade=0`
+  disables the loop crossfade instead of clamping to 1 ms
 
 ## [1.2.3] - 2024-01-15
 
