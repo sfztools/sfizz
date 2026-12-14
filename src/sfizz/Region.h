@@ -29,6 +29,7 @@ namespace sfz {
 
 class RegionSet;
 class MidiState;
+class Logger;
 
 /**
  * @brief Regions are the basic building blocks for the SFZ parsing and handling code.
@@ -118,6 +119,11 @@ struct Region {
      * @return float
      */
     float getBendInCents(float bend) const noexcept;
+
+    /**
+     * @brief Set the logger used for unknown opcode value diagnostics (not owned).
+     */
+    void setLogger(Logger* logger) noexcept { logger_ = logger; }
 
     /**
      * @brief Parse a new opcode into the region to fill in the proper parameters.
@@ -404,6 +410,15 @@ struct Region {
     RegionSet* parent { nullptr };
 
     std::string defaultPath;
+
+private:
+    template <class T>
+    absl::optional<T> readOptionalLogged(const Opcode& opcode, OpcodeSpec<T> spec) const;
+
+    template <class T>
+    T readLogged(const Opcode& opcode, OpcodeSpec<T> spec) const;
+
+    Logger* logger_ { nullptr };
 
     LEAK_DETECTOR(Region);
 };

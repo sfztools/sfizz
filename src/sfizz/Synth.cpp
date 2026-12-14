@@ -67,7 +67,6 @@ Synth::Impl::Impl()
     initializeInterpolators();
 
     parser_.setListener(this);
-    parser_.setLogger(&resources_.getLogger());
     effectFactory_.registerStandardEffectTypes();
     initEffectBuses();
     voiceManager_.setLogger(&resources_.getLogger());
@@ -106,9 +105,12 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
     switch (hash(header)) {
     case hash("global"):
         globalOpcodes_ = members;
+        globalOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeGlobal);
         groupOpcodes_.clear();
+        groupOpcodesLogged_ = false;
         masterOpcodes_.clear();
+        masterOpcodesLogged_ = false;
         handleGlobalOpcodes(members);
         break;
     case hash("control"):
@@ -117,13 +119,16 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         break;
     case hash("master"):
         masterOpcodes_ = members;
+        masterOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeMaster);
         groupOpcodes_.clear();
+        groupOpcodesLogged_ = false;
         handleMasterOpcodes(members);
         numMasters_++;
         break;
     case hash("group"):
         groupOpcodes_ = members;
+        groupOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeGroup);
         handleGroupOpcodes(members, masterOpcodes_);
         numGroups_++;
@@ -166,9 +171,11 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     Layer* lastLayer = new Layer(regionNumber, defaultPath_, midiState);
     layers_.emplace_back(lastLayer);
     Region* lastRegion = &lastLayer->getRegion();
+    Logger* logger = &resources_.getLogger();
 
     //
-    auto parseOpcodes = [&](const std::vector<Opcode>& opcodes) {
+    auto parseOpcodes = [&](const std::vector<Opcode>& opcodes, Logger* opcodeLogger) {
+        lastRegion->setLogger(opcodeLogger);
         for (auto& opcode : opcodes) {
             const auto unknown = absl::c_find_if(unknownOpcodes_, [&](absl::string_view sv) { return sv.compare(opcode.name) == 0; });
             if (unknown != unknownOpcodes_.end()) {
@@ -180,10 +187,14 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
         }
     };
 
-    parseOpcodes(globalOpcodes_);
-    parseOpcodes(masterOpcodes_);
-    parseOpcodes(groupOpcodes_);
-    parseOpcodes(regionOpcodes);
+    parseOpcodes(globalOpcodes_, globalOpcodesLogged_ ? nullptr : logger);
+    globalOpcodesLogged_ = true;
+    parseOpcodes(masterOpcodes_, masterOpcodesLogged_ ? nullptr : logger);
+    masterOpcodesLogged_ = true;
+    parseOpcodes(groupOpcodes_, groupOpcodesLogged_ ? nullptr : logger);
+    groupOpcodesLogged_ = true;
+    parseOpcodes(regionOpcodes, logger);
+    lastRegion->setLogger(nullptr);
 
     // Constrain the velocity range to the velocity crossfades, as voices
     // outside the crossfade ranges would have zero gain
@@ -326,6 +337,9 @@ void Synth::Impl::clear()
     globalOpcodes_.clear();
     masterOpcodes_.clear();
     groupOpcodes_.clear();
+    globalOpcodesLogged_ = false;
+    masterOpcodesLogged_ = false;
+    groupOpcodesLogged_ = false;
     unknownOpcodes_.clear();
     modificationTime_ = absl::nullopt;
     playheadMoved_ = false;
@@ -410,6 +424,14 @@ void Synth::Impl::handleGroupOpcodes(const std::vector<Opcode>& members, const s
 
 void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
 {
+    auto readBool = [this](const Opcode& opc, OpcodeSpec<bool> spec) {
+        auto result = opc.readOptional(spec);
+        if (!result && !opc.value.empty())
+            resources_.getLogger().log(LogMessage::Warning, "Unknown value '%s' for opcode '%s'", opc.value.c_str(), opc.name.c_str());
+
+        return result.value_or(spec);
+    };
+
     for (auto& rawMember : members) {
         const Opcode member = rawMember.cleanUp(kOpcodeScopeControl);
 
@@ -461,7 +483,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
         case hash("hint_ram_based"):
         {
             FilePool& filePool = resources_.getFilePool();
-            filePool.setRamLoading(member.read(Default::ramBased));
+            filePool.setRamLoading(readBool(member, Default::ramBased));
         } break;
         case hash("hint_stealing"):
             switch(hash(member.value)) {
@@ -481,11 +503,11 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
         case hash("hint_sustain_cancels_release"):
         {
             SynthConfig& config = resources_.getSynthConfig();
-            config.sustainCancelsRelease = member.read(Default::sustainCancelsRelease);
+            config.sustainCancelsRelease = readBool(member, Default::sustainCancelsRelease);
         }
             break;
         case hash("hint_transpose_keyswitches"):
-            transposeKeyswitches_ = member.read(Default::transposeKeyswitches);
+            transposeKeyswitches_ = readBool(member, Default::transposeKeyswitches);
             break;
         default:
             // Unsupported control opcode

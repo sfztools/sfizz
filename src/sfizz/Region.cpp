@@ -6,6 +6,7 @@
 
 #include "Region.h"
 #include "Defaults.h"
+#include "Logger.h"
 #include "Opcode.h"
 #include "MathHelpers.h"
 #include "utility/SwapAndPop.h"
@@ -19,6 +20,22 @@
 #include "absl/algorithm/container.h"
 #include <random>
 #include <cassert>
+
+template <class T>
+absl::optional<T> sfz::Region::readOptionalLogged(const Opcode& opcode, OpcodeSpec<T> spec) const
+{
+    auto result = opcode.readOptional(spec);
+    if (!result && !opcode.value.empty() && logger_ != nullptr)
+        logger_->log(LogMessage::Warning, "Unknown value '%s' for opcode '%s'", opcode.value.c_str(), opcode.name.c_str());
+
+    return result;
+}
+
+template <class T>
+T sfz::Region::readLogged(const Opcode& opcode, OpcodeSpec<T> spec) const
+{
+    return readOptionalLogged(opcode, spec).value_or(spec);
+}
 
 template<class T>
 bool extendIfNecessary(std::vector<T>& vec, unsigned size, unsigned defaultCapacity)
@@ -118,7 +135,7 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         loopMode = LoopMode::one_shot;
         break;
     case hash("loop_mode"): // also loopmode
-        loopMode = opcode.readOptional(Default::loopMode);
+        loopMode = readOptionalLogged(opcode, Default::loopMode);
         break;
     case hash("loop_end"): // also loopend
         loopRange.setEnd(opcode.read(Default::loopEnd));
@@ -153,7 +170,7 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         }
         break;
     case hash("oscillator"):
-        oscillatorEnabled = opcode.read(Default::oscillator);
+        oscillatorEnabled = readLogged(opcode, Default::oscillator);
         break;
     case hash("oscillator_mode"):
         oscillatorMode = opcode.read(Default::oscillatorMode);
@@ -190,7 +207,7 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         offBy = opcode.readOptional(Default::group);
         break;
     case hash("off_mode"): // also offmode
-         offMode = opcode.read(Default::offMode);
+        offMode = readLogged(opcode, Default::offMode);
         break;
     case hash("off_time"):
         offMode = OffMode::time;
@@ -203,10 +220,10 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         notePolyphony = opcode.read(Default::notePolyphony);
         break;
     case hash("note_selfmask"):
-        selfMask = opcode.read(Default::selfMask);
+        selfMask = readLogged(opcode, Default::selfMask);
         break;
     case hash("rt_dead"):
-        rtDead = opcode.read(Default::rtDead);
+        rtDead = readLogged(opcode, Default::rtDead);
         break;
     // Region logic: key mapping
     case hash("lokey"):
@@ -326,8 +343,7 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         usesPreviousKeySwitches = previousKeyswitch.has_value();
         break;
     case hash("sw_vel"):
-        velocityOverride =
-            opcode.read(Default::velocityOverride);
+        velocityOverride = readLogged(opcode, Default::velocityOverride);
         break;
 
     case hash("sustain_cc"):
@@ -343,10 +359,10 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         sostenutoThreshold = opcode.read(Default::sostenutoThreshold);
         break;
     case hash("sustain_sw"):
-        checkSustain = opcode.read(Default::checkSustain);
+        checkSustain = readLogged(opcode, Default::checkSustain);
         break;
     case hash("sostenuto_sw"):
-        checkSostenuto = opcode.read(Default::checkSostenuto);
+        checkSostenuto = readLogged(opcode, Default::checkSostenuto);
         break;
     // Region logic: internal conditions
     case hash("lochanaft"):
@@ -382,7 +398,7 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         break;
     // Region logic: triggers
     case hash("trigger"):
-        trigger = opcode.read(Default::trigger);
+        trigger = readLogged(opcode, Default::trigger);
         break;
     case hash("start_locc&"): // also on_locc&
         if (opcode.parameters.back() >= config::numCCs)
@@ -505,10 +521,10 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         crossfadeVelOutRange.setEnd(opcode.read(Default::xfoutHi));
         break;
     case hash("xf_keycurve"):
-        crossfadeKeyCurve = opcode.read(Default::crossfadeCurve);
+        crossfadeKeyCurve = readLogged(opcode, Default::crossfadeCurve);
         break;
     case hash("xf_velcurve"):
-        crossfadeVelCurve = opcode.read(Default::crossfadeCurve);
+        crossfadeVelCurve = readLogged(opcode, Default::crossfadeCurve);
         break;
     case hash("xfin_locc&"):
         if (opcode.parameters.back() >= config::numCCs)
@@ -539,7 +555,7 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
         );
         break;
     case hash("xf_cccurve"):
-        crossfadeCCCurve = opcode.read(Default::crossfadeCurve);
+        crossfadeCCCurve = readLogged(opcode, Default::crossfadeCurve);
         break;
     case hash("rt_decay"):
         rtDecay = opcode.read(Default::rtDecay);
@@ -710,7 +726,7 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
                 return false;
 
-            filters[filterIndex].type = opcode.read(Default::filter);
+            filters[filterIndex].type = readLogged(opcode, Default::filter);
         }
         break;
 
@@ -788,8 +804,7 @@ bool sfz::Region::parseOpcode(const Opcode& rawOpcode, bool cleanOpcode)
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
                 return false;
 
-            equalizers[eqIndex].type =
-                opcode.read(Default::eq);
+            equalizers[eqIndex].type = readLogged(opcode, Default::eq);
 
        }
         break;
@@ -1033,7 +1048,7 @@ bool sfz::Region::parseLFOOpcode(const Opcode& opcode, LFODescription& lfo)
 
     // sfizz extension
     case_any_lfo("wave"):
-        lfo.sub[0].wave = opcode.read(Default::lfoWave);
+        lfo.sub[0].wave = readLogged(opcode, Default::lfoWave);
         break;
 
     default:
@@ -1183,7 +1198,7 @@ bool sfz::Region::parseEGOpcode(const Opcode& opcode, EGDescription& eg)
         break;
 
     case_any_eg("dynamic"):
-        eg.dynamic = opcode.read(Default::egDynamic);
+        eg.dynamic = readLogged(opcode, Default::egDynamic);
         break;
 
     case hash("pitcheg_depth"):
@@ -1360,7 +1375,7 @@ bool sfz::Region::parseLFOOpcodeV2(const Opcode& opcode)
         break;
     case hash("lfo&_wave&"): // also lfo&_wave
         if (LFODescription::Sub* sub = getOrCreateLFOSub())
-            sub->wave = opcode.read(Default::lfoWave);
+            sub->wave = readLogged(opcode, Default::lfoWave);
         else
             return false;
         break;
@@ -1536,7 +1551,7 @@ bool sfz::Region::parseEGOpcodeV2(const Opcode& opcode)
 
     // Flex envelopes
     case hash("eg&_dynamic"):
-        eg.dynamic = opcode.read(Default::flexEGDynamic);
+        eg.dynamic = readLogged(opcode, Default::flexEGDynamic);
         break;
     case hash("eg&_sustain"):
         eg.sustain = opcode.read(Default::flexEGSustain);
@@ -1680,7 +1695,7 @@ bool sfz::Region::parseEGOpcodeV2(const Opcode& opcode)
 
     case hash("eg&_ampeg"):
     {
-        auto ampeg = opcode.read(Default::flexEGAmpeg);
+        auto ampeg = readLogged(opcode, Default::flexEGAmpeg);
         if (eg.ampeg != ampeg) {
             eg.ampeg = ampeg;
             flexAmpEG = absl::nullopt;

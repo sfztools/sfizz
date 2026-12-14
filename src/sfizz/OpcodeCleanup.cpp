@@ -2894,7 +2894,7 @@ end_control:
 
 Opcode Opcode::cleanUp(OpcodeScope scope) const
 {
-    return Opcode(cleanUpOpcodeName(name, scope), value, logger_);
+    return Opcode(cleanUpOpcodeName(name, scope), value);
 }
 
 } // namespace sfz

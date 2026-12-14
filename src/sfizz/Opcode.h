@@ -21,9 +21,6 @@
 #include "absl/strings/numbers.h"
 
 namespace sfz {
-
-class Logger;
-
 /**
  * @brief A category which an opcode may belong to.
  */
@@ -67,7 +64,7 @@ enum OpcodeScope {
  */
 struct Opcode {
     Opcode() = delete;
-    Opcode(absl::string_view inputOpcode, absl::string_view inputValue, Logger* logger = nullptr);
+    Opcode(absl::string_view inputOpcode, absl::string_view inputValue);
     std::string name {};
     std::string value {};
     uint64_t lettersOnlyHash { Fnv1aBasis };
@@ -111,19 +108,10 @@ struct Opcode {
 
     ///
     template <class T>
-    absl::optional<T> readOptional(OpcodeSpec<T> spec) const
-    {
-        auto result = readOptional(spec, value);
-        if constexpr (std::is_enum_v<T> || std::is_same_v<T, bool>) {
-            if (!result && !value.empty())
-                logUnknownValue();
-        }
-
-        return result;
-    }
+    absl::optional<T> readOptional(OpcodeSpec<T> spec) const { return readOptional(spec, value); }
 
     template <class T>
-    T read(OpcodeSpec<T> spec) const { return readOptional(spec).value_or(spec); }
+    T read(OpcodeSpec<T> spec) const { return readOptional(spec, value).value_or(spec); }
 
     ///
     template <class T>
@@ -143,8 +131,6 @@ struct Opcode {
 
 private:
     static OpcodeCategory identifyCategory(absl::string_view name);
-    void logUnknownValue() const;
-    Logger* logger_ { nullptr };
     LEAK_DETECTOR(Opcode);
 };
 

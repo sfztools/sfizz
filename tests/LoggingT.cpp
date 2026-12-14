@@ -390,26 +390,32 @@ TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logge
     synth.loadSfzString(testFile("Logging/diagnostics.sfz"), R"(
         orphan=1
         <bogus>
+        <control> hint_ram_based=maybe
         <effect> type=not_a_real_effect
+        <group> loop_mode=bogus_loop
         <region> sample=*sine trigger=bogus_trigger fil_type=not_a_filter
+        <region> sample=*saw
     )");
 
     LogSink sink;
     synth.pumpLog(&LogSink::trampoline, &sink);
 
-    auto hasMessage = [&](sfizz_log_level_t level, const char* needle) {
+    auto countMessages = [&](sfizz_log_level_t level, const char* needle) {
+        int count = 0;
         for (size_t i = 0; i < sink.texts.size(); ++i) {
             if (sink.levels[i] == level && sink.texts[i].find(needle) != std::string::npos)
-                return true;
+                ++count;
         }
-        return false;
+        return count;
     };
 
-    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Parse warning"));
-    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Unknown header: bogus"));
-    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Unsupported effect type: not_a_real_effect"));
-    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Unknown value 'bogus_trigger' for opcode 'trigger'"));
-    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Unknown value 'not_a_filter' for opcode 'fil1_type'"));
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Parse warning") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown header: bogus") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'maybe' for opcode 'hint_ram_based'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unsupported effect type: not_a_real_effect") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_loop' for opcode 'loop_mode'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_trigger' for opcode 'trigger'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'not_a_filter' for opcode 'fil1_type'") == 1);
 }
 
 TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not warn")

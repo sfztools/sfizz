@@ -228,7 +228,7 @@ add_library(sfizz::parser ALIAS sfizz_parser)
 target_include_directories(sfizz_parser PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/sfizz")
 target_link_libraries(sfizz_parser
     PUBLIC sfizz::filesystem sfizz::simde absl::strings
-    PRIVATE absl::flat_hash_map sfizz::atomic_queue sfizz_compile_options)
+    PRIVATE absl::flat_hash_map sfizz_compile_options)
 sfizz_enable_release_asserts(sfizz_parser)
 
 # OSC messaging object library

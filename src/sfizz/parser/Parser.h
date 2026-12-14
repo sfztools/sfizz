@@ -15,7 +15,6 @@
 
 namespace sfz {
 
-class Logger;
 class Reader;
 class ParserListener;
 struct SourceLocation;
@@ -56,11 +55,6 @@ public:
 
     void setListener(Listener* listener) noexcept { _listener = listener; }
 
-    /**
-     * @brief Set the logger passed to the parsed opcodes to report unknown values (not owned).
-     */
-    void setLogger(Logger* logger) noexcept { _logger = logger; }
-
 private:
     void includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const SourceRange& includeStmtRange);
     void addDefinition(absl::string_view id, absl::string_view value);
@@ -99,7 +93,6 @@ private:
 
 private:
     Listener* _listener = nullptr;
-    Logger* _logger = nullptr;
 
     fs::path _originalDirectory { fs::current_path() };
     DefinitionSet _externalDefinitions;

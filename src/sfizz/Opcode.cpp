@@ -6,7 +6,6 @@
 
 #include "Opcode.h"
 #include "LFODescription.h"
-#include "Logger.h"
 #include "absl/strings/string_view.h"
 #include "utility/StringViewHelpers.h"
 #include "utility/Debug.h"
@@ -20,17 +19,10 @@
 
 namespace sfz {
 
-void Opcode::logUnknownValue() const
-{
-    if (logger_ != nullptr)
-        logger_->log(LogMessage::Warning, "Unknown value '%s' for opcode '%s'", value.c_str(), name.c_str());
-}
-
-Opcode::Opcode(absl::string_view inputOpcode, absl::string_view inputValue, Logger* logger)
+Opcode::Opcode(absl::string_view inputOpcode, absl::string_view inputValue)
     : name(trim(inputOpcode))
     , value(trim(inputValue))
     , category(identifyCategory(inputOpcode))
-    , logger_(logger)
 {
     size_t nextCharIndex { 0 };
     int parameterPosition { 0 };

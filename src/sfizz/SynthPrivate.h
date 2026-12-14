@@ -277,6 +277,9 @@ struct Synth::Impl final: public Parser::Listener {
     std::vector<Opcode> globalOpcodes_;
     std::vector<Opcode> masterOpcodes_;
     std::vector<Opcode> groupOpcodes_;
+    bool globalOpcodesLogged_ { false };
+    bool masterOpcodesLogged_ { false };
+    bool groupOpcodesLogged_ { false };
 
     // Names for the CC and notes as set by label_cc and label_key
     std::vector<CCNamePair> ccLabels_;
