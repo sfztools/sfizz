@@ -581,15 +581,7 @@ void sfz::FilePool::dispatchingJob() noexcept
     while (dispatchBarrier.wait(), dispatchFlag) {
         std::lock_guard<std::mutex> guard { loadingJobsMutex };
 
-        QueuedFileData queuedData;
-        if (filesToLoad->try_pop(queuedData)) {
-            if (queuedData.id.expired()) {
-                // file ID was nulled, it means the region was deleted, ignore
-            }
-            else
-                loadingJobs.push_back(
-                    threadPool->enqueue([this](const QueuedFileData& data) { loadingJob(data); }, std::move(queuedData)));
-        }
+        dispatchQueuedFile();
 
         // Clear finished jobs
         swapAndPopAll(loadingJobs, [](std::future<void>& future) {
@@ -606,9 +598,32 @@ void sfz::FilePool::garbageJob() noexcept
     }
 }
 
+bool sfz::FilePool::dispatchQueuedFile() noexcept
+{
+    QueuedFileData queuedData;
+    if (!filesToLoad->try_pop(queuedData))
+        return false;
+
+    if (queuedData.id.expired()) {
+        // file ID was nulled, it means the region was deleted, ignore
+    }
+    else
+        loadingJobs.push_back(
+            threadPool->enqueue([this](const QueuedFileData& data) { loadingJob(data); }, std::move(queuedData)));
+
+    return true;
+}
+
 void sfz::FilePool::waitForBackgroundLoading() noexcept
 {
     std::lock_guard<std::mutex> guard { loadingJobsMutex };
+
+    // Files may have been queued by `getFilePromise` without the dispatching
+    // thread having picked them up yet (e.g. when it was not scheduled in
+    // time). Dispatch them here, otherwise we would not wait for them and
+    // the voices would only play the preloaded part of the file.
+    while (dispatchQueuedFile())
+        continue;
 
     for (auto& job : loadingJobs)
         job.wait();
