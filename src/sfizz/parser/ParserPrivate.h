@@ -8,8 +8,13 @@
 #include "Parser.h"
 #include "../Filesystem.h"
 #include "absl/strings/string_view.h"
-#include <string>
+#include <absl/container/flat_hash_map.h>
+#include <cstdint>
 #include <fstream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace sfz {
 
@@ -132,6 +137,85 @@ protected:
 private:
     absl::string_view _sfzView;
     size_t position { 0 };
+};
+
+/**
+ * @brief File coordinate span and optional macro expansion trace id for a character.
+ */
+struct CharSpan {
+    size_t startLine = 0;
+    size_t startColumn = 0;
+    size_t endLine = 0;
+    size_t endColumn = 0;
+    uint32_t macroTraceId = 0;
+};
+
+/**
+ * @brief Character tagged with its file coordinate span.
+ */
+struct LocatedChar {
+    unsigned char ch = 0;
+    CharSpan span;
+};
+
+/**
+ * @brief Per-file character stream with macro expansion frames and location-preserving pushback.
+ */
+class SourceStream {
+public:
+    enum class CommentType {
+        None,
+        Line,
+        Block,
+    };
+
+    explicit SourceStream(std::unique_ptr<Reader> reader);
+
+    const std::shared_ptr<fs::path>& filePath() const noexcept { return _reader->location().filePath; }
+    SourceLocation currentFileLocation() const { return _reader->location(); }
+    SourceLocation makeStartLocation(const CharSpan& span) const;
+    SourceLocation makeEndLocation(const CharSpan& span) const;
+    SourceRange makeRange(const CharSpan& startSpan, const CharSpan& endSpan) const;
+
+    bool getCharRaw(LocatedChar& out);
+    bool peekCharRaw(LocatedChar& out);
+    void putBackRaw(const LocatedChar& lc);
+    void putBackRaw(const std::vector<LocatedChar>& chars);
+
+    void putBackExpanded(const LocatedChar& lc);
+    void putBackExpanded(const std::vector<LocatedChar>& chars);
+
+    bool getCharBuffered(LocatedChar& out, bool& alreadyExpanded);
+
+    CommentType getCommentType();
+
+    bool isMacroActive(absl::string_view name) const;
+    size_t macroDepth() const noexcept { return _macros.size(); }
+    void pushMacro(absl::string_view name, absl::string_view content, const CharSpan& expansionSite);
+    const std::string& macroTrace(uint32_t traceId) const;
+
+    void unwindMacros();
+
+private:
+    bool getCharFromFrames(LocatedChar& out);
+
+    struct MacroFrame {
+        std::string name;
+        std::string content;
+        size_t cursor = 0;
+        CharSpan expansionSite;
+    };
+
+    struct BufferedChar {
+        LocatedChar lc;
+        bool expanded = false;
+    };
+
+    std::unique_ptr<Reader> _reader;
+    std::vector<MacroFrame> _macros;
+    std::vector<BufferedChar> _pushback; // LIFO: next char at back()
+    std::vector<std::string> _macroTraces; // index 0 = empty (file)
+    absl::flat_hash_map<std::pair<uint32_t, std::string>, uint32_t> _macroTraceCache;
 };
 
 }  // namespace sfz

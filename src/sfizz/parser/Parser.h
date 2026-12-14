@@ -10,13 +10,18 @@
 #include <absl/types/optional.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
+#include <array>
+#include <cstdint>
 #include <string>
 #include <memory>
 
 namespace sfz {
 
 class Reader;
+class SourceStream;
 class ParserListener;
+struct CharSpan;
+struct LocatedChar;
 struct SourceLocation;
 struct SourceRange;
 
@@ -39,6 +44,7 @@ public:
 
     void setRecursiveIncludeGuardEnabled(bool en) { _recursiveIncludeGuardEnabled = en; }
     void setMaximumIncludeDepth(size_t depth) { _maxIncludeDepth = depth; }
+    void setMaximumExpansionDepth(size_t depth) { _maxExpansionDepth = depth; }
 
     const fs::path& originalDirectory() const noexcept { return _originalDirectory; }
 
@@ -56,16 +62,21 @@ public:
     void setListener(Listener* listener) noexcept { _listener = listener; }
 
 private:
-    void includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const SourceRange& includeStmtRange);
+    void includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const SourceRange& includeStmtRange, uint32_t macroTraceId = 0);
     void addDefinition(absl::string_view id, absl::string_view value);
+    void rebuildDefinitionMetadata();
+    void recordDefinitionMetadata(absl::string_view id);
     void processTopLevel();
     void processDirective();
     void processHeader();
     void processOpcode();
 
     // errors and warnings
+    std::string withMacroContext(const SourceStream* stream, uint32_t macroTraceId, const std::string& message) const;
     void emitError(const SourceRange& range, const std::string& message);
+    void emitError(const SourceStream& stream, const CharSpan& startSpan, const CharSpan& endSpan, const std::string& message, uint32_t macroTraceId = 0);
     void emitWarning(const SourceRange& range, const std::string& message);
+    void emitWarning(const SourceStream& stream, const CharSpan& startSpan, const CharSpan& endSpan, const std::string& message, uint32_t macroTraceId = 0);
 
     // recover after error
     void recover();
@@ -73,22 +84,17 @@ private:
     // state handling
     void flushCurrentHeader();
 
-    // helpers
-    enum class CommentType {
-        None,
-        Line,
-        Block,
-    };
-
-    static CommentType getCommentType(Reader& reader);
-    size_t skipComment();
-    static void trimRight(std::string& text);
-    static size_t extractToEol(Reader& reader, std::string* dst); // ignores comment
-    std::string expandDollarVars(const SourceRange& range, absl::string_view src);
+    // expanded stream helpers
+    bool getCharExpanded(SourceStream& stream, LocatedChar& out);
+    bool peekCharExpanded(SourceStream& stream, LocatedChar& out);
+    void expandDollarInStream(SourceStream& stream, const CharSpan& dollarSpan);
+    size_t skipWhitespaceExpanded(SourceStream& stream);
+    size_t skipComment(SourceStream& stream);
 
     // predicates
     static bool isIdentifierChar(char c);
     static bool isSpaceChar(char c);
+    static bool isWhitespaceChar(char c);
     static bool isIdentifier(absl::string_view s);
 
 private:
@@ -98,13 +104,16 @@ private:
     DefinitionSet _externalDefinitions;
 
     // a current list of files included, last one at the back
-    std::vector<std::unique_ptr<Reader>> _included;
+    std::vector<std::unique_ptr<SourceStream>> _included;
 
-    // recursive include guard
+    // recursive include guard & macro expansion limits
     size_t _maxIncludeDepth = 32;
+    size_t _maxExpansionDepth = 32;
     bool _recursiveIncludeGuardEnabled = false;
     IncludeFileSet _pathsIncluded;
     DefinitionSet _currentDefinitions;
+    size_t _maxDefineNameLength = 0;
+    std::array<bool, 256> _defineNameChars {};
 
     // parsing state
     absl::optional<std::string> _currentHeader;
