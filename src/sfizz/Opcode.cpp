@@ -27,7 +27,7 @@ void Opcode::logUnknownValue() const
             static_cast<int>(value.size()), value.data(), name.c_str());
 }
 
-Opcode::Opcode(absl::string_view inputOpcode, absl::string_view inputValue, const Logger* logger)
+Opcode::Opcode(absl::string_view inputOpcode, absl::string_view inputValue, Logger* logger)
     : name(trim(inputOpcode))
     , value(trim(inputValue))
     , category(identifyCategory(inputOpcode))

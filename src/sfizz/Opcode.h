@@ -67,7 +67,7 @@ enum OpcodeScope {
  */
 struct Opcode {
     Opcode() = delete;
-    Opcode(absl::string_view inputOpcode, absl::string_view inputValue, const Logger* logger = nullptr);
+    Opcode(absl::string_view inputOpcode, absl::string_view inputValue, Logger* logger = nullptr);
     std::string name {};
     std::string value {};
     uint64_t lettersOnlyHash { Fnv1aBasis };
@@ -142,7 +142,7 @@ struct Opcode {
 private:
     static OpcodeCategory identifyCategory(absl::string_view name);
     void logUnknownValue() const;
-    const Logger* logger_ { nullptr };
+    Logger* logger_ { nullptr };
     LEAK_DETECTOR(Opcode);
 };
 
