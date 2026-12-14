@@ -543,7 +543,7 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
 
     Logger& logger = resources.getLogger();
     if (logger.hasSubscribers(LogMessage::VoiceParams)) {
-        logger.send(delay, LogMessage::VoiceParams, impl.id_.number(), impl.triggerEvent_.number, impl.triggerEvent_.value,
+        logger.send(delay, LogMessage::VoiceParams, impl.id_.number(),
                     mag2db(std::max(impl.baseGain_, config::virtuallyZero)), impl.pitchRatio_, impl.baseFrequency_);
     }
 
@@ -2031,7 +2031,7 @@ void Voice::Impl::switchState(State s)
         state_ = s;
         Logger& logger = resources_.getLogger();
         if (s == State::playing)
-            logger.send(triggerDelay_.value_or(0), LogMessage::VoiceStarted, id_.number(), triggerEvent_.number, triggerEvent_.value);
+            logger.send(triggerDelay_.value_or(0), LogMessage::VoiceStarted, id_.number(), layer_ ? layer_->getIndex() : -1, triggerEvent_.number, triggerEvent_.value);
         else if (prevState == State::playing && (s == State::idle || s == State::cleanMeUp))
             logger.send(LogMessage::VoiceEnded, id_.number());
 

@@ -63,10 +63,10 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 /// - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
 ///
 /// Typed engine trace events live under /trace and carry OSC arguments:
-/// - SFIZZ_PATH_TRACE_VOICE_STARTED: "iif" (voice id, note, velocity)
+/// - SFIZZ_PATH_TRACE_VOICE_STARTED: "iiif" (voice id, region index, note, velocity)
 /// - SFIZZ_PATH_TRACE_VOICE_ENDED: "i" (voice id)
 /// - SFIZZ_PATH_TRACE_VOICE_STOLEN: "i" (stolen voice id)
-/// - SFIZZ_PATH_TRACE_VOICE_PARAMS: "iiffff" (voice id, note, velocity, gain in dB, pitch ratio, base frequency in Hz)
+/// - SFIZZ_PATH_TRACE_VOICE_PARAMS: "ifff" (voice id, gain in dB, pitch ratio, base frequency in Hz)
 ///
 /// OSC wildcard subscriptions are supported:
 /// - A trailing "/*" matches direct children (OSC 1.0), e.g. "/log/*" for all

@@ -271,16 +271,16 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
 
     const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(started != nullptr);
-    REQUIRE(started->sig == "iif");
-    REQUIRE(started->args[1].i == 60);
-    REQUIRE(started->args[2].f == Approx(100.0f / 127.0f));
+    REQUIRE(started->sig == "iiif");
+    REQUIRE(started->args[1].i == 0);
+    REQUIRE(started->args[2].i == 60);
+    REQUIRE(started->args[3].f == Approx(100.0f / 127.0f));
 
     const auto* params = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_PARAMS);
     REQUIRE(params != nullptr);
-    REQUIRE(params->sig == "iiffff");
-    REQUIRE(params->args[1].i == 60);
-    REQUIRE(params->args[2].f == Approx(100.0f / 127.0f));
-    REQUIRE(params->args[5].f == Approx(261.6256f).epsilon(1e-4)); // base frequency of note 60
+    REQUIRE(params->sig == "ifff");
+    REQUIRE(params->args[0].i == started->args[0].i);
+    REQUIRE(params->args[3].f == Approx(261.6256f).epsilon(1e-4)); // base frequency of note 60
 
     // Overlapping exact + wildcard subscriptions for the same client deliver once;
     // a second client subscribed to the wildcard also receives the event.
@@ -308,6 +308,43 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     // VoiceEnded must be emitted exactly once (not on both cleanMeUp and idle).
     REQUIRE(countPath(receiver, SFIZZ_PATH_TRACE_VOICE_ENDED) == 1);
     REQUIRE(countPath(secondReceiver, SFIZZ_PATH_TRACE_VOICE_ENDED) == 1);
+}
+
+TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after invalid regions are dropped")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    // Region 0 has a missing sample and will be dropped during finalizeSfzLoad();
+    // the remaining two regions must report indices 0 and 1 matching /region0 and /region1.
+    synth.loadSfzString(testFile("Logging/compacted.sfz"), R"(
+        <region> key=58 sample=does_not_exist.wav
+        <region> key=60 sample=*sine
+        <region> key=62 sample=*saw
+    )");
+    REQUIRE(synth.getNumRegions() == 2);
+
+    Receiver receiver;
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
+
+    synth.noteOn(0, 62, 100);
+    synth.renderBlock(buffer);
+
+    const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
+    REQUIRE(started != nullptr);
+    int32_t voiceId = -1, regionIndex = -1, note = -1;
+    float velocity = 0.0f;
+    REQUIRE(sfz::unpackMessageArgs(started->sig.c_str(), started->args.data(), voiceId, regionIndex, note, velocity));
+    REQUIRE(regionIndex == 1);
+    REQUIRE(note == 62);
+
+    // Query /region<regionIndex>/sample via OSC and verify it resolves to *saw
+    Receiver oscReply;
+    const std::string samplePath = "/region" + std::to_string(regionIndex) + "/sample";
+    synth.dispatchMessage(oscReply.client, 0, samplePath.c_str(), "", nullptr);
+    REQUIRE(oscReply.messages.size() == 1);
+    REQUIRE(oscReply.messages[0].sig == "s");
+    REQUIRE(std::string(oscReply.messages[0].args[0].s) == "*saw");
 }
 
 TEST_CASE("[Logging] Text log from SFZ parsing is buffered")

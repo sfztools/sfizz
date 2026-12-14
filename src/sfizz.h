@@ -1310,11 +1310,12 @@ SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz
 ///    @code
 ///    void onMessage(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 ///    {
-///        if (!strcmp(path, SFIZZ_PATH_TRACE_VOICE_STARTED) && !strcmp(sig, "iif")) {
+///        if (!strcmp(path, SFIZZ_PATH_TRACE_VOICE_STARTED) && !strcmp(sig, "iiif")) {
 ///            int32_t voiceId = args[0].i;
-///            int32_t note = args[1].i;
-///            float velocity = args[2].f;
-///            pushToRtSafeQueue(data, delay, voiceId, note, velocity);
+///            int32_t regionIndex = args[1].i;
+///            int32_t note = args[2].i;
+///            float velocity = args[3].f;
+///            pushToRtSafeQueue(data, delay, voiceId, regionIndex, note, velocity);
 ///        }
 ///    }
 ///    sfizz_client_t* client = sfizz_create_client(myData);

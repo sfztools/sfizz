@@ -13,13 +13,13 @@
 namespace sfz {
 
 Layer::Layer(int regionNumber, absl::string_view defaultPath, const MidiState& midiState)
-    : midiState_(midiState), region_(regionNumber, defaultPath)
+    : midiState_(midiState), index_(regionNumber), region_(regionNumber, defaultPath)
 {
     initializeActivations();
 }
 
 Layer::Layer(const Region& region, const MidiState& midiState)
-    : midiState_(midiState), region_(region)
+    : midiState_(midiState), index_(region.getId().number()), region_(region)
 {
     initializeActivations();
 }

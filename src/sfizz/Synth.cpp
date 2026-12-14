@@ -958,6 +958,8 @@ void Synth::Impl::finalizeSfzLoad()
             layers_.size() - currentRegionCount, layers_.size());
     }
     layers_.resize(currentRegionCount);
+    for (size_t i = 0; i < layers_.size(); ++i)
+        layers_[i]->setIndex(static_cast<int>(i));
 
     // collect all CCs used in regions, with matrix not yet connected
     BitArray<config::numCCs> usedCCs;

@@ -67,10 +67,10 @@ static std::atomic<int> lastNote { -1 };
 
 static void onSynthMessage(void* /*data*/, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
 {
-    if (std::string_view(path) == SFIZZ_PATH_TRACE_VOICE_STARTED) { // sig "iif"
-        int32_t voiceId = 0, note = 0;
+    if (std::string_view(path) == SFIZZ_PATH_TRACE_VOICE_STARTED) { // sig "iiif"
+        int32_t voiceId = 0, regionIndex = 0, note = 0;
         float velocity = 0.0f;
-        if (sfz::unpackMessageArgs(sig, args, voiceId, note, velocity)) {
+        if (sfz::unpackMessageArgs(sig, args, voiceId, regionIndex, note, velocity)) {
             lastVoiceId.store(voiceId, std::memory_order_relaxed);
             lastNote.store(note, std::memory_order_relaxed);
         }
