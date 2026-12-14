@@ -511,14 +511,17 @@ void Parser::expandDollar(SourceStream& stream, const CharSpan& dollarSpan)
     site.endLine = probed.back().span.endLine;
     site.endColumn = probed.back().span.endColumn;
 
-    if (_expansionSizeExceeded)
-        return;
-
     // Diagnostics are reported in the context of the enclosing expansion
     TokenRange siteRange(site);
     siteRange.macroTraceId = stream.currentTraceId();
 
     const std::string& content = def->second;
+
+    // Once the size limit is reached, report every variable left unexpanded
+    if (_expansionSizeExceeded && !content.empty()) {
+        emitWarning(stream, siteRange, "The variable `" + name + "` is not expanded: maximum macro expansion size exceeded.");
+        return;
+    }
 
     if (content.size() > _maxExpansionSize - _expansionSize) {
         emitError(stream, siteRange, "Exceeded maximum macro expansion size (" + std::to_string(_maxExpansionSize) + " bytes).");

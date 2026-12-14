@@ -121,7 +121,7 @@ private:
     IncludeFileSet _pathsIncluded;
     DefinitionSet _currentDefinitions;
     size_t _maxDefineNameLength = 0;
-    size_t _maxExpansionSize = 64 * 1024 * 1024;
+    size_t _maxExpansionSize = 16 * 1024 * 1024;
     size_t _expansionSize = 0; // total bytes of macro content expanded
     bool _expansionSizeExceeded = false;
 

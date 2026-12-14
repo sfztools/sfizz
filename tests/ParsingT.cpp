@@ -1025,7 +1025,12 @@ TEST_CASE("[Parsing] Macro expansion cycles and repeated reuse")
         REQUIRE(mock.opcodes.size() == 3);
         REQUIRE(mock.opcodes[0].value.size() < 1024);
         REQUIRE(mock.opcodes[1] == sfz::Opcode("key", "1"));
+
+        // Later variables are not expanded, with a warning for each
         REQUIRE(mock.opcodes[2] == sfz::Opcode("sample", ""));
+        REQUIRE(mock.warnings.size() == 1);
+        REQUIRE(mock.warnings[0].start.lineNumber == 22);
+        REQUIRE(mock.warningMessages[0] == "The variable `a00` is not expanded: maximum macro expansion size exceeded.");
     }
 }
 
