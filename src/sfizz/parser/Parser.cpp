@@ -50,22 +50,22 @@ void Parser::clearExternalDefinitions()
 
 void Parser::parseFile(const fs::path& path)
 {
-    parseVirtualFile(path, nullptr);
+    parse(path, absl::nullopt);
 }
 
 void Parser::parseString(const fs::path& path, absl::string_view sfzView)
 {
-    parseVirtualFile(path, absl::make_unique<StringViewReader>(path, sfzView));
+    parse(path, sfzView);
 }
 
-void Parser::parseVirtualFile(const fs::path& path, std::unique_ptr<Reader> reader)
+void Parser::parse(const fs::path& path, absl::optional<absl::string_view> text)
 {
     clear();
 
     if (_listener)
         _listener->onParseBegin();
 
-    includeNewFile(path, std::move(reader));
+    includeNewFile(path, text);
     processTopLevel();
     flushCurrentHeader();
 
@@ -73,7 +73,7 @@ void Parser::parseVirtualFile(const fs::path& path, std::unique_ptr<Reader> read
         _listener->onParseEnd();
 }
 
-void Parser::includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const TokenRange* includeStmt)
+void Parser::includeNewFile(const fs::path& path, absl::optional<absl::string_view> text, const TokenRange* includeStmt)
 {
     fs::path fullPath =
         (path.empty() || path.is_absolute()) ? path : _originalDirectory / path;
@@ -101,18 +101,17 @@ void Parser::includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader
         return;
     }
 
-    if (!reader) {
-        auto fileReader = absl::make_unique<FileReader>(fullPath);
-        if (fileReader->hasError()) {
-            includeError("Cannot open file for reading: " + fullPath.string());
-            return;
-        }
+    std::unique_ptr<SourceStream> stream = text
+        ? absl::make_unique<SourceStream>(path, *text)
+        : SourceStream::fromFile(fullPath);
 
-        reader = std::move(fileReader);
+    if (!stream) {
+        includeError("Cannot open file for reading: " + fullPath.string());
+        return;
     }
 
     _pathsIncluded.insert(fullPath.string());
-    _included.push_back(absl::make_unique<SourceStream>(std::move(reader)));
+    _included.push_back(std::move(stream));
 }
 
 void Parser::addDefinition(absl::string_view id, absl::string_view value)
@@ -243,7 +242,7 @@ void Parser::processDirective()
         }
 
         std::replace(path.begin(), path.end(), '\\', '/');
-        includeNewFile(u8Path(path), nullptr, &range);
+        includeNewFile(u8Path(path), absl::nullopt, &range);
     }
     else {
         emitError(stream, range, "Unrecognized directive `" + directive + "`");

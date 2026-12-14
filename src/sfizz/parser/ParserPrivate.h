@@ -10,7 +10,6 @@
 #include <absl/strings/string_view.h>
 #include <absl/container/flat_hash_map.h>
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -19,96 +18,6 @@
 #include <vector>
 
 namespace sfz {
-
-/**
- * @brief Byte source of an SFZ file, which keeps track of the current location.
- */
-class Reader {
-public:
-    explicit Reader(const fs::path& filePath);
-    virtual ~Reader() {}
-
-    /**
-     * @brief Get the location of the next character.
-     */
-    const SourceLocation& location() const { return _loc; }
-
-    /**
-     * @brief Value of the end-of-file marker.
-     */
-    static constexpr int kEof = std::char_traits<char>::eof();
-
-    /**
-     * @brief Extract the next character, or `kEof`.
-     */
-    int getChar()
-    {
-        if (_chunk.empty()) {
-            _chunk = nextChunk();
-            if (_chunk.empty())
-                return kEof;
-        }
-
-        const char c = _chunk.front();
-        _chunk.remove_prefix(1);
-
-        if (c == '\n') {
-            _loc.lineNumber += 1;
-            _loc.columnNumber = 0;
-        }
-        else
-            _loc.columnNumber += 1;
-
-        return static_cast<unsigned char>(c);
-    }
-
-    /**
-     * @brief Extract characters as long as `pred` holds, and return how many.
-     */
-    template <class P>
-    size_t extractWhile(const P& pred, std::string* dst);
-
-protected:
-    /**
-     * @brief Get the next bytes of the source, which remain valid until the
-     *        next call; empty at the end.
-     */
-    virtual absl::string_view nextChunk() = 0;
-
-private:
-    SourceLocation _loc;
-    absl::string_view _chunk;
-};
-
-/**
- * @brief File-based version of Reader.
- */
-class FileReader : public Reader {
-public:
-    explicit FileReader(const fs::path& filePath);
-    bool hasError();
-
-protected:
-    absl::string_view nextChunk() override;
-
-private:
-    fs::ifstream _fileStream;
-    std::array<char, 4096> _buffer;
-};
-
-/**
- * @brief String-view-based version of Reader.
- */
-class StringViewReader : public Reader {
-public:
-    explicit StringViewReader(const fs::path& filePath, absl::string_view sfzView);
-
-protected:
-    absl::string_view nextChunk() override;
-
-private:
-    absl::string_view _sfzView;
-};
 
 /**
  * @brief Location of a character in its file, and the macro expansion it comes from.
@@ -167,7 +76,15 @@ struct TokenRange {
  */
 class SourceStream {
 public:
-    explicit SourceStream(std::unique_ptr<Reader> reader);
+    /**
+     * @brief Stream over `text`, which must outlive the stream.
+     */
+    SourceStream(const fs::path& filePath, absl::string_view text);
+
+    /**
+     * @brief Stream over the contents of a file, or null if it cannot be read.
+     */
+    static std::unique_ptr<SourceStream> fromFile(const fs::path& filePath);
 
     SourceRange makeRange(const CharSpan& start, const CharSpan& end) const;
     SourceRange makeRange(const TokenRange& range) const { return makeRange(range.start, range.end); }
@@ -244,47 +161,15 @@ private:
         std::string name;
     };
 
-    std::unique_ptr<Reader> _reader;
+    std::shared_ptr<fs::path> _filePath;
+    std::string _fileContents; // owned text, for a file
+    absl::string_view _text; // text not read yet
+    size_t _line = 0; // location of the start of `_text`
+    size_t _column = 0;
     std::vector<Level> _levels; // [0] = file
     std::vector<TraceNode> _traces; // [0] = file
     absl::flat_hash_map<std::pair<uint32_t, std::string>, uint32_t> _traceIds;
 };
-
-template <class P>
-size_t Reader::extractWhile(const P& pred, std::string* dst)
-{
-    size_t count = 0;
-
-    for (;;) {
-        if (_chunk.empty()) {
-            _chunk = nextChunk();
-            if (_chunk.empty())
-                return count;
-        }
-
-        size_t n = 0;
-        while (n < _chunk.size() && pred(_chunk[n]))
-            ++n;
-
-        const absl::string_view extracted = _chunk.substr(0, n);
-        const size_t lastNewline = extracted.rfind('\n');
-        if (lastNewline == extracted.npos)
-            _loc.columnNumber += n;
-        else {
-            _loc.lineNumber += std::count(extracted.begin(), extracted.end(), '\n');
-            _loc.columnNumber = n - lastNewline - 1;
-        }
-
-        if (dst)
-            dst->append(extracted.data(), n);
-
-        _chunk.remove_prefix(n);
-        count += n;
-
-        if (!_chunk.empty())
-            return count;
-    }
-}
 
 template <class P>
 size_t SourceStream::extractRawWhile(const P& pred, std::string* dst, TokenRange* range)
@@ -312,12 +197,28 @@ size_t SourceStream::extractRawWhile(const P& pred, std::string* dst, TokenRange
     }
 
     // Then directly from the file, in bulk
-    const size_t fileCount = _reader->extractWhile(pred, dst);
+    size_t fileCount = 0;
+    while (fileCount < _text.size() && pred(_text[fileCount]))
+        ++fileCount;
+
+    const absl::string_view extracted = _text.substr(0, fileCount);
+    _text.remove_prefix(fileCount);
+
+    const size_t lastNewline = extracted.rfind('\n');
+    if (lastNewline == extracted.npos)
+        _column += fileCount;
+    else {
+        _line += std::count(extracted.begin(), extracted.end(), '\n');
+        _column = fileCount - lastNewline - 1;
+    }
+
+    if (dst)
+        dst->append(extracted.data(), extracted.size());
+
     if (range && fileCount > 0) {
-        const SourceLocation& loc = _reader->location();
         CharSpan end;
-        end.endLine = static_cast<uint32_t>(loc.lineNumber);
-        end.endColumn = static_cast<uint32_t>(loc.columnNumber);
+        end.endLine = static_cast<uint32_t>(_line);
+        end.endColumn = static_cast<uint32_t>(_column);
         range->extend(end.endPoint());
     }
 

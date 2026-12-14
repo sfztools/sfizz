@@ -6,57 +6,38 @@
 
 #include "ParserPrivate.h"
 #include <algorithm>
+#include <iterator>
 
 namespace sfz {
 
-Reader::Reader(const fs::path& filePath)
-{
-    _loc.filePath = std::make_shared<fs::path>(filePath);
-}
-
-//------------------------------------------------------------------------------
-
-FileReader::FileReader(const fs::path& filePath)
-    : Reader(filePath), _fileStream(extendedLengthPath(filePath))
-{
-}
-
-bool FileReader::hasError()
-{
-    return !_fileStream.is_open() || _fileStream.bad();
-}
-
-absl::string_view FileReader::nextChunk()
-{
-    _fileStream.read(_buffer.data(), _buffer.size());
-    return { _buffer.data(), static_cast<size_t>(_fileStream.gcount()) };
-}
-
-StringViewReader::StringViewReader(const fs::path& filePath, absl::string_view sfzView)
-    : Reader(filePath), _sfzView(sfzView)
-{
-}
-
-absl::string_view StringViewReader::nextChunk()
-{
-    absl::string_view chunk = _sfzView;
-    _sfzView = {};
-    return chunk;
-}
-
-//------------------------------------------------------------------------------
-
-SourceStream::SourceStream(std::unique_ptr<Reader> reader)
-    : _reader(std::move(reader))
+SourceStream::SourceStream(const fs::path& filePath, absl::string_view text)
+    : _filePath(std::make_shared<fs::path>(filePath))
+    , _text(text)
 {
     _levels.emplace_back();
     _traces.emplace_back();
 }
 
+std::unique_ptr<SourceStream> SourceStream::fromFile(const fs::path& filePath)
+{
+    fs::ifstream file(extendedLengthPath(filePath));
+    if (!file.is_open())
+        return nullptr;
+
+    std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (file.bad())
+        return nullptr;
+
+    std::unique_ptr<SourceStream> stream(new SourceStream(filePath, {}));
+    stream->_fileContents = std::move(contents);
+    stream->_text = stream->_fileContents;
+    return stream;
+}
+
 SourceRange SourceStream::makeRange(const CharSpan& start, const CharSpan& end) const
 {
     SourceRange range;
-    range.start.filePath = _reader->location().filePath;
+    range.start.filePath = _filePath;
     range.start.lineNumber = start.startLine;
     range.start.columnNumber = start.startColumn;
     range.end.filePath = range.start.filePath;
@@ -67,17 +48,23 @@ SourceRange SourceStream::makeRange(const CharSpan& start, const CharSpan& end) 
 
 bool SourceStream::getFileChar(LocatedChar& out)
 {
-    const SourceLocation& loc = _reader->location();
-    out.span.startLine = static_cast<uint32_t>(loc.lineNumber);
-    out.span.startColumn = static_cast<uint32_t>(loc.columnNumber);
-
-    const int byte = _reader->getChar();
-    if (byte == Reader::kEof)
+    if (_text.empty())
         return false;
 
-    out.ch = static_cast<char>(byte);
-    out.span.endLine = static_cast<uint32_t>(loc.lineNumber);
-    out.span.endColumn = static_cast<uint32_t>(loc.columnNumber);
+    out.ch = _text.front();
+    _text.remove_prefix(1);
+
+    out.span.startLine = static_cast<uint32_t>(_line);
+    out.span.startColumn = static_cast<uint32_t>(_column);
+    if (out.ch == '\n') {
+        _line += 1;
+        _column = 0;
+    }
+    else
+        _column += 1;
+
+    out.span.endLine = static_cast<uint32_t>(_line);
+    out.span.endColumn = static_cast<uint32_t>(_column);
     out.span.macroTraceId = 0;
     return true;
 }
