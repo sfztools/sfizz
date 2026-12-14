@@ -41,11 +41,9 @@ bool AudioFileInstrumentFormat::matchesFilePath(const fs::path& path) const
     return false;
 }
 
-std::unique_ptr<InstrumentImporter> AudioFileInstrumentFormat::createImporter(Logger* logger) const
+std::unique_ptr<InstrumentImporter> AudioFileInstrumentFormat::doCreateImporter() const
 {
-    auto importer = absl::make_unique<AudioFileInstrumentImporter>();
-    importer->setLogger(logger);
-    return importer;
+    return absl::make_unique<AudioFileInstrumentImporter>();
 }
 
 ///

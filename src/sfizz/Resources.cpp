@@ -20,6 +20,7 @@
 namespace sfz {
 
 struct Resources::Impl {
+    Logger logger;
     SynthConfig synthConfig;
     BufferPool bufferPool;
     MidiState midiState;
@@ -31,7 +32,6 @@ struct Resources::Impl {
     ModMatrix modMatrix;
     BeatClock beatClock;
     Metronome metronome;
-    Logger logger;
 };
 
 Resources::Resources()

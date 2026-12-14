@@ -26,6 +26,9 @@ public:
      */
     void setLogger(Logger* logger) noexcept { logger_ = logger; }
 
+protected:
+    ~LoggerMixin() = default;
+
     /**
      * @brief Forward a typed event to the logger, if one is set.
      */
@@ -66,7 +69,6 @@ public:
             logger_->log(level, fmt, args...);
     }
 
-protected:
     Logger* logger_ { nullptr };
 };
 

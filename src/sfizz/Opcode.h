@@ -114,8 +114,10 @@ struct Opcode {
     absl::optional<T> readOptional(OpcodeSpec<T> spec) const
     {
         auto result = readOptional(spec, value);
-        if (!result && !value.empty())
-            logUnknownValue();
+        if constexpr (std::is_enum_v<T> || std::is_same_v<T, bool>) {
+            if (!result && !value.empty())
+                logUnknownValue();
+        }
 
         return result;
     }

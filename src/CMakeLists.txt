@@ -85,6 +85,8 @@ set(SFIZZ_HEADERS
     sfizz/LFOCommon.h
     sfizz/LFOCommon.hpp
     sfizz/LFODescription.h
+    sfizz/Logger.h
+    sfizz/LoggerMixin.h
     sfizz/MathHelpers.h
     sfizz/Metronome.h
     sfizz/MidiState.h
@@ -538,7 +540,7 @@ add_library(sfizz_import STATIC EXCLUDE_FROM_ALL
 add_library(sfizz::import ALIAS sfizz_import)
 target_include_directories(sfizz_import PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sfizz_import
-    PUBLIC absl::strings absl::memory sfizz::filesystem
+    PUBLIC absl::strings absl::memory sfizz::filesystem sfizz::atomic_queue
     PRIVATE sfizz::internal pugixml::pugixml sfizz_compile_options)
 
 # Shared library

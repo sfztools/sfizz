@@ -69,7 +69,10 @@ public:
      *
      * @param logger Optional logger for the importer's diagnostics (not owned)
      */
-    virtual std::unique_ptr<InstrumentImporter> createImporter(Logger* logger = nullptr) const = 0;
+    std::unique_ptr<InstrumentImporter> createImporter(Logger* logger = nullptr) const;
+
+protected:
+    virtual std::unique_ptr<InstrumentImporter> doCreateImporter() const = 0;
 };
 
 /**

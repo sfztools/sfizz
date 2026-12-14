@@ -355,6 +355,7 @@ private:
     // Signals
     volatile bool dispatchFlag { true };
     volatile bool garbageFlag { true };
+    std::atomic<bool> priorityWarningLogged_ { false };
     RTSemaphore dispatchBarrier;
     RTSemaphore semGarbageBarrier;
 

@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Logger.h"
+#include "sfizz/LoggerMixin.h"
 #include "sfizz/Messaging.h"
 #include "sfizz/Synth.h"
 #include "sfizz/AudioBuffer.h"
@@ -282,4 +283,115 @@ TEST_CASE("[Logging] Text log from SFZ parsing is buffered")
     }
     REQUIRE(found);
     REQUIRE(synth.droppedLogCount() == 0);
+}
+
+TEST_CASE("[Logging] Delay-less overloads and literal zero-arg log messages")
+{
+    sfz::Logger logger;
+    Receiver receiver;
+    LogSink sink;
+
+    logger.subscribe(SFIZZ_PATH_LOG_VOICE_ENDED, receiver.client);
+    logger.setBufferingEnabled(true);
+
+    logger.send(sfz::LogMessage::VoiceEnded, 9);
+    REQUIRE(receiver.messages.size() == 1);
+    REQUIRE(receiver.messages[0].delay == 0);
+    REQUIRE(receiver.messages[0].args[0].i == 9);
+
+    // Zero-arg log routes through "%s" so literal '%' characters are preserved
+    logger.log(sfz::LogMessage::Warning, "100% literal %s");
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 1);
+    REQUIRE(sink.delays[0] == 0);
+    REQUIRE(sink.levels[0] == SFIZZ_LOG_WARNING);
+    REQUIRE(sink.texts[0] == "100% literal %s");
+}
+
+TEST_CASE("[Logging] LoggerMixin forwards when attached and is a no-op when unset")
+{
+    struct Dummy : sfz::LoggerMixin {
+        void emit() const
+        {
+            send(sfz::LogMessage::VoiceEnded, 4);
+            send(3, sfz::LogMessage::VoiceStolen, 5);
+            log(sfz::LogMessage::Info, "hello %d", 1);
+            log(2, sfz::LogMessage::Error, "oops");
+        }
+    };
+
+    Dummy dummy;
+    dummy.emit(); // no logger attached: must be a no-op
+
+    sfz::Logger logger;
+    Receiver receiver;
+    LogSink sink;
+    logger.subscribe("/log/voice/#", receiver.client);
+    logger.setBufferingEnabled(true);
+
+    dummy.setLogger(&logger);
+    dummy.emit();
+
+    REQUIRE(receiver.messages.size() == 2);
+    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_VOICE_ENDED);
+    REQUIRE(receiver.messages[0].delay == 0);
+    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_LOG_VOICE_STOLEN);
+    REQUIRE(receiver.messages[1].delay == 3);
+
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 2);
+    REQUIRE(sink.texts[0] == "hello 1");
+    REQUIRE(sink.delays[0] == 0);
+    REQUIRE(sink.levels[0] == SFIZZ_LOG_INFO);
+    REQUIRE(sink.texts[1] == "oops");
+    REQUIRE(sink.delays[1] == 2);
+    REQUIRE(sink.levels[1] == SFIZZ_LOG_ERROR);
+}
+
+TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logged")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+
+    synth.loadSfzString(testFile("Logging/diagnostics.sfz"), R"(
+        orphan=1
+        <bogus>
+        <effect> type=not_a_real_effect
+        <region> sample=*sine trigger=bogus_trigger fil_type=not_a_filter
+    )");
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+
+    auto hasMessage = [&](sfizz_log_level_t level, const char* needle) {
+        for (size_t i = 0; i < sink.texts.size(); ++i) {
+            if (sink.levels[i] == level && sink.texts[i].find(needle) != std::string::npos)
+                return true;
+        }
+        return false;
+    };
+
+    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Parse warning"));
+    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Unknown header: bogus"));
+    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Unsupported effect type: not_a_real_effect"));
+    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Unknown value 'bogus_trigger' for opcode 'trigger'"));
+    REQUIRE(hasMessage(SFIZZ_LOG_WARNING, "Unknown value 'not_a_filter' for opcode 'fil1_type'"));
+}
+
+TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not warn")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+
+    synth.loadSfzString(testFile("Logging/sentinels.sfz"), R"(
+        <region> sample=*sine hikey=-1 on_locc64=64 on_hicc64=127
+        <region> sample=*saw key=-1 on_locc64=64 on_hicc64=127
+    )");
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+
+    for (size_t i = 0; i < sink.texts.size(); ++i) {
+        CAPTURE(sink.texts[i]);
+        REQUIRE(sink.levels[i] != SFIZZ_LOG_WARNING);
+        REQUIRE(sink.levels[i] != SFIZZ_LOG_ERROR);
+    }
 }

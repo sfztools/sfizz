@@ -149,14 +149,14 @@ void Synth::Impl::onParseError(const SourceRange& range, const std::string& mess
 {
     const auto relativePath = range.start.filePath->lexically_relative(parser_.originalDirectory());
     resources_.getLogger().log(LogMessage::Error, "Parse error in %s at line %d: %s",
-        relativePath.string().c_str(), static_cast<int>(range.start.lineNumber + 1), message.c_str());
+        u8EncodedString(relativePath).c_str(), static_cast<int>(range.start.lineNumber + 1), message.c_str());
 }
 
 void Synth::Impl::onParseWarning(const SourceRange& range, const std::string& message)
 {
     const auto relativePath = range.start.filePath->lexically_relative(parser_.originalDirectory());
     resources_.getLogger().log(LogMessage::Warning, "Parse warning in %s at line %d: %s",
-        relativePath.string().c_str(), static_cast<int>(range.start.lineNumber + 1), message.c_str());
+        u8EncodedString(relativePath).c_str(), static_cast<int>(range.start.lineNumber + 1), message.c_str());
 }
 
 void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
@@ -598,7 +598,7 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
         return;
 
     if (hasData && sampleData.empty()) {
-        resources_.getLogger().log(LogMessage::Warning, "The sample data provided for sample %.*s doesn't use base64 encoding, which is the only one sfizz knows how to decode. If it does, please use base64data= instead of data=", static_cast<int>(name.size()), name.data());
+        resources_.getLogger().log(LogMessage::Warning, "Sample '%.*s' data is not base64-encoded; use base64data= instead of data=", static_cast<int>(name.size()), name.data());
         return;
     }
 

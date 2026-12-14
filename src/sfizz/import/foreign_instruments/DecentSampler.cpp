@@ -5,7 +5,6 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "DecentSampler.h"
-#include "sfizz/Logger.h"
 #include "sfizz/Opcode.h"
 #include "utility/U8Strings.h"
 #include <absl/strings/match.h>
@@ -14,7 +13,6 @@
 #include <algorithm>
 #include <locale>
 #include <sstream>
-#include <iostream>
 
 namespace sfz {
 
@@ -35,11 +33,9 @@ bool DecentSamplerInstrumentFormat::matchesFilePath(const fs::path& path) const
     return absl::EqualsIgnoreCase(ext, ".dspreset");
 }
 
-std::unique_ptr<InstrumentImporter> DecentSamplerInstrumentFormat::createImporter(Logger* logger) const
+std::unique_ptr<InstrumentImporter> DecentSamplerInstrumentFormat::doCreateImporter() const
 {
-    auto importer = absl::make_unique<DecentSamplerInstrumentImporter>();
-    importer->setLogger(logger);
-    return importer;
+    return absl::make_unique<DecentSamplerInstrumentImporter>();
 }
 
 ///
@@ -52,13 +48,13 @@ std::string DecentSamplerInstrumentImporter::convertToSfz(const fs::path& path) 
     pugi::xml_parse_result result = doc.load_file(path.c_str());
 
     if (!result) {
-        log(LogMessage::Error, "dspreset: cannot load xml %s (%s)", path.string().c_str(), result.description());
+        log(LogMessage::Error, "dspreset: cannot load xml %s (%s)", u8EncodedString(path).c_str(), result.description());
         return {};
     }
 
     pugi::xml_node rootNode(doc.child("DecentSampler"));
     if (!rootNode) {
-        log(LogMessage::Error, "dspreset: missing <DecentSampler> element in %s", path.string().c_str());
+        log(LogMessage::Error, "dspreset: missing <DecentSampler> element in %s", u8EncodedString(path).c_str());
         return {};
     }
 

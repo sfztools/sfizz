@@ -7,7 +7,6 @@
 #include "VoiceManager.h"
 #include "SisterVoiceRing.h"
 #include "RegionSet.h"
-#include "Logger.h"
 #include <absl/algorithm/container.h>
 
 namespace sfz {

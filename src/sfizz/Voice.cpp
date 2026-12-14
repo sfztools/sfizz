@@ -1079,13 +1079,13 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         return;
 
     if (!currentPromise_) {
-        resources_.getLogger().log(LogMessage::Warning, "[Voice] Missing promise during fillWithData");
+        resources_.getLogger().log(LogMessage::Warning, "Missing promise during fillWithData");
         return;
     }
 
     auto source = currentPromise_->getData();
     if (source.getNumFrames() == 0) {
-        resources_.getLogger().log(LogMessage::Warning, "[Voice] Empty source in promise");
+        resources_.getLogger().log(LogMessage::Warning, "Empty source in promise");
         return;
     }
 

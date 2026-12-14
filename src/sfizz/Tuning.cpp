@@ -8,6 +8,7 @@
 #include "Tunings.h" // Surge tuning library
 #include "LoggerMixin.h"
 #include "utility/Debug.h"
+#include "utility/U8Strings.h"
 #include <absl/types/optional.h>
 #include <algorithm>
 #include <fstream>
@@ -19,6 +20,8 @@ namespace sfz {
 
 struct Tuning::Impl : LoggerMixin {
 public:
+    using LoggerMixin::log;
+
     Impl() { updateKeysFractional12TET(); }
 
     const Tunings::Tuning& tuning() const { return tuning_; }
@@ -196,8 +199,7 @@ Tuning::~Tuning()
 
 void Tuning::setLogger(Logger* logger) noexcept
 {
-    if (impl_)
-        impl_->setLogger(logger);
+    impl_->setLogger(logger);
 }
 
 bool Tuning::loadScalaFile(const fs::path& path)
@@ -206,7 +208,7 @@ bool Tuning::loadScalaFile(const fs::path& path)
     fs::ifstream stream(extendedLengthPath(path));
 
     if (stream.bad()) {
-        impl_->log(LogMessage::Error, "Cannot open scale file: %s", path.string().c_str());
+        impl_->log(LogMessage::Error, "Cannot open scale file: %s", u8EncodedString(path).c_str());
         goto failure;
     }
 
@@ -219,7 +221,7 @@ bool Tuning::loadScalaFile(const fs::path& path)
     }
 
     if (scl.count <= 0) {
-        impl_->log(LogMessage::Error, "The scale file is empty: %s", path.string().c_str());
+        impl_->log(LogMessage::Error, "The scale file is empty: %s", u8EncodedString(path).c_str());
         goto failure;
     }
 
@@ -263,7 +265,7 @@ bool Tuning::loadKbmFile(const fs::path& path)
     fs::ifstream stream(extendedLengthPath(path));
 
     if (stream.bad()) {
-        impl_->log(LogMessage::Error, "Cannot open KBM file: %s", path.string().c_str());
+        impl_->log(LogMessage::Error, "Cannot open KBM file: %s", u8EncodedString(path).c_str());
         goto failure;
     }
 

@@ -29,7 +29,6 @@
 #include "AudioBuffer.h"
 #include "AudioSpan.h"
 #include "Config.h"
-#include "Logger.h"
 #include "utility/SwapAndPop.h"
 #include "utility/Debug.h"
 #include "utility/U8Strings.h"
@@ -232,8 +231,9 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
         log(LogMessage::Error, "Error extracting the new relative path for %s (error code: %s)", filename.c_str(), ec.message().c_str());
         return false;
     }
-    log(LogMessage::Debug, "Updating %s to %s", filename.c_str(), u8EncodedString(newPath).c_str());
-    filename = u8EncodedString(newPath);
+    std::string newFilename = u8EncodedString(newPath);
+    log(LogMessage::Debug, "Updating %s to %s", filename.c_str(), newFilename.c_str());
+    filename = std::move(newFilename);
     return true;
 }
 
@@ -375,7 +375,7 @@ void sfz::FilePool::removeUnusedPreloadedData() noexcept
     for (auto it = preloadedFiles.begin(), end = preloadedFiles.end(); it != end; ) {
         auto copyIt = it++;
         if (copyIt->second.preloadCallCount == 0) {
-            log(LogMessage::Debug, "Freeing %s", copyIt->first.filename().c_str());
+            log(LogMessage::Debug, "Freeing preloaded %s", copyIt->first.filename().c_str());
             preloadedFiles.erase(copyIt);
         }
     }
@@ -383,7 +383,7 @@ void sfz::FilePool::removeUnusedPreloadedData() noexcept
     for (auto it = loadedFiles.begin(), end = loadedFiles.end(); it != end; ) {
         auto copyIt = it++;
         if (copyIt->second.preloadCallCount == 0) {
-            log(LogMessage::Debug, "Freeing %s", copyIt->first.filename().c_str());
+            log(LogMessage::Debug, "Freeing loaded %s", copyIt->first.filename().c_str());
             loadedFiles.erase(copyIt);
         }
     }
@@ -616,15 +616,18 @@ void sfz::FilePool::raiseCurrentThreadPriority() noexcept
     HANDLE thread = GetCurrentThread();
     const int priority = THREAD_PRIORITY_ABOVE_NORMAL; /*THREAD_PRIORITY_HIGHEST*/
     if (!SetThreadPriority(thread, priority)) {
-        std::system_error error(GetLastError(), std::system_category());
-        log(LogMessage::Warning, "Cannot set current thread priority: %s", error.what());
+        if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed)) {
+            std::system_error error(GetLastError(), std::system_category());
+            log(LogMessage::Warning, "Cannot set current thread priority: %s", error.what());
+        }
     }
 #elif defined(__ANDROID__)
     int tid = gettid(); // Android specific function to get thread ID
     int priority = -2;  // android.os.Process.THREAD_PRIORITY_FOREGROUND
     if (setpriority(PRIO_PROCESS, tid, priority) != 0) {
         // setpriority sets errno on failure
-        log(LogMessage::Warning, "Cannot set current thread priority: %s", std::strerror(errno));
+        if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed))
+            log(LogMessage::Warning, "Cannot set current thread priority: %s", std::strerror(errno));
     }
 #else
     pthread_t thread = pthread_self();
@@ -632,7 +635,9 @@ void sfz::FilePool::raiseCurrentThreadPriority() noexcept
     sched_param param;
 
     if (pthread_getschedparam(thread, &policy, &param) != 0) {
-        log(LogMessage::Warning, "Cannot get current thread scheduling parameters");
+        if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed))
+            log(LogMessage::Warning, "Cannot get current thread scheduling parameters");
+
         return;
     }
 
@@ -642,7 +647,9 @@ void sfz::FilePool::raiseCurrentThreadPriority() noexcept
     param.sched_priority = minprio + config::backgroundLoaderPthreadPriority * (maxprio - minprio) / 100;
 
     if (pthread_setschedparam(thread, policy, &param) != 0) {
-        log(LogMessage::Warning, "Cannot set current thread scheduling parameters");
+        if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed))
+            log(LogMessage::Warning, "Cannot set current thread scheduling parameters");
+
         return;
     }
 #endif
