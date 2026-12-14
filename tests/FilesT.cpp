@@ -16,6 +16,7 @@
 #include "sfizz/utility/bit_array/BitArray.h"
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
+#include <absl/strings/str_cat.h>
 #if defined(__APPLE__)
 #include <unistd.h> // pathconf
 #endif
@@ -497,6 +498,34 @@ TEST_CASE("[Files] Default path is ignored for generators")
     synth.loadSfzFile(testFile("default_path_generator.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE(synth.getRegionView(0)->sampleId->filename() == R"(*sine)");
+}
+
+TEST_CASE("[Files] Default path overridden for each included mapping")
+{
+    Synth synth;
+    synth.loadSfzFile(testFile("default_path_include.sfz"));
+    REQUIRE(synth.getNumRegions() == 2);
+    REQUIRE(synth.getRegionView(0)->sampleId->filename() == R"(DefaultPath/SubPath1/sample1.wav)");
+    REQUIRE(synth.getRegionView(1)->sampleId->filename() == R"(DefaultPath/SubPath2/sample2.wav)");
+}
+
+TEST_CASE("[Files] Default path overridden for each included mapping with absolute paths")
+{
+    Synth synth;
+    const std::string basePath = testFilesDir().generic_string();
+    const std::string sfz = absl::StrCat(
+        "<control>\n"
+        "#define $USERPATH ", basePath, "\n"
+        "<control>\n"
+        "default_path=$USERPATH/DefaultPath/SubPath1/\n"
+        "#include \"$USERPATH/Includes/default_path_map1.sfz\"\n"
+        "<control>\n"
+        "default_path=$USERPATH/DefaultPath/SubPath2/\n"
+        "#include \"$USERPATH/Includes/default_path_map2.sfz\"\n");
+    synth.loadSfzString(testFile("default_path_include_absolute.sfz"), sfz);
+    REQUIRE(synth.getNumRegions() == 2);
+    REQUIRE(synth.getRegionView(0)->sampleId->filename() == basePath + "/DefaultPath/SubPath1/sample1.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId->filename() == basePath + "/DefaultPath/SubPath2/sample2.wav");
 }
 
 TEST_CASE("[Files] Set CC applies properly")
