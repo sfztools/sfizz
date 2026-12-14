@@ -148,10 +148,12 @@ TEST_CASE("[ADSREnvelope] Decay")
     region.amplitudeEG.release = 0.04f;
     region.amplitudeEG.delay = 0.02f;
     region.amplitudeEG.sustain = 0.5f;
-    region.amplitudeEG.decay = 0.02f;
+    region.amplitudeEG.decay = 0.4f;
     std::array<float, 10> output;
     envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
-    std::array<float, 10> expected { 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+    std::array<float, 10> expected {
+        0.0f, 0.0f, 0.5f, 0.798516f, 0.637628f, 0.509156f, 0.5f, 0.5f, 0.5f, 0.5f
+    };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
@@ -262,4 +264,25 @@ TEST_CASE("[ADSREnvelope] Dynamic delay elapses and releases (issue #1261)")
         }
     }
     REQUIRE(done);
+}
+
+TEST_CASE("[ADSREnvelope] Dynamic hold elapses and decays to sustain")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+    region.amplitudeEG.hold = 0.1f;
+    region.amplitudeEG.decay = 0.05f;
+    region.amplitudeEG.sustain = 0.25f;
+    region.amplitudeEG.dynamic = true;
+    const float sampleRate = 48000.0f;
+    std::array<float, 512> output;
+    envelope.reset(region.amplitudeEG, region, 0, 1.0f, sampleRate);
+
+    // Hold is 4800 samples (~9.4 blocks); render ~0.5s (48 blocks) so hold and decay must complete
+    for (int i = 0; i < 48; ++i)
+        envelope.getBlock(absl::MakeSpan(output));
+
+    REQUIRE(output.back() == Approx(0.25f).margin(1e-3f));
 }

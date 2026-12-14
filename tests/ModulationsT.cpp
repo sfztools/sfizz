@@ -614,3 +614,14 @@ TEST_CASE("[Modulations] CC11 expression is only connected with legacy levels")
     synth.loadSfzString(testFilesDir(), R"(<region> sample=*sine)");
     REQUIRE(synth.getResources().getModMatrix().toDotGraph() == createDefaultGraph({}));
 }
+
+TEST_CASE("[Modulations] Lone smoothcc7 without oncc7 preserves default CC7 amplitude connection")
+{
+    sfz::Synth synth;
+    synth.loadSfzString("/lone_smoothcc7.sfz", R"(
+        <region> sample=*sine amplitude_smoothcc7=100
+    )");
+
+    const std::string graph = synth.getResources().getModMatrix().toDotGraph();
+    REQUIRE(graph == createDefaultGraph({}, 1));
+}

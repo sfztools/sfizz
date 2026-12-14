@@ -1188,8 +1188,12 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), int(source.getNumFrames()) - 1));
     const int64_t basePos = max(int64_t { 0 }, static_cast<int64_t>(sourcePosition_));
 
-    // An offset past the end of the sample mutes the voice (issue #1302)
-    const bool offsetPastEnd = basePos > sampleEnd;
+    // An offset at or past the end of the sample mutes the voice (issue #1302)
+    const bool offsetPastEnd = basePos >= sampleEnd;
+    if (offsetPastEnd && age_ == 0) {
+        switchState(State::cleanMeUp);
+        return;
+    }
 
     // Looping logic
     const bool hasLoopSamples = loop.size > 0 && loop.start >= 0

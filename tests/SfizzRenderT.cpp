@@ -4,15 +4,13 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
+#include "TestHelpers.h"
 #include "Catch.h"
 #include <st_audiofile_libs.h>
-#include <fmidi/fmidi.h>
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
 #include <string>
 #include <utility>
@@ -20,8 +18,6 @@
 #if !defined(_WIN32)
 #include <sys/wait.h>
 #endif
-
-namespace fs = std::filesystem;
 
 #ifndef SFIZZ_RENDER_BIN
 #define SFIZZ_RENDER_BIN "sfizz_render"
@@ -82,52 +78,10 @@ void writeMidiFile(const fs::path& path, const std::vector<std::pair<uint32_t, s
     stream.write(reinterpret_cast<const char*>(file.data()), file.size());
 }
 
-void requireMidiMessages(const fs::path& path, const std::vector<std::vector<uint8_t>>& expected)
-{
-    fmidi_smf_u smf { fmidi_smf_file_read(path.string().c_str()) };
-    REQUIRE(smf);
-    const auto* info = fmidi_smf_get_info(smf.get());
-    REQUIRE(info);
-    REQUIRE(info->track_count == 1);
-    std::vector<std::vector<uint8_t>> messages;
-    fmidi_track_iter_t it;
-    fmidi_smf_track_begin(&it, 0);
-    while (const fmidi_event_t* evt = fmidi_smf_track_next(smf.get(), &it)) {
-        if (evt->type == fmidi_event_message)
-            messages.emplace_back(evt->data, evt->data + evt->datalen);
-    }
-    REQUIRE(messages == expected);
-}
-
-void writeWavSample(const fs::path& path, double frequency, uint32_t sampleRate, double seconds)
-{
-    const drwav_uint64 numFrames = static_cast<drwav_uint64>(sampleRate * seconds);
-    std::vector<drwav_int16> pcm(numFrames);
-    for (drwav_uint64 i = 0; i < numFrames; ++i) {
-        double t = static_cast<double>(i) / sampleRate;
-        pcm[i] = static_cast<drwav_int16>(12000.0 * std::sin(2.0 * 3.14159265358979 * frequency * t));
-    }
-    drwav_data_format format {};
-    format.container = drwav_container_riff;
-    format.format = DR_WAVE_FORMAT_PCM;
-    format.channels = 1;
-    format.sampleRate = sampleRate;
-    format.bitsPerSample = 16;
-    drwav wav;
-#if !defined(_WIN32)
-    REQUIRE(drwav_init_file_write(&wav, path.string().c_str(), &format, nullptr));
-#else
-    REQUIRE(drwav_init_file_write_w(&wav, path.c_str(), &format, nullptr));
-#endif
-    drwav_write_pcm_frames(&wav, numFrames, pcm.data());
-    drwav_uninit(&wav);
-}
-
-void writeSfzFile(const fs::path& path, const std::string& sample, int lokey, int hikey)
+void writeSfzFile(const fs::path& path, const std::string& content)
 {
     std::ofstream stream(path);
-    stream << "<region> sample=" << sample << " lokey=" << lokey << " hikey=" << hikey
-           << " lovel=0 hivel=127\n";
+    stream << content;
 }
 
 struct WavInfo {
@@ -143,34 +97,25 @@ WavInfo inspectWav(const fs::path& path)
     unsigned int channels = 0;
     unsigned int sampleRate = 0;
     drwav_uint64 frames = 0;
+#if !defined(_WIN32)
     drwav_int16* samples = drwav_open_file_and_read_pcm_frames_s16(
-        path.string().c_str(), &channels, &sampleRate, &frames, nullptr);
+        path.c_str(), &channels, &sampleRate, &frames, nullptr);
+#else
+    drwav_int16* samples = drwav_open_file_and_read_pcm_frames_s16_w(
+        path.c_str(), &channels, &sampleRate, &frames, nullptr);
+#endif
     if (!samples)
         return info;
+
     info.valid = true;
     info.channels = channels;
     info.frames = frames;
     for (drwav_uint64 i = 0; i < frames * channels; ++i)
         info.peak = std::max(info.peak, std::abs(static_cast<int>(samples[i])));
+
     drwav_free(samples, nullptr);
     return info;
 }
-
-struct TempDir {
-    fs::path path;
-    TempDir()
-    {
-        path = fs::temp_directory_path()
-            / ("sfizz_render_e2e_" + std::to_string(
-                   std::chrono::steady_clock::now().time_since_epoch().count()));
-        fs::create_directories(path);
-    }
-    ~TempDir()
-    {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-};
 
 std::string quote(const fs::path& p)
 {
@@ -181,7 +126,7 @@ std::string quote(const fs::path& p)
 
 TEST_CASE("[sfizz_render] help and required arguments", "[sfizz_render]")
 {
-    TempDir dir;
+    TempDir dir("sfizz_render_e2e");
     REQUIRE(runRender("--help") == 0);
     REQUIRE(runRender("") != 0);
     REQUIRE(runRender("--sfz " + quote(dir.path / "x.sfz") + " --wav " + quote(dir.path / "x.wav")) != 0);
@@ -189,50 +134,59 @@ TEST_CASE("[sfizz_render] help and required arguments", "[sfizz_render]")
 
 TEST_CASE("[sfizz_render] renders program change and notes on several channels", "[sfizz_render]")
 {
-    TempDir dir;
-    writeWavSample(dir.path / "tone.wav", 440.0, 8000, 0.25);
-    writeSfzFile(dir.path / "main.sfz", "tone.wav", 0, 127);
-    const std::vector<std::pair<uint32_t, std::vector<uint8_t>>> events {
-        { 0, { 0xC0, 5 } },
-        { 0, { 0x90, 60, 100 } },
-        { 0, { 0x99, 36, 100 } },
-        { 0, { 0x9F, 72, 100 } },
-        { 240, { 0x80, 60, 0 } },
-        { 0, { 0x89, 36, 0 } },
-        { 0, { 0x8F, 72, 0 } },
-        { 0, { 0xFF, 0x2F, 0 } },
-    };
-    writeMidiFile(dir.path / "in.mid", events);
-    requireMidiMessages(dir.path / "in.mid", {
-        { 0xC0, 5 }, { 0x90, 60, 100 }, { 0x99, 36, 100 }, { 0x9F, 72, 100 },
-        { 0x80, 60, 0 }, { 0x89, 36, 0 }, { 0x8F, 72, 0 },
-    });
+    TempDir dir("sfizz_render_e2e");
+    // Region only responds to program 5 so the test verifies Program Change dispatch.
+    writeSfzFile(dir.path / "main.sfz",
+        "<region> sample=*sine loprog=5 hiprog=5 lokey=0 hikey=127 lovel=0 hivel=127\n");
 
-    const auto wav = dir.path / "out.wav";
-    const int rc = runRender("--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid")
-        + " --wav " + quote(wav) + " -s 8000");
-    REQUIRE(rc == 0);
-    const auto info = inspectWav(wav);
-    REQUIRE(info.valid);
-    REQUIRE(info.channels == 2);
-    REQUIRE(info.frames > 0);
-    REQUIRE(info.peak > 1000);
+    SECTION("program change selects matching loprog/hiprog region") {
+        writeMidiFile(dir.path / "prog5.mid", {
+            { 0, { 0xC0, 5 } },
+            { 0, { 0x90, 60, 100 } },
+            { 0, { 0x99, 36, 100 } },
+            { 0, { 0x9F, 72, 100 } },
+            { 240, { 0x80, 60, 0 } },
+            { 0, { 0x89, 36, 0 } },
+            { 0, { 0x8F, 72, 0 } },
+            { 0, { 0xFF, 0x2F, 0 } },
+        });
+        const auto wav = dir.path / "out_prog5.wav";
+        const int rc = runRender("--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "prog5.mid")
+            + " --wav " + quote(wav) + " -s 8000");
+        REQUIRE(rc == 0);
+        const auto info = inspectWav(wav);
+        REQUIRE(info.valid);
+        REQUIRE(info.channels == 2);
+        REQUIRE(info.frames > 0);
+        REQUIRE(info.peak > 1000);
+    }
+
+    SECTION("non-matching program change stays silent") {
+        writeMidiFile(dir.path / "prog2.mid", {
+            { 0, { 0xC0, 2 } },
+            { 0, { 0x90, 60, 100 } },
+            { 240, { 0x80, 60, 0 } },
+            { 0, { 0xFF, 0x2F, 0 } },
+        });
+        const auto wav = dir.path / "out_prog2.wav";
+        const int rc = runRender("--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "prog2.mid")
+            + " --wav " + quote(wav) + " -s 8000");
+        REQUIRE(rc == 0);
+        const auto info = inspectWav(wav);
+        REQUIRE(info.valid);
+        REQUIRE(info.peak < 10);
+    }
 }
 
 TEST_CASE("[sfizz_render] routes a channel to its own SFZ file", "[sfizz_render]")
 {
-    TempDir dir;
-    writeWavSample(dir.path / "tone.wav", 440.0, 8000, 0.25);
-    writeWavSample(dir.path / "perc.wav", 220.0, 8000, 0.25);
-    writeSfzFile(dir.path / "main.sfz", "tone.wav", 61, 127);
-    writeSfzFile(dir.path / "perc.sfz", "perc.wav", 0, 127);
+    TempDir dir("sfizz_render_e2e");
+    writeSfzFile(dir.path / "main.sfz", "<region> sample=*sine lokey=61 hikey=127 lovel=0 hivel=127\n");
+    writeSfzFile(dir.path / "perc.sfz", "<region> sample=*sine lokey=0 hikey=127 lovel=0 hivel=127\n");
     writeMidiFile(dir.path / "in.mid", {
         { 0, { 0x99, 36, 100 } },
         { 240, { 0x89, 36, 0 } },
         { 0, { 0xFF, 0x2F, 0 } },
-    });
-    requireMidiMessages(dir.path / "in.mid", {
-        { 0x99, 36, 100 }, { 0x89, 36, 0 },
     });
 
     const std::string base = "--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid") + " -s 8000";
@@ -262,10 +216,9 @@ TEST_CASE("[sfizz_render] routes a channel to its own SFZ file", "[sfizz_render]
 
 TEST_CASE("[sfizz_render] rejects invalid channel mappings", "[sfizz_render]")
 {
-    TempDir dir;
-    writeWavSample(dir.path / "tone.wav", 440.0, 8000, 0.25);
-    writeSfzFile(dir.path / "main.sfz", "tone.wav", 0, 127);
-    writeSfzFile(dir.path / "perc.sfz", "tone.wav", 0, 127);
+    TempDir dir("sfizz_render_e2e");
+    writeSfzFile(dir.path / "main.sfz", "<region> sample=*sine lokey=0 hikey=127 lovel=0 hivel=127\n");
+    writeSfzFile(dir.path / "perc.sfz", "<region> sample=*sine lokey=0 hikey=127 lovel=0 hivel=127\n");
     writeMidiFile(dir.path / "in.mid", {
         { 0, { 0x90, 60, 100 } },
         { 240, { 0x80, 60, 0 } },
@@ -286,9 +239,8 @@ TEST_CASE("[sfizz_render] rejects invalid channel mappings", "[sfizz_render]")
 
 TEST_CASE("[sfizz_render] writes a callback log", "[sfizz_render]")
 {
-    TempDir dir;
-    writeWavSample(dir.path / "tone.wav", 440.0, 8000, 0.25);
-    writeSfzFile(dir.path / "main.sfz", "tone.wav", 0, 127);
+    TempDir dir("sfizz_render_e2e");
+    writeSfzFile(dir.path / "main.sfz", "<region> sample=*sine lokey=0 hikey=127 lovel=0 hivel=127\n");
     writeMidiFile(dir.path / "in.mid", {
         { 0, { 0x90, 60, 100 } },
         { 240, { 0x80, 60, 0 } },

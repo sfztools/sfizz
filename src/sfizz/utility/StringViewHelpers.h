@@ -71,7 +71,10 @@ constexpr uint64_t hashByte(uint8_t byte, uint64_t h = Fnv1aBasis)
  */
 constexpr uint64_t hash(absl::string_view s, uint64_t h = Fnv1aBasis)
 {
-    return (s.length() == 0) ? h : hash({ s.data() + 1, s.length() - 1 }, hashByte(s.front(), h));
+    for (char c : s)
+        h = hashByte(static_cast<uint8_t>(c), h);
+
+    return h;
 }
 
 /**
@@ -85,11 +88,11 @@ constexpr uint64_t hash(absl::string_view s, uint64_t h = Fnv1aBasis)
  */
 constexpr uint64_t hashNoAmpersand(absl::string_view s, uint64_t h = Fnv1aBasis)
 {
-    return (s.length() == 0) ? h : (
-        (s.front() == '&')
-            ? hashNoAmpersand( { s.data() + 1, s.length() - 1 }, h )
-            : hashNoAmpersand( { s.data() + 1, s.length() - 1 }, hashByte(s.front(), h) )
-    );
+    for (char c : s) {
+        if (c != '&')
+            h = hashByte(static_cast<uint8_t>(c), h);
+    }
+    return h;
 }
 
 /**

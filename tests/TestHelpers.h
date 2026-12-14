@@ -14,6 +14,8 @@
 #include "sfizz/modulations/ModKey.h"
 #include <absl/strings/string_view.h>
 #include "sfizz/Filesystem.h"
+#include <atomic>
+#include <chrono>
 #include <iostream>
 #include <iomanip>
 
@@ -226,3 +228,27 @@ fs::path testFilesDir();
  * @brief Return a path relative to the TestFiles directory.
  */
 fs::path testFile(absl::string_view relativePath);
+
+/**
+ * @brief RAII temporary directory with a unique path, cleaned up on destruction.
+ */
+struct TempDir {
+    fs::path path;
+    explicit TempDir(absl::string_view prefix = "sfizz_test")
+    {
+        static std::atomic<uint64_t> counter { 0 };
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto id = counter.fetch_add(1, std::memory_order_relaxed);
+        path = fs::temp_directory_path()
+            / (std::string(prefix) + "_" + std::to_string(stamp) + "_" + std::to_string(id));
+        fs::create_directories(sfz::extendedLengthPath(path));
+    }
+    ~TempDir()
+    {
+        std::error_code ec;
+        fs::remove_all(sfz::extendedLengthPath(path), ec);
+    }
+
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+};

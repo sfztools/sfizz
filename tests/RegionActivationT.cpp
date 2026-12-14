@@ -718,6 +718,24 @@ TEST_CASE("[Keyswitches] sw_default is not affected by octave_offset")
         synth.dispatchMessage(client, 0, "/sw/last/current", "", nullptr);
         REQUIRE(messageList == expectedWithHint);
     }
+
+    SECTION("With hint_transpose_keyswitches and negative overflow clamps to 0") {
+        std::vector<std::string> expectedClamped {
+            "/sw/last/current,i : { 0 }",
+        };
+        synth.loadSfzString(testFile("sw_previous.sfz"), R"(
+            <control> octave_offset=-5 hint_transpose_keyswitches=1
+            <global> sw_default=12
+            <region> sw_last=12 key=60 sample=*sine
+            <region> sw_last=24 key=62 sample=*saw
+        )");
+        synth.dispatchMessage(client, 0, "/sw/last/current", "", nullptr);
+        REQUIRE(messageList == expectedClamped);
+        // Switching away must not index out of bounds
+        synth.noteOn(0, 12, 100);
+        synth.noteOn(0, 2, 100);
+        REQUIRE(synth.getNumActiveVoices() == 1);
+    }
 }
 
 TEST_CASE("[Keyswitches] Keyswitches are not affected by octave_offset")
