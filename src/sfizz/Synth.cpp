@@ -958,7 +958,7 @@ void Synth::Impl::finalizeSfzLoad()
                 ModKey::createCC(10, 1, defaultSmoothness, 0),
                 ModKey::createNXYZ(ModId::Pan, region.id)).sourceDepth = 1.0f;
         }
-        if (!usedCCs.test(11)) {
+        if (resources_.getSynthConfig().legacyLevels && !usedCCs.test(11)) {
             region.getOrCreateConnection(
                 ModKey::createCC(11, 4, defaultSmoothness, 0),
                 ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
@@ -1991,6 +1991,16 @@ void Synth::setOscillatorQuality(ProcessMode mode, int quality)
 void Synth::setSustainCancelsRelease(bool value)
 {
     impl_->resources_.getSynthConfig().sustainCancelsRelease = value;
+}
+
+void Synth::setLegacyLevels(bool value)
+{
+    impl_->resources_.getSynthConfig().legacyLevels = value;
+}
+
+bool Synth::getLegacyLevels() const noexcept
+{
+    return impl_->resources_.getSynthConfig().legacyLevels;
 }
 
 float Synth::getVolume() const noexcept

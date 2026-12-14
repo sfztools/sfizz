@@ -3187,3 +3187,29 @@ TEST_CASE("[Synth] loadKbmFile and shouldReloadKbm through Synth API")
 
     REQUIRE(synth.shouldReloadKbm());
 }
+
+static float centerPannedSinePeak(bool legacyLevels)
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(256);
+    synth.setLegacyLevels(legacyLevels);
+    synth.loadSfzString(fs::current_path() / "tests/TestFiles/level.sfz",
+        "<control> set_cc7=127\n<region> sample=*sine key=69");
+    sfz::AudioBuffer<float> buffer { 2, 256 };
+    synth.noteOn(0, 69, 127);
+    for (int i = 0; i < 20; ++i)
+        synth.renderBlock(buffer);
+    float peak = 0.0f;
+    for (int i = 0; i < 20; ++i) {
+        synth.renderBlock(buffer);
+        for (float x : buffer.getConstSpan(0))
+            peak = std::max(peak, std::abs(x));
+    }
+    return peak;
+}
+
+TEST_CASE("[Synth] Default levels: unity master, -3dB at center pan")
+{
+    REQUIRE( centerPannedSinePeak(false) == Approx(0.7071).margin(0.005) );
+    REQUIRE( centerPannedSinePeak(true) == Approx(0.9988).margin(0.005) );
+}

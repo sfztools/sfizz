@@ -207,7 +207,6 @@ set(SFIZZ_PARSER_HEADERS
     sfizz/parser/Parser.h
     sfizz/parser/ParserListener.h
     sfizz/parser/ParserPrivate.h
-    sfizz/parser/ParserPrivate.hpp
     sfizz/SfzHelpers.h)
 
 set(SFIZZ_PARSER_SOURCES

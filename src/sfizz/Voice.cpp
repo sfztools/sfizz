@@ -1010,11 +1010,20 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
+    if (region_->panLaw == PanLaw::balance) {
+        // Unity at center, no make-up gain
+        panBalance(*modulationSpan, leftBuffer, rightBuffer);
+        return;
+    }
+
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
-    // add +3dB (10^(3/20)) to compensate for the pan stage (-3dB per stage)
-    applyGain1(1.4125375446227544f, leftBuffer);
-    applyGain1(1.4125375446227544f, rightBuffer);
+    // By default, keep the -3dB of the pan law at center (unity when hard
+    // panned). Legacy levels add +3dB to compensate for the pan stage.
+    if (resources_.getSynthConfig().legacyLevels) {
+        applyGain1(1.4125375446227544f, leftBuffer);
+        applyGain1(1.4125375446227544f, rightBuffer);
+    }
 }
 
 void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
@@ -1038,7 +1047,11 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
-    pan(*modulationSpan, leftBuffer, rightBuffer);
+    const bool balance = region_->panLaw == PanLaw::balance;
+    if (balance)
+        panBalance(*modulationSpan, leftBuffer, rightBuffer);
+    else
+        pan(*modulationSpan, leftBuffer, rightBuffer);
 
     // Apply the width/position process
     fill(*modulationSpan, region_->width);
@@ -1046,18 +1059,32 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
-    width(*modulationSpan, leftBuffer, rightBuffer);
+    const WidthLaw widthLaw = region_->widthLaw.value_or(
+        resources_.getSynthConfig().legacyLevels ? WidthLaw::power : WidthLaw::linear);
+    if (widthLaw == WidthLaw::power)
+        width(*modulationSpan, leftBuffer, rightBuffer);
+    else
+        widthLinear(*modulationSpan, leftBuffer, rightBuffer);
 
     fill(*modulationSpan, region_->position);
     if (float* mod = mm.getModulation(positionTarget_)) {
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
+    if (balance) {
+        // Unity at center, no make-up gain
+        panBalance(*modulationSpan, leftBuffer, rightBuffer);
+        return;
+    }
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
-    // add +6dB (10^(6/20)) to compensate for the 2 pan stages (-3dB per stage)
-    applyGain1(1.9952623149688797f, leftBuffer);
-    applyGain1(1.9952623149688797f, rightBuffer);
+    // The pan and position stages are -3dB each at center. By default only
+    // one stage is compensated (+3dB), so a centered stereo region is -3dB
+    // overall, like a mono one. Legacy levels compensate both stages (+6dB).
+    const float makeup = resources_.getSynthConfig().legacyLevels ?
+        1.9952623149688797f : 1.4125375446227544f;
+    applyGain1(makeup, leftBuffer);
+    applyGain1(makeup, rightBuffer);
 }
 
 void Voice::Impl::filterStageMono(AudioSpan<float> buffer) noexcept

@@ -890,6 +890,26 @@ SFIZZ_EXPORTED_API void sfizz_set_oscillator_quality(sfizz_synth_t* synth, sfizz
 SFIZZ_EXPORTED_API void sfizz_set_sustain_cancels_release(sfizz_synth_t* synth, bool value);
 
 /**
+ * @brief Use the levels of sfizz 1.2 and earlier: +3dB make-up gain per pan
+ * stage, equal-power width, and CC11 connected to amplitude by default.
+ * The CC11 connection changes on the next file load. Hosts can turn it on for
+ * projects saved with older versions.
+ * @since 1.3.0
+ *
+ * @param      synth    The synth.
+ * @param value
+*/
+SFIZZ_EXPORTED_API void sfizz_set_legacy_levels(sfizz_synth_t* synth, bool value);
+
+/**
+ * @brief Whether the levels of sfizz 1.2 and earlier are used
+ * @since 1.3.0
+ *
+ * @param      synth    The synth.
+*/
+SFIZZ_EXPORTED_API bool sfizz_get_legacy_levels(sfizz_synth_t* synth);
+
+/**
  * @brief Set the global instrument volume.
  * @since 0.2.0
  *

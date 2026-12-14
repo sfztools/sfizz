@@ -872,7 +872,7 @@ TEST_CASE("[Files] NewDrums: disappearing CCs (#1077)")
     auto used_ccs = synth.getUsedCCs().span();
     std::vector<int> used;
     std::vector<int> expected {
-        4, 7, 10, 11, 130,
+        4, 7, 10, 130,
         201, 221, 242, 262, 283,
         304, 325, 346, 367,
         451, 452, 453, 454, 455, 456, 457,
@@ -897,4 +897,26 @@ TEST_CASE("[Files] FileData keeps fullyLoaded when moved")
     sfz::FileData c;
     c = std::move(b);
     REQUIRE(c.fullyLoaded);
+}
+
+TEST_CASE("[Files] Waiting for background loading includes files not yet dispatched")
+{
+    // A file promise queues the file for the background dispatching thread.
+    // When freewheeling, `waitForBackgroundLoading` must wait for that file
+    // even if the dispatching thread has not picked it up yet; otherwise
+    // offline renders (e.g. many sfizz_render processes running at once)
+    // play only the preloaded part of the sample.
+    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    for (int i = 0; i < 50; ++i) {
+        FilePool pool;
+        pool.setRootDirectory(testFilesDir());
+        REQUIRE(pool.preloadFile(*fileId, 0));
+        auto promise = pool.getFilePromise(fileId);
+        REQUIRE(promise);
+        const auto numFrames = static_cast<size_t>(promise->information.end) + 1;
+        REQUIRE(promise->preloadedData.getNumFrames() < numFrames);
+        pool.waitForBackgroundLoading();
+        REQUIRE(promise->status == FileData::Status::Done);
+        REQUIRE(promise->getData().getNumFrames() == numFrames);
+    }
 }

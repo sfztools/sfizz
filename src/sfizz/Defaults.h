@@ -42,6 +42,8 @@ namespace sfz
 enum class Trigger { attack = 0, release, release_key, first, legato };
 enum class LoopMode { no_loop = 0, one_shot, loop_continuous, loop_sustain };
 enum class OffMode { fast = 0, normal, time };
+enum class WidthLaw { linear = 0, power };
+enum class PanLaw { mma = 0, balance };
 enum class VelocityOverride { current = 0, previous };
 enum class CrossfadeCurve { gain = 0, power };
 enum class SelfMask { mask = 0, dontMask };
@@ -356,6 +358,8 @@ namespace Default
     extern const OpcodeSpec<uint32_t> stringsNumber;
     extern const OpcodeSpec<Trigger> trigger;
     extern const OpcodeSpec<OffMode> offMode;
+    extern const OpcodeSpec<WidthLaw> widthLaw;
+    extern const OpcodeSpec<PanLaw> panLaw;
     extern const OpcodeSpec<LoopMode> loopMode;
     extern const OpcodeSpec<CrossfadeCurve> crossfadeCurve;
     extern const OpcodeSpec<VelocityOverride> velocityOverride;
@@ -367,6 +371,7 @@ namespace Default
     extern const OpcodeSpec<float> hiTimer;
     extern const OpcodeSpec<bool> ramBased;
     extern const OpcodeSpec<bool> transposeKeyswitches;
+    extern const OpcodeSpec<bool> legacyLevels;
 
     // Default/max count for objects
     constexpr int numEQs { 3 };
@@ -389,7 +394,7 @@ namespace Default
 
     // Various defaut values
     // e.g. "additional" or multiple defautl values
-    constexpr float globalVolume { -7.35f };
+    constexpr float globalVolume { 0.0f };
     constexpr float defaultEQFreq [numEQs] { 50.0f, 500.0f, 5000.0f };
 } // namespace Default
 

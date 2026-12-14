@@ -382,6 +382,13 @@ private:
     aligned_unique_ptr<FileQueue> filesToLoad;
 
     void dispatchingJob() noexcept;
+    /**
+     * @brief Pop one file from the loading queue and start its loading job.
+     * Must be called with `loadingJobsMutex` held.
+     *
+     * @return true if a file was popped from the queue
+     */
+    bool dispatchQueuedFile() noexcept;
     void garbageJob() noexcept;
     void loadingJob(const QueuedFileData& data) noexcept;
     std::mutex loadingJobsMutex;

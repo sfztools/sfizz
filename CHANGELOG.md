@@ -20,6 +20,16 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Changed
 
+- Default levels: the library's default master volume is now 0 dB instead of
+  -7.35 dB, the pan stage no longer adds make-up gain at center (a centered
+  region is -3 dB, a hard-panned one is unity), `width` mixes the channels
+  linearly, and CC11 is no longer connected to amplitude by default. Hosts can
+  restore the previous pan, width and CC11 behaviour for existing projects with
+  `setLegacyLevels(true)` (`sfizz_set_legacy_levels`, OSC `/legacy_levels`).
+- Support the ARIA `pan_law=mma|balance` region opcode.
+- New `width_law=linear|power` region opcode (sfizz extension) to choose the
+  width mixing law per region. The linear width is no longer clamped, so
+  `width` beyond +/-100 widens the stereo image.
 - Refactor the messaging system
   Trading off complexity when parsing/replying to the messages for complexity
   in some templated and overloaded code blocks.
@@ -34,6 +44,9 @@ This project tries to adhere to [Semantic Versioning][2].
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
 - Support `lotimer/hitimer` on `trigger=release` regions (#1264)
+- Freewheeling renders (e.g. `sfizz_render`) could play only the preloaded part
+  of a sample when the background loading thread was not scheduled in time,
+  such as when many renders run in parallel.
 - Interpolation reads across loop boundaries: taps past the loop end come from
   the loop start, and after a wrap taps before the loop start come from the
   loop end (#1091)
