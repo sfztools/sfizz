@@ -708,6 +708,7 @@ bool Synth::loadSfzFile(const fs::path& file)
     }
 
     impl.finalizeSfzLoad();
+    impl.sendLoadedEvent(file);
     return true;
 }
 
@@ -735,7 +736,18 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
     }
 
     impl.finalizeSfzLoad();
+    impl.sendLoadedEvent(path);
     return true;
+}
+
+void Synth::Impl::sendLoadedEvent(const fs::path& path)
+{
+    Logger& logger = resources_.getLogger();
+    if (!logger.hasSubscribers(LogMessage::Loaded))
+        return;
+
+    const std::string pathString = u8EncodedString(path);
+    logger.send(LogMessage::Loaded, pathString.c_str(), static_cast<int32_t>(layers_.size()));
 }
 
 void Synth::Impl::setCurrentSwitch(uint8_t noteValue)
@@ -1433,11 +1445,14 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     MidiState& midiState = resources_.getMidiState();
 
     if (!lastKeyswitchLists_[noteNumber].empty()) {
-        if (currentSwitch_ && *currentSwitch_ != noteNumber) {
-            for (Layer* layer : lastKeyswitchLists_[*currentSwitch_])
-                layer->keySwitched_ = false;
+        if (!currentSwitch_ || *currentSwitch_ != noteNumber) {
+            if (currentSwitch_) {
+                for (Layer* layer : lastKeyswitchLists_[*currentSwitch_])
+                    layer->keySwitched_ = false;
+            }
+            currentSwitch_ = noteNumber;
+            resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
         }
-        currentSwitch_ = noteNumber;
     }
 
     for (Layer* layer : lastKeyswitchLists_[noteNumber])
@@ -2314,13 +2329,6 @@ const BitArray<config::numCCs>& Synth::getUsedCCs() const noexcept
 {
     Impl& impl = *impl_;
     return impl.currentUsedCCs_;
-}
-
-void sfz::Synth::setBroadcastCallback(sfizz_receive_t* broadcast, void* data)
-{
-    Impl& impl = *impl_;
-    impl.broadcastReceiver = broadcast;
-    impl.broadcastData = data;
 }
 
 void sfz::Synth::subscribe(absl::string_view path, Client& client)

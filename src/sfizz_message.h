@@ -56,7 +56,7 @@ typedef union {
  */
 typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
-/// @brief Well-known paths for the log/trace messages emitted by the synth engine.
+/// @brief Well-known paths for the log/trace/event messages emitted by the synth engine.
 /// @since 1.3.0
 ///
 /// Text log messages live under /log and carry a single string ("s"):
@@ -68,11 +68,22 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 /// - SFIZZ_PATH_TRACE_VOICE_STOLEN: "i" (stolen voice id)
 /// - SFIZZ_PATH_TRACE_VOICE_PARAMS: "ifff" (voice id, gain in dB, pitch ratio, base frequency in Hz)
 ///
+/// Engine state changes live under /event and carry OSC arguments:
+/// - SFIZZ_PATH_EVENT_LOADED: "si" (SFZ file path, number of regions), sent
+///   from the control thread after a file or string was loaded (or reloaded)
+///   successfully.
+/// - SFIZZ_PATH_EVENT_KEYSWITCH: "i" (new current keyswitch, as read by
+///   "/sw/last/current"), sent from the real-time thread when an incoming note
+///   changes the current sw_last keyswitch.
+///
 /// OSC wildcard subscriptions are supported:
 /// - A trailing "/*" matches direct children (OSC 1.0), e.g. "/log/*" for all
 ///   text logs or "/trace/voice/*" for all voice events.
 /// - A trailing "//*" matches the whole subtree at any depth (OSC 1.1), e.g.
 ///   "/trace//*" for all trace events or "//*" for everything.
+///
+/// Subscribing to these paths with sfizz_subscribe() replaces the former
+/// broadcast callback (sfizz_set_broadcast_callback()), which is deprecated.
 #define SFIZZ_PATH_LOG_DEBUG           "/log/debug"
 #define SFIZZ_PATH_LOG_INFO            "/log/info"
 #define SFIZZ_PATH_LOG_WARNING         "/log/warning"
@@ -81,6 +92,8 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 #define SFIZZ_PATH_TRACE_VOICE_ENDED   "/trace/voice/ended"
 #define SFIZZ_PATH_TRACE_VOICE_STOLEN  "/trace/voice/stolen"
 #define SFIZZ_PATH_TRACE_VOICE_PARAMS  "/trace/voice/params"
+#define SFIZZ_PATH_EVENT_LOADED        "/event/loaded"
+#define SFIZZ_PATH_EVENT_KEYSWITCH     "/event/keyswitch"
 
 /**
  * @brief Severity level of a text log record

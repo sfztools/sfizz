@@ -1273,25 +1273,33 @@ public:
      *
      * @since 1.0.0
      *
+     * @deprecated since 1.3.0: the engine never sent broadcast messages, and
+     * this function has no effect. Subscribe a client to the engine events
+     * instead with subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED,
+     * SFIZZ_PATH_EVENT_KEYSWITCH, or "/event/*" for all of them.
+     *
      * @param broadcast    The pointer to the receiving function.
      * @param data         The opaque data pointer which is passed to the receiver.
      *
      * @par Thread-safety constraints
      * - @b RT: the function must be invoked from the Real-time thread
      */
-    void setBroadcastCallback(sfizz_receive_t* broadcast, void* data);
+    SFIZZ_DEPRECATED_API void setBroadcastCallback(sfizz_receive_t* broadcast, void* data);
 
-    /// @brief Subscribe a client to a log or trace path (e.g. SFIZZ_PATH_TRACE_VOICE_STARTED,
-    /// "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).
+    /// @brief Subscribe a client to a log, trace or event path (e.g. SFIZZ_PATH_TRACE_VOICE_STARTED,
+    /// SFIZZ_PATH_EVENT_LOADED, "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).
     ///
     /// The client's receive callback is invoked synchronously from whichever
     /// thread emits the message and must be real-time safe. Trace events under
     /// "/trace/*" run on the real-time thread; live subscribers to "/log/*" may
     /// be called concurrently from the real-time, background loading, or control
-    /// threads. Subscribing enables the corresponding messages.
+    /// threads. Engine events under "/event/*" run on the thread that caused
+    /// the change: SFIZZ_PATH_EVENT_LOADED on the control thread that loaded
+    /// the file, SFIZZ_PATH_EVENT_KEYSWITCH on the real-time thread.
+    /// Subscribing enables the corresponding messages.
     /// @since 1.3.0
     ///
-    /// @param path         The log/trace path.
+    /// @param path         The log/trace/event path.
     /// @param client       The client receiving the messages.
     ///
     /// @par Thread-safety constraints
