@@ -117,8 +117,49 @@ void Parser::includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader
 
 void Parser::addDefinition(absl::string_view id, absl::string_view value)
 {
-    _currentDefinitions[id] = std::string(value);
+    // ARIA: a reference to the variable being redefined is replaced by its
+    // previous value, so `#define $X $X-b` appends to `$X`. Other references
+    // are kept, and expanded when the variable is used.
+    std::string newValue;
+    auto previous = _currentDefinitions.find(id);
+
+    if (previous == _currentDefinitions.end())
+        newValue = std::string(value);
+    else {
+        for (size_t i = 0; i < value.size();) {
+            if (value[i] != '$') {
+                newValue.push_back(value[i++]);
+                continue;
+            }
+
+            const absl::string_view name = matchVariable(value.substr(i + 1));
+            if (name == id)
+                newValue += previous->second;
+            else {
+                newValue.push_back('$');
+                newValue.append(name.data(), name.size());
+            }
+
+            i += 1 + name.size();
+        }
+    }
+
+    _currentDefinitions[id] = std::move(newValue);
     _maxDefineNameLength = std::max(_maxDefineNameLength, id.size());
+}
+
+absl::string_view Parser::matchVariable(absl::string_view text) const
+{
+    // ARIA: the variable is the shortest sequence of characters which is defined
+    const size_t maxLength = std::min(text.size(), _maxDefineNameLength);
+
+    for (size_t length = 1; length <= maxLength && !isWhitespaceChar(text[length - 1]); ++length) {
+        absl::string_view name = text.substr(0, length);
+        if (_currentDefinitions.find(name) != _currentDefinitions.end())
+            return name;
+    }
+
+    return {};
 }
 
 void Parser::processTopLevel()

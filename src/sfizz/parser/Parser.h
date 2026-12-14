@@ -66,6 +66,7 @@ public:
 private:
     void includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const TokenRange* includeStmt = nullptr);
     void addDefinition(absl::string_view id, absl::string_view value);
+    absl::string_view matchVariable(absl::string_view text) const;
     void processTopLevel();
     void processDirective();
     void processHeader();

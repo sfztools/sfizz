@@ -989,13 +989,12 @@ TEST_CASE("[Parsing] Macro expansion cycles and repeated reuse")
         REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "" }, { "key", "" } });
     }
 
-    SECTION("Self-referencing redefinition is an error, and the line goes on")
+    SECTION("Self-reference of an undefined variable is an error, and the line goes on")
     {
         sfz::Parser parser;
         ParsingMocker mock;
         parser.setListener(&mock);
-        parser.parseString("/macro_self.sfz", R"(
-#define $X a
+        parser.parseString("/macro_self_undef.sfz", R"(
 #define $X $X-b
 <region> sample=$X.wav key=1
 )");
@@ -1114,6 +1113,31 @@ $def $k 60//comment
         REQUIRE(mock.warnings.empty());
         REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "60" }, { "sample", "*sine" } });
     }
+}
+
+TEST_CASE("[Parsing] Redefinition referring to the previous value")
+{
+    sfz::Parser parser;
+    ParsingMocker mock;
+    parser.setListener(&mock);
+    parser.parseString("/self_redefine.sfz", R"(
+#define $X a
+#define $X $X-b
+#define $P dir
+#define $P $P/$sub/$P
+#define $sub s1
+<region> sample=$X.wav
+<region> sample=$P.wav
+#define $sub s2
+<region> sample=$P.wav
+)");
+    REQUIRE(mock.errors.empty());
+    REQUIRE(mock.warnings.empty());
+    REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{
+        { "sample", "a-b.wav" },
+        { "sample", "dir/s1/dir.wav" },
+        { "sample", "dir/s2/dir.wav" },
+    });
 }
 
 TEST_CASE("[Parsing] Edge cases of $ expansion")
