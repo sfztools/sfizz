@@ -30,5 +30,7 @@ struct SynthConfig
     }
 
     bool sustainCancelsRelease { Default::sustainCancelsRelease };
+    bool panCompensation { Default::panCompensation };
+    bool equalPowerWidth { Default::equalPowerWidth };
 };
 }

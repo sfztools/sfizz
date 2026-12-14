@@ -47,4 +47,21 @@ inline void width(absl::Span<const float> widthEnvelope, absl::Span<float> leftB
     width(widthEnvelope.data(), leftBuffer.data(), rightBuffer.data(), minSpanSize(widthEnvelope, leftBuffer, rightBuffer));
 }
 
+/**
+ * @brief Same as width(), but mixes the channels linearly: (1 + width) / 2 of
+ * the channel and (1 - width) / 2 of the other one. Identical channels keep
+ * their level at every width. This matches Common SFZ players.
+ *
+ * @param widthEnvelope
+ * @param leftBuffer
+ * @param rightBuffer
+ * @param size
+ */
+void widthLinear(const float* widthEnvelope, float* leftBuffer, float* rightBuffer, unsigned size) noexcept;
+inline void widthLinear(absl::Span<const float> widthEnvelope, absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) noexcept
+{
+    CHECK_SPAN_SIZES(widthEnvelope, leftBuffer, rightBuffer);
+    widthLinear(widthEnvelope.data(), leftBuffer.data(), rightBuffer.data(), minSpanSize(widthEnvelope, leftBuffer, rightBuffer));
+}
+
 }

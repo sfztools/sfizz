@@ -989,9 +989,13 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
     }
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
-    // add +3dB (10^(3/20)) to compensate for the pan stage (-3dB per stage)
-    applyGain1(1.4125375446227544f, leftBuffer);
-    applyGain1(1.4125375446227544f, rightBuffer);
+    // By default, keep the -3dB of the pan law at center (unity when hard
+    // panned). hint_pan_compensation=1 adds +3dB (10^(3/20)) to compensate
+    // for the pan stage.
+    if (resources_.getSynthConfig().panCompensation) {
+        applyGain1(1.4125375446227544f, leftBuffer);
+        applyGain1(1.4125375446227544f, rightBuffer);
+    }
 }
 
 void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
@@ -1023,7 +1027,10 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
-    width(*modulationSpan, leftBuffer, rightBuffer);
+    if (resources_.getSynthConfig().equalPowerWidth)
+        width(*modulationSpan, leftBuffer, rightBuffer);
+    else
+        widthLinear(*modulationSpan, leftBuffer, rightBuffer);
 
     fill(*modulationSpan, region_->position);
     if (float* mod = mm.getModulation(positionTarget_)) {
@@ -1032,9 +1039,14 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
     }
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
-    // add +6dB (10^(6/20)) to compensate for the 2 pan stages (-3dB per stage)
-    applyGain1(1.9952623149688797f, leftBuffer);
-    applyGain1(1.9952623149688797f, rightBuffer);
+    // The pan and position stages are -3dB each at center. By default only
+    // one stage is compensated (+3dB, 10^(3/20)), so a centered stereo region
+    // is -3dB overall, like a mono one. hint_pan_compensation=1 compensates
+    // both stages (+6dB).
+    const float makeup = resources_.getSynthConfig().panCompensation ?
+        1.9952623149688797f : 1.4125375446227544f;
+    applyGain1(makeup, leftBuffer);
+    applyGain1(makeup, rightBuffer);
 }
 
 void Voice::Impl::filterStageMono(AudioSpan<float> buffer) noexcept

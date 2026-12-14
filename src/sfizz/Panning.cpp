@@ -165,4 +165,15 @@ void width(const float* widthEnvelope, float* leftBuffer, float* rightBuffer, un
     }
 }
 
+void widthLinear(const float* widthEnvelope, float* leftBuffer, float* rightBuffer, unsigned size) noexcept
+{
+    for (unsigned i = 0; i < size; ++i) {
+        const float w = clamp((widthEnvelope[i] + 1.0f) * 0.5f, 0.0f, 1.0f);
+        const float l = leftBuffer[i];
+        const float r = rightBuffer[i];
+        leftBuffer[i] = l * w + r * (1.0f - w);
+        rightBuffer[i] = l * (1.0f - w) + r * w;
+    }
+}
+
 }

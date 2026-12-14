@@ -367,6 +367,9 @@ namespace Default
     extern const OpcodeSpec<float> hiTimer;
     extern const OpcodeSpec<bool> ramBased;
     extern const OpcodeSpec<bool> transposeKeyswitches;
+    extern const OpcodeSpec<bool> panCompensation;
+    extern const OpcodeSpec<bool> equalPowerWidth;
+    extern const OpcodeSpec<bool> cc11Expression;
 
     // Default/max count for objects
     constexpr int numEQs { 3 };
@@ -389,7 +392,7 @@ namespace Default
 
     // Various defaut values
     // e.g. "additional" or multiple defautl values
-    constexpr float globalVolume { -7.35f };
+    constexpr float globalVolume { 0.0f };
     constexpr float defaultEQFreq [numEQs] { 50.0f, 500.0f, 5000.0f };
 } // namespace Default
 

@@ -304,6 +304,12 @@ void Synth::Impl::clear()
     noteOffset_ = 0;
     octaveOffset_ = 0;
     transposeKeyswitches_ = Default::transposeKeyswitches;
+    cc11Expression_ = Default::cc11Expression;
+    {
+        SynthConfig& config = resources_.getSynthConfig();
+        config.panCompensation = Default::panCompensation;
+        config.equalPowerWidth = Default::equalPowerWidth;
+    }
     currentSwitch_ = absl::nullopt;
     defaultPath_ = "";
     image_ = "";
@@ -482,6 +488,15 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             break;
         case hash("hint_transpose_keyswitches"):
             transposeKeyswitches_ = member.read(Default::transposeKeyswitches);
+            break;
+        case hash("hint_pan_compensation"):
+            resources_.getSynthConfig().panCompensation = member.read(Default::panCompensation);
+            break;
+        case hash("hint_equal_power_width"):
+            resources_.getSynthConfig().equalPowerWidth = member.read(Default::equalPowerWidth);
+            break;
+        case hash("hint_default_expression"):
+            cc11Expression_ = member.read(Default::cc11Expression);
             break;
         default:
             // Unsupported control opcode
@@ -958,7 +973,7 @@ void Synth::Impl::finalizeSfzLoad()
                 ModKey::createCC(10, 1, defaultSmoothness, 0),
                 ModKey::createNXYZ(ModId::Pan, region.id)).sourceDepth = 1.0f;
         }
-        if (!usedCCs.test(11)) {
+        if (cc11Expression_ && !usedCCs.test(11)) {
             region.getOrCreateConnection(
                 ModKey::createCC(11, 4, defaultSmoothness, 0),
                 ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
