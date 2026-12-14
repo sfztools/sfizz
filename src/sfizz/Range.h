@@ -6,7 +6,6 @@
 
 #pragma once
 #include "MathHelpers.h"
-#include "utility/Macros.h"
 #include <type_traits>
 #include <limits>
 
@@ -49,7 +48,7 @@ public:
     void setStart(Type start) noexcept
     {
         _start = start;
-        IF_CONSTEXPR (Checked) {
+        if constexpr (Checked) {
             if (start > _end)
                 _end = start;
         }
@@ -58,7 +57,7 @@ public:
     void setEnd(Type end) noexcept
     {
         _end = end;
-        IF_CONSTEXPR (Checked) {
+        if constexpr (Checked) {
             if (end < _start)
                 _start = end;
         }
@@ -69,7 +68,7 @@ public:
      */
     bool isValid() const noexcept
     {
-        IF_CONSTEXPR (Checked)
+        if constexpr (Checked)
             return true; // always valid
         else
             return _start <= _end;
@@ -106,7 +105,7 @@ public:
      */
     void shrinkIfSmaller(Type start, Type end)
     {
-        IF_CONSTEXPR (Checked) {
+        if constexpr (Checked) {
             if (start > end)
                 std::swap(start, end);
         }

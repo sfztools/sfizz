@@ -162,13 +162,13 @@ inline constexpr T fastFmod(T x, T m)
 }
 
 template <int Increment = 1, class T>
-inline CXX14_CONSTEXPR void incrementAll(T& only)
+inline constexpr void incrementAll(T& only)
 {
     only += Increment;
 }
 
 template <int Increment = 1, class T, class... Args>
-inline CXX14_CONSTEXPR void incrementAll(T& first, Args&... rest)
+inline constexpr void incrementAll(T& first, Args&... rest)
 {
     first += Increment;
     incrementAll<Increment>(rest...);

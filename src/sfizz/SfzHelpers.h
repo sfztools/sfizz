@@ -204,7 +204,7 @@ constexpr float normalizeBend(float bendValue)
  * @param offset
  * @return uint8_t
  */
-inline CXX14_CONSTEXPR uint8_t offsetAndClampKey(uint8_t key, int offset)
+inline constexpr uint8_t offsetAndClampKey(uint8_t key, int offset)
 {
     const int offsetKey { key + offset };
     if (offsetKey > std::numeric_limits<uint8_t>::max())
@@ -241,7 +241,7 @@ enum AriaExtendedCCs {
  * @param cc
  * @return bool
  */
-inline CXX14_CONSTEXPR bool isAriaExtendedCC(int cc) {
+inline constexpr bool isAriaExtendedCC(int cc) {
     if (cc >= AriaExtendedCCs::keydelta && cc < AriaExtendedCCs::ariaCCupperBound)
         return true;
 
@@ -254,7 +254,7 @@ inline CXX14_CONSTEXPR bool isAriaExtendedCC(int cc) {
  * @param cc
  * @return bool
  */
-inline CXX14_CONSTEXPR bool isExtendedCC(int cc) {
+inline constexpr bool isExtendedCC(int cc) {
     if (isAriaExtendedCC(cc))
         return true;
 
@@ -270,7 +270,7 @@ inline CXX14_CONSTEXPR bool isExtendedCC(int cc) {
  * @param cc
  * @return bool
  */
-inline CXX14_CONSTEXPR bool ccModulationIsPerVoice(int cc) {
+inline constexpr bool ccModulationIsPerVoice(int cc) {
     switch (cc) {
     case ExtendedCCs::noteOnVelocity: // fallthrough
     case ExtendedCCs::noteOffVelocity: // fallthrough
@@ -307,7 +307,7 @@ namespace literals {
 }
 
 template <class Type>
-inline CXX14_CONSTEXPR Type vaGain(Type cutoff, Type sampleRate)
+inline constexpr Type vaGain(Type cutoff, Type sampleRate)
 {
     return std::tan(cutoff / sampleRate * pi<Type>());
 }
