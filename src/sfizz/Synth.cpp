@@ -347,7 +347,7 @@ void Synth::Impl::clear()
     masterOpcodesLogged_ = false;
     groupOpcodesLogged_ = false;
     unknownOpcodes_.clear();
-    modificationTime_ = absl::nullopt;
+    sfzWatch_.clear();
     playheadMoved_ = false;
 
     initEffectBuses();
@@ -997,7 +997,7 @@ void Synth::Impl::finalizeSfzLoad()
         }
     }
 
-    modificationTime_ = checkModificationTime();
+    sfzWatch_.watchAll(parser_.getIncludedFiles());
 
     settingsPerVoice_.maxFilters = maxFilters;
     settingsPerVoice_.maxEQs = maxEQs;
@@ -2251,33 +2251,10 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
     }
 }
 
-absl::optional<fs::file_time_type> Synth::Impl::checkModificationTime() const
-{
-    absl::optional<fs::file_time_type> resultTime;
-    for (const auto& file : parser_.getIncludedFiles()) {
-        std::error_code ec;
-        const auto fileTime = fs::last_write_time(file, ec);
-        if (!ec) {
-            if (!resultTime || fileTime > *resultTime)
-                resultTime = fileTime;
-        }
-    }
-    return resultTime;
-}
-
 bool Synth::shouldReloadFile()
 {
     Impl& impl = *impl_;
-
-    absl::optional<fs::file_time_type> then = impl.modificationTime_;
-    if (!then) // file not loaded or failed
-        return false;
-
-    absl::optional<fs::file_time_type> now = impl.checkModificationTime();
-    if (!now) // file not currently existing
-        return false;
-
-    return *now > *then;
+    return impl.sfzWatch_.hasChanged();
 }
 
 bool Synth::shouldReloadScala()

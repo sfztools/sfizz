@@ -27,6 +27,7 @@ set(SFIZZ_HEADERS
     sfizz/Curve.h
     sfizz/Filesystem.h
     sfizz/utility/Debug.h
+    sfizz/utility/FileWatch.h
     sfizz/utility/LeakDetector.h
     sfizz/utility/Macros.h
     sfizz/utility/MemoryHelpers.h

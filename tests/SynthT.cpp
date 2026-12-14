@@ -3126,6 +3126,18 @@ TEST_CASE("[Synth] shouldReloadFile detects SFZ file change")
 
     // No further reload needed
     REQUIRE_FALSE(synth.shouldReloadFile());
+
+    // Also verify changes to an #included file trigger shouldReloadFile()
+    const fs::path incPath = dir.path / "included.sfz";
+    writeTestFile(incPath, "<region> sample=*sine key=62\n");
+    writeTestFile(sfzPath, "#include \"included.sfz\"\n");
+    REQUIRE(synth.loadSfzFile(sfzPath));
+    REQUIRE_FALSE(synth.shouldReloadFile());
+
+    const auto prevIncTime = fs::last_write_time(incPath);
+    writeTestFile(incPath, "<region> sample=*sine key=62\n<region> sample=*sine key=63\n");
+    fs::last_write_time(incPath, prevIncTime + std::chrono::seconds(2));
+    REQUIRE(synth.shouldReloadFile());
 }
 
 TEST_CASE("[Synth] shouldReloadFile false when no file loaded")

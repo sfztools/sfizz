@@ -8,6 +8,7 @@
 #include "Tunings.h" // Surge tuning library
 #include "LoggerMixin.h"
 #include "utility/Debug.h"
+#include "utility/FileWatch.h"
 #include "utility/U8Strings.h"
 #include <absl/types/optional.h>
 #include <algorithm>
@@ -41,44 +42,6 @@ public:
     void updateTuningFrequency(float tuningFrequency);
     void reset();
 private:
-    struct FileWatch {
-        absl::optional<fs::path> file;
-        fs::file_time_type modificationTime { fs::file_time_type::min() };
-
-        void set(absl::optional<fs::path> path)
-        {
-            file = std::move(path);
-            if (file) {
-                std::error_code ec;
-                const auto time = fs::last_write_time(extendedLengthPath(*file), ec);
-                modificationTime = ec ? fs::file_time_type::min() : time;
-            } else {
-                modificationTime = fs::file_time_type::min();
-            }
-        }
-
-        void reset()
-        {
-            file.reset();
-            modificationTime = fs::file_time_type::min();
-        }
-
-        bool hasChanged()
-        {
-            if (!file)
-                return false;
-
-            std::error_code ec;
-            const auto newTime = fs::last_write_time(extendedLengthPath(*file), ec);
-            if (!ec && newTime > modificationTime) {
-                modificationTime = newTime;
-                return true;
-            }
-
-            return false;
-        }
-    };
-
     void updateKeysFractional12TET();
     static Tunings::KeyboardMapping mappingFromParameters(int rootKey, float tuningFrequency);
 
@@ -111,8 +74,8 @@ void Tuning::Impl::reset()
         Tunings::evenTemperament12NoteScale(),
         mappingFromParameters(defaultRootKey, defaultTuningFrequency)
     );
-    scalaWatch_.reset();
-    kbmWatch_.reset();
+    scalaWatch_.clear();
+    kbmWatch_.clear();
     updateKeysFractional12TET();
 }
 
@@ -132,7 +95,7 @@ bool Tuning::Impl::updateScale(const Tunings::Scale& scale, absl::optional<fs::p
     }
 
     updateKeysFractional12TET();
-    scalaWatch_.set(std::move(sourceFile));
+    scalaWatch_.watch(std::move(sourceFile));
     return true;
 }
 
@@ -150,7 +113,7 @@ bool Tuning::Impl::updateMapping(const Tunings::KeyboardMapping& mapping, absl::
     tuningFrequency_ = std::max(0.0f, static_cast<float>(mapping.tuningFrequency));
     customMapping_ = true;
     updateKeysFractional12TET();
-    kbmWatch_.set(std::move(sourceFile));
+    kbmWatch_.watch(std::move(sourceFile));
     return true;
 }
 
@@ -163,11 +126,11 @@ void Tuning::Impl::resetMapping()
     catch (const Tunings::TuningError& error) {
         log(LogMessage::Error, "Tuning: %s", error.what());
         tuning_ = Tunings::Tuning(Tunings::evenTemperament12NoteScale(), fallback);
-        scalaWatch_.reset();
+        scalaWatch_.clear();
     }
 
     customMapping_ = false;
-    kbmWatch_.reset();
+    kbmWatch_.clear();
     updateKeysFractional12TET();
 }
 
@@ -177,15 +140,15 @@ void Tuning::Impl::loadEqualTemperament()
     if (!updateScale(equalScale)) {
         tuning_ = Tunings::Tuning(equalScale, mappingFromParameters(rootKey_, tuningFrequency_));
         customMapping_ = false;
-        scalaWatch_.reset();
-        kbmWatch_.reset();
+        scalaWatch_.clear();
+        kbmWatch_.clear();
         updateKeysFractional12TET();
     }
 }
 
 bool Tuning::Impl::shouldReloadScala()
 {
-    if (scalaWatch_.hasChanged()) {
+    if (scalaWatch_.hasChanged(true)) {
         log(LogMessage::Debug, "Scala file changed");
         return true;
     }
@@ -195,7 +158,7 @@ bool Tuning::Impl::shouldReloadScala()
 
 bool Tuning::Impl::shouldReloadKbm()
 {
-    if (kbmWatch_.hasChanged()) {
+    if (kbmWatch_.hasChanged(true)) {
         log(LogMessage::Debug, "KBM file changed");
         return true;
     }
@@ -221,7 +184,7 @@ void Tuning::Impl::updateRootKey(int rootKey)
 
     rootKey_ = rootKey;
     customMapping_ = false;
-    kbmWatch_.reset();
+    kbmWatch_.clear();
     updateKeysFractional12TET();
 }
 
@@ -243,7 +206,7 @@ void Tuning::Impl::updateTuningFrequency(float tuningFrequency)
 
     tuningFrequency_ = tuningFrequency;
     customMapping_ = false;
-    kbmWatch_.reset();
+    kbmWatch_.clear();
     updateKeysFractional12TET();
 }
 

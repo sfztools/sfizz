@@ -15,6 +15,7 @@
 #include "modulations/sources/LFO.h"
 #include "parser/Parser.h"
 #include "parser/ParserListener.h"
+#include "utility/FileWatch.h"
 
 namespace sfz {
 
@@ -118,13 +119,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @brief Establish all connections of the modulation matrix.
      */
     void setupModMatrix();
-
-    /**
-     * @brief Get the modification time of all included sfz files
-     *
-     * @return absl::optional<fs::file_time_type>
-     */
-    absl::optional<fs::file_time_type> checkModificationTime() const;
 
     /**
      * @brief Check all regions and start voices for note on events
@@ -373,7 +367,7 @@ struct Synth::Impl final: public Parser::Listener {
 
     Parser parser_;
     std::string lastPath_;
-    absl::optional<fs::file_time_type> modificationTime_ { };
+    FileWatch sfzWatch_;
     bool reloading { false };
 
     std::array<float, config::numCCs> defaultCCValues_ { };
