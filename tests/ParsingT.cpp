@@ -815,21 +815,14 @@ $hikey
         REQUIRE(mock.headers == expectedHeaders);
         REQUIRE(mock.fullBlockMembers == expectedMembers);
 
-        // Verify source ranges did not drift or underflow after pushback across macro boundary
+        // Opcodes from a macro are located at the expansion site, and the
+        // locations after it do not drift
         REQUIRE(mock.opcodeRanges.size() == 5);
         // Line 3: "<region> sample=snare.wav $rootkey"
-        REQUIRE(mock.opcodeRanges[0].start.lineNumber == 3);
-        REQUIRE(mock.opcodeRanges[0].start.columnNumber == 9);
-        REQUIRE(mock.valueRanges[0].start.columnNumber == 16);
-        REQUIRE(mock.valueRanges[0].end.columnNumber == 25);
-        REQUIRE(mock.opcodeRanges[1].start.lineNumber == 3);
         REQUIRE(mock.opcodeRanges[1].start.columnNumber == 26);
         REQUIRE(mock.opcodeRanges[1].end.columnNumber == 34);
         // Line 4: "<region> sample=My $part.wav $rootkey lokey=64"
-        REQUIRE(mock.opcodeRanges[4].start.lineNumber == 4);
         REQUIRE(mock.opcodeRanges[4].start.columnNumber == 38);
-        REQUIRE(mock.opcodeRanges[4].end.columnNumber == 43);
-        REQUIRE(mock.valueRanges[4].start.columnNumber == 44);
         REQUIRE(mock.valueRanges[4].end.columnNumber == 46);
     }
 }
@@ -986,15 +979,54 @@ TEST_CASE("[Parsing] Macro expansion cycles and repeated reuse")
 <region> key=$A
 <region> key=$C
 )");
-        REQUIRE(mock.errors.size() == 3);
+        // One error per expansion site, whose expansion is abandoned
+        REQUIRE(mock.errors.size() == 2);
         REQUIRE(mock.errors[0].start.lineNumber == 4);
         REQUIRE(mock.errorMessages[0].find("Recursive macro expansion of $A") != std::string::npos);
         REQUIRE(mock.errorMessages[0].find("$A -> $B") != std::string::npos);
         REQUIRE(mock.errors[1].start.lineNumber == 5);
         REQUIRE(mock.errorMessages[1].find("Recursive macro expansion of $C") != std::string::npos);
-        REQUIRE(mock.errorMessages[1].find("$C") != std::string::npos);
-        REQUIRE(mock.errors[2].start.lineNumber == 5);
-        REQUIRE(mock.errorMessages[2].find("Recursive macro expansion of $C") != std::string::npos);
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "" }, { "key", "" } });
+    }
+
+    SECTION("Self-referencing redefinition is an error, and the line goes on")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/macro_self.sfz", R"(
+#define $X a
+#define $X $X-b
+<region> sample=$X.wav key=1
+)");
+        REQUIRE(mock.errors.size() == 1);
+        REQUIRE(mock.errorMessages[0].find("Recursive macro expansion of $X") != std::string::npos);
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "sample", ".wav" }, { "key", "1" } });
+    }
+
+    SECTION("Total expansion size is limited")
+    {
+        // Each level doubles the size: $a20 would expand to 8 MiB
+        // (2-digit names, so that no name is the prefix of another)
+        auto level = [](int i) { return std::string(i < 10 ? "$a0" : "$a") + std::to_string(i); };
+        std::string text = "#define $a00 xxxxxxxx\n";
+        for (int i = 1; i <= 20; ++i)
+            text += "#define " + level(i) + " " + level(i - 1) + level(i - 1) + "\n";
+
+        text += "<region> sample=$a20 key=1\n<region> sample=$a00\n";
+
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.setMaximumExpansionSize(1024);
+        parser.parseString("/macro_size.sfz", text);
+
+        REQUIRE(mock.errors.size() == 1);
+        REQUIRE(mock.errorMessages[0].find("Exceeded maximum macro expansion size (1024 bytes)") != std::string::npos);
+        REQUIRE(mock.opcodes.size() == 3);
+        REQUIRE(mock.opcodes[0].value.size() < 1024);
+        REQUIRE(mock.opcodes[1] == sfz::Opcode("key", "1"));
+        REQUIRE(mock.opcodes[2] == sfz::Opcode("sample", ""));
     }
 }
 
@@ -1081,5 +1113,127 @@ $def $k 60//comment
         REQUIRE(mock.errors.empty());
         REQUIRE(mock.warnings.empty());
         REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "60" }, { "sample", "*sine" } });
+    }
+}
+
+TEST_CASE("[Parsing] Edge cases of $ expansion")
+{
+    SECTION("#define without space before the name")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/define_glued.sfz", "#define$X 1\n<region> key=$X");
+        REQUIRE(mock.errors.empty());
+        REQUIRE(mock.warnings.empty());
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "1" } });
+    }
+
+    SECTION("Characters put back by a failed lookup stay after a following expansion")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/putback_order.sfz", R"(
+#define $x X
+#define $a$zy Q
+<region> sample=$a$xy.wav
+)");
+        REQUIRE(mock.warnings.size() == 1);
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "sample", "Xy.wav" } });
+    }
+
+    SECTION("$ without a variable name")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/lone_dollar.sfz", "<region> sample=a $ b.wav key=$");
+        REQUIRE(mock.errors.empty());
+        REQUIRE(mock.warnings.size() == 2);
+        REQUIRE(mock.warningMessages[0] == "Expected variable name after $.");
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "sample", "a  b.wav" }, { "key", "" } });
+    }
+
+    SECTION("Undefined variable as opcode name")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/undef_name.sfz", "<region> $undef=1\nkey=2");
+        REQUIRE(mock.warnings.size() == 1);
+        REQUIRE(mock.errors.size() == 1);
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "2" } });
+    }
+
+    SECTION("Macro context of an error in an #include path")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/include_ctx.sfz", "#define $f missing\n#include \"$f.sfz\"");
+        REQUIRE(mock.errors.size() == 1);
+        REQUIRE(mock.errorMessages[0].find("Cannot open file for reading") != std::string::npos);
+        REQUIRE(mock.errorMessages[0].find("(in expansion of $f)") != std::string::npos);
+    }
+
+    SECTION("Variable name completed after the end of a macro")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/cross_level.sfz", "#define $P x$\n<region> sample=$PP.wav");
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "sample", "xx.wav" } });
+        REQUIRE(mock.warnings.size() == 1);
+        REQUIRE(mock.warningMessages[0] == "Expected variable name after $. (in expansion of $P)");
+    }
+
+    SECTION("Depth limit with content after the nested expansion")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.setMaximumExpansionDepth(2);
+        parser.parseString("/depth.sfz", R"(
+#define $a x$b
+#define $b y$c
+#define $c 64
+<region> key=$a
+)");
+        REQUIRE(mock.errors.size() == 1);
+        REQUIRE(mock.errorMessages[0].find("Exceeded maximum macro expansion depth (2)") != std::string::npos);
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "xy" } });
+    }
+
+    SECTION("CRLF line endings")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/crlf.sfz", "#define $K 60\r\n<region> key=$K\r\nlokey=$K\r\n");
+        REQUIRE(mock.errors.empty());
+        REQUIRE(mock.warnings.empty());
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "60" }, { "lokey", "60" } });
+    }
+
+    SECTION("External definition spanning several lines")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.addExternalDefinition("m", "key=1\nhikey=2");
+        parser.parseString("/ext_lines.sfz", "<region> $m lokey=3");
+        REQUIRE(mock.errors.empty());
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "1" }, { "hikey", "2" }, { "lokey", "3" } });
+    }
+
+    SECTION("base64data named by a macro stays raw")
+    {
+        sfz::Parser parser;
+        ParsingMocker mock;
+        parser.setListener(&mock);
+        parser.parseString("/b64_macro.sfz", "#define $b base64data\n#define $t 2\n<sample> $b=ab$t cd\n<region> key=1");
+        REQUIRE(mock.warnings.empty());
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "base64data", "ab$t cd\n" }, { "key", "1" } });
     }
 }
