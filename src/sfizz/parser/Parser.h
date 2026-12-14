@@ -17,7 +17,6 @@
 
 namespace sfz {
 
-class Reader;
 class SourceStream;
 class ParserListener;
 struct CharSpan;
@@ -41,7 +40,6 @@ public:
 
     void parseFile(const fs::path& path);
     void parseString(const fs::path& path, absl::string_view sfzView);
-    void parseVirtualFile(const fs::path& path, std::unique_ptr<Reader> reader);
 
     void setRecursiveIncludeGuardEnabled(bool en) { _recursiveIncludeGuardEnabled = en; }
     void setMaximumIncludeDepth(size_t depth) { _maxIncludeDepth = depth; }
@@ -64,7 +62,8 @@ public:
     void setListener(Listener* listener) noexcept { _listener = listener; }
 
 private:
-    void includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const TokenRange* includeStmt = nullptr);
+    void parse(const fs::path& path, absl::optional<absl::string_view> text);
+    void includeNewFile(const fs::path& path, absl::optional<absl::string_view> text, const TokenRange* includeStmt = nullptr);
     void addDefinition(absl::string_view id, absl::string_view value);
     absl::string_view matchVariable(absl::string_view text) const;
     void processTopLevel();
