@@ -341,7 +341,6 @@ struct Synth::Impl final: public Parser::Listener {
     int noteOffset_ { Default::noteOffset };
     int octaveOffset_ { Default::octaveOffset };
     bool transposeKeyswitches_ { Default::transposeKeyswitches };
-    bool cc11Expression_ { Default::cc11Expression };
 
     // Modulation source generators
     std::unique_ptr<ControllerSource> genController_;

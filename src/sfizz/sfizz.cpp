@@ -166,6 +166,16 @@ void sfz::Sfizz::setSustainCancelsRelease(bool value)
     synth->synth.setSustainCancelsRelease(value);
 }
 
+void sfz::Sfizz::setLegacyLevels(bool value)
+{
+    synth->synth.setLegacyLevels(value);
+}
+
+bool sfz::Sfizz::getLegacyLevels() const noexcept
+{
+    return synth->synth.getLegacyLevels();
+}
+
 float sfz::Sfizz::getVolume() const noexcept
 {
     return synth->synth.getVolume();

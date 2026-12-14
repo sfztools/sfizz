@@ -591,25 +591,26 @@ TEST_CASE("[Modulations] Extended CCs connections")
     }, 1));
 }
 
-TEST_CASE("[Modulations] CC11 expression is only connected with hint_default_expression")
+TEST_CASE("[Modulations] CC11 expression is only connected with legacy levels")
 {
     sfz::Synth synth;
+    synth.setLegacyLevels(true);
 
-    synth.loadSfzString(testFilesDir(), R"(
-        <control> hint_default_expression=1
-        <region> sample=*sine
-    )");
-
-    REQUIRE(synth.getResources().getModMatrix().toDotGraph() == createModulationDotGraph({
+    const std::string legacyGraph = createModulationDotGraph({
         R"("AmplitudeEG {0}" -> "MasterAmplitude {0}")",
         R"("Controller 10 {curve=1, smooth=10, step=0}" -> "Pan {0}")",
         R"("Controller 11 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")",
         R"("Controller 7 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")",
-    }));
+    });
 
-    // The hint does not carry over to the next file
-    synth.loadSfzString(testFilesDir(), R"(
-        <region> sample=*sine
-    )");
+    synth.loadSfzString(testFilesDir(), R"(<region> sample=*sine)");
+    REQUIRE(synth.getResources().getModMatrix().toDotGraph() == legacyGraph);
+
+    // The host setting is kept across file loads
+    synth.loadSfzString(testFilesDir(), R"(<region> sample=*sine key=61)");
+    REQUIRE(synth.getResources().getModMatrix().toDotGraph() == legacyGraph);
+
+    synth.setLegacyLevels(false);
+    synth.loadSfzString(testFilesDir(), R"(<region> sample=*sine)");
     REQUIRE(synth.getResources().getModMatrix().toDotGraph() == createDefaultGraph({}));
 }

@@ -505,6 +505,25 @@ public:
     void setSustainCancelsRelease(bool value);
 
     /**
+     * @brief Use the levels of sfizz 1.2 and earlier: +3dB make-up gain per
+     * pan stage, equal-power width, and CC11 connected to amplitude by
+     * default. The CC11 connection changes on the next file load. Hosts can
+     * turn it on for projects saved with older versions.
+     *
+     * @since 1.3.0
+     *
+     * @param value
+     */
+    void setLegacyLevels(bool value);
+
+    /**
+     * @brief Whether the levels of sfizz 1.2 and earlier are used
+     *
+     * @since 1.3.0
+     */
+    bool getLegacyLevels() const noexcept;
+
+    /**
      * @brief Return the current value for the volume, in dB.
      * @since 0.2.0
      */

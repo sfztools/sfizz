@@ -367,9 +367,7 @@ namespace Default
     extern const OpcodeSpec<float> hiTimer;
     extern const OpcodeSpec<bool> ramBased;
     extern const OpcodeSpec<bool> transposeKeyswitches;
-    extern const OpcodeSpec<bool> panCompensation;
-    extern const OpcodeSpec<bool> equalPowerWidth;
-    extern const OpcodeSpec<bool> cc11Expression;
+    extern const OpcodeSpec<bool> legacyLevels;
 
     // Default/max count for objects
     constexpr int numEQs { 3 };

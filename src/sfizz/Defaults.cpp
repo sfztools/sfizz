@@ -204,9 +204,7 @@ FloatSpec loTimer { 0.0f, {0.0f, float_max}, 0 };
 FloatSpec hiTimer { float_max, {0.0f, float_max}, 0 };
 BoolSpec ramBased { false, {0, 1}, kEnforceBounds };
 BoolSpec transposeKeyswitches { false, {0, 1}, kEnforceBounds };
-BoolSpec panCompensation { false, {0, 1}, kEnforceBounds };
-BoolSpec equalPowerWidth { false, {0, 1}, kEnforceBounds };
-BoolSpec cc11Expression { false, {0, 1}, kEnforceBounds };
+BoolSpec legacyLevels { false, {0, 1}, kEnforceBounds };
 
 ESpec<Trigger> trigger { Trigger::attack, {Trigger::attack, Trigger::release_key}, 0};
 ESpec<CrossfadeCurve> crossfadeCurve { CrossfadeCurve::power, {CrossfadeCurve::gain, CrossfadeCurve::power}, 0};

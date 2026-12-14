@@ -23,7 +23,6 @@ using namespace sfz::literals;
 
 // Need these for the introspection of Synth
 #include "sfizz/Effects.h"
-#include "absl/strings/str_cat.h"
 
 TEST_CASE("[Synth] Play and check active voices")
 {
@@ -3189,12 +3188,13 @@ TEST_CASE("[Synth] loadKbmFile and shouldReloadKbm through Synth API")
     REQUIRE(synth.shouldReloadKbm());
 }
 
-static float centerPannedSinePeak(const std::string& control)
+static float centerPannedSinePeak(bool legacyLevels)
 {
     sfz::Synth synth;
     synth.setSamplesPerBlock(256);
-    synth.loadSfzString(fs::current_path() / "tests/TestFiles/level.sfz", absl::StrCat(
-        "<control> set_cc7=127 ", control, "\n<region> sample=*sine key=69"));
+    synth.setLegacyLevels(legacyLevels);
+    synth.loadSfzString(fs::current_path() / "tests/TestFiles/level.sfz",
+        "<control> set_cc7=127\n<region> sample=*sine key=69");
     sfz::AudioBuffer<float> buffer { 2, 256 };
     synth.noteOn(0, 69, 127);
     for (int i = 0; i < 20; ++i)
@@ -3210,6 +3210,6 @@ static float centerPannedSinePeak(const std::string& control)
 
 TEST_CASE("[Synth] Default levels: unity master, -3dB at center pan")
 {
-    REQUIRE( centerPannedSinePeak("") == Approx(0.7071).margin(0.005) );
-    REQUIRE( centerPannedSinePeak("hint_pan_compensation=1") == Approx(0.9988).margin(0.005) );
+    REQUIRE( centerPannedSinePeak(false) == Approx(0.7071).margin(0.005) );
+    REQUIRE( centerPannedSinePeak(true) == Approx(0.9988).margin(0.005) );
 }

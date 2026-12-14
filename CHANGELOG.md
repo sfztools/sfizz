@@ -23,9 +23,9 @@ This project tries to adhere to [Semantic Versioning][2].
 - Default levels: the library's default master volume is now 0 dB instead of
   -7.35 dB, the pan stage no longer adds make-up gain at center (a centered
   region is -3 dB, a hard-panned one is unity), `width` mixes the channels
-  linearly, and CC11 is no longer connected to amplitude by default. The new
-  `<control>` opcodes `hint_pan_compensation=1`, `hint_equal_power_width=1` and
-  `hint_default_expression=1` bring back the previous behaviours.
+  linearly, and CC11 is no longer connected to amplitude by default. Hosts can
+  restore the previous pan, width and CC11 behaviour for existing projects with
+  `setLegacyLevels(true)` (`sfizz_set_legacy_levels`, OSC `/legacy_levels`).
 - Refactor the messaging system
   Trading off complexity when parsing/replying to the messages for complexity
   in some templated and overloaded code blocks.

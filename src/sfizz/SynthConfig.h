@@ -30,18 +30,11 @@ struct SynthConfig
     }
 
     bool sustainCancelsRelease { Default::sustainCancelsRelease };
-    bool panCompensation { Default::panCompensation };
-    bool equalPowerWidth { Default::equalPowerWidth };
-
     /**
-     * @brief Reset the settings that come from an SFZ file's hint_ opcodes,
-     * on each file load. The quality and freewheeling settings belong to the
-     * host and are kept.
+     * Levels of sfizz 1.2 and earlier: +3dB make-up gain per pan stage,
+     * equal-power width and CC11 connected to amplitude by default.
+     * Set by the host, kept across file loads.
      */
-    void resetFileHints() noexcept
-    {
-        panCompensation = Default::panCompensation;
-        equalPowerWidth = Default::equalPowerWidth;
-    }
+    bool legacyLevels { Default::legacyLevels };
 };
 }

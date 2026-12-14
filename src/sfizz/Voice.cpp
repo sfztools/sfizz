@@ -990,9 +990,8 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
     // By default, keep the -3dB of the pan law at center (unity when hard
-    // panned). hint_pan_compensation=1 adds +3dB to compensate
-    // for the pan stage.
-    if (resources_.getSynthConfig().panCompensation) {
+    // panned). Legacy levels add +3dB to compensate for the pan stage.
+    if (resources_.getSynthConfig().legacyLevels) {
         applyGain1(1.4125375446227544f, leftBuffer);
         applyGain1(1.4125375446227544f, rightBuffer);
     }
@@ -1027,7 +1026,7 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
         for (size_t i = 0; i < numSamples; ++i)
             (*modulationSpan)[i] += mod[i];
     }
-    if (resources_.getSynthConfig().equalPowerWidth)
+    if (resources_.getSynthConfig().legacyLevels)
         width(*modulationSpan, leftBuffer, rightBuffer);
     else
         widthLinear(*modulationSpan, leftBuffer, rightBuffer);
@@ -1040,10 +1039,9 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
     // The pan and position stages are -3dB each at center. By default only
-    // one stage is compensated (+3dB), so a centered stereo region
-    // is -3dB overall, like a mono one. hint_pan_compensation=1 compensates
-    // both stages (+6dB).
-    const float makeup = resources_.getSynthConfig().panCompensation ?
+    // one stage is compensated (+3dB), so a centered stereo region is -3dB
+    // overall, like a mono one. Legacy levels compensate both stages (+6dB).
+    const float makeup = resources_.getSynthConfig().legacyLevels ?
         1.9952623149688797f : 1.4125375446227544f;
     applyGain1(makeup, leftBuffer);
     applyGain1(makeup, rightBuffer);
