@@ -10,13 +10,18 @@
 #include <absl/types/optional.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
+#include <cstdint>
 #include <string>
 #include <memory>
+#include <vector>
 
 namespace sfz {
 
-class Reader;
+class SourceStream;
 class ParserListener;
+struct CharSpan;
+struct LocatedChar;
+struct TokenRange;
 struct SourceLocation;
 struct SourceRange;
 
@@ -35,10 +40,11 @@ public:
 
     void parseFile(const fs::path& path);
     void parseString(const fs::path& path, absl::string_view sfzView);
-    void parseVirtualFile(const fs::path& path, std::unique_ptr<Reader> reader);
 
     void setRecursiveIncludeGuardEnabled(bool en) { _recursiveIncludeGuardEnabled = en; }
     void setMaximumIncludeDepth(size_t depth) { _maxIncludeDepth = depth; }
+    void setMaximumExpansionDepth(size_t depth) { _maxExpansionDepth = depth; }
+    void setMaximumExpansionSize(size_t bytes) { _maxExpansionSize = bytes; }
 
     const fs::path& originalDirectory() const noexcept { return _originalDirectory; }
 
@@ -56,16 +62,23 @@ public:
     void setListener(Listener* listener) noexcept { _listener = listener; }
 
 private:
-    void includeNewFile(const fs::path& path, std::unique_ptr<Reader> reader, const SourceRange& includeStmtRange);
+    void parse(const fs::path& path, absl::optional<absl::string_view> text);
+    void includeNewFile(const fs::path& path, absl::optional<absl::string_view> text, const TokenRange* includeStmt = nullptr);
     void addDefinition(absl::string_view id, absl::string_view value);
+    absl::string_view matchVariable(absl::string_view text) const;
     void processTopLevel();
     void processDirective();
     void processHeader();
     void processOpcode();
+    void extractOpcodeValue(SourceStream& stream, std::string& value, TokenRange& range);
+    bool startsStatement(SourceStream& stream, std::vector<LocatedChar>& pending);
 
     // errors and warnings
     void emitError(const SourceRange& range, const std::string& message);
+    void emitError(const SourceStream& stream, const TokenRange& range, const std::string& message);
     void emitWarning(const SourceRange& range, const std::string& message);
+    void emitWarning(const SourceStream& stream, const TokenRange& range, const std::string& message);
+    static std::string withMacroContext(const SourceStream& stream, const TokenRange& range, const std::string& message);
 
     // recover after error
     void recover();
@@ -73,22 +86,22 @@ private:
     // state handling
     void flushCurrentHeader();
 
-    // helpers
-    enum class CommentType {
-        None,
-        Line,
-        Block,
-    };
-
-    static CommentType getCommentType(Reader& reader);
-    size_t skipComment();
-    static void trimRight(std::string& text);
-    static size_t extractToEol(Reader& reader, std::string* dst); // ignores comment
-    std::string expandDollarVars(const SourceRange& range, absl::string_view src);
+    // character stream helpers, which expand `$` variables if `expand` is set
+    bool getCharExpanded(SourceStream& stream, LocatedChar& out);
+    bool peekCharExpanded(SourceStream& stream, LocatedChar& out);
+    void expandDollar(SourceStream& stream, const CharSpan& dollarSpan);
+    template <class P>
+    size_t extractWhile(SourceStream& stream, bool expand, const P& pred, std::string* dst = nullptr, TokenRange* range = nullptr);
+    bool extractExactChar(SourceStream& stream, bool expand, char c, TokenRange& range);
+    std::string extractWord(SourceStream& stream, TokenRange* range = nullptr);
+    bool getValueChar(SourceStream& stream, LocatedChar& out);
+    bool skipComment(SourceStream& stream);
+    static bool startsComment(SourceStream& stream, const LocatedChar& lc);
 
     // predicates
     static bool isIdentifierChar(char c);
     static bool isSpaceChar(char c);
+    static bool isWhitespaceChar(char c);
     static bool isIdentifier(absl::string_view s);
 
 private:
@@ -98,13 +111,18 @@ private:
     DefinitionSet _externalDefinitions;
 
     // a current list of files included, last one at the back
-    std::vector<std::unique_ptr<Reader>> _included;
+    std::vector<std::unique_ptr<SourceStream>> _included;
 
-    // recursive include guard
+    // recursive include guard & macro expansion limits
     size_t _maxIncludeDepth = 32;
+    size_t _maxExpansionDepth = 32;
     bool _recursiveIncludeGuardEnabled = false;
     IncludeFileSet _pathsIncluded;
     DefinitionSet _currentDefinitions;
+    size_t _maxDefineNameLength = 0;
+    size_t _maxExpansionSize = 16 * 1024 * 1024;
+    size_t _expansionSize = 0; // total bytes of macro content expanded
+    bool _expansionSizeExceeded = false;
 
     // parsing state
     absl::optional<std::string> _currentHeader;

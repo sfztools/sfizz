@@ -5,151 +5,159 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "ParserPrivate.h"
+#include <algorithm>
+#include <iterator>
 
 namespace sfz {
 
-Reader::Reader(const fs::path& filePath)
+SourceStream::SourceStream(const fs::path& filePath, absl::string_view text)
+    : _filePath(std::make_shared<fs::path>(filePath))
+    , _text(text)
 {
-    _accum.reserve(256);
-    _loc.filePath = std::make_shared<fs::path>(filePath);
-    _lineNumColumns.reserve(256);
+    _levels.emplace_back();
+    _traces.emplace_back();
 }
 
-int Reader::getChar()
+std::unique_ptr<SourceStream> SourceStream::fromFile(const fs::path& filePath)
 {
-    int byte;
+    fs::ifstream file(extendedLengthPath(filePath));
+    if (!file.is_open())
+        return nullptr;
 
-    if (_accum.empty())
-        byte = getNextStreamByte();
-    else {
-        byte = static_cast<unsigned char>(_accum.back());
-        _accum.pop_back();
-    }
+    std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (file.bad())
+        return nullptr;
 
-    if (byte != kEof)
-        updateSourceLocationAdding(byte);
-
-    return byte;
+    std::unique_ptr<SourceStream> stream(new SourceStream(filePath, {}));
+    stream->_fileContents = std::move(contents);
+    stream->_text = stream->_fileContents;
+    return stream;
 }
 
-int Reader::peekChar()
+SourceRange SourceStream::makeRange(const CharSpan& start, const CharSpan& end) const
 {
-    int byte;
-
-    if (_accum.empty()) {
-        byte = getChar();
-        putBackChar(byte);
-    }
-    else
-        byte = static_cast<unsigned char>(_accum.back());
-
-    return byte;
+    SourceRange range;
+    range.start.filePath = _filePath;
+    range.start.lineNumber = start.startLine;
+    range.start.columnNumber = start.startColumn;
+    range.end.filePath = range.start.filePath;
+    range.end.lineNumber = end.endLine;
+    range.end.columnNumber = end.endColumn;
+    return range;
 }
 
-bool Reader::extractExactChar(char c)
+bool SourceStream::getFileChar(LocatedChar& out)
 {
-    int next = peekChar();
-
-    if (next == kEof || next != static_cast<unsigned char>(c))
+    if (_text.empty())
         return false;
 
-    getChar();
+    out.ch = _text.front();
+    _text.remove_prefix(1);
+
+    out.span.startLine = static_cast<uint32_t>(_line);
+    out.span.startColumn = static_cast<uint32_t>(_column);
+    if (out.ch == '\n') {
+        _line += 1;
+        _column = 0;
+    }
+    else
+        _column += 1;
+
+    out.span.endLine = static_cast<uint32_t>(_line);
+    out.span.endColumn = static_cast<uint32_t>(_column);
+    out.span.macroTraceId = 0;
     return true;
 }
 
-void Reader::putBackChar(int c)
+bool SourceStream::getChar(LocatedChar& out)
 {
-    if (c == kEof)
-        return;
+    while (_levels.size() > 1 && _levels.back().exhausted())
+        _levels.pop_back();
 
-    char c8bit = static_cast<unsigned char>(c);
-    putBackChars(absl::string_view(&c8bit, 1));
-}
-
-void Reader::putBackChars(absl::string_view characters)
-{
-    _accum.append(characters.rbegin(), characters.rend());
-
-    for (size_t i = characters.size(); i-- > 0;)
-        updateSourceLocationRemoving(static_cast<unsigned char>(characters[i]));
-}
-
-size_t Reader::skipChars(absl::string_view chars)
-{
-    size_t count = 0;
-
-    while (chars.find(static_cast<unsigned char>(peekChar())) != chars.npos) {
-        getChar();
-        ++count;
+    Level& top = _levels.back();
+    if (!top.pushback.empty()) {
+        out = top.pushback.back();
+        top.pushback.pop_back();
+        return true;
     }
 
-    return count;
+    if (top.cursor < top.content.size()) {
+        out.ch = top.content[top.cursor++];
+        out.span = top.site;
+        return true;
+    }
+
+    return getFileChar(out);
 }
 
-bool Reader::hasEof()
+bool SourceStream::peekChar(LocatedChar& out)
 {
-    return peekChar() == kEof;
-}
-
-bool Reader::hasOneOfChars(absl::string_view chars)
-{
-    int c = peekChar();
-    if (c == kEof)
+    if (!getChar(out))
         return false;
 
-    return chars.find(static_cast<unsigned char>(c)) != chars.npos;
+    putBack(out);
+    return true;
 }
 
-void Reader::updateSourceLocationAdding(int byte)
+void SourceStream::putBack(const std::vector<LocatedChar>& chars)
 {
-    if (byte != '\n')
-        _loc.columnNumber += 1;
-    else {
-        _lineNumColumns.push_back(_loc.columnNumber);
-        _loc.lineNumber += 1;
-        _loc.columnNumber = 0;
+    std::vector<LocatedChar>& pushback = _levels.back().pushback;
+    pushback.insert(pushback.end(), chars.rbegin(), chars.rend());
+}
+
+SourceStream::PushResult SourceStream::pushMacro(absl::string_view name, absl::string_view content, const CharSpan& site, size_t maxDepth)
+{
+    for (const Level& level : _levels) {
+        if (level.name == name)
+            return PushResult::Recursive;
     }
-}
 
-void Reader::updateSourceLocationRemoving(int byte)
-{
-    if (byte != '\n')
-        _loc.columnNumber -= 1;
-    else {
-        _loc.lineNumber -= 1;
-        _loc.columnNumber = _lineNumColumns[_loc.lineNumber];
-        _lineNumColumns.pop_back();
+    if (_levels.size() > maxDepth)
+        return PushResult::TooDeep;
+
+    auto key = std::make_pair(currentTraceId(), std::string(name));
+    auto it = _traceIds.find(key);
+    if (it == _traceIds.end()) {
+        _traces.push_back({ key.first, key.second });
+        it = _traceIds.emplace(std::move(key), static_cast<uint32_t>(_traces.size() - 1)).first;
     }
+
+    Level level;
+    level.name = std::string(name);
+    level.content = std::string(content);
+    level.site = site;
+    level.site.macroTraceId = it->second;
+    _levels.push_back(std::move(level));
+    return PushResult::Pushed;
 }
 
-//------------------------------------------------------------------------------
-
-FileReader::FileReader(const fs::path& filePath)
-    : Reader(filePath), _fileStream(extendedLengthPath(filePath))
+std::string SourceStream::macroTrace(uint32_t traceId) const
 {
+    std::vector<const std::string*> names;
+    for (uint32_t id = traceId; id != 0 && id < _traces.size(); id = _traces[id].parent)
+        names.push_back(&_traces[id].name);
+
+    std::string trace;
+    for (size_t i = names.size(); i-- > 0;) {
+        if (!trace.empty())
+            trace += " -> ";
+
+        trace += '$';
+        trace += *names[i];
+    }
+
+    return trace;
 }
 
-bool FileReader::hasError()
+void SourceStream::unwindMacros()
 {
-    return !_fileStream.is_open() || _fileStream.bad();
-}
+    abortMacros();
 
-int FileReader::getNextStreamByte()
-{
-    return _fileStream.get();
-}
-
-StringViewReader::StringViewReader(const fs::path& filePath, absl::string_view sfzView)
-    : Reader(filePath), _sfzView(sfzView)
-{
-}
-
-int StringViewReader::getNextStreamByte()
-{
-    if (position < _sfzView.length())
-        return _sfzView[position++];
-
-    return kEof;
+    std::vector<LocatedChar>& pushback = _levels.front().pushback;
+    pushback.erase(
+        std::remove_if(pushback.begin(), pushback.end(),
+            [](const LocatedChar& lc) { return lc.span.macroTraceId != 0; }),
+        pushback.end());
 }
 
 }  // namespace sfz
