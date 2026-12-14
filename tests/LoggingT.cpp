@@ -91,50 +91,86 @@ TEST_CASE("[Logging] Typed events are delivered with deduced sig")
     logger.send(0, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f); // no subscriber: must be a no-op
     REQUIRE(receiver.messages.empty());
 
-    logger.subscribe(SFIZZ_PATH_LOG_VOICE_STARTED, receiver.client);
-    REQUIRE(logger.subscribed(SFIZZ_PATH_LOG_VOICE_STARTED));
+    logger.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
+    REQUIRE(logger.subscribed(SFIZZ_PATH_TRACE_VOICE_STARTED));
 
     logger.send(12, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f);
     REQUIRE(receiver.messages.size() == 1);
     const auto& msg = receiver.messages[0];
     REQUIRE(msg.delay == 12);
-    REQUIRE(msg.path == SFIZZ_PATH_LOG_VOICE_STARTED);
+    REQUIRE(msg.path == SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(msg.sig == "iif");
     REQUIRE(msg.args.size() == 3);
     REQUIRE(msg.args[0].i == 3);
     REQUIRE(msg.args[1].i == 60);
     REQUIRE(msg.args[2].f == 0.5f);
 
-    logger.unsubscribe(SFIZZ_PATH_LOG_VOICE_STARTED);
-    REQUIRE(!logger.subscribed(SFIZZ_PATH_LOG_VOICE_STARTED));
+    logger.unsubscribe(SFIZZ_PATH_TRACE_VOICE_STARTED);
+    REQUIRE(!logger.subscribed(SFIZZ_PATH_TRACE_VOICE_STARTED));
     logger.send(0, sfz::LogMessage::VoiceStarted, 4, 61, 1.0f);
     REQUIRE(receiver.messages.size() == 1);
 }
 
-TEST_CASE("[Logging] Wildcard subscriptions receive a whole subtree")
+TEST_CASE("[Logging] OSC wildcard subscriptions match single-level /* and recursive //*")
 {
     sfz::Logger logger;
     Receiver receiver;
+    LogSink sink;
 
-    logger.subscribe("/log/voice/#", receiver.client);
-    logger.subscribe("/trace/#", receiver.client);
+    // Single-level "/*" does not cross segment boundaries, and MQTT "/#" is ignored
+    logger.subscribe("/trace/*", receiver.client);
+    logger.subscribe("/trace/voice/#", receiver.client);
+    logger.send(1, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f);
+    REQUIRE(receiver.messages.empty());
 
+    // Unrelated wildcard must not cause text logs to be buffered when buffering is disabled
+    logger.log(sfz::LogMessage::Info, "not buffered");
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0);
+
+    logger.unsubscribe("/trace/*");
+
+    // Single-level "/trace/voice/*" matches all voice trace events
+    logger.subscribe("/trace/voice/*", receiver.client);
     logger.send(1, sfz::LogMessage::VoiceStarted, 3, 60, 0.5f);
     logger.send(2, sfz::LogMessage::VoiceEnded, 3);
     logger.send(3, sfz::LogMessage::VoiceParams, 3, 60, 0.5f, -6.0f, 1.0f, 261.6f);
+    logger.log(sfz::LogMessage::Info, "ignored by /trace/voice/*");
 
     REQUIRE(receiver.messages.size() == 3);
-    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_VOICE_STARTED);
-    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_LOG_VOICE_ENDED);
+    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_TRACE_VOICE_STARTED);
+    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_TRACE_VOICE_ENDED);
     REQUIRE(receiver.messages[1].sig == "i");
     REQUIRE(receiver.messages[2].path == SFIZZ_PATH_TRACE_VOICE_PARAMS);
     REQUIRE(receiver.messages[2].sig == "iiffff");
     REQUIRE(receiver.messages[2].args[3].f == -6.0f);
     REQUIRE(receiver.messages[2].args[5].f == 261.6f);
 
-    logger.unsubscribe("/log/voice/#");
+    // Recursive "/trace//*" matches nested paths; unsubscribing "/trace/voice/*" leaves "/trace//*" active
+    logger.subscribe("/trace//*", receiver.client);
+    logger.unsubscribe("/trace/voice/*");
     logger.send(4, sfz::LogMessage::VoiceStarted, 5, 62, 1.0f);
-    REQUIRE(receiver.messages.size() == 3);
+    REQUIRE(receiver.messages.size() == 4);
+    REQUIRE(receiver.messages[3].path == SFIZZ_PATH_TRACE_VOICE_STARTED);
+
+    logger.unsubscribe("/trace//*");
+    logger.send(5, sfz::LogMessage::VoiceStarted, 6, 63, 1.0f);
+    REQUIRE(receiver.messages.size() == 4);
+
+    // "/log/*" matches only text logs, "//*" matches everything
+    logger.subscribe("/log/*", receiver.client);
+    logger.log(sfz::LogMessage::Warning, "text only");
+    logger.send(6, sfz::LogMessage::VoiceEnded, 6);
+    REQUIRE(receiver.messages.size() == 5);
+    REQUIRE(receiver.messages[4].path == SFIZZ_PATH_LOG_WARNING);
+    REQUIRE(receiver.messages[4].sig == "s");
+
+    logger.unsubscribe("/log/*");
+    logger.subscribe("//*", receiver.client);
+    logger.log(sfz::LogMessage::Debug, "all text");
+    logger.send(7, sfz::LogMessage::VoiceStolen, 7);
+    REQUIRE(receiver.messages.size() == 7);
+    REQUIRE(receiver.messages[5].path == SFIZZ_PATH_LOG_DEBUG);
+    REQUIRE(receiver.messages[6].path == SFIZZ_PATH_TRACE_VOICE_STOLEN);
 }
 
 TEST_CASE("[Logging] Text messages are buffered and pumped")
@@ -223,14 +259,14 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     )");
 
     Receiver receiver;
-    synth.subscribe(SFIZZ_PATH_LOG_VOICE_STARTED, receiver.client);
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
     synth.subscribe(SFIZZ_PATH_TRACE_VOICE_PARAMS, receiver.client);
-    synth.subscribe("/log/voice/#", receiver.client);
+    synth.subscribe("/trace/voice/*", receiver.client);
 
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
 
-    const auto* started = findMessage(receiver, SFIZZ_PATH_LOG_VOICE_STARTED);
+    const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(started != nullptr);
     REQUIRE(started->sig == "iif");
     REQUIRE(started->args[1].i == 60);
@@ -246,10 +282,10 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     // the wildcard subscription received the same events
     int startedCount = 0;
     for (const auto& msg : receiver.messages) {
-        if (msg.path == SFIZZ_PATH_LOG_VOICE_STARTED)
+        if (msg.path == SFIZZ_PATH_TRACE_VOICE_STARTED)
             ++startedCount;
     }
-    REQUIRE(startedCount == 2); // exact path + "/log/voice/#"
+    REQUIRE(startedCount == 2); // exact path + "/trace/voice/*"
 
     const int startedVoiceId = started->args[0].i; // copy out: the vector may reallocate below
 
@@ -257,7 +293,7 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     for (int i = 0; i < 200; ++i)
         synth.renderBlock(buffer);
 
-    const auto* ended = findMessage(receiver, SFIZZ_PATH_LOG_VOICE_ENDED);
+    const auto* ended = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_ENDED);
     REQUIRE(ended != nullptr);
     REQUIRE(ended->sig == "i");
     REQUIRE(ended->args[0].i == startedVoiceId);
@@ -291,7 +327,7 @@ TEST_CASE("[Logging] Delay-less overloads and literal zero-arg log messages")
     Receiver receiver;
     LogSink sink;
 
-    logger.subscribe(SFIZZ_PATH_LOG_VOICE_ENDED, receiver.client);
+    logger.subscribe(SFIZZ_PATH_TRACE_VOICE_ENDED, receiver.client);
     logger.setBufferingEnabled(true);
 
     logger.send(sfz::LogMessage::VoiceEnded, 9);
@@ -325,16 +361,16 @@ TEST_CASE("[Logging] LoggerMixin forwards when attached and is a no-op when unse
     sfz::Logger logger;
     Receiver receiver;
     LogSink sink;
-    logger.subscribe("/log/voice/#", receiver.client);
+    logger.subscribe("/trace/voice/*", receiver.client);
     logger.setBufferingEnabled(true);
 
     dummy.setLogger(&logger);
     dummy.emit();
 
     REQUIRE(receiver.messages.size() == 2);
-    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_VOICE_ENDED);
+    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_TRACE_VOICE_ENDED);
     REQUIRE(receiver.messages[0].delay == 0);
-    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_LOG_VOICE_STOLEN);
+    REQUIRE(receiver.messages[1].path == SFIZZ_PATH_TRACE_VOICE_STOLEN);
     REQUIRE(receiver.messages[1].delay == 3);
 
     REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 2);

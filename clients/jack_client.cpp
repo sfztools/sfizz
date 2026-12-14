@@ -67,7 +67,7 @@ static std::atomic<int> lastNote { -1 };
 
 static void onSynthMessage(void* /*data*/, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
 {
-    if (std::string_view(path) == SFIZZ_PATH_LOG_VOICE_STARTED) { // sig "iif"
+    if (std::string_view(path) == SFIZZ_PATH_TRACE_VOICE_STARTED) { // sig "iif"
         int32_t voiceId = 0, note = 0;
         float velocity = 0.0f;
         if (sfz::unpackMessageArgs(sig, args, voiceId, note, velocity)) {
@@ -363,7 +363,7 @@ int main(int argc, char** argv)
     // thread) and buffer the text log messages for the main loop below.
     static sfz::Sfizz::ClientPtr logClient = sfz::Sfizz::createClient(nullptr);
     sfz::Sfizz::setReceiveCallback(*logClient, &onSynthMessage);
-    synth.subscribe("/log/voice/#", *logClient);
+    synth.subscribe("/trace/voice/*", *logClient);
     synth.setLogBufferingEnabled(true);
 
     numOutputs = num_outputs * 2;

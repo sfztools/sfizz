@@ -78,7 +78,7 @@ public:
 
         if (auto wildcards = std::atomic_load(&wildcards_)) {
             for (const Wildcard& w : *wildcards) {
-                if (w.client != nullptr && wildcardMatch(w.prefix, path))
+                if (w.client != nullptr && wildcardMatch(w, path))
                     w.client->receive<OscTagOf<std::decay_t<Args>>::value...>(delay, path, values...);
             }
         }
@@ -130,13 +130,13 @@ public:
         }
         if (wildcards != nullptr) {
             for (const Wildcard& w : *wildcards) {
-                if (w.client != nullptr && wildcardMatch(w.prefix, path)) {
+                if (w.client != nullptr && wildcardMatch(w, path)) {
                     w.client->receive<'s'>(delay, path, text);
                     delivered = true;
                 }
             }
         }
-        if (delivered)
+        if (delivered || !bufferingEnabled_.load(std::memory_order_relaxed))
             return;
 
         LogRecord record;
@@ -165,7 +165,7 @@ public:
             && subscribers_[indexOf(msg)].load(std::memory_order_relaxed) != nullptr;
     }
 
-    /// @brief Subscribe a client to an exact path, or to a subtree with a "/#" suffix. Control thread only.
+    /// @brief Subscribe a client to an exact path, or to an OSC wildcard ("/*" or "//*"). Control thread only.
     void subscribe(std::string_view path, Client& client) noexcept
     {
         LogMessage msg;
@@ -174,15 +174,17 @@ public:
             return;
         }
 
-        if (isWildcard(path)) {
+        std::string_view prefix;
+        bool recursive = false;
+        if (parseWildcard(path, prefix, recursive)) {
             auto oldList = std::atomic_load(&wildcards_);
             auto newList = std::make_shared<WildcardList>(oldList ? *oldList : WildcardList {});
-            newList->push_back(Wildcard { wildcardPrefix(path), &client });
+            newList->push_back(Wildcard { std::string(path), std::string(prefix), recursive, &client });
             std::atomic_store(&wildcards_, std::move(newList));
         }
     }
 
-    /// @brief Unsubscribe from an exact path or a "/#" wildcard. Control thread only.
+    /// @brief Unsubscribe from an exact path or an OSC wildcard ("/*" or "//*"). Control thread only.
     void unsubscribe(std::string_view path) noexcept
     {
         LogMessage msg;
@@ -191,18 +193,22 @@ public:
             return;
         }
 
-        if (isWildcard(path)) {
-            const std::string prefix { wildcardPrefix(path) };
+        std::string_view prefix;
+        bool recursive = false;
+        if (parseWildcard(path, prefix, recursive)) {
             auto oldList = std::atomic_load(&wildcards_);
             if (oldList == nullptr)
                 return;
 
             auto newList = std::make_shared<WildcardList>();
             for (const Wildcard& w : *oldList) {
-                if (w.prefix != prefix)
+                if (w.pattern != path)
                     newList->push_back(w);
             }
-            std::atomic_store(&wildcards_, std::move(newList));
+            if (newList->empty())
+                std::atomic_store(&wildcards_, std::shared_ptr<WildcardList> {});
+            else
+                std::atomic_store(&wildcards_, std::move(newList));
         }
     }
 
@@ -238,9 +244,9 @@ public:
         case LogMessage::Info: return SFIZZ_PATH_LOG_INFO;
         case LogMessage::Warning: return SFIZZ_PATH_LOG_WARNING;
         case LogMessage::Error: return SFIZZ_PATH_LOG_ERROR;
-        case LogMessage::VoiceStarted: return SFIZZ_PATH_LOG_VOICE_STARTED;
-        case LogMessage::VoiceEnded: return SFIZZ_PATH_LOG_VOICE_ENDED;
-        case LogMessage::VoiceStolen: return SFIZZ_PATH_LOG_VOICE_STOLEN;
+        case LogMessage::VoiceStarted: return SFIZZ_PATH_TRACE_VOICE_STARTED;
+        case LogMessage::VoiceEnded: return SFIZZ_PATH_TRACE_VOICE_ENDED;
+        case LogMessage::VoiceStolen: return SFIZZ_PATH_TRACE_VOICE_STOLEN;
         case LogMessage::VoiceParams: return SFIZZ_PATH_TRACE_VOICE_PARAMS;
         case LogMessage::Sentinel: break;
         }
@@ -256,7 +262,9 @@ private:
     };
 
     struct Wildcard {
+        std::string pattern;
         std::string prefix;
+        bool recursive;
         Client* client;
     };
 
@@ -280,25 +288,35 @@ private:
         return false;
     }
 
-    static bool isWildcard(std::string_view path) noexcept
+    static bool parseWildcard(std::string_view path, std::string_view& prefix, bool& recursive) noexcept
     {
-        return path.size() >= 2 && path.compare(path.size() - 2, 2, "/#") == 0;
+        if (path.size() >= 3 && path.compare(path.size() - 3, 3, "//*") == 0) {
+            prefix = path.substr(0, path.size() - 3);
+            recursive = true;
+            return true;
+        }
+
+        if (path.size() >= 2 && path.compare(path.size() - 2, 2, "/*") == 0) {
+            prefix = path.substr(0, path.size() - 2);
+            recursive = false;
+            return true;
+        }
+
+        return false;
     }
 
-    static std::string wildcardPrefix(std::string_view path) noexcept
+    static bool wildcardMatch(const Wildcard& w, std::string_view path) noexcept
     {
-        return std::string(path.substr(0, path.size() - 2));
-    }
-
-    static bool wildcardMatch(std::string_view prefix, std::string_view path) noexcept
-    {
-        if (path.size() < prefix.size())
+        if (path.size() <= w.prefix.size() + 1 || path[w.prefix.size()] != '/')
             return false;
 
-        if (path.substr(0, prefix.size()) != prefix)
+        if (path.substr(0, w.prefix.size()) != w.prefix)
             return false;
 
-        return path.size() == prefix.size() || path[prefix.size()] == '/';
+        if (w.recursive)
+            return true;
+
+        return path.find('/', w.prefix.size() + 1) == std::string_view::npos;
     }
 
     std::array<std::atomic<Client*>, static_cast<unsigned>(LogMessage::Sentinel)> subscribers_;
