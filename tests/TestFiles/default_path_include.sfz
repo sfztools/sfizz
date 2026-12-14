@@ -1,0 +1,10 @@
+<control>
+#define $SAMPLES DefaultPath
+
+<control>
+default_path=$SAMPLES/SubPath1/
+#include "Includes/default_path_map1.sfz"
+
+<control>
+default_path=$SAMPLES/SubPath2/
+#include "Includes/default_path_map2.sfz"
