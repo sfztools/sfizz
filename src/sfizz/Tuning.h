@@ -10,10 +10,19 @@
 
 namespace sfz {
 
+class Logger;
+
 class Tuning {
 public:
     Tuning();
     ~Tuning();
+
+    /**
+     * @brief Set the logger used for tuning-file messages (not owned).
+     *
+     * @param logger
+     */
+    void setLogger(Logger* logger) noexcept;
 
     /**
      * @brief Load a scale from a file in the Scala format.

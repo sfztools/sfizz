@@ -301,7 +301,7 @@ void Parser::processOpcode()
             return true;
         });
         SourceLocation valueEnd = reader.location();
-        _currentOpcodes.emplace_back(nameExpanded, valueRaw);
+        _currentOpcodes.emplace_back(nameExpanded, valueRaw, _logger);
 
         if (_listener)
             _listener->onParseOpcode({ opcodeStart, opcodeEnd }, { valueStart, valueEnd }, nameExpanded, valueRaw);
@@ -371,7 +371,7 @@ void Parser::processOpcode()
         emitWarning({ opcodeStart, valueEnd }, "The opcode is not under any header.");
 
     std::string valueExpanded = expandDollarVars({ valueStart, valueEnd }, valueRaw);
-    _currentOpcodes.emplace_back(nameExpanded, valueExpanded);
+    _currentOpcodes.emplace_back(nameExpanded, valueExpanded, _logger);
 
     if (_listener)
         _listener->onParseOpcode({ opcodeStart, opcodeEnd }, { valueStart, valueEnd }, nameExpanded, valueExpanded);

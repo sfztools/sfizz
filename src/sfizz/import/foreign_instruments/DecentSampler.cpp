@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "DecentSampler.h"
+#include "sfizz/Logger.h"
 #include "sfizz/Opcode.h"
 #include "utility/U8Strings.h"
 #include <absl/strings/match.h>
@@ -49,13 +50,13 @@ std::string DecentSamplerInstrumentImporter::convertToSfz(const fs::path& path) 
     pugi::xml_parse_result result = doc.load_file(path.c_str());
 
     if (!result) {
-        std::cerr << "[sfizz] dspreset: cannot load xml\n";
+        log(0, LogMessage::Error, "dspreset: cannot load xml %s (%s)", path.string().c_str(), result.description());
         return {};
     }
 
     pugi::xml_node rootNode(doc.child("DecentSampler"));
     if (!rootNode) {
-        std::cerr << "[sfizz] dspreset: missing <DecentSampler> element\n";
+        log(0, LogMessage::Error, "dspreset: missing <DecentSampler> element in %s", path.string().c_str());
         return {};
     }
 

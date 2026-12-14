@@ -38,6 +38,9 @@ Resources::Resources()
     : impl_(new Impl)
 {
     impl_->filePool.setLogger(&impl_->logger);
+    impl_->bufferPool.setLogger(&impl_->logger);
+    impl_->tuning.setLogger(&impl_->logger);
+    impl_->wavePool.setLogger(&impl_->logger);
 }
 
 Resources::~Resources()
