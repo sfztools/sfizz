@@ -132,68 +132,6 @@ struct Region {
      */
     bool parseOpcode(const Opcode& opcode, bool cleanOpcode = true, Logger* logger = nullptr);
     /**
-     * @brief Parse a opcode which is specific to a particular SFZv1 LFO:
-     * amplfo, pitchlfo, fillfo.
-     *
-     * @param opcode
-     * @param lfo
-     * @param logger optional logger for unknown enum opcode value warnings
-     * @return true if the opcode was properly read and stored.
-     * @return false
-     */
-    bool parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, Logger* logger = nullptr);
-    /**
-     * @brief Parse a opcode which is specific to a particular SFZv1 LFO:
-     * amplfo, pitchlfo, fillfo.
-     *
-     * @param opcode
-     * @param lfo
-     * @param logger optional logger for unknown enum opcode value warnings
-     * @return true if the opcode was properly read and stored.
-     * @return false
-     */
-    bool parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo, Logger* logger = nullptr);
-    /**
-     * @brief Parse a opcode which is specific to a particular SFZv1 EG:
-     * ampeg, pitcheg, fileg.
-     *
-     * @param opcode
-     * @param eg
-     * @param logger optional logger for unknown enum opcode value warnings
-     * @return true if the opcode was properly read and stored.
-     * @return false
-     */
-    bool parseEGOpcode(const Opcode& opcode, EGDescription& eg, Logger* logger = nullptr);
-    /**
-     * @brief Parse a opcode which is specific to a particular SFZv1 EG:
-     * ampeg, pitcheg, fileg.
-     *
-     * @param opcode
-     * @param eg
-     * @param logger optional logger for unknown enum opcode value warnings
-     * @return true if the opcode was properly read and stored.
-     * @return false
-     */
-    bool parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg, Logger* logger = nullptr);
-    /**
-     * @brief Parse a opcode which is specific to a particular SFZv2 LFO: lfoN.
-     *
-     * @param opcode
-     * @param logger optional logger for unknown enum opcode value warnings
-     * @return true if the opcode was properly read and stored.
-     * @return false
-     */
-    bool parseLFOOpcodeV2(const Opcode& opcode, Logger* logger = nullptr);
-    /**
-     * @brief Parse a opcode which is specific to a particular SFZv2 EG: egN.
-     *
-     * @param opcode
-     * @param logger optional logger for unknown enum opcode value warnings
-     * @return true if the opcode was properly read and stored.
-     * @return false
-     */
-    bool parseEGOpcodeV2(const Opcode& opcode, Logger* logger = nullptr);
-    /**
      * @brief Process a generic CC opcode, and fill the modulation parameters.
      *
      * @param opcode
@@ -414,6 +352,13 @@ struct Region {
     std::string defaultPath;
 
 private:
+    bool parseLFOOpcode(const Opcode& opcode, LFODescription& lfo, Logger* logger);
+    bool parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo, Logger* logger);
+    bool parseEGOpcode(const Opcode& opcode, EGDescription& eg, Logger* logger);
+    bool parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg, Logger* logger);
+    bool parseLFOOpcodeV2(const Opcode& opcode, Logger* logger);
+    bool parseEGOpcodeV2(const Opcode& opcode, Logger* logger);
+
     LEAK_DETECTOR(Region);
 };
 
