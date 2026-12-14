@@ -36,6 +36,44 @@ enum InterpolatorModel : int {
 };
 
 /**
+ * @brief Range of the samples read by an interpolator, as offsets from the
+ *        integral position: it reads `values[first]` through `values[last]`.
+ */
+struct InterpolatorSupport {
+    int first;
+    int last;
+};
+
+constexpr InterpolatorSupport interpolatorSupport(InterpolatorModel model)
+{
+    switch (model) {
+    case kInterpolatorNearest:
+    case kInterpolatorLinear:
+        return { 0, 1 };
+    case kInterpolatorHermite3:
+    case kInterpolatorBspline3:
+        return { -1, 2 };
+    case kInterpolatorSinc8:
+        return { -3, 4 };
+    case kInterpolatorSinc12:
+        return { -5, 6 };
+    case kInterpolatorSinc16:
+        return { -7, 8 };
+    case kInterpolatorSinc24:
+        return { -11, 12 };
+    case kInterpolatorSinc36:
+        return { -17, 18 };
+    case kInterpolatorSinc48:
+        return { -23, 24 };
+    case kInterpolatorSinc60:
+        return { -29, 30 };
+    case kInterpolatorSinc72:
+        return { -35, 36 };
+    }
+    return { 0, 0 };
+}
+
+/**
  * @brief Initialize interpolators
  *
  * This precomputes windowed-sinc tables globally.
