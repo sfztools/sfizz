@@ -8,6 +8,7 @@
 #include "Synth.h"
 #include "Messaging.h"
 #include "utility/Macros.h"
+#include "utility/U8Strings.h"
 #include "sfizz.h"
 #include "sfizz_private.hpp"
 #include <limits>
@@ -23,27 +24,42 @@ sfizz_synth_t* sfizz_create_synth()
 
 bool sfizz_load_file(sfizz_synth_t* synth, const char* path)
 {
-    return synth->synth.loadSfzFile(path);
+    if (synth == nullptr || path == nullptr)
+        return false;
+
+    return synth->synth.loadSfzFile(u8Path(path));
 }
 
 bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text)
 {
-    return synth->synth.loadSfzString(path, text);
+    if (synth == nullptr || path == nullptr || text == nullptr)
+        return false;
+
+    return synth->synth.loadSfzString(u8Path(path), text);
 }
 
 bool sfizz_load_scala_file(sfizz_synth_t* synth, const char* path)
 {
-    return synth->synth.loadScalaFile(path);
+    if (synth == nullptr || path == nullptr)
+        return false;
+
+    return synth->synth.loadScalaFile(u8Path(path));
 }
 
 bool sfizz_load_scala_string(sfizz_synth_t* synth, const char* text)
 {
+    if (synth == nullptr || text == nullptr)
+        return false;
+
     return synth->synth.loadScalaString(text);
 }
 
 bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* path)
 {
-    return synth->synth.loadKbmFile(path);
+    if (synth == nullptr || path == nullptr)
+        return false;
+
+    return synth->synth.loadKbmFile(u8Path(path));
 }
 
 bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text)

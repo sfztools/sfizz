@@ -7,28 +7,12 @@
 #include "sfizz/Tuning.h"
 #include "sfizz/MathHelpers.h"
 #include "sfizz/Filesystem.h"
+#include "TestHelpers.h"
 #include "Catch.h"
 #include <chrono>
 #include <fstream>
-#include <thread>
 
 namespace {
-struct TempDir {
-    fs::path path;
-    TempDir()
-    {
-        path = fs::temp_directory_path()
-            / ("sfizz_tuning_test_" + std::to_string(
-                   std::chrono::steady_clock::now().time_since_epoch().count()));
-        fs::create_directories(path);
-    }
-    ~TempDir()
-    {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-};
-
 void writeFile(const fs::path& path, const std::string& content)
 {
     fs::ofstream stream(path);
@@ -339,12 +323,13 @@ TEST_CASE("[Tuning] KBM shouldReloadKbm detects file change")
     // No reload needed initially
     REQUIRE_FALSE(tuning.shouldReloadKbm());
 
-    // Modify the file (ensure different mtime)
-    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    // Modify the file and bump mtime explicitly instead of sleeping
+    const auto prevTime = fs::last_write_time(kbmPath);
     writeFile(kbmPath,
         "! A432\n"
         "12\n0\n127\n60\n69\n432.0\n12\n"
         "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+    fs::last_write_time(kbmPath, prevTime + std::chrono::seconds(2));
 
     // Now reload should be detected
     REQUIRE(tuning.shouldReloadKbm());
@@ -361,5 +346,55 @@ TEST_CASE("[Tuning] shouldReloadKbm false when no file loaded")
 {
     sfz::Tuning tuning;
     REQUIRE_FALSE(tuning.shouldReloadKbm());
+}
+
+TEST_CASE("[Tuning] Failed KBM load preserves loaded Scala scale")
+{
+    sfz::Tuning tuning;
+
+    // 5-TET scale (240 cents per step)
+    const std::string sclText =
+        "5-TET\n"
+        "5\n"
+        "240.0\n"
+        "480.0\n"
+        "720.0\n"
+        "960.0\n"
+        "1200.0\n";
+    REQUIRE(tuning.loadScalaString(sclText));
+    const float expectedKey61 = tuning.getFrequencyOfKey(61);
+    REQUIRE(expectedKey61 != Approx(midiNoteFrequency(61)).margin(1.0));
+
+    REQUIRE_FALSE(tuning.loadKbmString("not a valid kbm"));
+    REQUIRE(tuning.getFrequencyOfKey(61) == Approx(expectedKey61).margin(0.01));
+}
+
+TEST_CASE("[Tuning] Incompatible KBM catches TuningError and returns false")
+{
+    sfz::Tuning tuning;
+
+    // Reference note 69 is unmapped ('x') and every key is unmapped -> Surge throws TuningError
+    const std::string unmappedRefKbm =
+        "! All unmapped\n"
+        "12\n0\n127\n60\n69\n440.0\n12\n"
+        "x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n";
+    REQUIRE_FALSE(tuning.loadKbmString(unmappedRefKbm));
+    REQUIRE(tuning.isKeyMapped(69));
+    REQUIRE(tuning.getFrequencyOfKey(69) == Approx(440.0).margin(0.01));
+}
+
+TEST_CASE("[Tuning] setTuningFrequency and setScalaRootKey override active KBM mapping")
+{
+    sfz::Tuning tuning;
+    const std::string kbmText =
+        "! Unmapped D4 with A4=440\n"
+        "12\n0\n127\n60\n69\n440.0\n12\n"
+        "0\n1\nx\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+    REQUIRE(tuning.loadKbmString(kbmText));
+    REQUIRE_FALSE(tuning.isKeyMapped(62));
+
+    // Even setting the same root key (60) must clear the custom KBM mapping
+    tuning.setScalaRootKey(60);
+    REQUIRE(tuning.isKeyMapped(62));
 }
 

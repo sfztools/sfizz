@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "TestHelpers.h"
+#include "sfizz.h"
 #include "sfizz.hpp"
 #include "sfizz/Synth.h"
 #include "sfizz/Voice.h"
@@ -14,6 +15,7 @@
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
 #include "sfizz/utility/bit_array/BitArray.h"
+#include "sfizz/utility/U8Strings.h"
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
 #include <absl/strings/str_cat.h>
@@ -715,20 +717,38 @@ TEST_CASE("[Files] Non-ASCII path through the UTF-8 string API")
 {
     sfz::Sfizz synth;
     const fs::path sfzPath = testFile("Unicode/pàth-é/instrument.sfz");
-    REQUIRE(synth.loadSfzFile(sfzPath.u8string()));
+    REQUIRE(synth.loadSfzFile(u8EncodedString(sfzPath)));
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE(synth.getNumPreloadedSamples() == 1);
+
+    // Also verify non-ASCII sample= filename and C API UTF-8 path decoding
+    TempDir dir("sfizz_utf8_sample");
+    const fs::path sampleDest = dir.path / u8Path("café.wav");
+    std::error_code ec;
+    fs::copy_file(testFile("Regions/dummy.wav"), sampleDest, fs::copy_options::overwrite_existing, ec);
+    REQUIRE(!ec);
+    const fs::path utf8Sfz = dir.path / u8Path("inst-é.sfz");
+    {
+        std::ofstream stream { extendedLengthPath(utf8Sfz) };
+        stream << "<region> sample=café.wav\n";
+    }
+
+    sfizz_synth_t* cSynth = sfizz_create_synth();
+    REQUIRE(sfizz_load_file(cSynth, u8EncodedString(utf8Sfz).c_str()));
+    REQUIRE(sfizz_get_num_regions(cSynth) == 1);
+    REQUIRE(sfizz_get_num_preloaded_samples(cSynth) == 1);
+    sfizz_free(cSynth);
 }
 
 TEST_CASE("[Files] Sample in a path longer than MAX_PATH")
 {
+    TempDir root("sfizz_long_path_test");
     const std::string segment(48, 'd');
-    fs::path dir = fs::temp_directory_path() / "sfizz_long_path_test";
+    fs::path dir = root.path;
     while ((dir / "soundfiles" / "dummy.wav").string().size() < 300)
         dir /= segment;
 
     std::error_code ec;
-    fs::remove_all(extendedLengthPath(dir), ec);
     fs::create_directories(extendedLengthPath(dir / "soundfiles"), ec);
     REQUIRE(!ec);
     fs::copy_file(
@@ -745,8 +765,6 @@ TEST_CASE("[Files] Sample in a path longer than MAX_PATH")
     REQUIRE(synth.loadSfzFile(dir / "instrument.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE(synth.getNumPreloadedSamples() == 1);
-
-    fs::remove_all(extendedLengthPath(dir), ec);
 }
 
 TEST_CASE("[Files] Empty file")

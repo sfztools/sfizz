@@ -11,7 +11,9 @@
 size_t std::hash<sfz::FileId>::operator()(const sfz::FileId &id) const
 {
     uint64_t h = ::hash(id.filename());
-    h = ::hash(id.isReverse() ? "!" : "", h);
+    if (id.isReverse())
+        h = ::hashByte('!', h);
+
     return h;
 }
 

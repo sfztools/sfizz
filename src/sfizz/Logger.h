@@ -151,6 +151,9 @@ public:
     /// @brief Unsubscribe from an exact path or an OSC wildcard ("/*" or "//*"). Control thread only.
     void unsubscribe(std::string_view path);
 
+    /// @brief Remove all active subscriptions. Control thread only.
+    void unsubscribeAll() noexcept;
+
     /// @brief Enable/disable buffering of text log messages. Control thread only.
     void setBufferingEnabled(bool enabled);
 
