@@ -305,11 +305,8 @@ void Synth::Impl::clear()
     octaveOffset_ = 0;
     transposeKeyswitches_ = Default::transposeKeyswitches;
     cc11Expression_ = Default::cc11Expression;
-    {
-        SynthConfig& config = resources_.getSynthConfig();
-        config.panCompensation = Default::panCompensation;
-        config.equalPowerWidth = Default::equalPowerWidth;
-    }
+    resources_.getSynthConfig().panCompensation = Default::panCompensation;
+    resources_.getSynthConfig().equalPowerWidth = Default::equalPowerWidth;
     currentSwitch_ = absl::nullopt;
     defaultPath_ = "";
     image_ = "";

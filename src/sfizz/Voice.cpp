@@ -990,7 +990,7 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
     // By default, keep the -3dB of the pan law at center (unity when hard
-    // panned). hint_pan_compensation=1 adds +3dB (10^(3/20)) to compensate
+    // panned). hint_pan_compensation=1 adds +3dB to compensate
     // for the pan stage.
     if (resources_.getSynthConfig().panCompensation) {
         applyGain1(1.4125375446227544f, leftBuffer);
@@ -1040,7 +1040,7 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
     pan(*modulationSpan, leftBuffer, rightBuffer);
 
     // The pan and position stages are -3dB each at center. By default only
-    // one stage is compensated (+3dB, 10^(3/20)), so a centered stereo region
+    // one stage is compensated (+3dB), so a centered stereo region
     // is -3dB overall, like a mono one. hint_pan_compensation=1 compensates
     // both stages (+6dB).
     const float makeup = resources_.getSynthConfig().panCompensation ?
