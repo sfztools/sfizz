@@ -34,6 +34,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
 - Support `lotimer/hitimer` on `trigger=release` regions (#1264)
+- `loop_crossfade=0` now disables the loop crossfade instead of clamping to 1 ms
+  (the default stays 1 ms)
 
 ## [1.2.3] - 2024-01-15
 
