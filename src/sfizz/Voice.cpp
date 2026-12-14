@@ -62,34 +62,57 @@ struct Voice::Impl
     void fillWithGenerator(AudioSpan<float> buffer) noexcept;
 
     /**
+     * @brief How interpolators read the frames beyond the loop boundaries.
+     *
+     * While a voice loops, the signal it plays repeats [start, end]: after
+     * the loop end comes the loop start and, once the voice has wrapped,
+     * before the loop start comes the loop end (issue #1091).
+     */
+    struct LoopSeam {
+        int start { 0 };
+        int end { 0 };
+        // Taps after the loop end read from the loop start
+        bool wrapsAfterEnd { false };
+        // Taps before the loop start read from the loop end
+        bool wrapsBeforeStart { false };
+    };
+
+    /**
      * @brief Fill a destination with an interpolated source.
      *
      * @param source the source sample
      * @param dest the destination buffer
      * @param indices the integral parts of the source positions
      * @param coeffs the fractional parts of the source positions
+     * @param addingGains if Adding, the gains to mix the output in with
+     * @param seam how to read across the loop boundaries
      */
     template <InterpolatorModel M, bool Adding>
     static void fillInterpolated(
         const AudioSpan<const float>& source, const AudioSpan<float>& dest,
         absl::Span<const int> indices, absl::Span<const float> coeffs,
-        absl::Span<const float> addingGains);
+        absl::Span<const float> addingGains, const LoopSeam& seam);
+
+    /**
+     * @brief fillInterpolated for a given number of channels, 1 or 2
+     */
+    template <InterpolatorModel M, bool Adding, size_t NumChannels>
+    static void fillInterpolatedChannels(
+        const AudioSpan<const float>& source, const AudioSpan<float>& dest,
+        absl::Span<const int> indices, absl::Span<const float> coeffs,
+        absl::Span<const float> addingGains, const LoopSeam& seam);
 
     /**
      * @brief Fill a destination with an interpolated source, selecting
      *        interpolation type dynamically by quality level.
      *
-     * @param source the source sample
-     * @param dest the destination buffer
-     * @param indices the integral parts of the source positions
-     * @param coeffs the fractional parts of the source positions
-     * @param quality the quality level 1-10
+     * @param quality the quality level 0-10
      */
     template <bool Adding>
     static void fillInterpolatedWithQuality(
         const AudioSpan<const float>& source, const AudioSpan<float>& dest,
         absl::Span<const int> indices, absl::Span<const float> coeffs,
-        absl::Span<const float> addingGains, int quality);
+        absl::Span<const float> addingGains, const LoopSeam& seam, int quality);
 
     /**
      * @brief Get a S-shaped curve that is applicable to loop crossfading.
@@ -1173,6 +1196,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     const bool loopContinuous = (region_->loopMode == LoopMode::loop_continuous);
     const bool loopSustain = (region_->loopMode == LoopMode::loop_sustain) && !released();
     const bool shouldLoop = !offsetPastEnd && hasLoopSamples && (loopSustain || loopContinuous) && !loopCountReached;
+    const bool shouldCrossfade = shouldLoop && loop.xfSize > 0;
 
     /*
                loop start             loop end
@@ -1187,12 +1211,21 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
            xfade size             xfade size
      */
 
-    // loop crossfade partitioning
+    // The block is split into partitions of frames which read the source the
+    // same way; a new partition starts whenever these flags change.
+    enum PartitionFlags : int {
+        kPartitionCrossfade = 1 << 0, // inside the loop crossfade
+        kPartitionLooping = 1 << 1, // wraps around at the loop end
+        kPartitionWrapped = 1 << 2, // has wrapped around at least once
+    };
     absl::Span<int> partitionStarts;
-    absl::Span<int> partitionTypes;
+    absl::Span<int> partitionFlags;
     unsigned numPartitions = 0;
-    enum PartitionType { kPartitionNormal, kPartitionLoopXfade };
 
+    // A block which does not loop is a single partition: these hold it, so
+    // that no buffers are taken from the pool.
+    int nonLoopingStart = 0;
+    int nonLoopingFlags = 0;
     SpanHolder<absl::Span<int>> partitionBuffers[2];
     if (shouldLoop) {
         for (auto& buf : partitionBuffers) {
@@ -1201,225 +1234,183 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
                 return;
         }
         partitionStarts = *partitionBuffers[0];
-        partitionTypes = *partitionBuffers[1];
-        // Note: partitions will be alternance of Normal/Xfade
-        //       computed along with index processing below
+        partitionFlags = *partitionBuffers[1];
     } else {
-        static const int starts[1] = { 0 };
-        static const int types[1] = { kPartitionNormal };
-        partitionStarts = absl::MakeSpan(const_cast<int*>(starts), 1);
-        partitionTypes = absl::MakeSpan(const_cast<int*>(types), 1);
-        numPartitions = 1;
+        partitionStarts = absl::MakeSpan(&nonLoopingStart, 1);
+        partitionFlags = absl::MakeSpan(&nonLoopingFlags, 1);
     }
 
-    int64_t blockRestarts { 0 };
-    int oldIndex {};
-    int oldPartitionType {};
+    const auto addPartitionIfNecessary = [&](unsigned blockIndex, int flags) {
+        if (numPartitions > 0 && partitionFlags[numPartitions - 1] == flags)
+            return;
 
-    const auto addPartitionIfNecessary = [&] (unsigned blockIndex, int wrappedIndex, bool wrapped, bool allowXfade = true) {
-        const bool xfading = allowXfade && loop.xfSize > 0 && wrappedIndex >= loop.start && wrappedIndex >= loop.xfOutStart;
-        const int partitionType = xfading ? kPartitionLoopXfade : kPartitionNormal;
-
-        // if looping or entering a different type, start a new partition
-        bool start = blockIndex == 0 || wrapped || partitionType != oldPartitionType;
-        if (start) {
-            partitionStarts[numPartitions] = blockIndex;
-            partitionTypes[numPartitions] = partitionType;
-            ++numPartitions;
-        }
-
-        oldIndex = wrappedIndex;
-        oldPartitionType = partitionType;
+        partitionStarts[numPartitions] = static_cast<int>(blockIndex);
+        partitionFlags[numPartitions] = flags;
+        ++numPartitions;
     };
 
-    if (shouldLoop) {
-        const int64_t loopSize = loop.size;
-        unsigned i = 0;
-        while (i < numSamples) {
-            int64_t wrappedIndex = basePos + (*indices)[i] - loopSize * blockRestarts;
-            int64_t extraRestarts = 0;
-            if (wrappedIndex > loop.end) {
-                const int64_t excess = wrappedIndex - loop.end;
-                extraRestarts = (excess - 1) / loopSize + 1;
-                if (region_->loopCount) {
-                    const uint64_t remaining = (*region_->loopCount > loop_.restarts)
-                        ? static_cast<uint64_t>(*region_->loopCount - loop_.restarts)
-                        : 0;
-                    if (static_cast<uint64_t>(extraRestarts) > remaining) {
-                        blockRestarts += static_cast<int64_t>(remaining);
-                        loop_.restarts = *region_->loopCount;
-                        break;
-                    }
-                }
-                wrappedIndex -= extraRestarts * loopSize;
-                blockRestarts += extraRestarts;
-                const uint64_t totalRestarts = static_cast<uint64_t>(loop_.restarts) + static_cast<uint64_t>(extraRestarts);
-                loop_.restarts = static_cast<uint32_t>(min(totalRestarts, static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())));
-            }
-            const int indexInt = static_cast<int>(clamp(wrappedIndex, int64_t { 0 }, static_cast<int64_t>(loop.end)));
-            (*indices)[i] = indexInt;
-            const bool wrapped = (extraRestarts > 0) || (indexInt < oldIndex);
+    // Source frames skipped back by loop or count restarts within this block
+    int64_t skipped = 0;
 
-            // identify the partition this index is in
-            addPartitionIfNecessary(i, indexInt, wrapped);
-            i++;
-
-            // Break if we reached the loop count
-            if (wrapped && region_->loopCount && loop_.restarts >= *region_->loopCount)
-                break;
-        }
-
-        if (i < numSamples)
-            addPartitionIfNecessary(i, 0, false, false);
-
-        while (i < numSamples) { // In case we released within the block, continue as if it were a one-shot
-            const int64_t pos = basePos + (*indices)[i] - loopSize * blockRestarts;
-            if (pos >= sampleEnd) {
-                fill<int>(indices->subspan(i), sampleEnd);
-                fill<float>(coeffs->subspan(i), 0x1.fffffep-1);
-                break;
-            }
-            (*indices)[i] = static_cast<int>(max(pos, int64_t { 0 }));
-            i++;
-        }
-    } else { // One shots and loops that have released (for loop sustain) or ended (with loop counts)
+    // Play from frame i of the block towards the sample end, restarting the
+    // sample as count= requires, and turn the voice off at the end.
+    const auto playToEnd = [&](unsigned i) {
         const bool canRestartCount = region_->sampleCount && !region_->shouldLoop()
             && sampleSize_ > 0 && sampleSize_ <= sampleEnd
             && static_cast<size_t>(sampleEnd_) < source.getNumFrames();
         const int64_t sampleSize = sampleSize_;
-        for (unsigned i = 0; i < numSamples; ++i) {
-            int64_t pos = basePos + (*indices)[i] - sampleSize * blockRestarts;
+        for (; i < numSamples; ++i) {
+            int64_t pos = basePos + (*indices)[i] - skipped;
 
             if (pos >= sampleEnd && canRestartCount && count_ < *region_->sampleCount) {
                 const int64_t excess = pos - sampleEnd;
                 const int64_t neededRestarts = excess / sampleSize + 1;
                 const int64_t remaining = static_cast<int64_t>(*region_->sampleCount - count_);
-                const int64_t extraRestarts = min(neededRestarts, remaining);
-                pos -= extraRestarts * sampleSize;
-                blockRestarts += extraRestarts;
-                count_ += static_cast<uint32_t>(extraRestarts);
+                const int64_t restarts = min(neededRestarts, remaining);
+                pos -= restarts * sampleSize;
+                skipped += restarts * sampleSize;
+                count_ += static_cast<uint32_t>(restarts);
             }
 
             if (pos >= sampleEnd) {
                 off(int(i), true);
                 fill<int>(indices->subspan(i), sampleEnd);
                 fill<float>(coeffs->subspan(i), 0x1.fffffep-1);
-                break;
+                return;
             }
 
             (*indices)[i] = static_cast<int>(max(pos, int64_t { 0 }));
         }
+    };
+
+    if (shouldLoop) {
+        const int64_t loopSize = loop.size;
+        unsigned i = 0;
+        while (i < numSamples) {
+            int64_t pos = basePos + (*indices)[i] - skipped;
+            if (pos > loop.end) {
+                const int64_t restarts = (pos - loop.end - 1) / loopSize + 1;
+                if (region_->loopCount) {
+                    // Not reached yet, otherwise we would not be looping
+                    const int64_t remaining = static_cast<int64_t>(*region_->loopCount) - loop_.restarts;
+                    if (restarts > remaining) {
+                        // Skip the remaining loops: this frame is past the loop end on the last pass
+                        skipped += remaining * loopSize;
+                        loop_.restarts = *region_->loopCount;
+                        break;
+                    }
+                }
+                pos -= restarts * loopSize;
+                skipped += restarts * loopSize;
+                const uint64_t totalRestarts = static_cast<uint64_t>(loop_.restarts) + static_cast<uint64_t>(restarts);
+                loop_.restarts = static_cast<uint32_t>(min(totalRestarts, static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())));
+            }
+
+            const int index = static_cast<int>(clamp(pos, int64_t { 0 }, static_cast<int64_t>(loop.end)));
+            (*indices)[i] = index;
+
+            int flags = kPartitionLooping;
+            if (shouldCrossfade && index >= loop.xfOutStart)
+                flags |= kPartitionCrossfade;
+
+            if (loop_.restarts > 0)
+                flags |= kPartitionWrapped;
+
+            addPartitionIfNecessary(i, flags);
+            ++i;
+
+            // On the last restart, play on past the loop end
+            if (region_->loopCount && loop_.restarts >= *region_->loopCount)
+                break;
+        }
+
+        if (i < numSamples) {
+            addPartitionIfNecessary(i, kPartitionWrapped);
+            playToEnd(i);
+        }
+    } else { // One shots and loops that have released (for loop sustain) or ended (with loop counts)
+        // Frames behind the playhead may still come from the loop which was exited
+        addPartitionIfNecessary(0, (hasLoopSamples && loop_.restarts > 0) ? kPartitionWrapped : 0);
+        playToEnd(0);
     }
 
     // interpolation processing
     const int quality = getCurrentSampleQuality();
 
+    // Crossfade gains, for a position going from 0 to 1 over the crossfade
+    const Curve& sCurve = getSCurve();
+    const auto crossfadeIn = [&](float x) -> float {
+        if constexpr (config::loopXfadeCurve == 2)
+            return sCurve.evalNormalized(x);
+        else if constexpr (config::loopXfadeCurve == 1)
+            return curves.getCurve(5).evalNormalized(x);
+        else
+            return clamp(x, 0.0f, 1.0f);
+    };
+    const auto crossfadeOut = [&](float x) -> float {
+        if constexpr (config::loopXfadeCurve == 1)
+            return curves.getCurve(6).evalNormalized(x);
+        else
+            return crossfadeIn(1.0f - x);
+    };
+
+    SpanHolder<absl::Span<float>> xfInGainBuffer;
+    SpanHolder<absl::Span<float>> xfOutGainBuffer;
+    SpanHolder<absl::Span<int>> xfInIndicesBuffer;
+    if (shouldCrossfade) {
+        xfInGainBuffer = bufferPool.getBuffer(numSamples);
+        xfOutGainBuffer = bufferPool.getBuffer(numSamples);
+        xfInIndicesBuffer = bufferPool.getIndexBuffer(numSamples);
+        if (!xfInGainBuffer || !xfOutGainBuffer || !xfInIndicesBuffer)
+            return;
+    }
+
+    const size_t numChannels = source.getNumChannels();
     for (unsigned ptNo = 0; ptNo < numPartitions; ++ptNo) {
-        // current partition
-        const int ptType = partitionTypes[ptNo];
+        const int flags = partitionFlags[ptNo];
         const unsigned ptStart = partitionStarts[ptNo];
         const unsigned ptNextStart = (ptNo + 1 < numPartitions) ? partitionStarts[ptNo + 1] : numSamples;
         const unsigned ptSize = ptNextStart - ptStart;
 
-        // partition spans
         AudioSpan<float> ptBuffer = buffer.subspan(ptStart, ptSize);
         absl::Span<const int> ptIndices = indices->subspan(ptStart, ptSize);
         absl::Span<const float> ptCoeffs = coeffs->subspan(ptStart, ptSize);
 
+        const LoopSeam seam {
+            loop.start,
+            loop.end,
+            (flags & kPartitionLooping) != 0,
+            (flags & kPartitionWrapped) != 0,
+        };
+
         fillInterpolatedWithQuality<false>(
-            source, ptBuffer, ptIndices, ptCoeffs, {}, quality);
+            source, ptBuffer, ptIndices, ptCoeffs, {}, seam, quality);
 
-        if (ptType == kPartitionLoopXfade) {
-            auto xfTemp1 = bufferPool.getBuffer(numSamples);
-            auto xfTemp2 = bufferPool.getBuffer(numSamples);
-            auto xfIndicesTemp = bufferPool.getIndexBuffer(numSamples);
-            if (!xfTemp1 || !xfTemp2 || !xfIndicesTemp)
-                return;
+        if (!(flags & kPartitionCrossfade))
+            continue;
 
-            absl::Span<float> xfCurvePos = xfTemp1->first(ptSize);
-
-            // compute crossfade positions
-            for (unsigned i = 0; i < ptSize; ++i) {
-                float pos = float(ptIndices[i]) + ptCoeffs[i];
-                xfCurvePos[i] = (pos - float(loop.xfOutStart)) / float(loop.xfSize);
-            }
-
-            //----------------------------------------------------------------//
-            // Crossfade Out
-            //   -> fade out signal nearing the loop end
-            {
-                // compute out curve
-                absl::Span<float> xfCurve = xfTemp2->first(ptSize);
-                IF_CONSTEXPR (config::loopXfadeCurve == 2) {
-                    const Curve& xfIn = getSCurve();
-                    for (unsigned i = 0; i < ptSize; ++i)
-                        xfCurve[i] = xfIn.evalNormalized(1.0f - xfCurvePos[i]);
-                }
-                else IF_CONSTEXPR (config::loopXfadeCurve == 1) {
-                    const Curve& xfOut = curves.getCurve(6);
-                    for (unsigned i = 0; i < ptSize; ++i)
-                        xfCurve[i] = xfOut.evalNormalized(xfCurvePos[i]);
-                }
-                else IF_CONSTEXPR (config::loopXfadeCurve == 0) {
-                    // TODO(jpc) vectorize this
-                    for (unsigned i = 0; i < ptSize; ++i)
-                        xfCurve[i] = clamp(1.0f - xfCurvePos[i], 0.0f, 1.0f);
-                }
-                // apply out curve
-                // (scalar fallback: buffer and curve not aligned)
-                size_t numChannels = ptBuffer.getNumChannels();
-                for (size_t c = 0; c < numChannels; ++c) {
-                    absl::Span<float> channel = ptBuffer.getSpan(c);
-                    for (unsigned i = 0; i < ptSize; ++i)
-                        channel[i] *= xfCurve[i];
-                }
-            }
-            //----------------------------------------------------------------//
-            // Crossfade In
-            //   -> fade in signal preceding the loop start
-            {
-                // compute indices of the crossfade input segment
-                absl::Span<int> xfInIndices = xfIndicesTemp->first(ptSize);
-                absl::c_copy(ptIndices, xfInIndices.begin());
-                subtract1(loop.xfOutStart - loop.xfInStart, xfInIndices);
-
-                // disregard the segment whose indices have been pushed
-                // into the negatives, take these virtually as zeroes.
-                unsigned applyOffset = 0;
-                while (applyOffset < ptSize && xfInIndices[applyOffset] < 0)
-                    ++applyOffset;
-                unsigned applySize = ptSize - applyOffset;
-
-                // offset the indices and coeffs
-                xfInIndices = xfInIndices.subspan(applyOffset);
-                absl::Span<const float> xfInCoeffs = ptCoeffs.subspan(applyOffset);
-                // offset the curve positions
-                absl::Span<float> xfInCurvePos = xfCurvePos.subspan(applyOffset);
-                // offset the output buffer
-                AudioSpan<float> xfInBuffer = ptBuffer.subspan(applyOffset);
-
-                // compute in curve
-                absl::Span<float> xfCurve = xfTemp2->first(applySize);
-                IF_CONSTEXPR (config::loopXfadeCurve == 2) {
-                    const Curve& xfIn = getSCurve();
-                    for (unsigned i = 0; i < applySize; ++i)
-                        xfCurve[i] = xfIn.evalNormalized(xfInCurvePos[i]);
-                }
-                else IF_CONSTEXPR (config::loopXfadeCurve == 1) {
-                    const Curve& xfIn = curves.getCurve(5);
-                    for (unsigned i = 0; i < applySize; ++i)
-                        xfCurve[i] = xfIn.evalNormalized(xfInCurvePos[i]);
-                }
-                else IF_CONSTEXPR (config::loopXfadeCurve == 0) {
-                    // TODO(jpc) vectorize this
-                    for (unsigned i = 0; i < applySize; ++i)
-                        xfCurve[i] = clamp(xfInCurvePos[i], 0.0f, 1.0f);
-                }
-                // apply in curve
-                fillInterpolatedWithQuality<true>(
-                    source, xfInBuffer, xfInIndices, xfInCoeffs, xfCurve, quality);
-            }
+        // Fade out the signal nearing the loop end, and fade in the signal
+        // preceding the loop start, which the loop start continues.
+        absl::Span<float> xfInGain = xfInGainBuffer->first(ptSize);
+        absl::Span<float> xfOutGain = xfOutGainBuffer->first(ptSize);
+        absl::Span<int> xfInIndices = xfInIndicesBuffer->first(ptSize);
+        for (unsigned i = 0; i < ptSize; ++i) {
+            const float pos = float(ptIndices[i]) + ptCoeffs[i];
+            const float xfPos = (pos - float(loop.xfOutStart)) / float(loop.xfSize);
+            xfInGain[i] = crossfadeIn(xfPos);
+            xfOutGain[i] = crossfadeOut(xfPos);
+            // Indices are past xfOutStart: these are past xfInStart, which is not negative
+            xfInIndices[i] = ptIndices[i] - loop.size;
+            ASSERT(xfInIndices[i] >= 0);
         }
+
+        for (size_t c = 0; c < numChannels; ++c)
+            applyGain<float>(xfOutGain, ptBuffer.getSpan(c));
+
+        // The fade-in plays the frames before the loop start as they are
+        const LoopSeam xfInSeam { seam.start, seam.end, seam.wrapsAfterEnd, false };
+        fillInterpolatedWithQuality<true>(
+            source, ptBuffer, xfInIndices, ptCoeffs, xfInGain, xfInSeam, quality);
     }
 
     sourcePosition_ = indices->back();
@@ -1433,52 +1424,113 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
 #endif
 }
 
+/**
+ * @brief Copy the frames [first, first + size) of a source, as a voice playing
+ *        across the loop seam reads them.
+ */
+static void copyAcrossLoopSeam(
+    const float* source, int numFrames, int first, int size,
+    int loopStart, int loopEnd, bool wrapsBeforeStart, bool wrapsAfterEnd, float* output)
+{
+    const int loopSize = loopEnd - loopStart + 1;
+    // Position within the loop of the frame read when wrapping
+    int phase = (first - loopStart) % loopSize;
+    if (phase < 0)
+        phase += loopSize;
+
+    for (int i = 0, pos = first; i < size; ++i, ++pos) {
+        const bool wraps = (pos < loopStart) ? wrapsBeforeStart : (pos > loopEnd && wrapsAfterEnd);
+        if (wraps)
+            output[i] = source[loopStart + phase];
+        else
+            output[i] = (pos >= 0 && pos < numFrames) ? source[pos] : 0.0f;
+
+        phase = (phase + 1 < loopSize) ? phase + 1 : 0;
+    }
+}
+
 template <InterpolatorModel M, bool Adding>
 void Voice::Impl::fillInterpolated(
     const AudioSpan<const float>& source, const AudioSpan<float>& dest,
     absl::Span<const int> indices, absl::Span<const float> coeffs,
-    absl::Span<const float> addingGains)
+    absl::Span<const float> addingGains, const LoopSeam& seam)
 {
     if (source.getNumFrames() == 0)
         return;
 
-    auto* ind = indices.data();
-    auto* coeff = coeffs.data();
-    auto* addingGain = addingGains.data();
-    auto leftSource = source.getConstSpan(0);
-    auto left = dest.getChannel(0);
-    const int maxIndex = static_cast<int>(leftSource.size() - 1);
-    if (source.getNumChannels() == 1) {
-        while (ind < indices.end()) {
-            ASSERT(*ind >= 0 && *ind <= maxIndex);
-            const int idx = clamp(*ind, 0, maxIndex);
-            auto output = interpolate<M>(&leftSource[idx], *coeff);
-            IF_CONSTEXPR(Adding) {
-                float g = *addingGain++;
-                *left += g * output;
+    if (source.getNumChannels() == 1 || dest.getNumChannels() == 1)
+        fillInterpolatedChannels<M, Adding, 1>(source, dest, indices, coeffs, addingGains, seam);
+    else
+        fillInterpolatedChannels<M, Adding, 2>(source, dest, indices, coeffs, addingGains, seam);
+}
+
+template <InterpolatorModel M, bool Adding, size_t NumChannels>
+void Voice::Impl::fillInterpolatedChannels(
+    const AudioSpan<const float>& source, const AudioSpan<float>& dest,
+    absl::Span<const int> indices, absl::Span<const float> coeffs,
+    absl::Span<const float> addingGains, const LoopSeam& seam)
+{
+    const int numFrames = static_cast<int>(source.getNumFrames());
+    const int maxIndex = numFrames - 1;
+
+    // Interpolating at the positions [endZoneFirst, seam.end] reads past the
+    // loop end, and at [seam.start, startZoneLast] reads before the loop start.
+    // When needed, copy what the voice plays around these into windows, and
+    // interpolate from there.
+    constexpr InterpolatorSupport support = interpolatorSupport(M);
+    constexpr int windowSize = (support.last - support.first) + max(support.last, -support.first);
+    const int endZoneFirst = seam.wrapsAfterEnd ? seam.end - support.last + 1 : std::numeric_limits<int>::max();
+    const int startZoneLast = seam.wrapsBeforeStart ? seam.start - support.first - 1 : std::numeric_limits<int>::min();
+    const int endWindowFirst = endZoneFirst + support.first;
+    const int startWindowFirst = seam.start + support.first;
+    float endWindows[NumChannels][windowSize];
+    float startWindows[NumChannels][windowSize];
+    bool endWindowsReady = false;
+    bool startWindowsReady = false;
+
+    const float* sources[NumChannels];
+    float* outputs[NumChannels];
+    for (size_t c = 0; c < NumChannels; ++c) {
+        sources[c] = source.getConstSpan(c).data();
+        outputs[c] = dest.getChannel(c);
+    }
+
+    for (size_t i = 0, n = indices.size(); i < n; ++i) {
+        ASSERT(indices[i] >= 0 && indices[i] <= maxIndex);
+        const int index = clamp(indices[i], 0, maxIndex);
+
+        const float* frames[NumChannels];
+        if (index >= endZoneFirst && index <= seam.end) {
+            if (!endWindowsReady) {
+                for (size_t c = 0; c < NumChannels; ++c)
+                    copyAcrossLoopSeam(sources[c], numFrames, endWindowFirst, windowSize,
+                        seam.start, seam.end, seam.wrapsBeforeStart, true, endWindows[c]);
+
+                endWindowsReady = true;
             }
-            else
-                *left = output;
-            incrementAll(ind, left, coeff);
+            for (size_t c = 0; c < NumChannels; ++c)
+                frames[c] = &endWindows[c][index - endWindowFirst];
+        } else if (index <= startZoneLast && index >= seam.start) {
+            if (!startWindowsReady) {
+                for (size_t c = 0; c < NumChannels; ++c)
+                    copyAcrossLoopSeam(sources[c], numFrames, startWindowFirst, windowSize,
+                        seam.start, seam.end, true, seam.wrapsAfterEnd, startWindows[c]);
+
+                startWindowsReady = true;
+            }
+            for (size_t c = 0; c < NumChannels; ++c)
+                frames[c] = &startWindows[c][index - startWindowFirst];
+        } else {
+            for (size_t c = 0; c < NumChannels; ++c)
+                frames[c] = &sources[c][index];
         }
-    } else {
-        auto right = dest.getChannel(1);
-        auto rightSource = source.getConstSpan(1);
-        while (ind < indices.end()) {
-            ASSERT(*ind >= 0 && *ind <= maxIndex);
-            const int idx = clamp(*ind, 0, maxIndex);
-            auto leftOutput = interpolate<M>(&leftSource[idx], *coeff);
-            auto rightOutput = interpolate<M>(&rightSource[idx], *coeff);
-            IF_CONSTEXPR(Adding) {
-                float g = *addingGain++;
-                *left += g * leftOutput;
-                *right += g * rightOutput;
-            }
-            else {
-                *left = leftOutput;
-                *right = rightOutput;
-            }
-            incrementAll(ind, left, right, coeff);
+
+        for (size_t c = 0; c < NumChannels; ++c) {
+            const float output = interpolate<M>(frames[c], coeffs[i]);
+            if constexpr (Adding)
+                outputs[c][i] += addingGains[i] * output;
+            else
+                outputs[c][i] = output;
         }
     }
 }
@@ -1487,81 +1539,33 @@ template <bool Adding>
 void Voice::Impl::fillInterpolatedWithQuality(
     const AudioSpan<const float>& source, const AudioSpan<float>& dest,
     absl::Span<const int> indices, absl::Span<const float> coeffs,
-    absl::Span<const float> addingGains, int quality)
+    absl::Span<const float> addingGains, const LoopSeam& seam, int quality)
 {
+    // B-spline has a faster decay of aliasing than Hermite, but no zero-crossings
+    // at integer positions. Hermite is preferred for its lower pass-band attenuation.
     switch (clamp(quality, 0, 10)) {
     case 0:
-        {
-            constexpr auto itp = kInterpolatorNearest;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorNearest, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 1:
-        {
-            constexpr auto itp = kInterpolatorLinear;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorLinear, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 2:
-        {
-#if 0
-            // B-spline response has faster decay of aliasing, but not zero-crossings at integer positions
-            constexpr auto itp = kInterpolatorBspline3;
-#else
-            // Hermite polynomial, has less pass-band attenuation
-            constexpr auto itp = kInterpolatorHermite3;
-#endif
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorHermite3, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 3:
-        {
-            constexpr auto itp = kInterpolatorSinc8;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorSinc8, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 4:
-        {
-            constexpr auto itp = kInterpolatorSinc12;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorSinc12, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 5:
-        {
-            constexpr auto itp = kInterpolatorSinc16;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorSinc16, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 6:
-        {
-            constexpr auto itp = kInterpolatorSinc24;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorSinc24, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 7:
-        {
-            constexpr auto itp = kInterpolatorSinc36;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorSinc36, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 8:
-        {
-            constexpr auto itp = kInterpolatorSinc48;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorSinc48, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 9:
-        {
-            constexpr auto itp = kInterpolatorSinc60;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorSinc60, Adding>(source, dest, indices, coeffs, addingGains, seam);
     case 10:
-        {
-            constexpr auto itp = kInterpolatorSinc72;
-            fillInterpolated<itp, Adding>(source, dest, indices, coeffs, addingGains);
-        }
-        break;
+        return fillInterpolated<kInterpolatorSinc72, Adding>(source, dest, indices, coeffs, addingGains, seam);
     }
 }
 
@@ -2184,6 +2188,12 @@ int Voice::getSourcePosition() const noexcept
 {
     Impl& impl = *impl_;
     return impl.sourcePosition_;
+}
+
+uint32_t Voice::getLoopRestarts() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.loop_.restarts;
 }
 
 unsigned Voice::getStartTimestampSamples() const noexcept

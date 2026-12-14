@@ -20,6 +20,7 @@ set(SFIZZ_TEST_SOURCES
     FilesT.cpp
     MidiStateT.cpp
     InterpolatorsT.cpp
+    LoopSeamT.cpp
     SmoothersT.cpp
     PolyphonyT.cpp
     RegionActivationT.cpp

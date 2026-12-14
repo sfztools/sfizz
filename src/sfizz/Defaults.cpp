@@ -31,7 +31,7 @@ Int64Spec loopStart { 0, {0, int32_t_max}, kEnforceUpperBound };
 Int64Spec loopEnd { int32_t_max, {0, int32_t_max}, kEnforceUpperBound };
 Int64Spec loopMod { 0, {-int32_t_max, int32_t_max}, kPermissiveBounds };
 UInt32Spec loopCount { 0, {0, uint32_t_max}, kEnforceUpperBound };
-FloatSpec loopCrossfade { 1e-3, {1e-3, 1.0f}, kEnforceLowerBound|kPermissiveUpperBound };
+FloatSpec loopCrossfade { 0.0f, {0.0f, 1.0f}, kEnforceLowerBound|kPermissiveUpperBound };
 ESpec<OscillatorEnabled> oscillator { OscillatorEnabled::Auto, {OscillatorEnabled::Auto, OscillatorEnabled::On}, 0 };
 FloatSpec oscillatorPhase { 0.0f, {-1000.0f, 1000.0f}, kPermissiveBounds };
 Int32Spec oscillatorMode { 0, {0, 2}, 0 };

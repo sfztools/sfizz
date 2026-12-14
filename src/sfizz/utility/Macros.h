@@ -7,17 +7,3 @@
 #pragma once
 
 #define UNUSED(x) (void)(x)
-
-#if __cplusplus > 201103L
-#define CXX14_CONSTEXPR constexpr
-#else
-#define CXX14_CONSTEXPR
-#endif
-
-#if __cplusplus >= 201703L
-#define IF_CONSTEXPR if constexpr
-#else
-#define IF_CONSTEXPR if
-#endif
-
-

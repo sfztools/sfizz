@@ -222,11 +222,15 @@ TEST_CASE("Read values", "[parsing][OSC]")
     SECTION("Loop crossfade")
     {
         d.load(R"(
+            <region> sample=kick.wav
             <region> sample=kick.wav loop_crossfade=0.5
+            <region> sample=kick.wav loop_crossfade=0
             <region> sample=kick.wav loop_crossfade=-1
         )");
-        REQUIRE(d.read<float>("/region0/loop_crossfade") == 0.5f);
-        REQUIRE(d.read<float>("/region1/loop_crossfade") == 0.001f);
+        REQUIRE(d.read<float>("/region0/loop_crossfade") == 0.0f);
+        REQUIRE(d.read<float>("/region1/loop_crossfade") == 0.5f);
+        REQUIRE(d.read<float>("/region2/loop_crossfade") == 0.0f);
+        REQUIRE(d.read<float>("/region3/loop_crossfade") == 0.0f);
     }
 
     SECTION("Loop count")

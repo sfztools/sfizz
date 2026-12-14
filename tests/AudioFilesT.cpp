@@ -183,8 +183,8 @@ TEST_CASE("[Files] Embedded sample data")
         std::copy(left2.begin(), left2.end(), tmp2.begin());
         REQUIRE(tmp1 == tmp2);
 
-        const auto right1 = buffer1.getConstSpan(0);
-        const auto right2 = buffer2.getConstSpan(0);
+        const auto right1 = buffer1.getConstSpan(1);
+        const auto right2 = buffer2.getConstSpan(1);
         std::copy(right1.begin(), right1.end(), tmp1.begin());
         std::copy(right2.begin(), right2.end(), tmp2.begin());
         REQUIRE(tmp1 == tmp2);

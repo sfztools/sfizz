@@ -7,6 +7,8 @@
 #include "sfizz/Interpolators.h"
 #include "Catch.h"
 #include <array>
+#include <cmath>
+#include <limits>
 #include <numeric>
 using namespace Catch::literals;
 
@@ -126,4 +128,44 @@ TEST_CASE("[Interpolators] Windowed sinc precision")
     Check(windowedSincError(*sfz::SincInterpolatorTraits<48>::windowedSinc));
     Check(windowedSincError(*sfz::SincInterpolatorTraits<60>::windowedSinc));
     Check(windowedSincError(*sfz::SincInterpolatorTraits<72>::windowedSinc));
+}
+
+template <sfz::InterpolatorModel M>
+static void checkSupport()
+{
+    // Values outside of the support are NaN: reading any of them poisons the output
+    constexpr auto support = sfz::interpolatorSupport(M);
+    constexpr int center = 64;
+    std::array<float, 2 * center> values;
+    values.fill(std::numeric_limits<float>::quiet_NaN());
+    for (int i = support.first; i <= support.last; ++i)
+        values[center + i] = 1.0f;
+
+    for (float coeff : { 0.0f, 0.25f, 0.5f, 0.75f, 0.999f })
+        REQUIRE(std::isfinite(sfz::interpolate<M>(&values[center], coeff)));
+
+    // Both ends of the support are actually read
+    for (int end : { support.first, support.last }) {
+        values[center + end] = std::numeric_limits<float>::quiet_NaN();
+        const float coeff = (end == support.first) ? 0.25f : 0.75f;
+        REQUIRE(std::isnan(sfz::interpolate<M>(&values[center], coeff)));
+        values[center + end] = 1.0f;
+    }
+}
+
+TEST_CASE("[Interpolators] Interpolators read exactly their support")
+{
+    sfz::initializeInterpolators();
+    checkSupport<sfz::kInterpolatorNearest>();
+    checkSupport<sfz::kInterpolatorLinear>();
+    checkSupport<sfz::kInterpolatorHermite3>();
+    checkSupport<sfz::kInterpolatorBspline3>();
+    checkSupport<sfz::kInterpolatorSinc8>();
+    checkSupport<sfz::kInterpolatorSinc12>();
+    checkSupport<sfz::kInterpolatorSinc16>();
+    checkSupport<sfz::kInterpolatorSinc24>();
+    checkSupport<sfz::kInterpolatorSinc36>();
+    checkSupport<sfz::kInterpolatorSinc48>();
+    checkSupport<sfz::kInterpolatorSinc60>();
+    checkSupport<sfz::kInterpolatorSinc72>();
 }
