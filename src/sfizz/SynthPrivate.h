@@ -206,6 +206,13 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void setCurrentSwitch(uint8_t noteValue);
 
+    /**
+     * @brief Notify the subscribers of SFIZZ_PATH_EVENT_LOADED that a file was loaded
+     *
+     * @param path the path of the loaded file
+     */
+    void sendLoadedEvent(const fs::path& path);
+
     template<class T>
     static void collectUsedCCsFromCCMap(BitArray<config::numCCs>& usedCCs, const CCMap<T> map) noexcept
     {
@@ -374,17 +381,6 @@ struct Synth::Impl final: public Parser::Listener {
     BitArray<config::numCCs> currentUsedCCs_;
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;
-
-    // Messaging
-    sfizz_receive_t* broadcastReceiver = nullptr;
-    void* broadcastData = nullptr;
-
-    Client getBroadcaster() const
-    {
-        Client client(broadcastData);
-        client.setReceiveCallback(broadcastReceiver);
-        return client;
-    }
 
     bool playheadMoved_ { false };
 };

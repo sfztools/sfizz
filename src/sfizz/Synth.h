@@ -769,31 +769,23 @@ public:
      */
     void dispatchMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
-    /**
-     * @brief Set the function which receives broadcast messages from the synth engine.
-     * @since 1.0.0
-     *
-     * @param broadcast    The pointer to the receiving function.
-     * @param data         The opaque data pointer which is passed to the receiver.
-     */
-    void setBroadcastCallback(sfizz_receive_t* broadcast, void* data);
-
-    /// @brief Subscribe a client to a log or trace path (e.g. "/trace/voice/started",
+    /// @brief Subscribe a client to a log, trace or event path (e.g. "/trace/voice/started",
     /// "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).
     ///
-    /// The client's receive callback is invoked from the real-time thread and
-    /// must be real-time safe. Subscribing enables the corresponding messages.
+    /// The client's receive callback is invoked from the thread that emits the
+    /// message (the real-time thread for traces and keyswitch events) and must
+    /// be real-time safe. Subscribing enables the corresponding messages.
     /// @since 1.3.0
     ///
-    /// @param path         The log/trace path.
+    /// @param path         The log/trace/event path.
     /// @param client       The client receiving the messages.
     void subscribe(absl::string_view path, Client& client);
 
     /**
-     * @brief Unsubscribe from a log or trace path.
+     * @brief Unsubscribe from a log, trace or event path.
      * @since 1.3.0
      *
-     * @param path         The log/trace path.
+     * @param path         The log/trace/event path.
      */
     void unsubscribe(absl::string_view path);
 

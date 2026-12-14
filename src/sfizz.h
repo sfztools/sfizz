@@ -1297,6 +1297,10 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
 /**
  * @brief Set the function which receives broadcast messages from the synth engine.
  * @since 1.0.0
+ * @deprecated since 1.3.0: the engine never sent broadcast messages, and this
+ * function has no effect. Subscribe a client to the engine events instead with
+ * sfizz_subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED, SFIZZ_PATH_EVENT_KEYSWITCH,
+ * or "/event/*" for all of them.
  *
  * @param synth        The synth.
  * @param broadcast    The pointer to the receiving function.
@@ -1305,9 +1309,10 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  * @par Thread-safety constraints
  * - @b RT: the function must be invoked from the Real-time thread
  */
-SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz_receive_t* broadcast, void* data);
+SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz_receive_t* broadcast, void* data);
 
-/// @brief Subscribe a client to a log or trace path (see SFIZZ_PATH_LOG_* and SFIZZ_PATH_TRACE_*).
+/// @brief Subscribe a client to a log, trace or event path (see SFIZZ_PATH_LOG_*,
+/// SFIZZ_PATH_TRACE_* and SFIZZ_PATH_EVENT_*).
 /// @since 1.3.0
 ///
 /// The client's receive callback is invoked synchronously from whichever thread
@@ -1315,7 +1320,10 @@ SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz
 /// locks, no I/O). Trace events under "/trace/*" are emitted on the real-time
 /// thread; text log messages under "/log/*" may be emitted concurrently from
 /// the real-time thread, background sample-loading threads, or the control
-/// thread, so live subscribers to "/log/*" must also be thread-safe. The path
+/// thread, so live subscribers to "/log/*" must also be thread-safe. Engine
+/// events under "/event/*" are emitted on the thread that caused the change:
+/// SFIZZ_PATH_EVENT_LOADED on the control thread that loaded the file, and
+/// SFIZZ_PATH_EVENT_KEYSWITCH on the real-time thread. The path
 /// may end in "/*" to match direct children (OSC 1.0) or "//*" to match a whole
 /// subtree at any depth (OSC 1.1).
 /// Subscribing is what enables the corresponding messages; without a subscriber
@@ -1361,7 +1369,7 @@ SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz
 ///    @endcode
 ///
 /// @param synth        The synth.
-/// @param path         The log/trace path, e.g. SFIZZ_PATH_TRACE_VOICE_STARTED, "/trace/voice/*", or "/trace//*".
+/// @param path         The log/trace/event path, e.g. SFIZZ_PATH_TRACE_VOICE_STARTED, "/trace/voice/*", "/event/*", or "/trace//*".
 /// @param client       The client receiving the messages.
 ///
 /// @par Thread-safety constraints
@@ -1369,11 +1377,11 @@ SFIZZ_EXPORTED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz
 SFIZZ_EXPORTED_API void sfizz_subscribe(sfizz_synth_t* synth, const char* path, sfizz_client_t* client);
 
 /**
- * @brief Unsubscribe a client from a log or trace path.
+ * @brief Unsubscribe a client from a log, trace or event path.
  * @since 1.3.0
  *
  * @param synth        The synth.
- * @param path         The log/trace path to unsubscribe from.
+ * @param path         The log/trace/event path to unsubscribe from.
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread

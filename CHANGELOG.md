@@ -14,6 +14,10 @@ This project tries to adhere to [Semantic Versioning][2].
   from the control thread (`sfizz_set_log_buffering_enabled`, `sfizz_pump_log`).
   See the `SFIZZ_PATH_LOG_*`/`SFIZZ_PATH_TRACE_*` macros and
   `sfz::unpackMessageArgs`.
+- Engine events for subscribed clients: `/event/loaded` after an SFZ file or
+  string is loaded, and `/event/keyswitch` when a note changes the current
+  `sw_last` keyswitch (`SFIZZ_PATH_EVENT_*` macros). These cover the broadcast
+  use case of #503.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - C++20 Support (#1235 by @KKQ-KKQ)
@@ -37,6 +41,12 @@ This project tries to adhere to [Semantic Versioning][2].
 - Improved note-on performance (#1232 by @KKQ-KKQ)
 - Updated abseil-cpp to 20240116.0.
 - Usual little CI improvements.
+
+### Deprecated
+
+- `sfizz_set_broadcast_callback` (and `Sfizz::setBroadcastCallback`) is
+  deprecated and has no effect: the engine never sent broadcast messages.
+  Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
 
 ### Fixed
 

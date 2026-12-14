@@ -13,6 +13,7 @@
 #include "sfizz.hpp"
 #include "TestHelpers.h"
 #include "Catch.h"
+#include <algorithm>
 #include <cstring>
 #include <list>
 #include <string>
@@ -656,4 +657,100 @@ TEST_CASE("[Logging] Synth destruction does not invoke subscriber callbacks")
     }
     // Destroying synth while voice is active must not fire VoiceEnded on teardown.
     REQUIRE(receiver.messages.empty());
+}
+
+TEST_CASE("[Logging] Loaded events are sent to subscribers after a successful load")
+{
+    sfz::Synth synth;
+    Receiver receiver;
+    synth.subscribe("/event/*", receiver.client);
+
+    REQUIRE(synth.loadSfzString(testFile("Logging/loaded.sfz"), R"(
+        <region> key=60 sample=*sine
+        <region> key=62 sample=*saw
+    )"));
+
+    REQUIRE(receiver.messages.size() == 1);
+    const auto* loaded = findMessage(receiver, SFIZZ_PATH_EVENT_LOADED);
+    REQUIRE(loaded != nullptr);
+    REQUIRE(loaded->sig == "si");
+    REQUIRE(std::string(loaded->args[0].s).find("loaded.sfz") != std::string::npos);
+    REQUIRE(loaded->args[1].i == 2);
+
+    // A failed load sends nothing
+    receiver.messages.clear();
+    REQUIRE_FALSE(synth.loadSfzString(testFile("Logging/empty.sfz"), ""));
+    REQUIRE(receiver.messages.empty());
+
+    // Unsubscribed clients receive nothing
+    synth.unsubscribe("/event/*");
+    REQUIRE(synth.loadSfzString(testFile("Logging/loaded.sfz"), R"(
+        <region> key=60 sample=*sine
+    )"));
+    REQUIRE(receiver.messages.empty());
+}
+
+TEST_CASE("[Logging] Keyswitch events are sent when the current keyswitch changes")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    synth.loadSfzString(testFile("Logging/keyswitch.sfz"), R"(
+        <global> sw_lokey=36 sw_hikey=37 sw_default=36
+        <region> sw_last=36 key=60 sample=*sine
+        <region> sw_last=37 key=60 sample=*saw
+    )");
+
+    Receiver receiver;
+    synth.subscribe(SFIZZ_PATH_EVENT_KEYSWITCH, receiver.client);
+
+    auto keyswitchEvents = [&receiver]() {
+        std::vector<int> notes;
+        for (const auto& msg : receiver.messages) {
+            if (msg.path == SFIZZ_PATH_EVENT_KEYSWITCH && msg.sig == "i")
+                notes.push_back(msg.args[0].i);
+        }
+        return notes;
+    };
+
+    // The default switch is set at load time and is not an event
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(keyswitchEvents().empty());
+
+    synth.noteOn(10, 37, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(keyswitchEvents() == std::vector<int> { 37 });
+    REQUIRE(receiver.messages.back().delay == 10);
+
+    // Pressing the current keyswitch again does not change it
+    synth.noteOn(0, 37, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(keyswitchEvents() == std::vector<int> { 37 });
+
+    // Notes outside the keyswitch range are not events
+    synth.noteOn(0, 61, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(keyswitchEvents() == std::vector<int> { 37 });
+
+    synth.noteOn(0, 36, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(keyswitchEvents() == std::vector<int> { 37, 36 });
+}
+
+TEST_CASE("[Logging] Engine events reach C API clients subscribed to //*")
+{
+    sfizz_synth_t* synth = sfizz_create_synth();
+    std::vector<std::string> paths;
+    sfizz_client_t* client = sfizz_create_client(&paths);
+    sfizz_set_receive_callback(client, [](void* data, int, const char* path, const char*, const sfizz_arg_t*) {
+        static_cast<std::vector<std::string>*>(data)->emplace_back(path);
+    });
+    sfizz_subscribe(synth, "//*", client);
+
+    REQUIRE(sfizz_load_string(synth, "virtual.sfz", "<region> sample=*sine"));
+    REQUIRE(std::find(paths.begin(), paths.end(), SFIZZ_PATH_EVENT_LOADED) != paths.end());
+
+    sfizz_free(synth);
+    sfizz_delete_client(client);
 }

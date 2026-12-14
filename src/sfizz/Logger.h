@@ -25,7 +25,7 @@
 namespace sfz {
 
 /**
- * @brief The well-known log/trace messages emitted by the synth engine.
+ * @brief The well-known log/trace/event messages emitted by the synth engine.
  *
  * The text levels (Debug..Error) match the values of sfizz_log_level_t.
  */
@@ -38,6 +38,8 @@ enum class LogMessage {
     VoiceEnded,
     VoiceStolen,
     VoiceParams,
+    Loaded,
+    Keyswitch,
     Sentinel,
 };
 
@@ -175,6 +177,8 @@ public:
         case LogMessage::VoiceEnded: return SFIZZ_PATH_TRACE_VOICE_ENDED;
         case LogMessage::VoiceStolen: return SFIZZ_PATH_TRACE_VOICE_STOLEN;
         case LogMessage::VoiceParams: return SFIZZ_PATH_TRACE_VOICE_PARAMS;
+        case LogMessage::Loaded: return SFIZZ_PATH_EVENT_LOADED;
+        case LogMessage::Keyswitch: return SFIZZ_PATH_EVENT_KEYSWITCH;
         case LogMessage::Sentinel: break;
         }
         return "";
@@ -183,6 +187,7 @@ public:
 private:
     static constexpr unsigned numMessages = static_cast<unsigned>(LogMessage::Sentinel);
     static constexpr size_t maxSubscribersPerMessage = 8;
+    static_assert(numMessages <= 32, "The active subscriber mask holds at most 32 messages");
 
     static constexpr unsigned indexOf(LogMessage msg) noexcept
     {

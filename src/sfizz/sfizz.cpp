@@ -452,7 +452,9 @@ void sfz::Sfizz::sendMessage(Client& client, int delay, const char* path, const 
 
 void sfz::Sfizz::setBroadcastCallback(sfizz_receive_t* broadcast, void* data)
 {
-    synth->synth.setBroadcastCallback(broadcast, data);
+    // Deprecated: the engine sends its events to subscribed clients instead
+    (void)broadcast;
+    (void)data;
 }
 
 void sfz::Sfizz::subscribe(std::string_view path, Client& client)
