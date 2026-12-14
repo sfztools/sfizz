@@ -19,9 +19,10 @@
 #include "Catch.h"
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
-#include <st_audiofile_libs.h>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <vector>
@@ -46,22 +47,47 @@ struct TempDir {
     }
 };
 
+// Write a mono 32-bit float WAV file. This does not use an audio library, as
+// the one sfizz reads with may not write (libsndfile builds have no dr_wav).
 void writeWav(const fs::path& path, const std::vector<float>& frames)
 {
-    drwav_data_format format {};
-    format.container = drwav_container_riff;
-    format.format = DR_WAVE_FORMAT_IEEE_FLOAT;
-    format.channels = 1;
-    format.sampleRate = kSampleRate;
-    format.bitsPerSample = 32;
-    drwav wav;
-#if !defined(_WIN32)
-    REQUIRE(drwav_init_file_write(&wav, path.string().c_str(), &format, nullptr));
-#else
-    REQUIRE(drwav_init_file_write_w(&wav, path.c_str(), &format, nullptr));
-#endif
-    REQUIRE(drwav_write_pcm_frames(&wav, frames.size(), frames.data()) == frames.size());
-    drwav_uninit(&wav);
+    std::string bytes;
+    const auto put32 = [&bytes](uint32_t value) {
+        for (int i = 0; i < 4; ++i)
+            bytes.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
+    };
+    const auto put16 = [&bytes](uint16_t value) {
+        bytes.push_back(static_cast<char>(value & 0xff));
+        bytes.push_back(static_cast<char>(value >> 8));
+    };
+
+    const auto numFrames = static_cast<uint32_t>(frames.size());
+    const uint32_t dataSize = numFrames * 4;
+    bytes += "RIFF";
+    put32(4 + (8 + 16) + (8 + 4) + (8 + dataSize));
+    bytes += "WAVE";
+    bytes += "fmt ";
+    put32(16);
+    put16(3); // IEEE float
+    put16(1); // channels
+    put32(kSampleRate);
+    put32(kSampleRate * 4); // bytes per second
+    put16(4); // bytes per frame
+    put16(32); // bits per sample
+    bytes += "fact";
+    put32(4);
+    put32(numFrames);
+    bytes += "data";
+    put32(dataSize);
+    for (float frame : frames) {
+        uint32_t value;
+        std::memcpy(&value, &frame, 4);
+        put32(value);
+    }
+
+    fs::ofstream stream(path, std::ios::binary);
+    stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    REQUIRE(stream.good());
 }
 
 // Sine of period kPeriod, phase-aligned to the frame index so that any loop
