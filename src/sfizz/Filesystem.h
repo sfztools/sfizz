@@ -34,7 +34,7 @@ inline fs::path extendedLengthPath(const fs::path& path)
 
     const fs::path normalized = path.lexically_normal().make_preferred();
     const std::wstring native = normalized.wstring();
-    if (native.compare(0, 4, L"\\\\?\\") == 0)
+    if (native.compare(0, 4, L"\\\\?\\") == 0 || native.compare(0, 4, L"\\\\.\\") == 0)
         return normalized;
 
     if (native.compare(0, 2, L"\\\\") == 0)

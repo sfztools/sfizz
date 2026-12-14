@@ -303,19 +303,44 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         );
         break;
     case hash("lohdcc&"): // also lorealcc&
-        if (opcode.parameters.back() >= config::numCCs)
-            return ParseResult::UnknownOpcode;
-        ccConditions[opcode.parameters.back()].setStart(
-            opcode.read(Default::loNormalized)
-        );
-        break;
     case hash("hihdcc&"): // also hirealcc&
-        if (opcode.parameters.back() >= config::numCCs)
+    {
+        const int cc = opcode.parameters.back();
+        if (cc >= config::numCCs)
             return ParseResult::UnknownOpcode;
-        ccConditions[opcode.parameters.back()].setEnd(
-            opcode.read(Default::hiNormalized)
-        );
+
+        const bool isHigh = (opcode.lettersOnlyHash == hash("hihdcc&"));
+        if (!ccConditions.contains(cc)) {
+            if (cc == ExtendedCCs::pitchBend || cc == ExtendedCCs::bipolarRandom)
+                ccConditions[cc] = { -1.0f, 1.0f };
+            else if (cc == AriaExtendedCCs::keydelta)
+                ccConditions[cc] = { -127.0f, 127.0f };
+            else if (cc == AriaExtendedCCs::absoluteKeydelta)
+                ccConditions[cc] = { 0.0f, 127.0f };
+        }
+
+        float value;
+        if (cc == ExtendedCCs::pitchBend || cc == ExtendedCCs::bipolarRandom) {
+            value = opcode.read(isHigh ? Default::hiBipolar : Default::loBipolar);
+        } else if (cc == AriaExtendedCCs::keydelta) {
+            static constexpr OpcodeSpec<float> loKeydelta { -127.0f, { -127.0f, 127.0f }, kPermissiveBounds };
+            static constexpr OpcodeSpec<float> hiKeydelta { 127.0f, { -127.0f, 127.0f }, kPermissiveBounds };
+            value = opcode.read(isHigh ? hiKeydelta : loKeydelta);
+        } else if (cc == AriaExtendedCCs::absoluteKeydelta) {
+            static constexpr OpcodeSpec<float> loAbsKeydelta { 0.0f, { 0.0f, 127.0f }, kPermissiveBounds };
+            static constexpr OpcodeSpec<float> hiAbsKeydelta { 127.0f, { 0.0f, 127.0f }, kPermissiveBounds };
+            value = opcode.read(isHigh ? hiAbsKeydelta : loAbsKeydelta);
+        } else {
+            value = opcode.read(isHigh ? Default::hiNormalized : Default::loNormalized);
+        }
+
+        if (isHigh)
+            ccConditions[cc].setEnd(value);
+        else
+            ccConditions[cc].setStart(value);
+
         break;
+    }
     case hash("sw_lokey"): // fallthrough
     case hash("sw_hikey"):
         break;

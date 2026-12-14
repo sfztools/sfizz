@@ -17,7 +17,6 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
-#include <thread>
 using namespace Catch::literals;
 using namespace sfz::literals;
 
@@ -3091,22 +3090,6 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
 }
 
 namespace {
-struct SynthTempDir {
-    fs::path path;
-    SynthTempDir()
-    {
-        path = fs::temp_directory_path()
-            / ("sfizz_synth_test_" + std::to_string(
-                   std::chrono::steady_clock::now().time_since_epoch().count()));
-        fs::create_directories(path);
-    }
-    ~SynthTempDir()
-    {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-};
-
 void writeTestFile(const fs::path& path, const std::string& content)
 {
     fs::ofstream stream(path);
@@ -3116,24 +3099,10 @@ void writeTestFile(const fs::path& path, const std::string& content)
 
 TEST_CASE("[Synth] shouldReloadFile detects SFZ file change")
 {
-    SynthTempDir dir;
+    TempDir dir("sfizz_synth_test");
     const fs::path sfzPath = dir.path / "test.sfz";
 
-    // Create a minimal valid wav file so the region can load
-    const unsigned char wavHeader[] = {
-        'R', 'I', 'F', 'F', 0x24, 0x00, 0x00, 0x00,
-        'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
-        0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
-        0x44, 0xAC, 0x00, 0x00, 0x88, 0x58, 0x01, 0x00,
-        0x02, 0x00, 0x10, 0x00,
-        'd', 'a', 't', 'a', 0x00, 0x00, 0x00, 0x00
-    };
-    {
-        fs::ofstream stream(dir.path / "dummy.wav", std::ios::binary);
-        stream.write(reinterpret_cast<const char*>(wavHeader), sizeof(wavHeader));
-    }
-
-    writeTestFile(sfzPath, "<region> sample=dummy.wav key=60\n");
+    writeTestFile(sfzPath, "<region> sample=*sine key=60\n");
 
     sfz::Synth synth;
     synth.setSampleRate(44100.0f);
@@ -3143,9 +3112,10 @@ TEST_CASE("[Synth] shouldReloadFile detects SFZ file change")
     // No reload needed initially
     REQUIRE_FALSE(synth.shouldReloadFile());
 
-    // Modify the file (ensure different mtime)
-    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
-    writeTestFile(sfzPath, "<region> sample=dummy.wav key=60\n<region> sample=dummy.wav key=61\n");
+    // Modify the file and bump mtime explicitly instead of sleeping
+    const auto prevTime = fs::last_write_time(sfzPath);
+    writeTestFile(sfzPath, "<region> sample=*sine key=60\n<region> sample=*sine key=61\n");
+    fs::last_write_time(sfzPath, prevTime + std::chrono::seconds(2));
 
     // Now reload should be detected
     REQUIRE(synth.shouldReloadFile());
@@ -3166,7 +3136,7 @@ TEST_CASE("[Synth] shouldReloadFile false when no file loaded")
 
 TEST_CASE("[Synth] loadKbmFile and shouldReloadKbm through Synth API")
 {
-    SynthTempDir dir;
+    TempDir dir("sfizz_synth_test");
     const fs::path kbmPath = dir.path / "test.kbm";
 
     writeTestFile(kbmPath,
@@ -3178,12 +3148,13 @@ TEST_CASE("[Synth] loadKbmFile and shouldReloadKbm through Synth API")
     REQUIRE(synth.loadKbmFile(kbmPath));
     REQUIRE_FALSE(synth.shouldReloadKbm());
 
-    // Modify file
-    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    // Modify file and bump mtime explicitly instead of sleeping
+    const auto prevTime = fs::last_write_time(kbmPath);
     writeTestFile(kbmPath,
         "! A432\n"
         "12\n0\n127\n60\n69\n432.0\n12\n"
         "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n");
+    fs::last_write_time(kbmPath, prevTime + std::chrono::seconds(2));
 
     REQUIRE(synth.shouldReloadKbm());
 }
@@ -3212,4 +3183,119 @@ TEST_CASE("[Synth] Default levels: unity master, -3dB at center pan")
 {
     REQUIRE( centerPannedSinePeak(false) == Approx(0.7071).margin(0.005) );
     REQUIRE( centerPannedSinePeak(true) == Approx(0.9988).margin(0.005) );
+}
+
+TEST_CASE("[Synth] Unmapped KBM keys do not trigger voices")
+{
+    sfz::Synth synth;
+    synth.loadSfzString(testFile("kbm_unmapped.sfz"), R"(
+        <region> sample=*sine lokey=0 hikey=127
+    )");
+
+    const std::string kbmText =
+        "! D4 (62) is unmapped\n"
+        "12\n0\n127\n60\n69\n440.0\n12\n"
+        "0\n1\nx\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+    REQUIRE(synth.loadKbmString(kbmText));
+
+    // Unmapped key 62 must not start a voice
+    synth.noteOn(0, 62, 100);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+
+    // Mapped key 60 starts a voice normally
+    synth.noteOn(0, 60, 100);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+}
+
+TEST_CASE("[Synth] Extended CC conditions with ARIA native units (CC 136, 140, 141)")
+{
+    SECTION("CC 140 signed keydelta ascending and descending")
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(testFile("cc140_keydelta.sfz"), R"(
+            <region> lohdcc140=5 hihdcc140=12 sample=*sine
+            <region> lohdcc140=-12 hihdcc140=-5 sample=*saw
+        )");
+
+        // First note has keydelta 0 -> neither region matches
+        synth.noteOn(0, 60, 100);
+        REQUIRE(playingSamples(synth).empty());
+
+        // Ascending +7 semitones -> matches first region (*sine)
+        synth.noteOn(0, 67, 100);
+        REQUIRE(playingSamples(synth) == std::vector<std::string> { "*sine" });
+
+        // Descending -7 semitones -> matches second region (*saw)
+        synth.noteOn(0, 60, 100);
+        REQUIRE(playingSamples(synth) == std::vector<std::string> { "*sine", "*saw" });
+    }
+
+    SECTION("CC 141 absolute keydelta")
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(testFile("cc141_abs_keydelta.sfz"), R"(
+            <region> lohdcc141=5 hihdcc141=12 sample=*sine
+        )");
+
+        synth.noteOn(0, 60, 100);
+        REQUIRE(numPlayingVoices(synth) == 0);
+
+        // +3 semitones -> below range
+        synth.noteOn(0, 63, 100);
+        REQUIRE(numPlayingVoices(synth) == 0);
+
+        // -7 semitones -> |delta| == 7, in [5, 12]
+        synth.noteOn(0, 56, 100);
+        REQUIRE(numPlayingVoices(synth) == 1);
+    }
+
+    SECTION("CC 136 bipolar random full range [-1, 1] always matches")
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(testFile("cc136_bipolar.sfz"), R"(
+            <region> lohdcc136=-1 hihdcc136=1 sample=*sine
+        )");
+
+        for (int i = 0; i < 20; ++i)
+            synth.noteOn(0, 60, 100);
+
+        REQUIRE(numPlayingVoices(synth) == 20);
+    }
+}
+
+TEST_CASE("[Synth] Looped sample with offset at or past mid-file end stays silent across blocks")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(64);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    const auto checkSilent = [&]() {
+        for (int i = 0; i < 20; ++i) {
+            synth.renderBlock(buffer);
+            for (unsigned j = 0; j < buffer.getNumFrames(); ++j) {
+                REQUIRE(buffer.getSample(0, j) == 0.0f);
+                REQUIRE(buffer.getSample(1, j) == 0.0f);
+            }
+        }
+        REQUIRE(synth.getNumActiveVoices() == 0);
+    };
+
+    SECTION("offset == sampleEnd on loop_continuous with long release")
+    {
+        synth.loadSfzString(testFile("offset_eq_end_loop.sfz"), R"(
+            <region> sample=looped_flute.wav end=500 offset=500 ampeg_release=0.5 loop_mode=loop_continuous loop_start=100 loop_end=200
+        )");
+        synth.noteOn(0, 60, 100);
+        checkSilent();
+    }
+
+    SECTION("offset > sampleEnd on loop_continuous with long release does not wrap on block 2")
+    {
+        synth.loadSfzString(testFile("offset_gt_end_loop.sfz"), R"(
+            <region> sample=looped_flute.wav end=500 offset=1000 ampeg_release=0.5 loop_mode=loop_continuous loop_start=100 loop_end=200
+        )");
+        synth.noteOn(0, 60, 100);
+        checkSilent();
+    }
 }

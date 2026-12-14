@@ -8,12 +8,12 @@
 #include <st_audiofile_libs.h>
 #include <cxxopts.hpp>
 #include <fmidi/fmidi.h>
-#include <algorithm>
 #include <array>
 #include <cctype>
 #include <iostream>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -125,13 +125,12 @@ int main(int argc, char** argv)
     ERROR_IF(!fs::exists(midiPath) || !fs::is_regular_file(midiPath),
             "MIDI file " << midiPath.string() << " does not exist or is not a regular file");
 
-    std::array<fs::path, numMidiChannels> channelSfzPaths;
-    channelSfzPaths.fill(sfzPath);
-    std::array<bool, numMidiChannels> channelMapped {};
+    std::array<std::optional<fs::path>, numMidiChannels> channelSfzPaths;
 
     auto parseChannelNumber = [](const std::string& text, unsigned& channel) {
         if (text.empty() || text.length() > 2)
             return false;
+
         for (char c : text) {
             if (!std::isdigit(static_cast<unsigned char>(c)))
                 return false;
@@ -142,8 +141,7 @@ int main(int argc, char** argv)
 
     auto mapChannel = [&](unsigned channel, const fs::path& path, const std::string& optionName) {
         const auto index = channel - 1;
-        ERROR_IF(channelMapped[index], "MIDI channel " << channel << " is mapped more than once (" << optionName << ")");
-        channelMapped[index] = true;
+        ERROR_IF(channelSfzPaths[index].has_value(), "MIDI channel " << channel << " is mapped more than once (" << optionName << ")");
         channelSfzPaths[index] = path;
     };
 
@@ -193,8 +191,6 @@ int main(int argc, char** argv)
     sfz::Synth defaultSynth;
     setupSynth(defaultSynth);
 
-    std::vector<sfz::Synth*> activeSynths { &defaultSynth };
-
     bool logging = params.count("log") > 0;
     std::string logFilename {};
     std::ofstream callbackLogFile {};
@@ -230,29 +226,31 @@ int main(int argc, char** argv)
     std::array<sfz::Synth*, numMidiChannels> synthTable;
     synthTable.fill(&defaultSynth);
 
+    std::vector<sfz::Synth*> activeSynths;
+    size_t mappedChannels = 0;
     for (unsigned channel = 0; channel < numMidiChannels; ++channel) {
-        if (!channelMapped[channel])
+        if (!channelSfzPaths[channel])
             continue;
 
+        const fs::path& channelPath = *channelSfzPaths[channel];
         auto synth = std::make_unique<sfz::Synth>();
         setupSynth(*synth);
-        if (!synth->loadSfzFile(channelSfzPaths[channel])) {
+        if (!synth->loadSfzFile(channelPath)) {
             pumpSynthLogs(*synth);
             ERROR_IF(true,
-                "There was an error loading the SFZ file " << channelSfzPaths[channel].string()
+                "There was an error loading the SFZ file " << channelPath.string()
                 << " for MIDI channel " << (channel + 1));
         }
         LOG_INFO(synth->getNumRegions() << " regions in the SFZ for MIDI channel " << (channel + 1)
-                << " (" << channelSfzPaths[channel].string() << ")");
+                << " (" << channelPath.string() << ")");
         synthTable[channel] = synth.get();
+        activeSynths.push_back(synth.get());
         channelSynths[channel] = std::move(synth);
+        ++mappedChannels;
     }
 
-    activeSynths.clear();
-    for (auto* synth : synthTable) {
-        if (std::find(activeSynths.begin(), activeSynths.end(), synth) == activeSynths.end())
-            activeSynths.push_back(synth);
-    }
+    if (mappedChannels < numMidiChannels)
+        activeSynths.push_back(&defaultSynth);
 
     auto writeLogLine = [&] {
         if (!logging)

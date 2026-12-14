@@ -662,3 +662,93 @@ TEST_CASE("[Triggers] Velocity crossfades and explicit lovel/hivel")
     synth.noteOn(0, 60, 80);
     REQUIRE(numPlayingVoices(synth) == 2);
 }
+
+TEST_CASE("[Triggers] Degenerate velocity crossfade out does not clamp velocity range")
+{
+    SECTION("xfout_lovel >= xfout_hivel")
+    {
+        Synth synth;
+        synth.loadSfzString(testFile("sw_vel_degen.sfz"), R"(
+            <region> sample=*sine xfout_lovel=80 xfout_hivel=60
+        )");
+        synth.noteOn(0, 60, 100);
+        REQUIRE(numPlayingVoices(synth) == 1);
+    }
+
+    SECTION("lone xfout_hivel with default xfout_lovel=127")
+    {
+        Synth synth;
+        synth.loadSfzString(testFile("sw_vel_lone_hi.sfz"), R"(
+            <region> sample=*sine xfout_hivel=60
+        )");
+        synth.noteOn(0, 60, 100);
+        REQUIRE(numPlayingVoices(synth) == 1);
+    }
+}
+
+TEST_CASE("[Triggers] lotimer and hitimer apply to delayed sustain and sostenuto releases")
+{
+    SECTION("Sustain pedal delayed release respects lotimer")
+    {
+        Synth synth;
+        synth.setSampleRate(1000.0f);
+        synth.setSamplesPerBlock(100);
+        AudioBuffer<float> buffer { 2, 100 };
+        synth.loadSfzString(testFile("sustain_timer.sfz"), R"(
+            <region> sample=*sine key=60 trigger=attack
+            <region> sample=*saw key=60 trigger=release lotimer=0.5 rt_dead=on
+        )");
+
+        // Press sustain, play & release note, then release sustain at t=0.2s (< lotimer 0.5s)
+        synth.cc(0, 64, 127);
+        synth.noteOn(0, 60, 100);
+        synth.renderBlock(buffer); // 0.1s
+        synth.noteOff(0, 60, 0);
+        synth.renderBlock(buffer); // 0.2s
+        synth.cc(0, 64, 0);
+        REQUIRE(playingSamples(synth).empty());
+
+        // Repeat with sustain released after t=0.6s (>= lotimer 0.5s)
+        synth.cc(0, 64, 127);
+        synth.noteOn(0, 60, 100);
+        synth.renderBlock(buffer);
+        synth.noteOff(0, 60, 0);
+        for (int i = 0; i < 6; ++i)
+            synth.renderBlock(buffer);
+
+        synth.cc(0, 64, 0);
+        REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
+    }
+
+    SECTION("Sostenuto pedal delayed release respects lotimer")
+    {
+        Synth synth;
+        synth.setSampleRate(1000.0f);
+        synth.setSamplesPerBlock(100);
+        AudioBuffer<float> buffer { 2, 100 };
+        synth.loadSfzString(testFile("sostenuto_timer.sfz"), R"(
+            <region> sample=*sine key=60 trigger=attack
+            <region> sample=*saw key=60 trigger=release lotimer=0.5 rt_dead=on
+        )");
+
+        // Play note, hold sostenuto, release note, release sostenuto at t=0.2s (< 0.5s)
+        synth.noteOn(0, 60, 100);
+        synth.cc(0, 66, 127);
+        synth.renderBlock(buffer);
+        synth.noteOff(0, 60, 0);
+        synth.renderBlock(buffer);
+        synth.cc(0, 66, 0);
+        REQUIRE(playingSamples(synth).empty());
+
+        // Repeat with sostenuto held past lotimer
+        synth.noteOn(0, 60, 100);
+        synth.cc(0, 66, 127);
+        synth.renderBlock(buffer);
+        synth.noteOff(0, 60, 0);
+        for (int i = 0; i < 6; ++i)
+            synth.renderBlock(buffer);
+
+        synth.cc(0, 66, 0);
+        REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
+    }
+}

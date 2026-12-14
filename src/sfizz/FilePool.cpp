@@ -174,10 +174,7 @@ sfz::FilePool::~FilePool()
 
 fs::path sfz::FilePool::samplePath(const std::string& filename) const
 {
-    // rootDirectory already carries the extended-length prefix on Windows, where
-    // the OS does not resolve '..' or convert '/'; normalize lexically and use
-    // native separators so the joined path is valid for file APIs
-    return (rootDirectory / filename).lexically_normal().make_preferred();
+    return extendedLengthPath(rootDirectory / u8Path(filename));
 }
 
 bool sfz::FilePool::checkSample(std::string& filename) const noexcept
@@ -194,6 +191,14 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
     static const fs::path dotdot { ".." };
 
     for (const fs::path& part : oldPath.relative_path()) {
+#if defined(_WIN32)
+        // On MSVC STL, `\\?\C:\dir` splits as root_path `\\?\` followed by `C:`
+        // in relative_path(); append the drive root directly instead of iterating `\\?\`.
+        if (path == L"\\\\?\\" && part.wstring().size() == 2 && part.wstring()[1] == L':') {
+            path = fs::path { path.wstring() + part.wstring() + L'\\' };
+            continue;
+        }
+#endif
         if (part == dot || part == dotdot) {
             path /= part;
             continue;
