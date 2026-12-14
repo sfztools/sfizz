@@ -63,6 +63,7 @@ sfizz_add_benchmark(bm_interpolators BM_interpolators.cpp)
 sfizz_add_benchmark(bm_filterModulation BM_filterModulation.cpp)
 sfizz_add_benchmark(bm_filterStereoMono BM_filterStereoMono.cpp)
 sfizz_add_benchmark(bm_stringResonator BM_stringResonator.cpp)
+sfizz_add_benchmark(bm_width BM_width.cpp)
 
 if(PROJECT_SYSTEM_PROCESSOR MATCHES "armv7l")
     sfizz_add_benchmark(bm_pan_arm BM_pan_arm.cpp ../src/sfizz/Panning.cpp)
