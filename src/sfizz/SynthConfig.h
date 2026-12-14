@@ -32,5 +32,16 @@ struct SynthConfig
     bool sustainCancelsRelease { Default::sustainCancelsRelease };
     bool panCompensation { Default::panCompensation };
     bool equalPowerWidth { Default::equalPowerWidth };
+
+    /**
+     * @brief Reset the settings that come from an SFZ file's hint_ opcodes,
+     * on each file load. The quality and freewheeling settings belong to the
+     * host and are kept.
+     */
+    void resetFileHints() noexcept
+    {
+        panCompensation = Default::panCompensation;
+        equalPowerWidth = Default::equalPowerWidth;
+    }
 };
 }
