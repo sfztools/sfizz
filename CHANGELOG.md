@@ -26,6 +26,10 @@ This project tries to adhere to [Semantic Versioning][2].
   linearly, and CC11 is no longer connected to amplitude by default. Hosts can
   restore the previous pan, width and CC11 behaviour for existing projects with
   `setLegacyLevels(true)` (`sfizz_set_legacy_levels`, OSC `/legacy_levels`).
+- Support the ARIA `pan_law=mma|balance` region opcode.
+- New `width_law=linear|power` region opcode (sfizz extension) to choose the
+  width mixing law per region. The linear width is no longer clamped, so
+  `width` beyond +/-100 widens the stereo image.
 - Refactor the messaging system
   Trading off complexity when parsing/replying to the messages for complexity
   in some templated and overloaded code blocks.
