@@ -8,7 +8,8 @@
 
 namespace sfz
 {
-enum class TriggerEventType { NoteOn, NoteOff, CC };
+// The values are sent in SFIZZ_PATH_TRACE_VOICE_STARTED: do not change them
+enum class TriggerEventType { NoteOn = 0, NoteOff = 1, CC = 2 };
 
 /**
  * @brief Encapsulate a midi event with normalized values

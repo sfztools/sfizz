@@ -13,24 +13,31 @@
 #include "sfizz.hpp"
 #include "TestHelpers.h"
 #include "Catch.h"
+#include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <cstring>
-#include <list>
+#include <deque>
 #include <string>
 #include <vector>
 
 namespace {
 
 struct ReceivedMessage {
-    int delay;
+    int delay { 0 };
     std::string path;
     std::string sig;
     std::vector<sfizz_arg_t> args;
-    std::list<std::string> stringArgs; // backing storage for 's' args, which are only valid during the callback
+    std::deque<std::string> stringArgs; // backing storage for 's' args, which are only valid during the callback
+
+    ReceivedMessage() = default;
+    ReceivedMessage(const ReceivedMessage&) = delete;
+    ReceivedMessage& operator=(const ReceivedMessage&) = delete;
+    ReceivedMessage(ReceivedMessage&&) = delete;
+    ReceivedMessage& operator=(ReceivedMessage&&) = delete;
 };
 
 struct Receiver {
-    std::vector<ReceivedMessage> messages;
+    std::deque<ReceivedMessage> messages;
     sfz::Client client { this };
 
     Receiver()
@@ -41,22 +48,20 @@ struct Receiver {
     static void trampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
     {
         auto& self = *static_cast<Receiver*>(data);
-        ReceivedMessage msg;
+        auto& msg = self.messages.emplace_back();
         msg.delay = delay;
         msg.path = path;
         msg.sig = sig != nullptr ? sig : "";
         const size_t count = msg.sig.size();
-        if (args != nullptr)
+        if (args != nullptr) {
             msg.args.assign(args, args + count);
-
-        for (size_t i = 0; i < count; ++i) {
-            if ((msg.sig[i] == 's' || msg.sig[i] == 'S') && msg.args[i].s != nullptr) {
-                msg.stringArgs.emplace_back(msg.args[i].s);
-                msg.args[i].s = msg.stringArgs.back().c_str();
+            for (size_t i = 0; i < count; ++i) {
+                if ((msg.sig[i] == 's' || msg.sig[i] == 'S') && msg.args[i].s != nullptr) {
+                    msg.stringArgs.emplace_back(msg.args[i].s);
+                    msg.args[i].s = msg.stringArgs.back().c_str();
+                }
             }
         }
-
-        self.messages.push_back(std::move(msg));
     }
 };
 
@@ -64,6 +69,7 @@ struct LogSink {
     std::vector<std::string> texts;
     std::vector<int> delays;
     std::vector<sfizz_log_level_t> levels;
+    std::vector<const char*> sources; // static storage, null when untagged
 
     static void trampoline(void* data, const sfizz_log_record_t* record)
     {
@@ -71,6 +77,7 @@ struct LogSink {
         self.texts.emplace_back(record->text, record->length);
         self.delays.push_back(record->delay);
         self.levels.push_back(record->level);
+        self.sources.push_back(record->source);
     }
 };
 
@@ -164,7 +171,7 @@ TEST_CASE("[Logging] OSC wildcard subscriptions match single-level /* and recurs
     logger.send(6, sfz::LogMessage::VoiceEnded, 6);
     REQUIRE(receiver.messages.size() == 5);
     REQUIRE(receiver.messages[4].path == SFIZZ_PATH_LOG_WARNING);
-    REQUIRE(receiver.messages[4].sig == "s");
+    REQUIRE(receiver.messages[4].sig == "ss");
 
     logger.unsubscribe("/log/*");
     logger.subscribe("//*", receiver.client);
@@ -199,6 +206,66 @@ TEST_CASE("[Logging] Text messages are buffered and pumped")
     REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0); // drained
 }
 
+TEST_CASE("[Logging] Text messages carry their optional source")
+{
+    sfz::Logger logger;
+    logger.setBufferingEnabled(true);
+    logger.log(0, sfz::LogMessage::Info, "untagged");
+    logger.log(1, sfz::LogMessage::Info, sfz::LogSource { "filepool" }, "tagged");
+    logger.log(2, sfz::LogMessage::Debug, sfz::LogSource { "filepool" }, "tagged %d", 3);
+    logger.log(3, sfz::LogMessage::Warning, "formatted %s", "untagged");
+
+    LogSink sink;
+    REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 4);
+    REQUIRE(sink.sources[0] == nullptr);
+    REQUIRE(sink.sources[1] != nullptr);
+    REQUIRE(std::string(sink.sources[1]) == "filepool");
+    REQUIRE(sink.texts[2] == "tagged 3");
+    REQUIRE(std::string(sink.sources[2]) == "filepool");
+    REQUIRE(sink.texts[3] == "formatted untagged");
+    REQUIRE(sink.sources[3] == nullptr);
+
+    // Live: always "ss", the source being empty when untagged
+    Receiver receiver;
+    logger.subscribe("/log/*", receiver.client);
+    logger.log(0, sfz::LogMessage::Info, "untagged");
+    logger.log(0, sfz::LogMessage::Error, sfz::LogSource { "filepool" }, "tagged %s", "live");
+    REQUIRE(receiver.messages.size() == 2);
+    const char* text = nullptr;
+    const char* source = nullptr;
+    REQUIRE(sfz::unpackMessageArgs(receiver.messages[0].sig.c_str(), receiver.messages[0].args.data(), text, source));
+    REQUIRE(std::string(text) == "untagged");
+    REQUIRE(std::string(source).empty());
+    REQUIRE(sfz::unpackMessageArgs(receiver.messages[1].sig.c_str(), receiver.messages[1].args.data(), text, source));
+    REQUIRE(std::string(text) == "tagged live");
+    REQUIRE(std::string(source) == "filepool");
+}
+
+TEST_CASE("[Logging] File pool messages are tagged with their source")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    synth.loadSfzString(testFile("Logging/filepool_source.sfz"), R"(
+        <region> sample=does_not_exist.wav
+        <region> sample=*sine bogus_opcode=1
+    )");
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+    bool foundFilePool = false;
+    bool foundUntagged = false;
+    for (size_t i = 0; i < sink.texts.size(); ++i) {
+        if (sink.texts[i].find("does_not_exist.wav") != std::string::npos && sink.sources[i] != nullptr
+            && std::string(sink.sources[i]) == "filepool")
+            foundFilePool = true;
+
+        if (sink.sources[i] == nullptr)
+            foundUntagged = true;
+    }
+    REQUIRE(foundFilePool);
+    REQUIRE(foundUntagged); // engine messages outside the file pool stay untagged
+}
+
 TEST_CASE("[Logging] Text messages go live when subscribed, not to the buffer")
 {
     sfz::Logger logger;
@@ -211,8 +278,9 @@ TEST_CASE("[Logging] Text messages go live when subscribed, not to the buffer")
 
     REQUIRE(receiver.messages.size() == 1);
     REQUIRE(receiver.messages[0].path == SFIZZ_PATH_LOG_INFO);
-    REQUIRE(receiver.messages[0].sig == "s");
+    REQUIRE(receiver.messages[0].sig == "ss");
     REQUIRE(std::string(receiver.messages[0].args[0].s) == "live message");
+    REQUIRE(std::string(receiver.messages[0].args[1].s).empty()); // untagged
     REQUIRE(receiver.messages[0].delay == 7);
 
     REQUIRE(logger.pump(&LogSink::trampoline, &sink) == 0); // delivered live, not buffered
@@ -272,7 +340,8 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
 
     const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(started != nullptr);
-    REQUIRE(started->sig == "iiif");
+    REQUIRE(started->sig == "iiifi");
+    REQUIRE(started->args[4].i == 0); // note-on
     REQUIRE(started->args[1].i == 0);
     REQUIRE(started->args[2].i == 60);
     REQUIRE(started->args[3].f == Approx(100.0f / 127.0f));
@@ -311,6 +380,91 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     REQUIRE(countPath(secondReceiver, SFIZZ_PATH_TRACE_VOICE_ENDED) == 1);
 }
 
+TEST_CASE("[Logging] Voice releases are emitted once, and when cancelled by the pedal")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    Receiver receiver;
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_RELEASED, receiver.client);
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_RELEASE_CANCELLED, receiver.client);
+    auto& messages = receiver.messages;
+
+    SECTION("Note-off, then off by another group")
+    {
+        // The flex EG only notes its release when rendering
+        const std::string envelope = GENERATE("ampeg_release=10", "eg1_ampeg=1 eg1_sustain=1 eg1_level1=1 eg1_time2=10");
+        synth.loadSfzString(testFile("Logging/release.sfz"),
+            "<region> key=60 sample=*sine group=1 off_by=2 " + envelope + "\n<region> key=62 sample=*sine group=2");
+        synth.noteOn(0, 60, 100);
+        synth.renderBlock(buffer);
+        REQUIRE(messages.empty());
+
+        synth.noteOff(5, 60, 0);
+        REQUIRE(messages.size() == 1);
+        REQUIRE(messages[0].path == SFIZZ_PATH_TRACE_VOICE_RELEASED);
+        REQUIRE(messages[0].sig == "i");
+        REQUIRE(messages[0].delay == 5);
+
+        synth.noteOn(6, 62, 100);
+        synth.renderBlock(buffer);
+        REQUIRE(messages.size() == 1);
+    }
+
+    SECTION("Sustain pedal")
+    {
+        synth.loadSfzString(testFile("Logging/release.sfz"),
+            "<control> hint_sustain_cancels_release=1 <region> key=60 sample=*sine ampeg_release=10");
+        synth.noteOn(0, 60, 100);
+        synth.cc(0, 64, 127);
+        synth.noteOff(0, 60, 0);
+        synth.renderBlock(buffer);
+        REQUIRE(messages.empty()); // held by the pedal
+
+        synth.cc(0, 64, 0);
+        synth.renderBlock(buffer);
+        synth.cc(0, 64, 127);
+        synth.renderBlock(buffer);
+        synth.cc(0, 64, 0);
+        REQUIRE(messages.size() == 3);
+        REQUIRE(messages[0].path == SFIZZ_PATH_TRACE_VOICE_RELEASED);
+        REQUIRE(messages[1].path == SFIZZ_PATH_TRACE_VOICE_RELEASE_CANCELLED);
+        REQUIRE(messages[2].path == SFIZZ_PATH_TRACE_VOICE_RELEASED);
+    }
+}
+
+TEST_CASE("[Logging] VoiceStarted reports what triggered the voice")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFile("Logging/triggers.sfz"), R"(
+        <region> key=60 sample=*sine
+        <region> key=60 sample=*saw trigger=release
+        <region> key=60 sample=*saw trigger=release_key
+        <region> sample=*sine hikey=-1 on_locc20=64 on_hicc20=127
+    )");
+    Receiver receiver;
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
+
+    const auto& messages = receiver.messages;
+    synth.noteOn(0, 60, 100);
+    REQUIRE(messages.size() == 1);
+    REQUIRE(messages[0].args[4].i == 0);
+    synth.cc(0, 64, 127);
+    synth.renderBlock(buffer);
+    synth.noteOff(0, 60, 0);
+    REQUIRE(messages.size() == 2);
+    REQUIRE(messages[1].args[1].i == 2);
+    REQUIRE(messages[1].args[4].i == 1);
+    synth.cc(0, 64, 0); // the release region was waiting for the pedal
+    REQUIRE(messages.size() == 3);
+    REQUIRE(messages[2].args[1].i == 1);
+    REQUIRE(messages[2].args[2].i == 60);
+    REQUIRE(messages[2].args[4].i == 1);
+    synth.cc(0, 20, 100);
+    REQUIRE(messages.size() == 4);
+    REQUIRE(messages[3].args[4].i == 2);
+}
+
 TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after invalid regions are dropped")
 {
     sfz::Synth synth;
@@ -333,9 +487,9 @@ TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after inva
 
     const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(started != nullptr);
-    int32_t voiceId = -1, regionIndex = -1, note = -1;
+    int32_t voiceId = -1, regionIndex = -1, note = -1, trigger = -1;
     float velocity = 0.0f;
-    REQUIRE(sfz::unpackMessageArgs(started->sig.c_str(), started->args.data(), voiceId, regionIndex, note, velocity));
+    REQUIRE(sfz::unpackMessageArgs(started->sig.c_str(), started->args.data(), voiceId, regionIndex, note, velocity, trigger));
     REQUIRE(regionIndex == 1);
     REQUIRE(note == 62);
 

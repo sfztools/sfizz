@@ -73,12 +73,23 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 /// A new message whose subscribers would mostly be hosts goes under /event;
 /// one that exposes engine internals or is sent at audio rate goes under /trace.
 ///
-/// Text log messages live under /log and carry a single string ("s"):
-/// - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "s" (text)
+/// Text log messages live under /log and carry two strings ("ss"):
+/// - SFIZZ_PATH_LOG_DEBUG/INFO/WARNING/ERROR: "ss" (text, source), where the
+///   source names the emitting component (e.g. "filepool") and is the empty
+///   string for untagged messages. The signature is always "ss".
 ///
 /// Typed engine trace events live under /trace and carry OSC arguments:
-/// - SFIZZ_PATH_TRACE_VOICE_STARTED: "iiif" (voice id, region index, note, velocity)
+/// - SFIZZ_PATH_TRACE_VOICE_STARTED: "iiifi" (voice id, region index, note,
+///   velocity, trigger). The trigger is 0 for a note-on, 1 for a note-off (the
+///   release regions) and 2 for a CC, in which case the note is the
+///   pitch_keycenter of the region.
 /// - SFIZZ_PATH_TRACE_VOICE_ENDED: "i" (voice id)
+/// - SFIZZ_PATH_TRACE_VOICE_RELEASED: "i" (voice id), sent once when the voice
+///   enters its release: note-off, pedal up, off_by or stealing. A voice may end
+///   without it, e.g. at the end of its sample.
+/// - SFIZZ_PATH_TRACE_VOICE_RELEASE_CANCELLED: "i" (voice id), the sustain pedal
+///   brought a released voice back (hint_sustain_cancels_release); it may be
+///   released again later.
 /// - SFIZZ_PATH_TRACE_VOICE_STOLEN: "i" (stolen voice id)
 /// - SFIZZ_PATH_TRACE_VOICE_PARAMS: "ifff" (voice id, gain in dB, pitch ratio, base frequency in Hz)
 ///
@@ -98,16 +109,18 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 ///
 /// Subscribing to these paths with sfizz_subscribe() replaces the former
 /// broadcast callback (sfizz_set_broadcast_callback()), which is deprecated.
-#define SFIZZ_PATH_LOG_DEBUG           "/log/debug"
-#define SFIZZ_PATH_LOG_INFO            "/log/info"
-#define SFIZZ_PATH_LOG_WARNING         "/log/warning"
-#define SFIZZ_PATH_LOG_ERROR           "/log/error"
-#define SFIZZ_PATH_TRACE_VOICE_STARTED "/trace/voice/started"
-#define SFIZZ_PATH_TRACE_VOICE_ENDED   "/trace/voice/ended"
-#define SFIZZ_PATH_TRACE_VOICE_STOLEN  "/trace/voice/stolen"
-#define SFIZZ_PATH_TRACE_VOICE_PARAMS  "/trace/voice/params"
-#define SFIZZ_PATH_EVENT_LOADED        "/event/loaded"
-#define SFIZZ_PATH_EVENT_KEYSWITCH     "/event/keyswitch"
+#define SFIZZ_PATH_LOG_DEBUG                     "/log/debug"
+#define SFIZZ_PATH_LOG_INFO                      "/log/info"
+#define SFIZZ_PATH_LOG_WARNING                   "/log/warning"
+#define SFIZZ_PATH_LOG_ERROR                     "/log/error"
+#define SFIZZ_PATH_TRACE_VOICE_STARTED           "/trace/voice/started"
+#define SFIZZ_PATH_TRACE_VOICE_ENDED             "/trace/voice/ended"
+#define SFIZZ_PATH_TRACE_VOICE_RELEASED          "/trace/voice/released"
+#define SFIZZ_PATH_TRACE_VOICE_RELEASE_CANCELLED "/trace/voice/release_cancelled"
+#define SFIZZ_PATH_TRACE_VOICE_STOLEN            "/trace/voice/stolen"
+#define SFIZZ_PATH_TRACE_VOICE_PARAMS            "/trace/voice/params"
+#define SFIZZ_PATH_EVENT_LOADED                  "/event/loaded"
+#define SFIZZ_PATH_EVENT_KEYSWITCH               "/event/keyswitch"
 
 /**
  * @brief Severity level of a text log record
@@ -129,6 +142,7 @@ typedef struct sfizz_log_record {
     sfizz_log_level_t level;    /**< The severity level */
     uint32_t length;            /**< The length of the text, excluding the terminating null */
     const char* text;           /**< The text; only valid during the sink call */
+    const char* source;         /**< The emitting component (e.g. "filepool"), or NULL if untagged; static storage */
 } sfizz_log_record_t;
 
 /**

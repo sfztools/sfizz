@@ -143,7 +143,8 @@ void streamFromFile(sfz::AudioReader& reader, sfz::FileAudioBuffer& output, std:
 }
 
 sfz::FilePool::FilePool()
-    : filesToLoad(alignedNew<FileQueue>()),
+    : LoggerMixin("filepool"),
+      filesToLoad(alignedNew<FileQueue>()),
       threadPool(globalThreadPool())
 {
     loadingJobs.reserve(config::maxVoices);
@@ -553,6 +554,9 @@ void sfz::FilePool::clear()
 {
     std::lock_guard<SpinMutex> guard { garbageAndLastUsedMutex };
     emptyFileLoadingQueues();
+    if (getNumPreloadedSamples() > 0)
+        log(LogMessage::Debug, "Freeing all %d files", static_cast<int>(getNumPreloadedSamples()));
+
     garbageToCollect.clear();
     lastUsedFiles.clear();
     preloadedFiles.clear();
@@ -739,6 +743,8 @@ void sfz::FilePool::triggerGarbageCollection() noexcept
                 data.availableFrames = 0;
                 garbageToCollect.push_back(std::move(data.fileData));
                 data.status = FileData::Status::Preloaded;
+                // Real-time thread: the memory is freed by the garbage thread
+                log(LogMessage::Debug, "Unloading %s", id.filename().c_str());
                 return true;
             }
             data.status = status;

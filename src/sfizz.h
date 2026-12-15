@@ -1300,7 +1300,7 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  * @deprecated since 1.3.0: the engine never sent broadcast messages, and this
  * function has no effect. Subscribe a client to the engine events instead with
  * sfizz_subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED, SFIZZ_PATH_EVENT_KEYSWITCH,
- * or "/event/*" for all of them.
+ * or all paths under "/event/".
  *
  * @param synth        The synth.
  * @param broadcast    The pointer to the receiving function.
@@ -1338,12 +1338,13 @@ SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_set_broadcast_callback(sfizz_
 ///    @code
 ///    void onMessage(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 ///    {
-///        if (!strcmp(path, SFIZZ_PATH_TRACE_VOICE_STARTED) && !strcmp(sig, "iiif")) {
+///        if (!strcmp(path, SFIZZ_PATH_TRACE_VOICE_STARTED) && !strcmp(sig, "iiifi")) {
 ///            int32_t voiceId = args[0].i;
 ///            int32_t regionIndex = args[1].i;
 ///            int32_t note = args[2].i;
 ///            float velocity = args[3].f;
-///            pushToRtSafeQueue(data, delay, voiceId, regionIndex, note, velocity);
+///            int32_t trigger = args[4].i; // 0: note-on, 1: note-off, 2: CC
+///            pushToRtSafeQueue(data, delay, voiceId, regionIndex, note, velocity, trigger);
 ///        }
 ///    }
 ///    sfizz_client_t* client = sfizz_create_client(myData);

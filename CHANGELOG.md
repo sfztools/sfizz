@@ -9,9 +9,12 @@ This project tries to adhere to [Semantic Versioning][2].
 ### Added
 
 - Opt-in, real-time safe logging and tracing: clients can subscribe to log/trace
-  OSC paths (`sfizz_subscribe`, e.g. `/trace/voice/started`, `/trace/voice/params`,
+  OSC paths (`sfizz_subscribe`, e.g. `/trace/voice/started`, `/trace/voice/released`,
   or OSC `/*` and `//*` wildcards), and text log messages can be buffered and pumped
   from the control thread (`sfizz_set_log_buffering_enabled`, `sfizz_pump_log`).
+  Text log messages are tagged with the component that emitted them when it is
+  known (`"ss"`: text, source, the source being empty if untagged; and
+  `sfizz_log_record_t::source`, NULL if untagged), e.g. `filepool`.
   See the `SFIZZ_PATH_LOG_*`/`SFIZZ_PATH_TRACE_*` macros and
   `sfz::unpackMessageArgs`.
 - Engine events for subscribed clients: `/event/loaded` after an SFZ file or

@@ -129,8 +129,8 @@ bool unpackMessageArgsRec(const char*& sig, const sfizz_arg_t*& args, T& out, Re
  * void onMessage(int delay, const char* path, const char* sig, const sfizz_arg_t* args)
  * {
  *     if (std::string_view(path) == SFIZZ_PATH_TRACE_VOICE_STARTED) {
- *         int32_t voiceId, regionIndex, note; float velocity;
- *         if (sfz::unpackMessageArgs(sig, args, voiceId, regionIndex, note, velocity))
+ *         int32_t voiceId, regionIndex, note, trigger; float velocity;
+ *         if (sfz::unpackMessageArgs(sig, args, voiceId, regionIndex, note, velocity, trigger))
  *             ...
  *     }
  * }
@@ -1276,7 +1276,7 @@ public:
      * @deprecated since 1.3.0: the engine never sent broadcast messages, and
      * this function has no effect. Subscribe a client to the engine events
      * instead with subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED,
-     * SFIZZ_PATH_EVENT_KEYSWITCH, or "/event/*" for all of them.
+     * SFIZZ_PATH_EVENT_KEYSWITCH, or all paths under "/event/".
      *
      * @param broadcast    The pointer to the receiving function.
      * @param data         The opaque data pointer which is passed to the receiver.

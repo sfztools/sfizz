@@ -18,6 +18,7 @@ namespace sfz {
 struct Logger::LogRecord {
     int delay;
     sfizz_log_level_t level;
+    const char* source; // static storage, or null when untagged
     uint32_t length;
     char text[config::maxLogTextSize];
 };
@@ -101,7 +102,7 @@ Logger::Logger()
 
 Logger::~Logger() = default;
 
-void Logger::log(int delay, LogMessage level, const char* text) noexcept
+void Logger::log(int delay, LogMessage level, LogSource source, const char* text) noexcept
 {
     const unsigned index = indexOf(level);
     if (index > static_cast<unsigned>(SFIZZ_LOG_ERROR) || text == nullptr)
@@ -119,10 +120,10 @@ void Logger::log(int delay, LogMessage level, const char* text) noexcept
 
     std::memcpy(record.text, text, length);
     record.text[length] = '\0';
-    deliverText(delay, level, record, static_cast<uint32_t>(length), hasLive, buffering);
+    deliverText(delay, level, source, record, static_cast<uint32_t>(length), hasLive, buffering);
 }
 
-void Logger::logFormatted(int delay, LogMessage level, const char* fmt, ...) noexcept
+void Logger::logFormatted(int delay, LogMessage level, LogSource source, const char* fmt, ...) noexcept
 {
     const unsigned index = indexOf(level);
     if (index > static_cast<unsigned>(SFIZZ_LOG_ERROR) || fmt == nullptr)
@@ -144,10 +145,10 @@ void Logger::logFormatted(int delay, LogMessage level, const char* fmt, ...) noe
     if (static_cast<size_t>(length) >= sizeof(record.text))
         length = static_cast<int>(sizeof(record.text)) - 1;
 
-    deliverText(delay, level, record, static_cast<uint32_t>(length), hasLive, buffering);
+    deliverText(delay, level, source, record, static_cast<uint32_t>(length), hasLive, buffering);
 }
 
-void Logger::deliverText(int delay, LogMessage level, LogRecord& record, uint32_t length, bool hasLive, bool buffering) noexcept
+void Logger::deliverText(int delay, LogMessage level, LogSource source, LogRecord& record, uint32_t length, bool hasLive, bool buffering) noexcept
 {
     if (length == 0)
         return;
@@ -158,7 +159,8 @@ void Logger::deliverText(int delay, LogMessage level, LogRecord& record, uint32_
         const char* path = pathOf(level);
         for (const auto& entry : slots_[index]) {
             if (Client* client = entry.load(std::memory_order_acquire)) {
-                client->receive<'s'>(delay, path, record.text);
+                // Fixed "ss" signature: an untagged message has an empty source.
+                client->receive<'s', 's'>(delay, path, record.text, source.name != nullptr ? source.name : "");
                 delivered = true;
             }
         }
@@ -172,6 +174,7 @@ void Logger::deliverText(int delay, LogMessage level, LogRecord& record, uint32_
 
     record.delay = delay;
     record.level = static_cast<sfizz_log_level_t>(index);
+    record.source = source.name;
     record.length = length;
     if (!q->ring.try_push(record))
         dropped_.fetch_add(1, std::memory_order_relaxed);
@@ -318,7 +321,7 @@ int Logger::pump(sfizz_log_sink_t* sink, void* data) noexcept
     int count = 0;
     LogRecord record;
     while (q->ring.try_pop(record)) {
-        sfizz_log_record_t out { record.delay, record.level, record.length, record.text };
+        sfizz_log_record_t out { record.delay, record.level, record.length, record.text, record.source };
         sink(data, &out);
         ++count;
     }
