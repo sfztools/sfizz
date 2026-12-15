@@ -75,20 +75,18 @@ bool App::init(const std::string& initialFile)
     client_ = sfz::Sfizz::createClient(this);
     sfz::Sfizz::setReceiveCallback(*client_, &App::receiveTrampoline);
 
-    // Engine log/trace feed for the log pane: typed voice/trace events arrive
-    // live on the RT thread through a subscribed client; text log messages are
-    // buffered by the engine and pumped from the UI thread in run().
-    logClient_ = sfz::Sfizz::createClient(&log_);
-    sfz::Sfizz::setReceiveCallback(*logClient_, &LogView::logReceiveTrampoline);
-    synth_.subscribe(voiceTracePath, *logClient_);
-    voiceSubscribed_ = true;
-
     // Slots (keys, CCs, keyswitches) only change on load: query them when the
     // engine says so instead of polling; track keyswitch changes the same way.
     eventClient_ = sfz::Sfizz::createClient(this);
     sfz::Sfizz::setReceiveCallback(*eventClient_, &App::eventTrampoline);
     synth_.subscribe(SFIZZ_PATH_EVENT_LOADED, *eventClient_);
     synth_.subscribe(SFIZZ_PATH_EVENT_KEYSWITCH, *eventClient_);
+
+    // Subscribed while the voices pane is visible, see syncVoiceSubscription().
+    waterfallClient_ = sfz::Sfizz::createClient(&waterfall_);
+    sfz::Sfizz::setReceiveCallback(*waterfallClient_, &VoiceWaterfall::receiveTrampoline);
+
+    // Text log messages are buffered by the engine and pumped in run().
     synth_.setLogBufferingEnabled(true);
     scratchL_.assign(maxChunkFrames, 0.0f);
     scratchR_.assign(maxChunkFrames, 0.0f);
@@ -97,7 +95,12 @@ bool App::init(const std::string& initialFile)
     if (audioOk && !audio_.start())
         log_.add(LogLevel::Error, "Failed to start the audio device; continuing without sound.");
 
-    if (!initialFile.empty())
+    glfwSetWindowUserPointer(window_, this);
+    glfwSetDropCallback(window_, &App::dropTrampoline);
+
+    if (initialFile.empty())
+        loadDefaultInstrument();
+    else
         loadSfzFile(initialFile);
 
     return true;
@@ -112,7 +115,7 @@ int App::run()
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        log_.drainRt(regionSamples_);
+        waterfall_.update(ImGui::GetIO().DeltaTime, sampleRate_);
         synth_.pumpLog(&LogView::logSinkTrampoline, &log_);
         const uint64_t dropped = synth_.droppedLogCount();
         if (dropped != lastDroppedLogCount_) {
@@ -120,7 +123,6 @@ int App::run()
             lastDroppedLogCount_ = dropped;
         }
         buildUI();
-        syncLogSubscriptions();
 
         ImGui::Render();
         int width = 0, height = 0;
@@ -220,6 +222,7 @@ void App::audioCallback(float* out, uint32_t frameCount)
     if (!mutex_.try_lock()) {
         // The UI thread is loading a file or reconfiguring the synth: output silence.
         std::memset(out, 0, static_cast<size_t>(frameCount) * 2 * sizeof(float));
+        waterfall_.advanceClock(frameCount);
         return;
     }
 
@@ -249,6 +252,7 @@ void App::audioCallback(float* out, uint32_t frameCount)
         const uint32_t chunk = std::min(frameCount - offset, maxChunkFrames);
         float* buffers[2] = { scratchL_.data(), scratchR_.data() };
         synth_.renderBlock(buffers, chunk, 1);
+        waterfall_.advanceClock(chunk);
         for (uint32_t i = 0; i < chunk; ++i) {
             out[(offset + i) * 2] = scratchL_[i];
             out[(offset + i) * 2 + 1] = scratchR_[i];
@@ -271,17 +275,19 @@ void App::addRecent(const std::string& path)
         recentFiles_.pop_back();
 }
 
-// Follow the log pane checkboxes: the engine only emits what is subscribed.
-void App::syncLogSubscriptions()
+// The engine only emits what is subscribed: no cost while the pane is hidden.
+void App::syncVoiceSubscription(bool visible)
 {
-    if (log_.voiceEvents() == voiceSubscribed_)
+    if (visible == waterfall_.recording())
         return;
 
-    voiceSubscribed_ = log_.voiceEvents();
-    if (voiceSubscribed_)
-        synth_.subscribe(voiceTracePath, *logClient_);
-    else
+    if (visible) {
+        waterfall_.startRecording();
+        synth_.subscribe(voiceTracePath, *waterfallClient_);
+    } else {
         synth_.unsubscribe(voiceTracePath);
+        waterfall_.stopRecording();
+    }
 }
 
 void App::eventTrampoline(void* data, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
@@ -300,11 +306,26 @@ void App::enqueueQuery(const char* path)
     queryQueue_.push(query);
 }
 
+// Called from glfwPollEvents() on the UI thread, outside of any ImGui frame.
+void App::dropTrampoline(GLFWwindow* window, int count, const char** paths)
+{
+    App* app = static_cast<App*>(glfwGetWindowUserPointer(window));
+    for (int i = 0; i < count; ++i) {
+        const std::string path = paths[i];
+        if (FileBrowser::hasExtension(path, ".sfz")) {
+            app->loadSfzFile(path);
+            return;
+        }
+    }
+    app->log_.add(LogLevel::Warning, "Ignored the dropped file(s): expected a .sfz file");
+}
+
 void App::loadSfzFile(const std::string& path)
 {
     log_.add(LogLevel::Info, "Loading SFZ file: " + path);
     mutex_.lock();
     const bool ok = synth_.loadSfzFile(path);
+    waterfall_.pushVoicesReset(true);
     const int regions = synth_.getNumRegions();
     const auto& unknown = synth_.getUnknownOpcodes();
     mutex_.unlock();
@@ -314,16 +335,41 @@ void App::loadSfzFile(const std::string& path)
     if (!ok) {
         loadedSfz_.clear();
         log_.add(LogLevel::Error, "Failed to load " + path + " (file not found or no regions)");
+        loadDefaultInstrument();
         return;
     }
 
     regionSamples_.assign(static_cast<size_t>(std::max(regions, 0)), std::string());
+    structure_.loadFile(path);
     loadedSfz_ = path;
     collapseFileNext_ = true; // fold the File section once a file is loaded
     addRecent(path);
     log_.add(LogLevel::Info, "Loaded " + std::to_string(regions) + " region(s) from " + path);
     if (!unknown.empty())
         log_.add(LogLevel::Warning, std::to_string(unknown.size()) + " unknown opcode(s), see Synth section");
+}
+
+// Plain sine with a simple envelope, so the keyboard makes sound while no file
+// is loaded. `loadedSfz_` stays empty.
+void App::loadDefaultInstrument()
+{
+    static const char* const text = "<region> sample=*sine volume=-12\n"
+                                    "ampeg_attack=0.01 ampeg_decay=0.3 ampeg_sustain=70 ampeg_release=0.2\n";
+    mutex_.lock();
+    const bool ok = synth_.loadSfzString("default.sfz", text);
+    waterfall_.pushVoicesReset(true);
+    const int regions = synth_.getNumRegions();
+    mutex_.unlock();
+
+    resetInstrumentState();
+    if (!ok) {
+        log_.add(LogLevel::Error, "Failed to load the default instrument");
+        return;
+    }
+
+    regionSamples_.assign(static_cast<size_t>(std::max(regions, 0)), std::string());
+    structure_.loadString("default.sfz", text);
+    log_.add(LogLevel::Info, "No file loaded: using the default sine instrument");
 }
 
 // Introspection state of the loaded instrument; refilled from the engine by
@@ -343,7 +389,7 @@ void App::resetInstrumentState()
     nextSampleQuery_ = 0;
 }
 
-// Sample name of every region, for the voice started log entries. Batched so
+// Sample name of every region, for the voices pane. Batched so
 // large instruments do not flood the 64-entry query queue (also used by the
 // other queries) nor the reply ring.
 void App::querySampleNames()
@@ -498,13 +544,14 @@ constexpr float kSplitterWidth = 5.0f;
 }
 
 // Draggable vertical splitter: adjusts `value` (a width) with the mouse X delta.
-void App::vSplitter(const char* id, float& value, float minValue, float maxValue)
+void App::vSplitter(const char* id, float& value, float minValue, float maxValue, bool panelOnRight)
 {
     ImGui::InvisibleButton(id, ImVec2(kSplitterWidth, -1.0f));
     if (ImGui::IsItemHovered())
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     if (ImGui::IsItemActive()) {
-        value = std::clamp(value + ImGui::GetIO().MouseDelta.x, minValue, maxValue);
+        const float delta = ImGui::GetIO().MouseDelta.x;
+        value = std::clamp(panelOnRight ? value - delta : value + delta, minValue, maxValue);
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     }
     const ImVec2 min = ImGui::GetItemRectMin();
@@ -520,7 +567,7 @@ void App::buildUI()
     scheduleQueries();
 
     // One fixed window covering the whole viewport; docking is disabled so the
-    // layout stays put. Top row: left sidebar | log | right sidebar.
+    // layout stays put. Top row: left sidebar | log/structure/voices tabs | right sidebar.
     // Bottom: fixed-height piano, then the scope filling the rest.
     ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -553,17 +600,34 @@ void App::buildUI()
     drawSynthSection();
     ImGui::EndChild();
     ImGui::SameLine();
-    vSplitter("##vsplitL", leftWidth_, 220.0f, std::max(220.0f, availWidth - 480.0f));
+    vSplitter("##vsplitL", leftWidth_, 220.0f, std::max(220.0f, availWidth - 480.0f), false);
     ImGui::SameLine();
 
     // Exact remainder: two splitters plus the item spacing around them, so the
     // right sidebar ends flush with the bottom row.
     const float centerWidth = std::max(140.0f, availWidth - leftWidth_ - rightWidth_ - 2.0f * kSplitterWidth - 4.0f * spacing.x);
     ImGui::BeginChild("##center", ImVec2(centerWidth, -1.0f), true);
-    log_.drawContents();
+    bool voicesVisible = false;
+    if (ImGui::BeginTabBar("##centerTabs")) {
+        if (ImGui::BeginTabItem("Log")) {
+            log_.drawContents();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Structure")) {
+            structure_.drawContents();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Voices")) {
+            voicesVisible = true;
+            waterfall_.drawContents(synth_.getNumVoices(), regionSamples_);
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
     ImGui::EndChild();
+    syncVoiceSubscription(voicesVisible);
     ImGui::SameLine();
-    vSplitter("##vsplitR", rightWidth_, 200.0f, std::max(200.0f, centerWidth - 140.0f));
+    vSplitter("##vsplitR", rightWidth_, 200.0f, std::max(200.0f, availWidth - leftWidth_ - 320.0f), true);
     ImGui::SameLine();
 
     ImGui::BeginChild("##right", ImVec2(rightWidth_, -1.0f), true);
@@ -604,7 +668,7 @@ void App::drawFileSection()
 
     ImGui::Separator();
     if (loadedSfz_.empty())
-        ImGui::TextDisabled("No instrument loaded");
+        ImGui::TextDisabled("No file loaded (default sine)\nDrop an SFZ file on the window");
     else
         ImGui::TextWrapped("Loaded: %s", loadedSfz_.c_str());
 
@@ -658,6 +722,7 @@ void App::drawSynthSection()
     if (ImGui::SliderInt("Max voices", &numVoices_, 1, 256)) {
         mutex_.lock();
         synth_.setNumVoices(numVoices_);
+        waterfall_.pushVoicesReset(false);
         mutex_.unlock();
     }
     if (ImGui::Button("All sound off"))

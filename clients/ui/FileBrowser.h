@@ -24,9 +24,11 @@ public:
     const std::string& currentDir() const noexcept { return currentDir_; }
     void setCurrentDir(const std::string& dir);
 
+    //! Case-insensitive test of the end of `name`.
+    static bool hasExtension(const std::string& name, const std::string& extension);
+
 private:
     void refresh(const std::string& extension);
-    static bool hasExtension(const std::string& name, const std::string& extension);
 
     std::string currentDir_;
     std::vector<std::pair<std::string, bool>> entries_; // name, isDirectory

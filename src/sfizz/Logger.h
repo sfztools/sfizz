@@ -36,6 +36,8 @@ enum class LogMessage {
     Error,
     VoiceStarted,
     VoiceEnded,
+    VoiceReleased,
+    VoiceReleaseCancelled,
     VoiceStolen,
     VoiceParams,
     Loaded,
@@ -205,6 +207,8 @@ public:
         case LogMessage::Error: return SFIZZ_PATH_LOG_ERROR;
         case LogMessage::VoiceStarted: return SFIZZ_PATH_TRACE_VOICE_STARTED;
         case LogMessage::VoiceEnded: return SFIZZ_PATH_TRACE_VOICE_ENDED;
+        case LogMessage::VoiceReleased: return SFIZZ_PATH_TRACE_VOICE_RELEASED;
+        case LogMessage::VoiceReleaseCancelled: return SFIZZ_PATH_TRACE_VOICE_RELEASE_CANCELLED;
         case LogMessage::VoiceStolen: return SFIZZ_PATH_TRACE_VOICE_STOLEN;
         case LogMessage::VoiceParams: return SFIZZ_PATH_TRACE_VOICE_PARAMS;
         case LogMessage::Loaded: return SFIZZ_PATH_EVENT_LOADED;

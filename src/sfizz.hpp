@@ -129,8 +129,8 @@ bool unpackMessageArgsRec(const char*& sig, const sfizz_arg_t*& args, T& out, Re
  * void onMessage(int delay, const char* path, const char* sig, const sfizz_arg_t* args)
  * {
  *     if (std::string_view(path) == SFIZZ_PATH_TRACE_VOICE_STARTED) {
- *         int32_t voiceId, regionIndex, note; float velocity;
- *         if (sfz::unpackMessageArgs(sig, args, voiceId, regionIndex, note, velocity))
+ *         int32_t voiceId, regionIndex, note, trigger; float velocity;
+ *         if (sfz::unpackMessageArgs(sig, args, voiceId, regionIndex, note, velocity, trigger))
  *             ...
  *     }
  * }

@@ -18,6 +18,8 @@
 #include "PianoWidget.h"
 #include "Scope.h"
 #include "SpscRing.h"
+#include "StructureView.h"
+#include "VoiceWaterfall.h"
 #include "sfizz.hpp"
 #include <SpinMutex.h>
 #include <array>
@@ -92,21 +94,25 @@ private:
     void scheduleQueries();
     void drainReplies();
     void handleReply(const ReplyMsg& msg);
-    static void vSplitter(const char* id, float& value, float minValue, float maxValue);
+    //! Draggable separator resizing the panel of width `value`, which sits on
+    //! its left, or on its right if `panelOnRight`.
+    static void vSplitter(const char* id, float& value, float minValue, float maxValue, bool panelOnRight);
 
     void loadSfzFile(const std::string& path);
+    //! Files dropped on the window: loads the first SFZ file among them.
+    static void dropTrampoline(GLFWwindow* window, int count, const char** paths);
+    void loadDefaultInstrument();
     void resetInstrumentState();
     void querySampleNames();
-    void syncLogSubscriptions();
+    void syncVoiceSubscription(bool visible);
     void addRecent(const std::string& path);
     void enqueueQuery(const char* path);
 
     sfz::Sfizz synth_;
     sfz::Sfizz::ClientPtr client_;
-    sfz::Sfizz::ClientPtr logClient_; // receives the synth log/trace events feeding the log pane
     sfz::Sfizz::ClientPtr eventClient_; // receives /event/loaded and /event/keyswitch
+    sfz::Sfizz::ClientPtr waterfallClient_; // receives the voice lifecycle for the voices pane
     static constexpr const char* voiceTracePath = "/trace/voice/*";
-    bool voiceSubscribed_ = false;
     AudioDevice audio_;
     SpinMutex mutex_; // guards loadSfzFile/setNumVoices vs renderBlock
     SpscRing<MidiEvent, 2048> uiEvents_;
@@ -114,6 +120,8 @@ private:
     SpscRing<ReplyMsg, 256> replyQueue_;
     Scope scope_;
     LogView log_;
+    StructureView structure_;
+    VoiceWaterfall waterfall_;
 
     GLFWwindow* window_ = nullptr;
     std::vector<float> scratchL_;
@@ -132,7 +140,7 @@ private:
     std::array<float, numCCs> ccValues_ {};
     std::array<bool, numCCs> ccLabelKnown_ {};
     std::array<bool, numNotes> playableNotes_ {}; // keys mapped by a region (/key/slots)
-    std::vector<std::string> regionSamples_; // /region<N>/sample, for the voice started log
+    std::vector<std::string> regionSamples_; // /region<N>/sample, for the voices pane
     size_t nextSampleQuery_ = 0; // next region to query, batched over frames
     std::array<bool, numNotes> keySwitchNotes_ {};
     std::array<bool, numNotes> swLabelKnown_ {};

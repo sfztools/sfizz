@@ -250,6 +250,7 @@ struct Voice::Impl
     State state_ { State::idle };
     bool noteIsOff_ { false };
     bool offed_ { false };
+    bool releaseSent_ { false }; // the release event was sent for this note
     enum class SustainState { Up, Sustaining };
     SustainState sustainState_ { SustainState::Up };
     enum class SostenutoState { Up, Sustaining, PreviouslyDown };
@@ -625,6 +626,12 @@ void Voice::Impl::release(int delay) noexcept
 
     ModMatrix& modMatrix = resources_.getModMatrix();
     modMatrix.releaseVoice(id_, region_->getId(), delay);
+
+    // A released voice can be released again, e.g. when it is stolen
+    if (state_ == State::playing && !releaseSent_) {
+        releaseSent_ = true;
+        resources_.getLogger().send(delay, LogMessage::VoiceReleased, id_.number());
+    }
 }
 
 void Voice::off(int delay, bool fast) noexcept
@@ -725,6 +732,10 @@ void Voice::registerCC(int delay, int ccNumber, float ccValue) noexcept
         && impl.released() && (region.trigger != Trigger::release && region.trigger != Trigger::release_key) ) {
         ModMatrix& modMatrix = impl.resources_.getModMatrix();
         modMatrix.cancelRelease(impl.id_, impl.region_->getId(), delay);
+        if (impl.releaseSent_) {
+            impl.releaseSent_ = false;
+            impl.resources_.getLogger().send(delay, LogMessage::VoiceReleaseCancelled, impl.id_.number());
+        }
     }
 }
 
@@ -1807,6 +1818,7 @@ void Voice::reset() noexcept
     impl.noteIsOff_ = false;
     impl.sostenutoState_ = Impl::SostenutoState::Up;
     impl.offed_ = false;
+    impl.releaseSent_ = false;
 
     impl.resetLoopInformation();
 
@@ -2066,7 +2078,7 @@ void Voice::Impl::switchState(State s)
         state_ = s;
         Logger& logger = resources_.getLogger();
         if (s == State::playing)
-            logger.send(triggerDelay_.value_or(0), LogMessage::VoiceStarted, id_.number(), layer_ ? layer_->getIndex() : -1, triggerEvent_.number, triggerEvent_.value);
+            logger.send(triggerDelay_.value_or(0), LogMessage::VoiceStarted, id_.number(), layer_ ? layer_->getIndex() : -1, triggerEvent_.number, triggerEvent_.value, static_cast<int32_t>(triggerEvent_.type));
         else if (prevState == State::playing && (s == State::idle || s == State::cleanMeUp))
             logger.send(LogMessage::VoiceEnded, id_.number());
 

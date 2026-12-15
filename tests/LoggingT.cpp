@@ -13,6 +13,7 @@
 #include "sfizz.hpp"
 #include "TestHelpers.h"
 #include "Catch.h"
+#include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <cstring>
 #include <deque>
@@ -339,7 +340,8 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
 
     const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(started != nullptr);
-    REQUIRE(started->sig == "iiif");
+    REQUIRE(started->sig == "iiifi");
+    REQUIRE(started->args[4].i == 0); // note-on
     REQUIRE(started->args[1].i == 0);
     REQUIRE(started->args[2].i == 60);
     REQUIRE(started->args[3].f == Approx(100.0f / 127.0f));
@@ -378,6 +380,91 @@ TEST_CASE("[Logging] Voice events are emitted by the synth")
     REQUIRE(countPath(secondReceiver, SFIZZ_PATH_TRACE_VOICE_ENDED) == 1);
 }
 
+TEST_CASE("[Logging] Voice releases are emitted once, and when cancelled by the pedal")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    Receiver receiver;
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_RELEASED, receiver.client);
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_RELEASE_CANCELLED, receiver.client);
+    auto& messages = receiver.messages;
+
+    SECTION("Note-off, then off by another group")
+    {
+        // The flex EG only notes its release when rendering
+        const std::string envelope = GENERATE("ampeg_release=10", "eg1_ampeg=1 eg1_sustain=1 eg1_level1=1 eg1_time2=10");
+        synth.loadSfzString(testFile("Logging/release.sfz"),
+            "<region> key=60 sample=*sine group=1 off_by=2 " + envelope + "\n<region> key=62 sample=*sine group=2");
+        synth.noteOn(0, 60, 100);
+        synth.renderBlock(buffer);
+        REQUIRE(messages.empty());
+
+        synth.noteOff(5, 60, 0);
+        REQUIRE(messages.size() == 1);
+        REQUIRE(messages[0].path == SFIZZ_PATH_TRACE_VOICE_RELEASED);
+        REQUIRE(messages[0].sig == "i");
+        REQUIRE(messages[0].delay == 5);
+
+        synth.noteOn(6, 62, 100);
+        synth.renderBlock(buffer);
+        REQUIRE(messages.size() == 1);
+    }
+
+    SECTION("Sustain pedal")
+    {
+        synth.loadSfzString(testFile("Logging/release.sfz"),
+            "<control> hint_sustain_cancels_release=1 <region> key=60 sample=*sine ampeg_release=10");
+        synth.noteOn(0, 60, 100);
+        synth.cc(0, 64, 127);
+        synth.noteOff(0, 60, 0);
+        synth.renderBlock(buffer);
+        REQUIRE(messages.empty()); // held by the pedal
+
+        synth.cc(0, 64, 0);
+        synth.renderBlock(buffer);
+        synth.cc(0, 64, 127);
+        synth.renderBlock(buffer);
+        synth.cc(0, 64, 0);
+        REQUIRE(messages.size() == 3);
+        REQUIRE(messages[0].path == SFIZZ_PATH_TRACE_VOICE_RELEASED);
+        REQUIRE(messages[1].path == SFIZZ_PATH_TRACE_VOICE_RELEASE_CANCELLED);
+        REQUIRE(messages[2].path == SFIZZ_PATH_TRACE_VOICE_RELEASED);
+    }
+}
+
+TEST_CASE("[Logging] VoiceStarted reports what triggered the voice")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFile("Logging/triggers.sfz"), R"(
+        <region> key=60 sample=*sine
+        <region> key=60 sample=*saw trigger=release
+        <region> key=60 sample=*saw trigger=release_key
+        <region> sample=*sine hikey=-1 on_locc20=64 on_hicc20=127
+    )");
+    Receiver receiver;
+    synth.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
+
+    const auto& messages = receiver.messages;
+    synth.noteOn(0, 60, 100);
+    REQUIRE(messages.size() == 1);
+    REQUIRE(messages[0].args[4].i == 0);
+    synth.cc(0, 64, 127);
+    synth.renderBlock(buffer);
+    synth.noteOff(0, 60, 0);
+    REQUIRE(messages.size() == 2);
+    REQUIRE(messages[1].args[1].i == 2);
+    REQUIRE(messages[1].args[4].i == 1);
+    synth.cc(0, 64, 0); // the release region was waiting for the pedal
+    REQUIRE(messages.size() == 3);
+    REQUIRE(messages[2].args[1].i == 1);
+    REQUIRE(messages[2].args[2].i == 60);
+    REQUIRE(messages[2].args[4].i == 1);
+    synth.cc(0, 20, 100);
+    REQUIRE(messages.size() == 4);
+    REQUIRE(messages[3].args[4].i == 2);
+}
+
 TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after invalid regions are dropped")
 {
     sfz::Synth synth;
@@ -400,9 +487,9 @@ TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after inva
 
     const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(started != nullptr);
-    int32_t voiceId = -1, regionIndex = -1, note = -1;
+    int32_t voiceId = -1, regionIndex = -1, note = -1, trigger = -1;
     float velocity = 0.0f;
-    REQUIRE(sfz::unpackMessageArgs(started->sig.c_str(), started->args.data(), voiceId, regionIndex, note, velocity));
+    REQUIRE(sfz::unpackMessageArgs(started->sig.c_str(), started->args.data(), voiceId, regionIndex, note, velocity, trigger));
     REQUIRE(regionIndex == 1);
     REQUIRE(note == 62);
 

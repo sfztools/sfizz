@@ -42,10 +42,12 @@ add_executable(sfizz_ui
     LogView.cpp
     PianoWidget.cpp
     Scope.cpp
+    StructureView.cpp
+    VoiceWaterfall.cpp
 )
 target_include_directories(sfizz_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(sfizz_ui PRIVATE
-    sfizz::sfizz
+    sfizz::internal # the structure view uses the SFZ parser
     sfizz::spin_mutex
     sfizz_ui_imgui
     sfizz_ui_miniaudio

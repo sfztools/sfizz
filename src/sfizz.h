@@ -1338,12 +1338,13 @@ SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_set_broadcast_callback(sfizz_
 ///    @code
 ///    void onMessage(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 ///    {
-///        if (!strcmp(path, SFIZZ_PATH_TRACE_VOICE_STARTED) && !strcmp(sig, "iiif")) {
+///        if (!strcmp(path, SFIZZ_PATH_TRACE_VOICE_STARTED) && !strcmp(sig, "iiifi")) {
 ///            int32_t voiceId = args[0].i;
 ///            int32_t regionIndex = args[1].i;
 ///            int32_t note = args[2].i;
 ///            float velocity = args[3].f;
-///            pushToRtSafeQueue(data, delay, voiceId, regionIndex, note, velocity);
+///            int32_t trigger = args[4].i; // 0: note-on, 1: note-off, 2: CC
+///            pushToRtSafeQueue(data, delay, voiceId, regionIndex, note, velocity, trigger);
 ///        }
 ///    }
 ///    sfizz_client_t* client = sfizz_create_client(myData);

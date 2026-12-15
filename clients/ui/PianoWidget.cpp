@@ -7,6 +7,7 @@
 #include "PianoWidget.h"
 #include "imgui.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -217,13 +218,20 @@ void PianoWidget::draw(EventQueue& out, const bool* playableNotes, const bool* k
     };
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     const float lineHeight = ImGui::GetTextLineHeight();
-    auto centeredText = [&](float x0, float width, float y, ImU32 color, const char* text) {
-        const float textWidth = ImGui::CalcTextSize(text).x;
-        drawList->AddText(ImVec2(x0 + (width - textWidth) * 0.5f, y), color, text);
+    // Center the visible part of the glyph rather than its advance, which
+    // includes side spacing. ImGui truncates text positions to whole pixels:
+    // round here to avoid a bias to the left.
+    ImFontBaked* font = ImGui::GetFontBaked();
+    auto centeredChar = [&](float x0, float width, float y, ImU32 color, char c) {
+        const ImFontGlyph* glyph = font->FindGlyph(static_cast<ImWchar>(c));
+        const float x = x0 + (width - glyph->X0 - glyph->X1) * 0.5f;
+        drawList->AddText(ImVec2(std::floor(x + 0.5f), y), color, &c, &c + 1);
     };
 
-    // White keys first, then black keys on top. Labels: the octave number on
-    // C keys at the bottom, the qwerty shortcut just above it.
+    // White keys first, then black keys on top. Labels: the octave number at
+    // the top of C keys, the qwerty shortcut at the bottom of each key.
+    const float blackWidth = keyWidth * kBlackWidthRatio;
+    const float blackHeight = height * kBlackHeightRatio;
     int whiteIndex = 0;
     for (int n = firstNote; n <= lastNote; ++n) {
         if (isBlackKey(n))
@@ -232,20 +240,19 @@ void PianoWidget::draw(EventQueue& out, const bool* playableNotes, const bool* k
         const float x0 = origin.x + whiteIndex * keyWidth;
         drawList->AddRectFilled(ImVec2(x0, origin.y), ImVec2(x0 + keyWidth, origin.y + height), keyColor(n, true));
         drawList->AddRect(ImVec2(x0, origin.y), ImVec2(x0 + keyWidth, origin.y + height), kBorder);
-        const float octaveY = origin.y + height - lineHeight - 2.0f;
+        // The C# key covers the right of the C key there: center the number in
+        // what remains visible. The displayed range starts at C0 or above.
         if (n % 12 == 0) {
-            char label[4];
-            std::snprintf(label, sizeof(label), "%d", n / 12 - 1);
-            centeredText(x0, keyWidth, octaveY, kLabel, label);
+            const int octave = n / 12 - 1;
+            if (octave >= 0)
+                centeredChar(x0, keyWidth - blackWidth * 0.5f, origin.y + 2.0f, kLabel, static_cast<char>('0' + octave));
         }
         if (const char* shortcut = shortcutLabel(n))
-            centeredText(x0, keyWidth, octaveY - lineHeight, kShortcutLabel, shortcut);
+            centeredChar(x0, keyWidth, origin.y + height - lineHeight - 2.0f, kShortcutLabel, shortcut[0]);
 
         ++whiteIndex;
     }
 
-    const float blackWidth = keyWidth * kBlackWidthRatio;
-    const float blackHeight = height * kBlackHeightRatio;
     whiteIndex = 0;
     for (int n = firstNote; n <= lastNote; ++n) {
         if (!isBlackKey(n)) {
@@ -256,6 +263,6 @@ void PianoWidget::draw(EventQueue& out, const bool* playableNotes, const bool* k
         drawList->AddRectFilled(ImVec2(x0, origin.y), ImVec2(x0 + blackWidth, origin.y + blackHeight), keyColor(n, false));
         drawList->AddRect(ImVec2(x0, origin.y), ImVec2(x0 + blackWidth, origin.y + blackHeight), kBorder);
         if (const char* shortcut = shortcutLabel(n))
-            centeredText(x0, blackWidth, origin.y + blackHeight - lineHeight - 2.0f, kShortcutLabelOnBlack, shortcut);
+            centeredChar(x0, blackWidth, origin.y + blackHeight - lineHeight - 2.0f, kShortcutLabelOnBlack, shortcut[0]);
     }
 }
