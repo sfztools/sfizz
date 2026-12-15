@@ -1163,7 +1163,7 @@ void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indi
     pitchEnvelope(pitch);
 
     // Cap per-sample jumps, so positions stay within the exact integers of float32
-    constexpr float maxJump = static_cast<float>(maxInterpolationJump);
+    static constexpr float maxJump = static_cast<float>(maxInterpolationJump);
     float baseRatio = pitchRatio_ * speedRatio_;
     if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
         baseRatio = 0.0f;
@@ -1249,9 +1249,9 @@ static unsigned endOfRange(absl::Span<const int> indices, unsigned first, int64_
     // the frames of the chunk which leaves the range
     constexpr unsigned chunkSize = 16;
     while (end + chunkSize <= size) {
-        bool inRange = true;
+        int inRange = 1;
         for (unsigned k = 0; k < chunkSize; ++k)
-            inRange &= (indices[end + k] >= lo32) & (indices[end + k] <= hi32);
+            inRange &= int(indices[end + k] >= lo32) & int(indices[end + k] <= hi32);
         if (!inRange)
             break;
 

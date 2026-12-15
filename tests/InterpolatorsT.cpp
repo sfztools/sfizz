@@ -198,8 +198,10 @@ static void checkX4MatchesScalar()
 
         float y[4];
         simde_mm_storeu_ps(y, X4::apply(X4::prepare(simde_mm_loadu_ps(coeffs)), rows));
+        // Identical without -ffast-math; with it, the compiler may order the
+        // sums differently in each version
         for (int j = 0; j < 4; ++j)
-            REQUIRE(y[j] == Approx(sfz::interpolate<M>(&values[indices[j]], coeffs[j])).margin(1e-6));
+            REQUIRE(y[j] == Approx(sfz::interpolate<M>(&values[indices[j]], coeffs[j])).margin(1e-5));
     }
 }
 
@@ -224,8 +226,8 @@ static void checkTwoChannels()
         const float* frames[2] = { &left[64], &right[64] };
         float outputs[2];
         sfz::interpolateChannels<M, 2>(frames, coeff, outputs);
-        REQUIRE(outputs[0] == Approx(sfz::interpolate<M>(&left[64], coeff)).margin(1e-6));
-        REQUIRE(outputs[1] == Approx(sfz::interpolate<M>(&right[64], coeff)).margin(1e-6));
+        REQUIRE(outputs[0] == Approx(sfz::interpolate<M>(&left[64], coeff)).margin(1e-5));
+        REQUIRE(outputs[1] == Approx(sfz::interpolate<M>(&right[64], coeff)).margin(1e-5));
     }
 }
 
