@@ -1300,7 +1300,7 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  * @deprecated since 1.3.0: the engine never sent broadcast messages, and this
  * function has no effect. Subscribe a client to the engine events instead with
  * sfizz_subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED, SFIZZ_PATH_EVENT_KEYSWITCH,
- * or "/event/*" for all of them.
+ * or all paths under "/event/".
  *
  * @param synth        The synth.
  * @param broadcast    The pointer to the receiving function.

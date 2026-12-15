@@ -1276,7 +1276,7 @@ public:
      * @deprecated since 1.3.0: the engine never sent broadcast messages, and
      * this function has no effect. Subscribe a client to the engine events
      * instead with subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED,
-     * SFIZZ_PATH_EVENT_KEYSWITCH, or "/event/*" for all of them.
+     * SFIZZ_PATH_EVENT_KEYSWITCH, or all paths under "/event/".
      *
      * @param broadcast    The pointer to the receiving function.
      * @param data         The opaque data pointer which is passed to the receiver.
