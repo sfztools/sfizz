@@ -1162,8 +1162,7 @@ void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indi
     absl::Span<float> pitch = jumps; // temporary, replaced by the jumps
     pitchEnvelope(pitch);
 
-    // Cap per-sample jumps so cumsum across a block stays finite and matches
-    // the float32 exact-integer limit enforced by sfzInterpolationCast.
+    // Cap per-sample jumps, so positions stay within the exact integers of float32
     constexpr float maxJump = static_cast<float>(maxInterpolationJump);
     float baseRatio = pitchRatio_ * speedRatio_;
     if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
@@ -1177,8 +1176,10 @@ void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indi
     // The pitch is mostly constant over the block, or over runs of frames:
     // compute the jump once for each run.
     const float firstPitch = pitch[0];
-    if (allEqual(pitch, firstPitch)) {
-        fill<float>(jumps, jumpForPitch(firstPitch));
+    const bool constantPitch = allEqual(pitch, firstPitch);
+    const float constantJump = constantPitch ? jumpForPitch(firstPitch) : 0.0f;
+    if (constantPitch) {
+        fill<float>(jumps, constantJump);
     } else {
         float runPitch = firstPitch;
         float runJump = jumpForPitch(runPitch);
@@ -1195,9 +1196,40 @@ void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indi
     if (age_ == 0)
         jumps.front() = 0.0f;
 
-    jumps.front() += floatPositionOffset_;
-    cumsum<float>(jumps, jumps);
-    sfzInterpolationCast<float>(jumps, indices, coeffs);
+    // Sum the positions in double: a float running sum over a block is off by
+    // about 1e-3 frames, which shows as phase noise above the error of the
+    // sinc interpolators. The positions never decrease.
+    constexpr double maxPosition = static_cast<double>(maxInterpolationJump);
+    constexpr float maxCoeff = 0x1.fffffep-1f;
+    const auto setPosition = [&](size_t i, double position) {
+        position = min(position, maxPosition);
+        const int index = static_cast<int>(position);
+        indices[i] = index;
+        coeffs[i] = min(static_cast<float>(position - index), maxCoeff);
+    };
+
+    const double firstPosition = double { floatPositionOffset_ } + double { jumps.front() };
+    if (constantPitch) {
+        // No running sum, so no error building up over the block. The loop
+        // is the same as setPosition(), written so that it vectorizes.
+        const double jump = constantJump;
+        int* indexData = indices.data();
+        float* coeffData = coeffs.data();
+        setPosition(0, firstPosition);
+        for (int i = 1, n = static_cast<int>(numSamples); i < n; ++i) {
+            const double position = min(firstPosition + jump * static_cast<double>(i), maxPosition);
+            const int index = static_cast<int>(position);
+            indexData[i] = index;
+            coeffData[i] = min(static_cast<float>(position - static_cast<double>(index)), maxCoeff);
+        }
+    } else {
+        double position = firstPosition;
+        setPosition(0, position);
+        for (size_t i = 1; i < numSamples; ++i) {
+            position += jumps[i];
+            setPosition(i, position);
+        }
+    }
 }
 
 /**
