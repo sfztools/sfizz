@@ -169,3 +169,73 @@ TEST_CASE("[Interpolators] Interpolators read exactly their support")
     checkSupport<sfz::kInterpolatorSinc60>();
     checkSupport<sfz::kInterpolatorSinc72>();
 }
+
+#if SIMDE_NATURAL_VECTOR_SIZE_GE(128)
+template <sfz::InterpolatorModel M>
+static void checkX4MatchesScalar()
+{
+    using X4 = sfz::InterpolatorX4<M>;
+    std::array<float, 64> values;
+    for (size_t i = 0; i < values.size(); ++i)
+        values[i] = std::sin(0.37f * i) + 0.25f * std::cos(1.91f * i);
+
+    for (int trial = 0; trial < 200; ++trial) {
+        // 4 frames at increasing positions, with coefficients over [0, 1)
+        const int indices[4] = { 8 + trial % 7, 11 + trial % 5, 20, 20 + trial % 23 };
+        float coeffs[4];
+        for (int j = 0; j < 4; ++j)
+            coeffs[j] = std::fmod(0.013f * trial + 0.29f * j, 1.0f);
+        if (trial == 0)
+            coeffs[0] = 0.0f;
+
+        simde__m128 rows[4];
+        float r[4][4];
+        for (int k = 0; k < X4::numRows; ++k)
+            for (int j = 0; j < 4; ++j)
+                r[k][j] = values[indices[j] + X4::first + k];
+        for (int k = 0; k < X4::numRows; ++k)
+            rows[k] = simde_mm_loadu_ps(r[k]);
+
+        float y[4];
+        simde_mm_storeu_ps(y, X4::apply(X4::prepare(simde_mm_loadu_ps(coeffs)), rows));
+        for (int j = 0; j < 4; ++j)
+            REQUIRE(y[j] == Approx(sfz::interpolate<M>(&values[indices[j]], coeffs[j])).margin(1e-6));
+    }
+}
+
+TEST_CASE("[Interpolators] 4-frame kernels match the per-frame kernels")
+{
+    checkX4MatchesScalar<sfz::kInterpolatorNearest>();
+    checkX4MatchesScalar<sfz::kInterpolatorLinear>();
+    checkX4MatchesScalar<sfz::kInterpolatorHermite3>();
+}
+#endif
+
+template <sfz::InterpolatorModel M>
+static void checkTwoChannels()
+{
+    std::array<float, 128> left;
+    std::array<float, 128> right;
+    for (size_t i = 0; i < left.size(); ++i) {
+        left[i] = std::sin(0.21f * i);
+        right[i] = std::cos(0.83f * i);
+    }
+    for (float coeff : { 0.0f, 0.1f, 0.5f, 0.77f, 0x1.fffffep-1f }) {
+        const float* frames[2] = { &left[64], &right[64] };
+        float outputs[2];
+        sfz::interpolateChannels<M, 2>(frames, coeff, outputs);
+        REQUIRE(outputs[0] == Approx(sfz::interpolate<M>(&left[64], coeff)).margin(1e-6));
+        REQUIRE(outputs[1] == Approx(sfz::interpolate<M>(&right[64], coeff)).margin(1e-6));
+    }
+}
+
+TEST_CASE("[Interpolators] Interpolating two channels matches one channel")
+{
+    sfz::initializeInterpolators();
+    checkTwoChannels<sfz::kInterpolatorLinear>();
+    checkTwoChannels<sfz::kInterpolatorHermite3>();
+    checkTwoChannels<sfz::kInterpolatorBspline3>();
+    checkTwoChannels<sfz::kInterpolatorSinc8>();
+    checkTwoChannels<sfz::kInterpolatorSinc24>();
+    checkTwoChannels<sfz::kInterpolatorSinc72>();
+}

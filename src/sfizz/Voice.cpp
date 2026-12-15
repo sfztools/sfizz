@@ -100,11 +100,11 @@ struct Voice::Impl
         float* outputs[2] {};
         unsigned first { 0 };
         unsigned last { 0 };
-        // Source positions of the output frames relative to the source frame
-        // `offset`: the integral part is the frame, the fractional part the
-        // interpolation coefficient. If null, every output frame reads at
-        // `constIndex` with `constCoeff`.
-        const float* positions { nullptr };
+        // Source positions of the output frames: frame `offset + indices[j]`
+        // with the interpolation coefficient `coeffs[j]`. If null, every
+        // output frame reads at `constIndex` with `constCoeff`.
+        const int* indices { nullptr };
+        const float* coeffs { nullptr };
         int64_t offset { 0 };
         int constIndex { 0 };
         float constCoeff { 0.0f };
@@ -117,6 +117,16 @@ struct Voice::Impl
         const float* xfInGain { nullptr };
         int loopSize { 0 };
     };
+
+    /**
+     * @brief Compute the source positions of the output frames of a block,
+     *        relative to the current source position, following the pitch.
+     *
+     * @param jumps a temporary buffer
+     * @param indices the integral parts of the positions
+     * @param coeffs the fractional parts of the positions
+     */
+    void computePositions(absl::Span<float> jumps, absl::Span<int> indices, absl::Span<float> coeffs) noexcept;
 
     /**
      * @brief Read and interpolate a segment, for a given interpolator and a
@@ -1146,6 +1156,81 @@ void Voice::Impl::filterStageStereo(AudioSpan<float> buffer) noexcept
     }
 }
 
+void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indices, absl::Span<float> coeffs) noexcept
+{
+    const size_t numSamples = jumps.size();
+    absl::Span<float> pitch = jumps; // temporary, replaced by the jumps
+    pitchEnvelope(pitch);
+
+    // Cap per-sample jumps so cumsum across a block stays finite and matches
+    // the float32 exact-integer limit enforced by sfzInterpolationCast.
+    constexpr float maxJump = static_cast<float>(maxInterpolationJump);
+    float baseRatio = pitchRatio_ * speedRatio_;
+    if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
+        baseRatio = 0.0f;
+
+    const auto jumpForPitch = [baseRatio](float cents) -> float {
+        const float jump = baseRatio * centsFactor(cents);
+        return (jump >= 0.0f) ? min(maxJump, jump) : 0.0f;
+    };
+
+    // The pitch is mostly constant over the block, or over runs of frames:
+    // compute the jump once for each run.
+    const float firstPitch = pitch[0];
+    if (allEqual(pitch, firstPitch)) {
+        fill<float>(jumps, jumpForPitch(firstPitch));
+    } else {
+        float runPitch = firstPitch;
+        float runJump = jumpForPitch(runPitch);
+        for (size_t i = 0; i < numSamples; ++i) {
+            if (pitch[i] != runPitch) {
+                runPitch = pitch[i];
+                runJump = jumpForPitch(runPitch);
+            }
+            jumps[i] = runJump;
+        }
+    }
+
+    // Take the first sample if the voice just started
+    if (age_ == 0)
+        jumps.front() = 0.0f;
+
+    jumps.front() += floatPositionOffset_;
+    cumsum<float>(jumps, jumps);
+    sfzInterpolationCast<float>(jumps, indices, coeffs);
+}
+
+/**
+ * @brief First frame from `first` on whose index is outside [lo, hi], or the
+ *        number of frames if there is none.
+ */
+static unsigned endOfRange(absl::Span<const int> indices, unsigned first, int64_t lo, int64_t hi)
+{
+    constexpr int64_t intMin = std::numeric_limits<int>::min();
+    constexpr int64_t intMax = std::numeric_limits<int>::max();
+    const int lo32 = static_cast<int>(clamp(lo, intMin, intMax));
+    const int hi32 = static_cast<int>(clamp(hi, intMin, intMax));
+    const unsigned size = static_cast<unsigned>(indices.size());
+    unsigned end = first;
+
+    // Check chunks of frames at once, which the compiler vectorizes, then
+    // the frames of the chunk which leaves the range
+    constexpr unsigned chunkSize = 16;
+    while (end + chunkSize <= size) {
+        bool inRange = true;
+        for (unsigned k = 0; k < chunkSize; ++k)
+            inRange &= (indices[end + k] >= lo32) & (indices[end + k] <= hi32);
+        if (!inRange)
+            break;
+
+        end += chunkSize;
+    }
+    while (end < size && indices[end] >= lo32 && indices[end] <= hi32)
+        ++end;
+
+    return end;
+}
+
 void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
 {
     const size_t numSamples = buffer.getNumFrames();
@@ -1167,51 +1252,15 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     const CurveSet& curves = resources_.getCurves();
 
     // Source positions of the output frames, relative to the current source
-    // position: the integral part is the frame and the fractional part the
-    // interpolation coefficient.
-    auto positionBuffer = bufferPool.getBuffer(numSamples);
-    if (!positionBuffer)
+    // position: the integral frame and the interpolation coefficient
+    auto jumpBuffer = bufferPool.getBuffer(numSamples);
+    auto indexBuffer = bufferPool.getIndexBuffer(numSamples);
+    auto coeffBuffer = bufferPool.getBuffer(numSamples);
+    if (!jumpBuffer || !indexBuffer || !coeffBuffer)
         return;
-    const absl::Span<float> positions = *positionBuffer;
-    {
-        absl::Span<float> pitch = positions; // temporary, replaced by the jumps
-        pitchEnvelope(pitch);
-
-        // Cap per-sample jumps so cumsum across a block stays finite and matches
-        // the float32 exact-integer limit of the positions.
-        constexpr float maxJump = static_cast<float>(maxInterpolationJump);
-        float baseRatio = pitchRatio_ * speedRatio_;
-        if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
-            baseRatio = 0.0f;
-
-        const auto jumpForPitch = [baseRatio](float cents) -> float {
-            const float jump = baseRatio * centsFactor(cents);
-            return (jump >= 0.0f) ? min(maxJump, jump) : 0.0f;
-        };
-
-        // The pitch is mostly constant over runs of frames: compute the
-        // jump once for each run.
-        float runPitch = pitch[0];
-        float runJump = jumpForPitch(runPitch);
-        for (size_t i = 0; i < numSamples; ++i) {
-            const float cents = pitch[i];
-            if (cents != runPitch) {
-                runPitch = cents;
-                runJump = jumpForPitch(cents);
-            }
-            positions[i] = runJump;
-        }
-
-        // Take the first sample if the voice just started
-        if (age_ == 0)
-            positions.front() = 0.0f;
-
-        positions.front() += floatPositionOffset_;
-        cumsum<float>(positions, positions);
-
-        for (float& position : positions)
-            position = (position >= 0.0f) ? min(maxJump, position) : 0.0f;
-    }
+    const absl::Span<const int> indices = *indexBuffer;
+    const absl::Span<const float> coeffs = *coeffBuffer;
+    computePositions(*jumpBuffer, *indexBuffer, *coeffBuffer);
 
     // Update loop characteristics with the current CC state
     updateLoopInformation();
@@ -1313,7 +1362,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     unsigned i = 0;
     while (i < numSamples) {
         int64_t offset = basePos - skipped;
-        int64_t pos = offset + static_cast<int>(positions[i]);
+        int64_t pos = offset + indices[i];
 
         // Range of source frames that the segment may read at
         int64_t lo = 0;
@@ -1363,7 +1412,8 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
             if (pos >= sampleEnd) {
                 // The rest of the block holds at the sample end
                 off(int(i), true);
-                segment.positions = nullptr;
+                segment.indices = nullptr;
+                segment.coeffs = nullptr;
                 segment.constIndex = sampleEnd;
                 segment.constCoeff = 0x1.fffffep-1;
                 segment.first = i;
@@ -1414,23 +1464,16 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         unsigned end = i + 1;
         if (pos < 0) {
             // Clamped to the first frame: read it alone
-            segment.positions = nullptr;
+            segment.indices = nullptr;
+            segment.coeffs = nullptr;
             segment.constIndex = 0;
-            segment.constCoeff = positions[i] - static_cast<float>(static_cast<int>(positions[i]));
+            segment.constCoeff = coeffs[i];
         } else {
-            segment.positions = positions.data();
+            segment.indices = indices.data();
+            segment.coeffs = coeffs.data();
             segment.offset = offset;
-            if (!stopsLooping) {
-                // The integral part of the positions is in [lo - offset, hi - offset]
-                constexpr float inf = std::numeric_limits<float>::infinity();
-                const int64_t positionLo = lo - offset;
-                const int64_t positionEnd = hi - offset + 1;
-                const float floatLo = (positionLo <= 0) ? -inf : static_cast<float>(positionLo);
-                const float floatEnd = (positionEnd > maxInterpolationJump) ? inf : static_cast<float>(positionEnd);
-                const float* p = positions.data();
-                while (end < numSamples && p[end] >= floatLo && p[end] < floatEnd)
-                    ++end;
-            }
+            if (!stopsLooping)
+                end = endOfRange(indices, i + 1, lo - offset, hi - offset);
         }
 
         segment.first = i;
@@ -1444,10 +1487,8 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
             float* xfOutGain = xfOutGainBuffer->data();
             for (unsigned j = i; j < end; ++j) {
                 float indexAndCoeff;
-                if (segment.positions) {
-                    const int integral = static_cast<int>(positions[j]);
-                    const float coeff = positions[j] - static_cast<float>(integral);
-                    indexAndCoeff = static_cast<float>(offset + integral) + coeff;
+                if (segment.indices) {
+                    indexAndCoeff = static_cast<float>(offset + indices[j]) + coeffs[j];
                 } else {
                     indexAndCoeff = static_cast<float>(segment.constIndex) + segment.constCoeff;
                 }
@@ -1461,11 +1502,9 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
 
         readSegment(segment, numChannels, model);
 
-        if (segment.positions) {
-            const float last = positions[end - 1];
-            const int integral = static_cast<int>(last);
-            lastIndex = static_cast<int>(offset + integral);
-            lastCoeff = last - static_cast<float>(integral);
+        if (segment.indices) {
+            lastIndex = static_cast<int>(offset + indices[end - 1]);
+            lastCoeff = coeffs[end - 1];
         } else {
             lastIndex = segment.constIndex;
             lastCoeff = segment.constCoeff;
@@ -1487,6 +1526,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     SFIZZ_CHECK(isReasonableAudio(buffer.getConstSpan(1)));
 #endif
 }
+
 
 /**
  * @brief Copy the frames [first, first + size) of a source, as a voice playing
@@ -1512,6 +1552,37 @@ static void copyAcrossLoopSeam(
         phase = (phase + 1 < loopSize) ? phase + 1 : 0;
     }
 }
+
+#if SIMDE_NATURAL_VECTOR_SIZE_GE(128)
+/**
+ * @brief Gather the source values an interpolator reads for 4 frames, into
+ *        rows: `rows[k]` holds the values at `frames[j] + k`, lane j for frame j.
+ */
+template <int NumRows>
+static inline void gatherRowsX4(const float* source, const int64_t* frames, simde__m128* rows)
+{
+    const float* f0 = source + frames[0];
+    const float* f1 = source + frames[1];
+    const float* f2 = source + frames[2];
+    const float* f3 = source + frames[3];
+    if constexpr (NumRows == 2) {
+        // Two consecutive values per frame
+        const simde__m128 a = simde_mm_loadh_pi(simde_mm_loadl_pi(simde_mm_setzero_ps(),
+            reinterpret_cast<const simde__m64*>(f0)), reinterpret_cast<const simde__m64*>(f1));
+        const simde__m128 b = simde_mm_loadh_pi(simde_mm_loadl_pi(simde_mm_setzero_ps(),
+            reinterpret_cast<const simde__m64*>(f2)), reinterpret_cast<const simde__m64*>(f3));
+        rows[0] = simde_mm_shuffle_ps(a, b, SIMDE_MM_SHUFFLE(2, 0, 2, 0));
+        rows[1] = simde_mm_shuffle_ps(a, b, SIMDE_MM_SHUFFLE(3, 1, 3, 1));
+    } else {
+        static_assert(NumRows == 4, "Gathers 2 or 4 rows");
+        rows[0] = simde_mm_loadu_ps(f0);
+        rows[1] = simde_mm_loadu_ps(f1);
+        rows[2] = simde_mm_loadu_ps(f2);
+        rows[3] = simde_mm_loadu_ps(f3);
+        SIMDE_MM_TRANSPOSE4_PS(rows[0], rows[1], rows[2], rows[3]);
+    }
+}
+#endif
 
 template <InterpolatorModel M, size_t NumChannels>
 void Voice::Impl::readSegment(const ReadSegment& segment)
@@ -1552,10 +1623,12 @@ void Voice::Impl::readSegment(const ReadSegment& segment)
     // In a crossfade, the faded in signal reads the frames before the loop
     // start, as they are; after the loop end, they are read from the loop
     // start, which happens for loops shorter than the interpolator.
+    const bool crossfade = segment.xfInGain != nullptr;
     const int64_t xfInEndZoneFirst = int64_t { seam.end } - support.last + 1;
     const int64_t xfInWindowFirst = xfInEndZoneFirst + support.first;
+    const bool xfInMayWrap = crossfade && seam.start - 1 >= xfInEndZoneFirst;
     float xfInWindows[NumChannels][windowSize];
-    if (segment.xfInGain && seam.start - 1 >= xfInEndZoneFirst) {
+    if (xfInMayWrap) {
         for (size_t c = 0; c < NumChannels; ++c)
             copyAcrossLoopSeam(segment.sources[c], numFrames, static_cast<int>(xfInWindowFirst), windowSize,
                 seam.start, seam.end, false, true, xfInWindows[c]);
@@ -1563,67 +1636,76 @@ void Voice::Impl::readSegment(const ReadSegment& segment)
 
     const int maxIndex = numFrames - 1;
     float* const* outputs = segment.outputs;
+    const int* indices = segment.indices;
+    const float* coeffs = segment.coeffs;
+    unsigned j = segment.first;
+    const unsigned last = segment.last;
 
-    const auto process = [&](auto positionAt, auto crossfadeTag) {
-        constexpr bool Crossfade = decltype(crossfadeTag)::value;
-        for (unsigned j = segment.first, n = segment.last; j < n; ++j) {
-            int64_t index;
-            float coeff;
-            positionAt(j, index, coeff);
-            ASSERT(index >= 0 && index <= maxIndex);
-
-            const float* frames[NumChannels];
-            float output[NumChannels];
-            for (size_t c = 0; c < NumChannels; ++c)
-                frames[c] = bases[c] + (index - baseFirst);
-            interpolateChannels<M, NumChannels>(frames, coeff, output);
-
-            if constexpr (Crossfade) {
-                const int64_t xfInIndex = index - segment.loopSize;
-                ASSERT(xfInIndex >= 0);
-                const bool xfInWraps = xfInIndex >= xfInEndZoneFirst;
-                const float* xfInFrames[NumChannels];
-                float xfInOutput[NumChannels];
-                for (size_t c = 0; c < NumChannels; ++c) {
-                    xfInFrames[c] = xfInWraps
-                        ? &xfInWindows[c][xfInIndex - xfInWindowFirst]
-                        : &segment.sources[c][clamp<int64_t>(xfInIndex, 0, maxIndex)];
+#if SIMDE_NATURAL_VECTOR_SIZE_GE(128)
+    // Interpolate 4 frames at a time, lane j of each vector for frame j
+    if constexpr (InterpolatorX4<M>::available) {
+        using X4 = InterpolatorX4<M>;
+        if (indices && !xfInMayWrap) {
+            const int64_t shift = segment.offset - baseFirst + X4::first;
+            const int64_t xfInShift = segment.offset - segment.loopSize + X4::first;
+            for (; j + 4 <= last; j += 4) {
+                const typename X4::Coeffs k = X4::prepare(simde_mm_loadu_ps(&coeffs[j]));
+                int64_t frames[4];
+                int64_t xfInFrames[4];
+                for (int l = 0; l < 4; ++l) {
+                    frames[l] = shift + indices[j + l];
+                    xfInFrames[l] = xfInShift + indices[j + l];
                 }
-                interpolateChannels<M, NumChannels>(xfInFrames, coeff, xfInOutput);
+
                 for (size_t c = 0; c < NumChannels; ++c) {
-                    output[c] = output[c] * segment.xfOutGain[j];
-                    output[c] += segment.xfInGain[j] * xfInOutput[c];
+                    simde__m128 rows[X4::numRows];
+                    gatherRowsX4<X4::numRows>(bases[c], frames, rows);
+                    simde__m128 y = X4::apply(k, rows);
+                    if (crossfade) {
+                        y = simde_mm_mul_ps(y, simde_mm_loadu_ps(&segment.xfOutGain[j]));
+                        gatherRowsX4<X4::numRows>(segment.sources[c], xfInFrames, rows);
+                        const simde__m128 xfIn = X4::apply(k, rows);
+                        y = simde_mm_add_ps(y, simde_mm_mul_ps(simde_mm_loadu_ps(&segment.xfInGain[j]), xfIn));
+                    }
+                    simde_mm_storeu_ps(&outputs[c][j], y);
                 }
             }
-
-            for (size_t c = 0; c < NumChannels; ++c)
-                outputs[c][j] = output[c];
         }
-    };
+    }
+#endif
 
-    const auto constPosition = [&segment](unsigned, int64_t& index, float& coeff) {
-        index = segment.constIndex;
-        coeff = segment.constCoeff;
-    };
-    const float* positions = segment.positions;
-    const int64_t offset = segment.offset;
-    const auto variablePosition = [positions, offset](unsigned j, int64_t& index, float& coeff) {
-        const float position = positions[j];
-        const int integral = static_cast<int>(position);
-        index = offset + integral;
-        coeff = position - static_cast<float>(integral);
-    };
+    // Interpolate the other frames one at a time
+    for (; j < last; ++j) {
+        const int64_t index = indices ? segment.offset + indices[j] : segment.constIndex;
+        const float coeff = coeffs ? coeffs[j] : segment.constCoeff;
+        ASSERT(index >= 0 && index <= maxIndex);
 
-    if (segment.xfInGain) {
-        if (positions)
-            process(variablePosition, std::true_type {});
-        else
-            process(constPosition, std::true_type {});
-    } else {
-        if (positions)
-            process(variablePosition, std::false_type {});
-        else
-            process(constPosition, std::false_type {});
+        const float* frames[NumChannels];
+        float output[NumChannels];
+        for (size_t c = 0; c < NumChannels; ++c)
+            frames[c] = bases[c] + (index - baseFirst);
+        interpolateChannels<M, NumChannels>(frames, coeff, output);
+
+        if (crossfade) {
+            const int64_t xfInIndex = index - segment.loopSize;
+            ASSERT(xfInIndex >= 0);
+            const bool xfInWraps = xfInIndex >= xfInEndZoneFirst;
+            const float* xfInFrames[NumChannels];
+            float xfInOutput[NumChannels];
+            for (size_t c = 0; c < NumChannels; ++c) {
+                xfInFrames[c] = xfInWraps
+                    ? &xfInWindows[c][xfInIndex - xfInWindowFirst]
+                    : &segment.sources[c][clamp<int64_t>(xfInIndex, 0, maxIndex)];
+            }
+            interpolateChannels<M, NumChannels>(xfInFrames, coeff, xfInOutput);
+            for (size_t c = 0; c < NumChannels; ++c) {
+                output[c] = output[c] * segment.xfOutGain[j];
+                output[c] += segment.xfInGain[j] * xfInOutput[c];
+            }
+        }
+
+        for (size_t c = 0; c < NumChannels; ++c)
+            outputs[c][j] = output[c];
     }
 }
 

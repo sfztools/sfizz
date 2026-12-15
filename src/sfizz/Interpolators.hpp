@@ -11,6 +11,7 @@
 #include <simde/simde-features.h>
 #if SIMDE_NATURAL_VECTOR_SIZE_GE(128)
 #include <simde/x86/sse.h>
+#include <simde/x86/sse2.h>
 #include <simde/arm/neon/addv.h>
 
 #if defined(SIMDE_ARM_NEON_A32V7_NATIVE)
@@ -373,6 +374,104 @@ template <>
 class ChannelInterpolator<kInterpolatorSinc72, float> : public SincChannelInterpolator<72> {};
 
 #undef SFIZZ_SINC_SHARES_CHANNEL_COEFFS
+#endif
+
+
+//------------------------------------------------------------------------------
+// Vertical 4-frame interpolators
+//
+// These interpolate 4 output frames at once, with lane j of every vector
+// belonging to output frame j. The caller gathers `rows[k]`, the source value
+// at offset `first + k` from the integral position of each frame. Each lane
+// does the same operations in the same order as `Interpolator<M, float>::process`,
+// so the results are identical unless the compiler reorders them (-ffast-math).
+
+#if SIMDE_NATURAL_VECTOR_SIZE_GE(128)
+template <InterpolatorModel M>
+struct InterpolatorX4 {
+    static constexpr bool available = false;
+};
+
+template <>
+struct InterpolatorX4<kInterpolatorNearest> {
+    static constexpr bool available = true;
+    static constexpr int first = 0;
+    static constexpr int numRows = 2;
+    struct Coeffs { simde__m128 upper; };
+    static inline Coeffs prepare(simde__m128 coeff)
+    {
+        return { simde_mm_cmpgt_ps(coeff, simde_mm_set1_ps(0.5f)) };
+    }
+    static inline simde__m128 apply(const Coeffs& k, const simde__m128* rows)
+    {
+        return simde_mm_or_ps(simde_mm_and_ps(k.upper, rows[1]), simde_mm_andnot_ps(k.upper, rows[0]));
+    }
+};
+
+template <>
+struct InterpolatorX4<kInterpolatorLinear> {
+    static constexpr bool available = true;
+    static constexpr int first = 0;
+    static constexpr int numRows = 2;
+    struct Coeffs { simde__m128 h0, h1; };
+    static inline Coeffs prepare(simde__m128 coeff)
+    {
+        return { simde_mm_sub_ps(simde_mm_set1_ps(1.0f), coeff), coeff };
+    }
+    static inline simde__m128 apply(const Coeffs& k, const simde__m128* rows)
+    {
+        return simde_mm_add_ps(simde_mm_mul_ps(rows[0], k.h0), simde_mm_mul_ps(rows[1], k.h1));
+    }
+};
+
+template <>
+struct InterpolatorX4<kInterpolatorHermite3> {
+    static constexpr bool available = true;
+    static constexpr int first = -1;
+    static constexpr int numRows = 4;
+    struct Coeffs { simde__m128 h[4]; };
+    static inline Coeffs prepare(simde__m128 coeff)
+    {
+        // hermite3x4() of the distances to the taps -1, 0, 1, 2. The distances
+        // to the inner taps are in [0, 1] and the outer ones in [1, 2], so each
+        // tap needs one branch of the piecewise polynomial. At a distance of 1
+        // both branches are exactly +0.
+        const simde__m128 one = simde_mm_set1_ps(1.0f);
+        const simde__m128 x[4] = {
+            simde_x_mm_abs_ps(simde_mm_sub_ps(simde_mm_set1_ps(-1.0f), coeff)),
+            simde_x_mm_abs_ps(simde_mm_sub_ps(simde_mm_set1_ps(0.0f), coeff)),
+            simde_x_mm_abs_ps(simde_mm_sub_ps(one, coeff)),
+            simde_x_mm_abs_ps(simde_mm_sub_ps(simde_mm_set1_ps(2.0f), coeff)),
+        };
+        Coeffs k;
+        for (int t = 0; t < 4; ++t) {
+            simde__m128 x2 = simde_mm_mul_ps(x[t], x[t]);
+            simde__m128 x3 = simde_mm_mul_ps(x2, x[t]);
+            simde__m128 q = simde_mm_mul_ps(simde_mm_set1_ps(5./2.), x2);
+            if (t == 1 || t == 2)
+                k.h[t] = simde_mm_add_ps(simde_mm_sub_ps(one, q), simde_mm_mul_ps(simde_mm_set1_ps(3./2.), x3));
+            else
+                k.h[t] = simde_mm_sub_ps(simde_mm_add_ps(simde_mm_sub_ps(simde_mm_set1_ps(2), simde_mm_mul_ps(simde_mm_set1_ps(4), x[t])), q), simde_mm_mul_ps(simde_mm_set1_ps(1./2.), x3));
+        }
+        return k;
+    }
+    static inline simde__m128 apply(const Coeffs& k, const simde__m128* rows)
+    {
+        simde__m128 y[4];
+        for (int t = 0; t < 4; ++t)
+            y[t] = simde_mm_mul_ps(k.h[t], rows[t]);
+        // Sum in the order of simde_vaddvq_f32 in the scalar version
+#if defined(SIMDE_ARM_NEON_A64V8_NATIVE)
+        return simde_mm_add_ps(simde_mm_add_ps(y[0], y[1]), simde_mm_add_ps(y[2], y[3]));
+#else
+        // which is a sequential sum starting from 0
+        simde__m128 r = simde_mm_add_ps(simde_mm_setzero_ps(), y[0]);
+        r = simde_mm_add_ps(r, y[1]);
+        r = simde_mm_add_ps(r, y[2]);
+        return simde_mm_add_ps(r, y[3]);
+#endif
+    }
+};
 #endif
 
 } // namespace sfz
