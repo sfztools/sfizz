@@ -78,41 +78,146 @@ struct Voice::Impl
     };
 
     /**
-     * @brief Fill a destination with an interpolated source.
-     *
-     * @param source the source sample
-     * @param dest the destination buffer
-     * @param indices the integral parts of the source positions
-     * @param coeffs the fractional parts of the source positions
-     * @param addingGains if Adding, the gains to mix the output in with
-     * @param seam how to read across the loop boundaries
+     * @brief A source position: a frame and the interpolation coefficient
+     *        toward the next one.
      */
-    template <InterpolatorModel M, bool Adding>
-    static void fillInterpolated(
-        const AudioSpan<const float>& source, const AudioSpan<float>& dest,
-        absl::Span<const int> indices, absl::Span<const float> coeffs,
-        absl::Span<const float> addingGains, const LoopSeam& seam);
+    struct SourcePosition {
+        int index { 0 };
+        float coeff { 0.0f };
+    };
 
     /**
-     * @brief fillInterpolated for a given number of channels, 1 or 2
+     * @brief A run of output frames which all read the source the same way.
+     *
+     * Within a segment, no frame crosses the loop end, the sample end, or a
+     * boundary of the loop seam or crossfade zones, so the frames are read
+     * by one loop without any per-frame checks.
      */
-    template <InterpolatorModel M, bool Adding, size_t NumChannels>
-    static void fillInterpolatedChannels(
-        const AudioSpan<const float>& source, const AudioSpan<float>& dest,
-        absl::Span<const int> indices, absl::Span<const float> coeffs,
-        absl::Span<const float> addingGains, const LoopSeam& seam);
+    struct ReadSegment {
+        enum Zone : int {
+            // Read the source as is
+            kPlain,
+            // Read from a window around the loop end
+            kLoopEnd,
+            // Read from a window around the loop start
+            kLoopStart,
+        };
+        // Source channels and their number of frames
+        const float* sources[2] {};
+        int numSourceFrames { 0 };
+        // Output channels, written at frames [first, last)
+        float* outputs[2] {};
+        unsigned first { 0 };
+        unsigned last { 0 };
+        // Source positions of the output frames: frame `offset + indices[j]`
+        // with the interpolation coefficient `coeffs[j]`. If null, every
+        // output frame reads at `constIndex` with `constCoeff`.
+        const int* indices { nullptr };
+        const float* coeffs { nullptr };
+        int64_t offset { 0 };
+        int constIndex { 0 };
+        float constCoeff { 0.0f };
+        Zone zone { kPlain };
+        LoopSeam seam;
+        // Loop crossfade gains, indexed by output frame, or null if the
+        // segment does not crossfade. The faded in signal reads `loopSize`
+        // frames before the faded out signal.
+        const float* xfOutGain { nullptr };
+        const float* xfInGain { nullptr };
+        int loopSize { 0 };
+
+        /**
+         * @brief Read the output frames [first, last) all at one source
+         *        position. Resets the other per-segment fields.
+         */
+        void hold(unsigned first, unsigned last, int index, float coeff) noexcept
+        {
+            this->first = first;
+            this->last = last;
+            indices = nullptr;
+            coeffs = nullptr;
+            offset = 0;
+            constIndex = index;
+            constCoeff = coeff;
+            xfOutGain = nullptr;
+            xfInGain = nullptr;
+        }
+
+        /**
+         * @brief Read the output frames [first, last) at the source positions
+         *        `offset + indices[j]`, with the coefficients `coeffs[j]`.
+         *        Resets the other per-segment fields.
+         */
+        void follow(unsigned first, unsigned last, int64_t offset, const int* indices, const float* coeffs) noexcept
+        {
+            this->first = first;
+            this->last = last;
+            this->indices = indices;
+            this->coeffs = coeffs;
+            this->offset = offset;
+            constIndex = 0;
+            constCoeff = 0.0f;
+            xfOutGain = nullptr;
+            xfInGain = nullptr;
+        }
+
+        /**
+         * @brief Fade out the frames with `outGain`, and fade in the frames
+         *        `loopSize` earlier with `inGain`. Both are indexed by output frame.
+         */
+        void crossfade(const float* outGain, const float* inGain) noexcept
+        {
+            xfOutGain = outGain;
+            xfInGain = inGain;
+        }
+
+        /**
+         * @brief Source position of an output frame, as a frame and a fraction
+         */
+        float positionAt(unsigned frame) const noexcept
+        {
+            if (indices)
+                return static_cast<float>(offset + indices[frame]) + coeffs[frame];
+            return static_cast<float>(constIndex) + constCoeff;
+        }
+
+        /**
+         * @brief Source frame and coefficient of the last output frame
+         */
+        SourcePosition lastPosition() const noexcept
+        {
+            if (indices)
+                return { static_cast<int>(offset + indices[last - 1]), coeffs[last - 1] };
+            return { constIndex, constCoeff };
+        }
+    };
 
     /**
-     * @brief Fill a destination with an interpolated source, selecting
-     *        interpolation type dynamically by quality level.
+     * @brief Compute the source positions of the output frames of a block,
+     *        relative to the current source position, following the pitch.
      *
-     * @param quality the quality level 0-10
+     * @param jumps a temporary buffer
+     * @param indices the integral parts of the positions
+     * @param coeffs the fractional parts of the positions
      */
-    template <bool Adding>
-    static void fillInterpolatedWithQuality(
-        const AudioSpan<const float>& source, const AudioSpan<float>& dest,
-        absl::Span<const int> indices, absl::Span<const float> coeffs,
-        absl::Span<const float> addingGains, const LoopSeam& seam, int quality);
+    void computePositions(absl::Span<float> jumps, absl::Span<int> indices, absl::Span<float> coeffs) noexcept;
+
+    /**
+     * @brief Read and interpolate a segment, for a given interpolator and a
+     *        number of channels, 1 or 2
+     */
+    template <InterpolatorModel M, size_t NumChannels>
+    static void readSegment(const ReadSegment& segment);
+
+    /**
+     * @brief Read and interpolate a segment with an interpolator chosen at runtime
+     */
+    static void readSegment(const ReadSegment& segment, size_t numChannels, InterpolatorModel model);
+
+    /**
+     * @brief Interpolator used for a sample quality level 0-10
+     */
+    static InterpolatorModel interpolatorForQuality(int quality) noexcept;
 
     /**
      * @brief Get a S-shaped curve that is applicable to loop crossfading.
@@ -1019,7 +1124,7 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
         return;
     }
 
-    pan(*modulationSpan, leftBuffer, rightBuffer);
+    applyPan(*modulationSpan, leftBuffer, rightBuffer);
 
     // By default, keep the -3dB of the pan law at center (unity when hard
     // panned). Legacy levels add +3dB to compensate for the pan stage.
@@ -1054,7 +1159,7 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
     if (balance)
         panBalance(*modulationSpan, leftBuffer, rightBuffer);
     else
-        pan(*modulationSpan, leftBuffer, rightBuffer);
+        applyPan(*modulationSpan, leftBuffer, rightBuffer);
 
     // Apply the width/position process
     fill(*modulationSpan, region_->width);
@@ -1079,7 +1184,7 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
         panBalance(*modulationSpan, leftBuffer, rightBuffer);
         return;
     }
-    pan(*modulationSpan, leftBuffer, rightBuffer);
+    applyPan(*modulationSpan, leftBuffer, rightBuffer);
 
     // The pan and position stages are -3dB each at center. By default only
     // one stage is compensated (+3dB), so a centered stereo region is -3dB
@@ -1125,6 +1230,113 @@ void Voice::Impl::filterStageStereo(AudioSpan<float> buffer) noexcept
     }
 }
 
+void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indices, absl::Span<float> coeffs) noexcept
+{
+    const size_t numSamples = jumps.size();
+    absl::Span<float> pitch = jumps; // temporary, replaced by the jumps
+    pitchEnvelope(pitch);
+
+    // Cap per-sample jumps, so positions stay within the exact integers of float32
+    static constexpr float maxJump = static_cast<float>(maxInterpolationJump);
+    float baseRatio = pitchRatio_ * speedRatio_;
+    if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
+        baseRatio = 0.0f;
+
+    const auto jumpForPitch = [baseRatio](float cents) -> float {
+        const float jump = baseRatio * centsFactor(cents);
+        return (jump >= 0.0f) ? min(maxJump, jump) : 0.0f;
+    };
+
+    // The pitch is mostly constant over the block, or over runs of frames:
+    // compute the jump once for each run.
+    const float firstPitch = pitch[0];
+    const bool constantPitch = allEqual(pitch, firstPitch);
+    const float constantJump = constantPitch ? jumpForPitch(firstPitch) : 0.0f;
+    if (constantPitch) {
+        fill<float>(jumps, constantJump);
+    } else {
+        float runPitch = firstPitch;
+        float runJump = jumpForPitch(runPitch);
+        for (size_t i = 0; i < numSamples; ++i) {
+            if (pitch[i] != runPitch) {
+                runPitch = pitch[i];
+                runJump = jumpForPitch(runPitch);
+            }
+            jumps[i] = runJump;
+        }
+    }
+
+    // Take the first sample if the voice just started
+    if (age_ == 0)
+        jumps.front() = 0.0f;
+
+    // Sum the positions in double: a float running sum over a block is off by
+    // about 1e-3 frames, which shows as phase noise above the error of the
+    // sinc interpolators. The positions never decrease.
+    constexpr double maxPosition = static_cast<double>(maxInterpolationJump);
+    constexpr float maxCoeff = 0x1.fffffep-1f;
+    const auto setPosition = [&](size_t i, double position) {
+        position = min(position, maxPosition);
+        const int index = static_cast<int>(position);
+        indices[i] = index;
+        coeffs[i] = min(static_cast<float>(position - index), maxCoeff);
+    };
+
+    const double firstPosition = double { floatPositionOffset_ } + double { jumps.front() };
+    if (constantPitch) {
+        // No running sum, so no error building up over the block. The loop
+        // is the same as setPosition(), written so that it vectorizes.
+        const double jump = constantJump;
+        int* indexData = indices.data();
+        float* coeffData = coeffs.data();
+        setPosition(0, firstPosition);
+        for (int i = 1, n = static_cast<int>(numSamples); i < n; ++i) {
+            const double position = min(firstPosition + jump * static_cast<double>(i), maxPosition);
+            const int index = static_cast<int>(position);
+            indexData[i] = index;
+            coeffData[i] = min(static_cast<float>(position - static_cast<double>(index)), maxCoeff);
+        }
+    } else {
+        double position = firstPosition;
+        setPosition(0, position);
+        for (size_t i = 1; i < numSamples; ++i) {
+            position += jumps[i];
+            setPosition(i, position);
+        }
+    }
+}
+
+/**
+ * @brief First frame from `first` on whose index is outside [lo, hi], or the
+ *        number of frames if there is none.
+ */
+static unsigned endOfRange(absl::Span<const int> indices, unsigned first, int64_t lo, int64_t hi)
+{
+    constexpr int64_t intMin = std::numeric_limits<int>::min();
+    constexpr int64_t intMax = std::numeric_limits<int>::max();
+    const int lo32 = static_cast<int>(clamp(lo, intMin, intMax));
+    const int hi32 = static_cast<int>(clamp(hi, intMin, intMax));
+    const unsigned size = static_cast<unsigned>(indices.size());
+    unsigned end = first;
+
+    // Check chunks of frames at once, which the compiler vectorizes, then
+    // the frames of the chunk which leaves the range
+    constexpr unsigned chunkSize = 16;
+    while (end + chunkSize <= size) {
+        int inRange = 1;
+        for (unsigned k = 0; k < chunkSize; ++k)
+            inRange &= int(indices[end + k] >= lo32) & int(indices[end + k] <= hi32);
+        if (!inRange)
+            break;
+
+        end += chunkSize;
+    }
+    while (end < size && indices[end] >= lo32 && indices[end] <= hi32)
+        ++end;
+
+    return end;
+}
+
 void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
 {
     const size_t numSamples = buffer.getNumFrames();
@@ -1145,41 +1357,16 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     BufferPool& bufferPool = resources_.getBufferPool();
     const CurveSet& curves = resources_.getCurves();
 
-    // calculate interpolation data
-    //   indices: integral position in the source audio
-    //   coeffs: fractional position normalized 0-1
-    auto coeffs = bufferPool.getBuffer(numSamples);
-    auto indices = bufferPool.getIndexBuffer(numSamples);
-    if (!indices || !coeffs)
+    // Source positions of the output frames, relative to the current source
+    // position: the integral frame and the interpolation coefficient
+    auto jumpBuffer = bufferPool.getBuffer(numSamples);
+    auto indexBuffer = bufferPool.getIndexBuffer(numSamples);
+    auto coeffBuffer = bufferPool.getBuffer(numSamples);
+    if (!jumpBuffer || !indexBuffer || !coeffBuffer)
         return;
-    {
-        auto jumps = bufferPool.getBuffer(numSamples);
-        if (!jumps)
-            return;
-
-        absl::Span<float> pitch = *jumps; // temporary
-        pitchEnvelope(pitch);
-
-        // Cap per-sample jumps so cumsum across a block stays finite and matches
-        // the float32 exact-integer limit enforced by sfzInterpolationCast.
-        constexpr float maxJump = static_cast<float>(maxInterpolationJump);
-        float baseRatio = pitchRatio_ * speedRatio_;
-        if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
-            baseRatio = 0.0f;
-
-        for (size_t i = 0; i < numSamples; ++i) {
-            const float jump = baseRatio * centsFactor(pitch[i]);
-            (*jumps)[i] = (jump >= 0.0f) ? min(maxJump, jump) : 0.0f;
-        }
-
-        // Take the first sample if the voice just started
-        if (age_ == 0)
-            jumps->front() = 0.0f;
-
-        jumps->front() += floatPositionOffset_;
-        cumsum<float>(*jumps, *jumps);
-        sfzInterpolationCast<float>(*jumps, *indices, *coeffs);
-    }
+    const absl::Span<const int> indices = *indexBuffer;
+    const absl::Span<const float> coeffs = *coeffBuffer;
+    computePositions(*jumpBuffer, *indexBuffer, *coeffBuffer);
 
     // Update loop characteristics with the current CC state
     updateLoopInformation();
@@ -1218,132 +1405,6 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
            xfade size             xfade size
      */
 
-    // The block is split into partitions of frames which read the source the
-    // same way; a new partition starts whenever these flags change.
-    enum PartitionFlags : int {
-        kPartitionCrossfade = 1 << 0, // inside the loop crossfade
-        kPartitionLooping = 1 << 1, // wraps around at the loop end
-        kPartitionWrapped = 1 << 2, // has wrapped around at least once
-    };
-    absl::Span<int> partitionStarts;
-    absl::Span<int> partitionFlags;
-    unsigned numPartitions = 0;
-
-    // A block which does not loop is a single partition: these hold it, so
-    // that no buffers are taken from the pool.
-    int nonLoopingStart = 0;
-    int nonLoopingFlags = 0;
-    SpanHolder<absl::Span<int>> partitionBuffers[2];
-    if (shouldLoop) {
-        for (auto& buf : partitionBuffers) {
-            buf = bufferPool.getIndexBuffer(numSamples);
-            if (!buf)
-                return;
-        }
-        partitionStarts = *partitionBuffers[0];
-        partitionFlags = *partitionBuffers[1];
-    } else {
-        partitionStarts = absl::MakeSpan(&nonLoopingStart, 1);
-        partitionFlags = absl::MakeSpan(&nonLoopingFlags, 1);
-    }
-
-    const auto addPartitionIfNecessary = [&](unsigned blockIndex, int flags) {
-        if (numPartitions > 0 && partitionFlags[numPartitions - 1] == flags)
-            return;
-
-        partitionStarts[numPartitions] = static_cast<int>(blockIndex);
-        partitionFlags[numPartitions] = flags;
-        ++numPartitions;
-    };
-
-    // Source frames skipped back by loop or count restarts within this block
-    int64_t skipped = 0;
-
-    // Play from frame i of the block towards the sample end, restarting the
-    // sample as count= requires, and turn the voice off at the end.
-    const auto playToEnd = [&](unsigned i) {
-        const bool canRestartCount = region_->sampleCount && !region_->shouldLoop()
-            && sampleSize_ > 0 && sampleSize_ <= sampleEnd
-            && static_cast<size_t>(sampleEnd_) < source.getNumFrames();
-        const int64_t sampleSize = sampleSize_;
-        for (; i < numSamples; ++i) {
-            int64_t pos = basePos + (*indices)[i] - skipped;
-
-            if (pos >= sampleEnd && canRestartCount && count_ < *region_->sampleCount) {
-                const int64_t excess = pos - sampleEnd;
-                const int64_t neededRestarts = excess / sampleSize + 1;
-                const int64_t remaining = static_cast<int64_t>(*region_->sampleCount - count_);
-                const int64_t restarts = min(neededRestarts, remaining);
-                pos -= restarts * sampleSize;
-                skipped += restarts * sampleSize;
-                count_ += static_cast<uint32_t>(restarts);
-            }
-
-            if (pos >= sampleEnd) {
-                off(int(i), true);
-                fill<int>(indices->subspan(i), sampleEnd);
-                fill<float>(coeffs->subspan(i), 0x1.fffffep-1);
-                return;
-            }
-
-            (*indices)[i] = static_cast<int>(max(pos, int64_t { 0 }));
-        }
-    };
-
-    if (shouldLoop) {
-        const int64_t loopSize = loop.size;
-        unsigned i = 0;
-        while (i < numSamples) {
-            int64_t pos = basePos + (*indices)[i] - skipped;
-            if (pos > loop.end) {
-                const int64_t restarts = (pos - loop.end - 1) / loopSize + 1;
-                if (region_->loopCount) {
-                    // Not reached yet, otherwise we would not be looping
-                    const int64_t remaining = static_cast<int64_t>(*region_->loopCount) - loop_.restarts;
-                    if (restarts > remaining) {
-                        // Skip the remaining loops: this frame is past the loop end on the last pass
-                        skipped += remaining * loopSize;
-                        loop_.restarts = *region_->loopCount;
-                        break;
-                    }
-                }
-                pos -= restarts * loopSize;
-                skipped += restarts * loopSize;
-                const uint64_t totalRestarts = static_cast<uint64_t>(loop_.restarts) + static_cast<uint64_t>(restarts);
-                loop_.restarts = static_cast<uint32_t>(min(totalRestarts, static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())));
-            }
-
-            const int index = static_cast<int>(clamp(pos, int64_t { 0 }, static_cast<int64_t>(loop.end)));
-            (*indices)[i] = index;
-
-            int flags = kPartitionLooping;
-            if (shouldCrossfade && index >= loop.xfOutStart)
-                flags |= kPartitionCrossfade;
-
-            if (loop_.restarts > 0)
-                flags |= kPartitionWrapped;
-
-            addPartitionIfNecessary(i, flags);
-            ++i;
-
-            // On the last restart, play on past the loop end
-            if (region_->loopCount && loop_.restarts >= *region_->loopCount)
-                break;
-        }
-
-        if (i < numSamples) {
-            addPartitionIfNecessary(i, kPartitionWrapped);
-            playToEnd(i);
-        }
-    } else { // One shots and loops that have released (for loop sustain) or ended (with loop counts)
-        // Frames behind the playhead may still come from the loop which was exited
-        addPartitionIfNecessary(0, (hasLoopSamples && loop_.restarts > 0) ? kPartitionWrapped : 0);
-        playToEnd(0);
-    }
-
-    // interpolation processing
-    const int quality = getCurrentSampleQuality();
-
     // Crossfade gains, for a position going from 0 to 1 over the crossfade
     const Curve& sCurve = getSCurve();
     const auto crossfadeIn = [&](float x) -> float {
@@ -1363,65 +1424,174 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
 
     SpanHolder<absl::Span<float>> xfInGainBuffer;
     SpanHolder<absl::Span<float>> xfOutGainBuffer;
-    SpanHolder<absl::Span<int>> xfInIndicesBuffer;
     if (shouldCrossfade) {
         xfInGainBuffer = bufferPool.getBuffer(numSamples);
         xfOutGainBuffer = bufferPool.getBuffer(numSamples);
-        xfInIndicesBuffer = bufferPool.getIndexBuffer(numSamples);
-        if (!xfInGainBuffer || !xfOutGainBuffer || !xfInIndicesBuffer)
+        if (!xfInGainBuffer || !xfOutGainBuffer)
             return;
     }
 
-    const size_t numChannels = source.getNumChannels();
-    for (unsigned ptNo = 0; ptNo < numPartitions; ++ptNo) {
-        const int flags = partitionFlags[ptNo];
-        const unsigned ptStart = partitionStarts[ptNo];
-        const unsigned ptNextStart = (ptNo + 1 < numPartitions) ? partitionStarts[ptNo + 1] : numSamples;
-        const unsigned ptSize = ptNextStart - ptStart;
+    // Frames are read in segments: a segment ends where the voice wraps
+    // around the loop, reaches the sample end, or crosses into a zone which
+    // is read differently (the loop seam windows, the crossfade).
+    const InterpolatorModel model = interpolatorForQuality(getCurrentSampleQuality());
+    const InterpolatorSupport support = interpolatorSupport(model);
 
-        AudioSpan<float> ptBuffer = buffer.subspan(ptStart, ptSize);
-        absl::Span<const int> ptIndices = indices->subspan(ptStart, ptSize);
-        absl::Span<const float> ptCoeffs = coeffs->subspan(ptStart, ptSize);
+    ReadSegment segment;
+    const size_t numChannels = (source.getNumChannels() == 1 || buffer.getNumChannels() == 1) ? 1 : 2;
+    for (size_t c = 0; c < numChannels; ++c) {
+        segment.sources[c] = source.getConstSpan(c).data();
+        segment.outputs[c] = buffer.getChannel(c);
+    }
+    segment.numSourceFrames = static_cast<int>(source.getNumFrames());
+    segment.loopSize = loop.size;
 
-        const LoopSeam seam {
-            loop.start,
-            loop.end,
-            (flags & kPartitionLooping) != 0,
-            (flags & kPartitionWrapped) != 0,
-        };
+    // Interpolating at the positions [endZoneFirst, loop end] reads past the
+    // loop end, and at [loop start, startZoneLast] reads before the loop start.
+    const int64_t endZoneFirst = int64_t { loop.end } - support.last + 1;
+    const int64_t startZoneLast = int64_t { loop.start } - support.first - 1;
+    const auto zoneAt = [&](const LoopSeam& seam, int64_t index) {
+        if (seam.wrapsAfterEnd && index >= endZoneFirst && index <= seam.end)
+            return ReadSegment::kLoopEnd;
+        if (seam.wrapsBeforeStart && index >= seam.start && index <= startZoneLast)
+            return ReadSegment::kLoopStart;
+        return ReadSegment::kPlain;
+    };
 
-        fillInterpolatedWithQuality<false>(
-            source, ptBuffer, ptIndices, ptCoeffs, {}, seam, quality);
+    // Once it does not loop, whether the voice plays behind a loop it played:
+    // frames before the loop start read from the loop end
+    const bool wrappedAfterLoop = shouldLoop || (hasLoopSamples && loop_.restarts > 0);
+    const bool canRestartCount = region_->sampleCount && !region_->shouldLoop()
+        && sampleSize_ > 0 && sampleSize_ <= sampleEnd
+        && static_cast<size_t>(sampleEnd_) < source.getNumFrames();
+    const int64_t sampleSize = sampleSize_;
 
-        if (!(flags & kPartitionCrossfade))
-            continue;
+    // Source frames skipped back by loop or count restarts within this block
+    int64_t skipped = 0;
+    bool looping = shouldLoop;
+    // Source position of the last frame read
+    SourcePosition lastPosition;
 
-        // Fade out the signal nearing the loop end, and fade in the signal
-        // preceding the loop start, which the loop start continues.
-        absl::Span<float> xfInGain = xfInGainBuffer->first(ptSize);
-        absl::Span<float> xfOutGain = xfOutGainBuffer->first(ptSize);
-        absl::Span<int> xfInIndices = xfInIndicesBuffer->first(ptSize);
-        for (unsigned i = 0; i < ptSize; ++i) {
-            const float pos = float(ptIndices[i]) + ptCoeffs[i];
-            const float xfPos = (pos - float(loop.xfOutStart)) / float(loop.xfSize);
-            xfInGain[i] = crossfadeIn(xfPos);
-            xfOutGain[i] = crossfadeOut(xfPos);
-            // Indices are past xfOutStart: these are past xfInStart, which is not negative
-            xfInIndices[i] = ptIndices[i] - loop.size;
-            ASSERT(xfInIndices[i] >= 0);
+    unsigned i = 0;
+    while (i < numSamples) {
+        int64_t offset = basePos - skipped;
+        int64_t pos = offset + indices[i];
+
+        // Range of source frames that the segment may read at
+        int64_t lo = 0;
+        int64_t hi = 0;
+        bool stopsLooping = false;
+
+        if (looping) {
+            if (pos > loop.end) {
+                const int64_t loopSize = loop.size;
+                const int64_t restarts = (pos - loop.end - 1) / loopSize + 1;
+                if (region_->loopCount) {
+                    // Not reached yet, otherwise we would not be looping
+                    const int64_t remaining = static_cast<int64_t>(*region_->loopCount) - loop_.restarts;
+                    if (restarts > remaining) {
+                        // Skip the remaining loops: this frame is past the loop end on the last pass
+                        skipped += remaining * loopSize;
+                        loop_.restarts = *region_->loopCount;
+                        looping = false;
+                        continue;
+                    }
+                }
+                pos -= restarts * loopSize;
+                skipped += restarts * loopSize;
+                offset = basePos - skipped;
+                const uint64_t totalRestarts = static_cast<uint64_t>(loop_.restarts) + static_cast<uint64_t>(restarts);
+                loop_.restarts = static_cast<uint32_t>(min(totalRestarts, static_cast<uint64_t>(std::numeric_limits<uint32_t>::max())));
+            }
+
+            // On the last restart, play on past the loop end
+            stopsLooping = region_->loopCount && loop_.restarts >= *region_->loopCount;
+            segment.seam = { loop.start, loop.end, true, loop_.restarts > 0 };
+            hi = loop.end;
+        } else {
+            if (pos >= sampleEnd && canRestartCount && count_ < *region_->sampleCount) {
+                const int64_t excess = pos - sampleEnd;
+                const int64_t neededRestarts = excess / sampleSize + 1;
+                const int64_t remaining = static_cast<int64_t>(*region_->sampleCount - count_);
+                const int64_t restarts = min(neededRestarts, remaining);
+                pos -= restarts * sampleSize;
+                skipped += restarts * sampleSize;
+                offset = basePos - skipped;
+                count_ += static_cast<uint32_t>(restarts);
+            }
+
+            segment.seam = { loop.start, loop.end, false, wrappedAfterLoop };
+
+            if (pos >= sampleEnd) {
+                // The rest of the block holds at the sample end
+                off(int(i), true);
+                segment.hold(i, static_cast<unsigned>(numSamples), sampleEnd, 0x1.fffffep-1f);
+                segment.zone = zoneAt(segment.seam, sampleEnd);
+                readSegment(segment, numChannels, model);
+                lastPosition = segment.lastPosition();
+                break;
+            }
+
+            hi = sampleEnd - 1;
         }
 
-        for (size_t c = 0; c < numChannels; ++c)
-            applyGain<float>(xfOutGain, ptBuffer.getSpan(c));
+        const LoopSeam& seam = segment.seam;
+        const int64_t index = max(pos, int64_t { 0 });
 
-        // The fade-in plays the frames before the loop start as they are
-        const LoopSeam xfInSeam { seam.start, seam.end, seam.wrapsAfterEnd, false };
-        fillInterpolatedWithQuality<true>(
-            source, ptBuffer, xfInIndices, ptCoeffs, xfInGain, xfInSeam, quality);
+        // Zone of the first frame, and frames where the zone may change
+        const auto boundary = [&](int64_t b) {
+            if (b <= index)
+                lo = max(lo, b);
+            else
+                hi = min(hi, b - 1);
+        };
+
+        if (seam.wrapsAfterEnd)
+            boundary(endZoneFirst);
+        if (seam.wrapsBeforeStart) {
+            boundary(seam.start);
+            boundary(startZoneLast + 1);
+        }
+        bool crossfade = false;
+        if (looping && shouldCrossfade) {
+            boundary(loop.xfOutStart);
+            crossfade = index >= loop.xfOutStart;
+        }
+
+        if (pos < 0) {
+            // Clamped to the first frame: read it alone
+            segment.hold(i, i + 1, 0, coeffs[i]);
+        } else {
+            // Extend the segment over the next frames in the range
+            const unsigned end = stopsLooping ? i + 1 : endOfRange(indices, i + 1, lo - offset, hi - offset);
+            segment.follow(i, end, offset, indices.data(), coeffs.data());
+        }
+        segment.zone = zoneAt(seam, index);
+
+        if (crossfade) {
+            // Fade out the signal nearing the loop end, and fade in the signal
+            // preceding the loop start, which the loop start continues.
+            float* xfInGain = xfInGainBuffer->data();
+            float* xfOutGain = xfOutGainBuffer->data();
+            for (unsigned j = segment.first; j < segment.last; ++j) {
+                const float xfPos = (segment.positionAt(j) - float(loop.xfOutStart)) / float(loop.xfSize);
+                xfInGain[j] = crossfadeIn(xfPos);
+                xfOutGain[j] = crossfadeOut(xfPos);
+            }
+            segment.crossfade(xfOutGain, xfInGain);
+        }
+
+        readSegment(segment, numChannels, model);
+        lastPosition = segment.lastPosition();
+
+        if (stopsLooping)
+            looping = false;
+
+        i = segment.last;
     }
 
-    sourcePosition_ = indices->back();
-    floatPositionOffset_ = coeffs->back();
+    sourcePosition_ = lastPosition.index;
+    floatPositionOffset_ = lastPosition.coeff;
 
 #if 1
     ASSERT(!hasNanInf(buffer.getConstSpan(0)));
@@ -1430,6 +1600,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     SFIZZ_CHECK(isReasonableAudio(buffer.getConstSpan(1)));
 #endif
 }
+
 
 /**
  * @brief Copy the frames [first, first + size) of a source, as a voice playing
@@ -1456,123 +1627,217 @@ static void copyAcrossLoopSeam(
     }
 }
 
-template <InterpolatorModel M, bool Adding>
-void Voice::Impl::fillInterpolated(
-    const AudioSpan<const float>& source, const AudioSpan<float>& dest,
-    absl::Span<const int> indices, absl::Span<const float> coeffs,
-    absl::Span<const float> addingGains, const LoopSeam& seam)
+#if SIMDE_NATURAL_VECTOR_SIZE_GE(128)
+/**
+ * @brief Gather the source values an interpolator reads for 4 frames, into
+ *        rows: `rows[k]` holds the values at `frames[j] + k`, lane j for frame j.
+ */
+template <int NumRows>
+static inline void gatherRowsX4(const float* source, const int64_t* frames, simde__m128* rows)
 {
-    if (source.getNumFrames() == 0)
-        return;
-
-    if (source.getNumChannels() == 1 || dest.getNumChannels() == 1)
-        fillInterpolatedChannels<M, Adding, 1>(source, dest, indices, coeffs, addingGains, seam);
-    else
-        fillInterpolatedChannels<M, Adding, 2>(source, dest, indices, coeffs, addingGains, seam);
+    const float* f0 = source + frames[0];
+    const float* f1 = source + frames[1];
+    const float* f2 = source + frames[2];
+    const float* f3 = source + frames[3];
+    if constexpr (NumRows == 2) {
+        // Two consecutive values per frame
+        const simde__m128 a = simde_mm_loadh_pi(simde_mm_loadl_pi(simde_mm_setzero_ps(),
+            reinterpret_cast<const simde__m64*>(f0)), reinterpret_cast<const simde__m64*>(f1));
+        const simde__m128 b = simde_mm_loadh_pi(simde_mm_loadl_pi(simde_mm_setzero_ps(),
+            reinterpret_cast<const simde__m64*>(f2)), reinterpret_cast<const simde__m64*>(f3));
+        rows[0] = simde_mm_shuffle_ps(a, b, SIMDE_MM_SHUFFLE(2, 0, 2, 0));
+        rows[1] = simde_mm_shuffle_ps(a, b, SIMDE_MM_SHUFFLE(3, 1, 3, 1));
+    } else {
+        static_assert(NumRows == 4, "Gathers 2 or 4 rows");
+        rows[0] = simde_mm_loadu_ps(f0);
+        rows[1] = simde_mm_loadu_ps(f1);
+        rows[2] = simde_mm_loadu_ps(f2);
+        rows[3] = simde_mm_loadu_ps(f3);
+        SIMDE_MM_TRANSPOSE4_PS(rows[0], rows[1], rows[2], rows[3]);
+    }
 }
+#endif
 
-template <InterpolatorModel M, bool Adding, size_t NumChannels>
-void Voice::Impl::fillInterpolatedChannels(
-    const AudioSpan<const float>& source, const AudioSpan<float>& dest,
-    absl::Span<const int> indices, absl::Span<const float> coeffs,
-    absl::Span<const float> addingGains, const LoopSeam& seam)
+template <InterpolatorModel M, size_t NumChannels>
+void Voice::Impl::readSegment(const ReadSegment& segment)
 {
-    const int numFrames = static_cast<int>(source.getNumFrames());
-    const int maxIndex = numFrames - 1;
-
-    // Interpolating at the positions [endZoneFirst, seam.end] reads past the
-    // loop end, and at [seam.start, startZoneLast] reads before the loop start.
-    // When needed, copy what the voice plays around these into windows, and
-    // interpolate from there.
     constexpr InterpolatorSupport support = interpolatorSupport(M);
     constexpr int windowSize = (support.last - support.first) + max(support.last, -support.first);
-    const int endZoneFirst = seam.wrapsAfterEnd ? seam.end - support.last + 1 : std::numeric_limits<int>::max();
-    const int startZoneLast = seam.wrapsBeforeStart ? seam.start - support.first - 1 : std::numeric_limits<int>::min();
-    const int endWindowFirst = endZoneFirst + support.first;
-    const int startWindowFirst = seam.start + support.first;
-    float endWindows[NumChannels][windowSize];
-    float startWindows[NumChannels][windowSize];
-    bool endWindowsReady = false;
-    bool startWindowsReady = false;
+    const LoopSeam& seam = segment.seam;
+    const int numFrames = segment.numSourceFrames;
 
-    const float* sources[NumChannels];
-    float* outputs[NumChannels];
-    for (size_t c = 0; c < NumChannels; ++c) {
-        sources[c] = source.getConstSpan(c).data();
-        outputs[c] = dest.getChannel(c);
+    // Near the loop seam, copy what the voice plays around the seam into
+    // windows, and interpolate from there.
+    float windows[NumChannels][windowSize];
+    const float* bases[NumChannels];
+    int64_t baseFirst = 0; // source frame at bases[c][0]
+    switch (segment.zone) {
+    case ReadSegment::kPlain:
+        for (size_t c = 0; c < NumChannels; ++c)
+            bases[c] = segment.sources[c];
+        break;
+    case ReadSegment::kLoopEnd:
+        baseFirst = seam.end - support.last + 1 + support.first;
+        for (size_t c = 0; c < NumChannels; ++c) {
+            copyAcrossLoopSeam(segment.sources[c], numFrames, static_cast<int>(baseFirst), windowSize,
+                seam.start, seam.end, seam.wrapsBeforeStart, true, windows[c]);
+            bases[c] = windows[c];
+        }
+        break;
+    case ReadSegment::kLoopStart:
+        baseFirst = seam.start + support.first;
+        for (size_t c = 0; c < NumChannels; ++c) {
+            copyAcrossLoopSeam(segment.sources[c], numFrames, static_cast<int>(baseFirst), windowSize,
+                seam.start, seam.end, true, seam.wrapsAfterEnd, windows[c]);
+            bases[c] = windows[c];
+        }
+        break;
     }
 
-    for (size_t i = 0, n = indices.size(); i < n; ++i) {
-        ASSERT(indices[i] >= 0 && indices[i] <= maxIndex);
-        const int index = clamp(indices[i], 0, maxIndex);
+    // In a crossfade, the faded in signal reads the frames before the loop
+    // start, as they are; after the loop end, they are read from the loop
+    // start, which happens for loops shorter than the interpolator.
+    const bool crossfade = segment.xfInGain != nullptr;
+    const int64_t xfInEndZoneFirst = int64_t { seam.end } - support.last + 1;
+    const int64_t xfInWindowFirst = xfInEndZoneFirst + support.first;
+    const bool xfInMayWrap = crossfade && seam.start - 1 >= xfInEndZoneFirst;
+    float xfInWindows[NumChannels][windowSize];
+    if (xfInMayWrap) {
+        for (size_t c = 0; c < NumChannels; ++c)
+            copyAcrossLoopSeam(segment.sources[c], numFrames, static_cast<int>(xfInWindowFirst), windowSize,
+                seam.start, seam.end, false, true, xfInWindows[c]);
+    }
+
+    const int maxIndex = numFrames - 1;
+    float* const* outputs = segment.outputs;
+    const int* indices = segment.indices;
+    const float* coeffs = segment.coeffs;
+    unsigned j = segment.first;
+    const unsigned last = segment.last;
+
+#if SIMDE_NATURAL_VECTOR_SIZE_GE(128)
+    // Interpolate 4 frames at a time, lane j of each vector for frame j
+    if constexpr (InterpolatorX4<M>::available) {
+        using X4 = InterpolatorX4<M>;
+        if (indices && !xfInMayWrap) {
+            const int64_t shift = segment.offset - baseFirst + X4::first;
+            const int64_t xfInShift = segment.offset - segment.loopSize + X4::first;
+            for (; j + 4 <= last; j += 4) {
+                const typename X4::Coeffs k = X4::prepare(simde_mm_loadu_ps(&coeffs[j]));
+                int64_t frames[4];
+                int64_t xfInFrames[4];
+                for (int l = 0; l < 4; ++l) {
+                    frames[l] = shift + indices[j + l];
+                    xfInFrames[l] = xfInShift + indices[j + l];
+                }
+
+                for (size_t c = 0; c < NumChannels; ++c) {
+                    simde__m128 rows[X4::numRows];
+                    gatherRowsX4<X4::numRows>(bases[c], frames, rows);
+                    simde__m128 y = X4::apply(k, rows);
+                    if (crossfade) {
+                        y = simde_mm_mul_ps(y, simde_mm_loadu_ps(&segment.xfOutGain[j]));
+                        gatherRowsX4<X4::numRows>(segment.sources[c], xfInFrames, rows);
+                        const simde__m128 xfIn = X4::apply(k, rows);
+                        y = simde_mm_add_ps(y, simde_mm_mul_ps(simde_mm_loadu_ps(&segment.xfInGain[j]), xfIn));
+                    }
+                    simde_mm_storeu_ps(&outputs[c][j], y);
+                }
+            }
+        }
+    }
+#endif
+
+    // Interpolate the other frames one at a time
+    for (; j < last; ++j) {
+        const int64_t index = indices ? segment.offset + indices[j] : segment.constIndex;
+        const float coeff = coeffs ? coeffs[j] : segment.constCoeff;
+        ASSERT(index >= 0 && index <= maxIndex);
 
         const float* frames[NumChannels];
-        if (index >= endZoneFirst && index <= seam.end) {
-            if (!endWindowsReady) {
-                for (size_t c = 0; c < NumChannels; ++c)
-                    copyAcrossLoopSeam(sources[c], numFrames, endWindowFirst, windowSize,
-                        seam.start, seam.end, seam.wrapsBeforeStart, true, endWindows[c]);
+        float output[NumChannels];
+        for (size_t c = 0; c < NumChannels; ++c)
+            frames[c] = bases[c] + (index - baseFirst);
+        interpolateChannels<M, NumChannels>(frames, coeff, output);
 
-                endWindowsReady = true;
+        if (crossfade) {
+            const int64_t xfInIndex = index - segment.loopSize;
+            ASSERT(xfInIndex >= 0);
+            const bool xfInWraps = xfInIndex >= xfInEndZoneFirst;
+            const float* xfInFrames[NumChannels];
+            float xfInOutput[NumChannels];
+            for (size_t c = 0; c < NumChannels; ++c) {
+                xfInFrames[c] = xfInWraps
+                    ? &xfInWindows[c][xfInIndex - xfInWindowFirst]
+                    : &segment.sources[c][clamp<int64_t>(xfInIndex, 0, maxIndex)];
             }
-            for (size_t c = 0; c < NumChannels; ++c)
-                frames[c] = &endWindows[c][index - endWindowFirst];
-        } else if (index <= startZoneLast && index >= seam.start) {
-            if (!startWindowsReady) {
-                for (size_t c = 0; c < NumChannels; ++c)
-                    copyAcrossLoopSeam(sources[c], numFrames, startWindowFirst, windowSize,
-                        seam.start, seam.end, true, seam.wrapsAfterEnd, startWindows[c]);
-
-                startWindowsReady = true;
+            interpolateChannels<M, NumChannels>(xfInFrames, coeff, xfInOutput);
+            for (size_t c = 0; c < NumChannels; ++c) {
+                output[c] = output[c] * segment.xfOutGain[j];
+                output[c] += segment.xfInGain[j] * xfInOutput[c];
             }
-            for (size_t c = 0; c < NumChannels; ++c)
-                frames[c] = &startWindows[c][index - startWindowFirst];
-        } else {
-            for (size_t c = 0; c < NumChannels; ++c)
-                frames[c] = &sources[c][index];
         }
 
-        for (size_t c = 0; c < NumChannels; ++c) {
-            const float output = interpolate<M>(frames[c], coeffs[i]);
-            if constexpr (Adding)
-                outputs[c][i] += addingGains[i] * output;
-            else
-                outputs[c][i] = output;
-        }
+        for (size_t c = 0; c < NumChannels; ++c)
+            outputs[c][j] = output[c];
     }
 }
 
-template <bool Adding>
-void Voice::Impl::fillInterpolatedWithQuality(
-    const AudioSpan<const float>& source, const AudioSpan<float>& dest,
-    absl::Span<const int> indices, absl::Span<const float> coeffs,
-    absl::Span<const float> addingGains, const LoopSeam& seam, int quality)
+void Voice::Impl::readSegment(const ReadSegment& segment, size_t numChannels, InterpolatorModel model)
+{
+#define SFIZZ_READ_SEGMENT_CASE(M)                    \
+    case M:                                           \
+        if (numChannels == 1)                         \
+            readSegment<M, 1>(segment);               \
+        else                                          \
+            readSegment<M, 2>(segment);               \
+        break;
+
+    switch (model) {
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorNearest)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorLinear)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorHermite3)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorBspline3)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorSinc8)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorSinc12)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorSinc16)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorSinc24)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorSinc36)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorSinc48)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorSinc60)
+    SFIZZ_READ_SEGMENT_CASE(kInterpolatorSinc72)
+    }
+
+#undef SFIZZ_READ_SEGMENT_CASE
+}
+
+InterpolatorModel Voice::Impl::interpolatorForQuality(int quality) noexcept
 {
     // B-spline has a faster decay of aliasing than Hermite, but no zero-crossings
     // at integer positions. Hermite is preferred for its lower pass-band attenuation.
     switch (clamp(quality, 0, 10)) {
     case 0:
-        return fillInterpolated<kInterpolatorNearest, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorNearest;
     case 1:
-        return fillInterpolated<kInterpolatorLinear, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorLinear;
     case 2:
-        return fillInterpolated<kInterpolatorHermite3, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorHermite3;
     case 3:
-        return fillInterpolated<kInterpolatorSinc8, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorSinc8;
     case 4:
-        return fillInterpolated<kInterpolatorSinc12, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorSinc12;
     case 5:
-        return fillInterpolated<kInterpolatorSinc16, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorSinc16;
     case 6:
-        return fillInterpolated<kInterpolatorSinc24, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorSinc24;
     case 7:
-        return fillInterpolated<kInterpolatorSinc36, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorSinc36;
     case 8:
-        return fillInterpolated<kInterpolatorSinc48, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorSinc48;
     case 9:
-        return fillInterpolated<kInterpolatorSinc60, Adding>(source, dest, indices, coeffs, addingGains, seam);
-    case 10:
-        return fillInterpolated<kInterpolatorSinc72, Adding>(source, dest, indices, coeffs, addingGains, seam);
+        return kInterpolatorSinc60;
+    default:
+        return kInterpolatorSinc72;
     }
 }
 

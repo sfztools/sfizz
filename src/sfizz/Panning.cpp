@@ -1,5 +1,6 @@
 #include "Panning.h"
 #include "MathHelpers.h"
+#include "SIMDHelpers.h"
 #include <array>
 #include <cmath>
 
@@ -96,6 +97,27 @@ void pan(const float* panEnvelope, float* leftBuffer, float* rightBuffer, unsign
         incrementAll(panEnvelope, leftBuffer, rightBuffer);
     }
 
+}
+
+void panConstant(float panValue, absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) noexcept
+{
+    // Same gains as tickPan()
+    auto p = (panValue + 1.0f) * 0.5f;
+    p = clamp(p, 0.0f, 1.0f);
+    applyGain1(panLookup(p), leftBuffer);
+    applyGain1(panLookup(1 - p), rightBuffer);
+}
+
+void applyPan(absl::Span<const float> panEnvelope, absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) noexcept
+{
+    if (panEnvelope.empty())
+        return;
+
+    const float first = panEnvelope[0];
+    if (allEqual(panEnvelope, first))
+        panConstant(first, leftBuffer, rightBuffer);
+    else
+        pan(panEnvelope, leftBuffer, rightBuffer);
 }
 
 inline void tickWidth(const float* width, float* leftBuffer, float* rightBuffer)

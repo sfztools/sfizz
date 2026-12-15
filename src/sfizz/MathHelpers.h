@@ -776,3 +776,25 @@ private:
     float mean_ { 0 };
     float gain_ { 0 };
 };
+
+/**
+ * @brief Check that all the values equal a value. Unlike allWithin(), a NaN
+ *        is never equal.
+ */
+inline bool allEqual(absl::Span<const float> values, float value) noexcept
+{
+    size_t i = 0;
+    const size_t size = values.size();
+#if SIMDE_NATURAL_VECTOR_SIZE_GE(128)
+    const simde__m128 reference = simde_mm_set1_ps(value);
+    simde__m128 equal = simde_mm_cmpeq_ps(reference, reference); // all false if NaN
+    for (; i + 4 <= size; i += 4)
+        equal = simde_mm_and_ps(equal, simde_mm_cmpeq_ps(simde_mm_loadu_ps(&values[i]), reference));
+    if (simde_mm_movemask_ps(equal) != 0xf)
+        return false;
+#endif
+    bool equalTail = true;
+    for (; i < size; ++i)
+        equalTail &= (values[i] == value);
+    return equalTail;
+}
