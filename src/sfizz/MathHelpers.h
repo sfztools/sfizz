@@ -635,11 +635,11 @@ class fast_rand {
 public:
     typedef uint32_t result_type;
 
-    fast_rand() noexcept
+    constexpr fast_rand() noexcept
     {
     }
 
-    explicit fast_rand(uint32_t value) noexcept
+    explicit constexpr fast_rand(uint32_t value) noexcept
         : mem(value)
     {
     }
@@ -726,11 +726,15 @@ private:
 /**
  * @brief Global random singletons
  *
- * TODO: could be moved into a singleton class holder
+ * The generator is thread-local so that synth instances rendering on
+ * different threads do not race on its state. Hot loops should take a
+ * reference to it once rather than accessing it per sample.
+ *
+ * TODO: could be moved into a per-synth holder
  *
  */
 namespace Random {
-static fast_rand randomGenerator;
+static thread_local fast_rand randomGenerator;
 } // namespace Random
 
 /**

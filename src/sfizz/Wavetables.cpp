@@ -410,9 +410,7 @@ WavetableMulti WavetableMulti::createForHarmonicProfile(
 const WavetableMulti* WavetableMulti::getSilenceWavetable()
 {
     static WavetableMulti wm;
-    static bool initialized { false };
-
-    if (!initialized) {
+    static const bool initialized = []() {
         constexpr unsigned numTables = WavetableMulti::numTables();
         wm.allocateStorage(1);
         for (unsigned m = 0; m < numTables; ++m) {
@@ -420,8 +418,9 @@ const WavetableMulti* WavetableMulti::getSilenceWavetable()
             *ptr = 0;
         }
         wm.fillExtra();
-        initialized = true;
-    }
+        return true;
+    }();
+    static_cast<void>(initialized);
     return &wm;
 }
 

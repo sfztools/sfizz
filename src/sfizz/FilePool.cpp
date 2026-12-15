@@ -58,14 +58,9 @@ static std::mutex globalThreadPoolMutex;
 
 static std::shared_ptr<ThreadPool> globalThreadPool()
 {
-    std::shared_ptr<ThreadPool> threadPool;
-
-    threadPool = globalThreadPoolWeakPtr.lock();
-    if (threadPool)
-        return threadPool;
-
+    // The weak pointer itself is not thread-safe, so every access must hold the lock.
     std::lock_guard<std::mutex> lock(globalThreadPoolMutex);
-    threadPool = globalThreadPoolWeakPtr.lock();
+    std::shared_ptr<ThreadPool> threadPool = globalThreadPoolWeakPtr.lock();
     if (threadPool)
         return threadPool;
 
