@@ -1572,19 +1572,32 @@ void Voice::Impl::readSegment(const ReadSegment& segment)
             positionAt(j, index, coeff);
             ASSERT(index >= 0 && index <= maxIndex);
 
-            for (size_t c = 0; c < NumChannels; ++c) {
-                float output = interpolate<M>(bases[c] + (index - baseFirst), coeff);
-                if constexpr (Crossfade) {
-                    output = output * segment.xfOutGain[j];
-                    const int64_t xfInIndex = index - segment.loopSize;
-                    ASSERT(xfInIndex >= 0);
-                    const float* frames = (xfInIndex >= xfInEndZoneFirst)
+            const float* frames[NumChannels];
+            float output[NumChannels];
+            for (size_t c = 0; c < NumChannels; ++c)
+                frames[c] = bases[c] + (index - baseFirst);
+            interpolateChannels<M, NumChannels>(frames, coeff, output);
+
+            if constexpr (Crossfade) {
+                const int64_t xfInIndex = index - segment.loopSize;
+                ASSERT(xfInIndex >= 0);
+                const bool xfInWraps = xfInIndex >= xfInEndZoneFirst;
+                const float* xfInFrames[NumChannels];
+                float xfInOutput[NumChannels];
+                for (size_t c = 0; c < NumChannels; ++c) {
+                    xfInFrames[c] = xfInWraps
                         ? &xfInWindows[c][xfInIndex - xfInWindowFirst]
                         : &segment.sources[c][clamp<int64_t>(xfInIndex, 0, maxIndex)];
-                    output += segment.xfInGain[j] * interpolate<M>(frames, coeff);
                 }
-                outputs[c][j] = output;
+                interpolateChannels<M, NumChannels>(xfInFrames, coeff, xfInOutput);
+                for (size_t c = 0; c < NumChannels; ++c) {
+                    output[c] = output[c] * segment.xfOutGain[j];
+                    output[c] += segment.xfInGain[j] * xfInOutput[c];
+                }
             }
+
+            for (size_t c = 0; c < NumChannels; ++c)
+                outputs[c][j] = output[c];
         }
     };
 

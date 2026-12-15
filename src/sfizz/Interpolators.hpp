@@ -40,6 +40,28 @@ inline R interpolate(const R* values, R coeff)
     return Interpolator<M, R>::process(values, coeff);
 }
 
+/**
+ * @brief Interpolates channels one at a time, unless an interpolator
+ *        specializes this to share its coefficients between channels.
+ */
+template <InterpolatorModel M, class R>
+class ChannelInterpolator
+{
+public:
+    template <size_t NumChannels>
+    static inline void process(const R* const* values, R coeff, R* outputs)
+    {
+        for (size_t c = 0; c < NumChannels; ++c)
+            outputs[c] = Interpolator<M, R>::process(values[c], coeff);
+    }
+};
+
+template <InterpolatorModel M, size_t NumChannels, class R>
+inline void interpolateChannels(const R* const* values, R coeff, R* outputs)
+{
+    ChannelInterpolator<M, R>::template process<NumChannels>(values, coeff, outputs);
+}
+
 //------------------------------------------------------------------------------
 // Nearest
 
@@ -82,6 +104,22 @@ public:
         return simde_vaddvq_f32(simde__m128_to_simde_float32x4(y));
     }
 };
+
+template <>
+class ChannelInterpolator<kInterpolatorHermite3, float>
+{
+public:
+    template <size_t NumChannels>
+    static inline void process(const float* const* values, float coeff, float* outputs)
+    {
+        simde__m128 x = simde_mm_sub_ps(simde_mm_setr_ps(-1, 0, 1, 2), simde_mm_set1_ps(coeff));
+        simde__m128 h = hermite3x4(x);
+        for (size_t c = 0; c < NumChannels; ++c) {
+            simde__m128 y = simde_mm_mul_ps(h, simde_mm_loadu_ps(values[c] - 1));
+            outputs[c] = simde_vaddvq_f32(simde__m128_to_simde_float32x4(y));
+        }
+    }
+};
 #endif
 
 //------------------------------------------------------------------------------
@@ -116,6 +154,22 @@ public:
         simde__m128 h = bspline3x4(x);
         simde__m128 y = simde_mm_mul_ps(h, simde_mm_loadu_ps(values - 1));
         return simde_vaddvq_f32(simde__m128_to_simde_float32x4(y));
+    }
+};
+
+template <>
+class ChannelInterpolator<kInterpolatorBspline3, float>
+{
+public:
+    template <size_t NumChannels>
+    static inline void process(const float* const* values, float coeff, float* outputs)
+    {
+        simde__m128 x = simde_mm_sub_ps(simde_mm_setr_ps(-1, 0, 1, 2), simde_mm_set1_ps(coeff));
+        simde__m128 h = bspline3x4(x);
+        for (size_t c = 0; c < NumChannels; ++c) {
+            simde__m128 y = simde_mm_mul_ps(h, simde_mm_loadu_ps(values[c] - 1));
+            outputs[c] = simde_vaddvq_f32(simde__m128_to_simde_float32x4(y));
+        }
     }
 };
 #endif
@@ -220,7 +274,32 @@ public:
 
         return simde_vaddvq_f32(simde__m128_to_simde_float32x4(y));
     }
+
+    template <size_t NumChannels>
+    static inline void processChannels(const float* const* values, float coeff, float* outputs)
+    {
+        const auto &ws = *SincInterpolatorTraits<Points>::windowedSinc;
+
+        constexpr int j0 = 1 - int(Points) / 2;
+        float x0 = j0 - coeff;
+
+        simde__m128 h[Points / 4];
+        simde__m128 x = simde_mm_add_ps(simde_mm_set1_ps(x0), simde_mm_setr_ps(0, 1, 2, 3));
+        for (size_t k = 0; k < Points / 4; ++k) {
+            h[k] = ws.getUncheckedX4(x);
+            x = simde_mm_add_ps(x, simde_mm_set1_ps(4.0f));
+        }
+
+        for (size_t c = 0; c < NumChannels; ++c) {
+            simde__m128 y = simde_mm_set1_ps(0.0f);
+            for (size_t k = 0; k < Points / 4; ++k)
+                y = simde_mm_add_ps(y, simde_mm_mul_ps(h[k], simde_mm_loadu_ps(&values[c][j0 + 4 * int(k)])));
+            outputs[c] = simde_vaddvq_f32(simde__m128_to_simde_float32x4(y));
+        }
+    }
 };
+
+#define SFIZZ_SINC_SHARES_CHANNEL_COEFFS 1
 #endif
 
 //------------------------------------------------------------------------------
@@ -263,5 +342,37 @@ template <class R>
 class Interpolator<kInterpolatorSinc60, R> : public SincInterpolator<R, 60> {};
 template <class R>
 class Interpolator<kInterpolatorSinc72, R> : public SincInterpolator<R, 72> {};
+
+#if defined(SFIZZ_SINC_SHARES_CHANNEL_COEFFS)
+template <size_t Points>
+class SincChannelInterpolator
+{
+public:
+    template <size_t NumChannels>
+    static inline void process(const float* const* values, float coeff, float* outputs)
+    {
+        SincInterpolator<float, Points>::template processChannels<NumChannels>(values, coeff, outputs);
+    }
+};
+
+template <>
+class ChannelInterpolator<kInterpolatorSinc8, float> : public SincChannelInterpolator<8> {};
+template <>
+class ChannelInterpolator<kInterpolatorSinc12, float> : public SincChannelInterpolator<12> {};
+template <>
+class ChannelInterpolator<kInterpolatorSinc16, float> : public SincChannelInterpolator<16> {};
+template <>
+class ChannelInterpolator<kInterpolatorSinc24, float> : public SincChannelInterpolator<24> {};
+template <>
+class ChannelInterpolator<kInterpolatorSinc36, float> : public SincChannelInterpolator<36> {};
+template <>
+class ChannelInterpolator<kInterpolatorSinc48, float> : public SincChannelInterpolator<48> {};
+template <>
+class ChannelInterpolator<kInterpolatorSinc60, float> : public SincChannelInterpolator<60> {};
+template <>
+class ChannelInterpolator<kInterpolatorSinc72, float> : public SincChannelInterpolator<72> {};
+
+#undef SFIZZ_SINC_SHARES_CHANNEL_COEFFS
+#endif
 
 } // namespace sfz

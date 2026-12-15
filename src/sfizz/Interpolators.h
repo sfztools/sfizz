@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 namespace sfz {
 
 enum InterpolatorModel : int {
@@ -100,6 +102,19 @@ void initializeInterpolators();
  */
 template <InterpolatorModel M, class R>
 R interpolate(const R* values, R coeff);
+
+/**
+ * @brief Interpolate several channels at the same position
+ *
+ * This gives the same results as `interpolate` on each channel, but computes
+ * the interpolation coefficients once for all channels.
+ *
+ * @param values Pointers to a value in each channel, as for `interpolate`
+ * @param coeff the interpolation coefficient
+ * @param outputs the interpolated values, one per channel
+ */
+template <InterpolatorModel M, size_t NumChannels, class R>
+void interpolateChannels(const R* const* values, R coeff, R* outputs);
 
 } // namespace sfz
 
