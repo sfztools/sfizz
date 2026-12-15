@@ -11,6 +11,7 @@
  */
 
 #include "sfizz/MidiState.h"
+#include "sfizz/ModifierHelpers.h"
 #include "sfizz/Synth.h"
 #include "sfizz/SfzHelpers.h"
 #include "Catch.h"
@@ -106,6 +107,55 @@ TEST_CASE("[MidiState] Flushing state")
     REQUIRE(state.getChannelAftertouch() == 56_norm);
     REQUIRE(state.getPolyAftertouch(64) == 43_norm);
     REQUIRE(state.getPitchBend() == 0.7f);
+}
+
+TEST_CASE("[MidiState] CCs hold until the event, then ramp")
+{
+    sfz::MidiState state;
+    state.setSampleRate(48000.0f);
+    const int ramp = static_cast<int>(sfz::config::ccRampTime * 48000.0f + 0.5f);
+    std::vector<float> env(256);
+    auto render = [&]() {
+        sfz::linearEnvelope(state.getCCEvents(10), absl::MakeSpan(env), [](float x) { return x; });
+    };
+
+    state.ccEvent(50, 10, 1.0f);
+    REQUIRE(state.getCCValue(10) == 1.0f);
+    render();
+    REQUIRE(env[0] == 0.0f);
+    REQUIRE(env[50] == 0.0f);
+    REQUIRE(env[50 + ramp / 2] == Approx(0.5f));
+    REQUIRE(env[50 + ramp] == 1.0f);
+    REQUIRE(env[255] == 1.0f);
+    REQUIRE(state.getCCValueAt(10, 49) == 0.0f);
+    REQUIRE(state.getCCValueAt(10, 50) == 1.0f);
+
+    // A ramp started late in the block goes on in the next one
+    state.advanceTime(256);
+    state.ccEvent(200, 10, 0.0f);
+    render();
+    REQUIRE(env[200] == 1.0f);
+    const float carried = 1.0f - static_cast<float>(256 - 200) / ramp;
+    state.advanceTime(256);
+    REQUIRE(state.getCCEvents(10).size() == 2);
+    render();
+    REQUIRE(env[0] == Approx(carried));
+    REQUIRE(env[200 + ramp - 256] == 0.0f);
+    REQUIRE(env[255] == 0.0f);
+
+    // A new event in the middle of a ramp restarts from the current value
+    state.advanceTime(256);
+    state.ccEvent(0, 10, 1.0f);
+    state.ccEvent(ramp / 2, 10, 0.0f);
+    render();
+    REQUIRE(env[ramp / 2] == Approx(0.5f));
+    REQUIRE(env[ramp / 2 + ramp] == 0.0f);
+
+    // Defaults and extended CCs jump at the event
+    state.ccEvent(10, 20, 1.0f, false);
+    state.ccEvent(10, sfz::ExtendedCCs::noteOnVelocity, 1.0f);
+    REQUIRE(state.getCCEvents(20).back().delay == 10);
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::noteOnVelocity).back().delay == 10);
 }
 
 TEST_CASE("[MidiState] Set and get note velocities")

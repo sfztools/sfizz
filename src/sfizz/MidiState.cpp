@@ -74,15 +74,70 @@ void sfz::MidiState::allNotesOff(int delay) noexcept
 void sfz::MidiState::setSampleRate(float sampleRate) noexcept
 {
     this->sampleRate = sampleRate;
+    ccRampFrames = static_cast<int>(config::ccRampTime * sampleRate + 0.5f);
     internalClock = 0;
     absl::c_fill(noteOnTimes, 0);
     absl::c_fill(noteOffTimes, 0);
 }
 
+namespace {
+/**
+ * @brief Value of a piecewise linear event vector at a given frame
+ */
+float valueAt(const sfz::EventVector& events, int delay) noexcept
+{
+    const auto next = absl::c_upper_bound(events, delay,
+        [](int d, const sfz::MidiEvent& e) { return d < e.delay; });
+    if (next == events.begin())
+        return next->value;
+    if (next == events.end())
+        return events.back().value;
+    const auto prev = next - 1;
+    const auto t = static_cast<float>(delay - prev->delay) / (next->delay - prev->delay);
+    return prev->value + t * (next->value - prev->value);
+}
+}
+
 void sfz::MidiState::advanceTime(int numSamples) noexcept
 {
     internalClock += numSamples;
-    flushEvents();
+    flushEvents(numSamples);
+}
+
+void sfz::MidiState::flushEvents(int numSamples) noexcept
+{
+    for (auto& events : ccEvents) {
+        ASSERT(!events.empty());
+        if (events.back().delay <= numSamples) {
+            events.front().value = events.back().value;
+            events.front().delay = 0;
+            events.resize(1);
+            continue;
+        }
+
+        // A ramp goes on past this block: restart it from its current value
+        const float current = valueAt(events, numSamples);
+        const auto next = absl::c_upper_bound(events, numSamples,
+            [](int d, const MidiEvent& e) { return d < e.delay; });
+        auto out = events.begin();
+        *out++ = { 0, current };
+        for (auto it = next; it != events.end(); ++it)
+            *out++ = { it->delay - numSamples, it->value };
+        events.erase(out, events.end());
+    }
+
+    auto flushEventVector = [] (EventVector& events) {
+        ASSERT(!events.empty());
+        events.front().value = events.back().value;
+        events.front().delay = 0;
+        events.resize(1);
+    };
+
+    for (auto& events: polyAftertouchEvents)
+        flushEventVector(events);
+
+    flushEventVector(pitchEvents);
+    flushEventVector(channelAftertouchEvents);
 }
 
 void sfz::MidiState::flushEvents() noexcept
@@ -200,9 +255,20 @@ float sfz::MidiState::getPolyAftertouch(int noteNumber) const noexcept
     return polyAftertouchEvents[noteNumber].back().value;
 }
 
-void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue) noexcept
+void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue, bool ramp) noexcept
 {
-    insertEventInVector(ccEvents[ccNumber], delay, ccValue);
+    auto& events = ccEvents[ccNumber];
+    if (!ramp || ccNumber >= 128 || ccRampFrames <= 0) {
+        insertEventInVector(events, delay, ccValue);
+        return;
+    }
+
+    // Hold the current value until the event, then ramp to the new value.
+    // A ramp in progress is cut where the new one starts.
+    const float current = valueAt(events, delay);
+    events.erase(absl::c_lower_bound(events, delay, MidiEventDelayComparator {}), events.end());
+    events.push_back({ delay, current });
+    events.push_back({ delay + ccRampFrames, ccValue });
 }
 
 float sfz::MidiState::getCCValue(int ccNumber) const noexcept
@@ -214,6 +280,13 @@ float sfz::MidiState::getCCValue(int ccNumber) const noexcept
 float sfz::MidiState::getCCValueAt(int ccNumber, int delay) const noexcept
 {
     ASSERT(ccNumber >= 0 && ccNumber < config::numCCs);
+    if (ccNumber < 128) {
+        // The value a ramp is heading to, once its event has happened
+        const auto& events = ccEvents[ccNumber];
+        const auto next = absl::c_upper_bound(events, delay,
+            [](int d, const MidiEvent& e) { return d < e.delay; });
+        return next != events.end() ? next->value : events.back().value;
+    }
     const auto ccEvent = absl::c_lower_bound(
         ccEvents[ccNumber], delay, MidiEventDelayComparator {});
     if (ccEvent != ccEvents[ccNumber].end())

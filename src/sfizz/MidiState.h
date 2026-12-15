@@ -151,10 +151,16 @@ public:
     /**
      * @brief Register a CC event
      *
+     * A MIDI CC (0 to 127) holds its value until the event, then ramps
+     * linearly to the new value over config::ccRampTime, which may carry
+     * over into the next blocks. Other controllers jump at the event.
+     *
+     * @param delay
      * @param ccNumber
      * @param ccValue
+     * @param ramp set to false to jump to the new value, e.g. for defaults
      */
-    void ccEvent(int delay, int ccNumber, float ccValue) noexcept;
+    void ccEvent(int delay, int ccNumber, float ccValue, bool ramp = true) noexcept;
 
     /**
      * @brief Advances the internal clock of a given amount of samples.
@@ -176,6 +182,12 @@ public:
      *
      */
     void flushEvents() noexcept;
+
+    /**
+     * @brief Flush the events of a block of numSamples frames, carrying the
+     * CC ramps still in progress over to the next block
+     */
+    void flushEvents(int numSamples) noexcept;
 
     /**
      * @brief Check if a note is currently depressed
@@ -301,6 +313,7 @@ private:
     int currentProgram { 0 };
 
     float sampleRate { config::defaultSampleRate };
+    int ccRampFrames { static_cast<int>(config::ccRampTime * config::defaultSampleRate + 0.5f) };
     int samplesPerBlock { config::defaultSamplesPerBlock };
     float alternate { 0.0f };
     unsigned internalClock { 0 };

@@ -449,7 +449,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 const auto value = member.read(Default::loCC);
                 setDefaultHdcc(ccNumber, value);
                 if (!reloading)
-                    resources_.getMidiState().ccEvent(0, ccNumber, value);
+                    resources_.getMidiState().ccEvent(0, ccNumber, value, false);
             }
             break;
         case hash("set_hdcc&"):
@@ -458,7 +458,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 const auto value = member.read(Default::loNormalized);
                 setDefaultHdcc(ccNumber, value);
                 if (!reloading)
-                    resources_.getMidiState().ccEvent(0, ccNumber, value);
+                    resources_.getMidiState().ccEvent(0, ccNumber, value, false);
             }
             break;
         case hash("label_cc&"):

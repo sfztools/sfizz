@@ -85,7 +85,15 @@ void linearEnvelope(const EventVector& events, absl::Span<float> envelope, F&& l
     auto lastValue = lambda(events[0].value);
     auto lastDelay = events[0].delay;
     for (unsigned i = 1; i < events.size() && lastDelay < maxDelay; ++i) {
-        const auto length = min(events[i].delay, maxDelay) - lastDelay;
+        if (events[i].delay > maxDelay) {
+            // The event lies past this block (a CC ramp still in progress):
+            // ramp toward it and stop at the end of the block.
+            const auto step = (lambda(events[i].value) - lastValue) / (events[i].delay - lastDelay);
+            const auto length = static_cast<int>(envelope.size()) - lastDelay;
+            linearRamp<float>(envelope.subspan(lastDelay, length), lastValue, step);
+            return;
+        }
+        const auto length = events[i].delay - lastDelay;
         const auto step = (lambda(events[i].value) - lastValue) / length;
         lastValue = linearRamp<float>(envelope.subspan(lastDelay, length), lastValue, step);
         lastDelay += length;
@@ -121,29 +129,34 @@ void linearEnvelope(const EventVector& events, absl::Span<float> envelope, F&& l
     };
     const auto maxDelay = static_cast<int>(envelope.size() - 1);
 
+    const auto size = static_cast<int>(envelope.size());
     auto lastValue = quantize(lambda(events[0].value));
     auto lastDelay = events[0].delay;
     for (unsigned i = 1; i < events.size() && lastDelay < maxDelay; ++i) {
         const auto nextValue = quantize(lambda(events[i].value));
         const auto difference = std::abs(nextValue - lastValue);
-        const auto length = min(events[i].delay, maxDelay) - lastDelay;
+        // An event past this block is a CC ramp still in progress: lay out
+        // its steps over the whole ramp and keep the ones inside the block.
+        const auto length = events[i].delay - lastDelay;
 
         if (difference < step) {
-            fill(envelope.subspan(lastDelay, length), lastValue);
+            const auto written = min(length, size - lastDelay);
+            fill(envelope.subspan(lastDelay, written), lastValue);
             lastValue = nextValue;
-            lastDelay += length;
+            lastDelay += written;
             continue;
         }
 
         const auto numSteps = static_cast<int>(difference / step);
         const auto stepLength = static_cast<int>(length / numSteps);
-        for (int i = 0; i < numSteps; ++i) {
-            fill(envelope.subspan(lastDelay, stepLength), lastValue);
+        for (int i = 0; i < numSteps && lastDelay < size; ++i) {
+            fill(envelope.subspan(lastDelay, min(stepLength, size - lastDelay)), lastValue);
             lastValue += lastValue <= nextValue ? step : -step;
             lastDelay += stepLength;
         }
     }
-    fill(envelope.subspan(lastDelay), lastValue);
+    if (lastDelay < size)
+        fill(envelope.subspan(lastDelay), lastValue);
 }
 
 
