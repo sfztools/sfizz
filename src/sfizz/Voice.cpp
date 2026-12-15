@@ -1903,8 +1903,9 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
     const auto rightSpan  = buffer.getSpan(1);
 
     if (region_->sampleId->filename() == "*noise") {
+        auto& rng = Random::randomGenerator;
         auto gen = [&]() {
-            return uniformNoiseDist_(Random::randomGenerator);
+            return uniformNoiseDist_(rng);
         };
         absl::c_generate(leftSpan, gen);
         absl::c_generate(rightSpan, gen);

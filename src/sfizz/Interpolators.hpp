@@ -231,9 +231,12 @@ struct SincInterpolatorTraits {
 
     static void initialize()
     {
+        // Set the pointer only once, thread-safely: synths constructed later
+        // must not rewrite it while others are reading it during rendering.
         static const FixedWindowedSinc<Points, TableSize> globalInstance(
             SincInterpolatorDetail::getBetaForNumPoints(Points));
-        windowedSinc = &globalInstance;
+        static const bool initialized = (windowedSinc = &globalInstance, true);
+        static_cast<void>(initialized);
     }
 
     static const FixedWindowedSinc<Points, TableSize>* windowedSinc;

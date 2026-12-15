@@ -54,6 +54,10 @@ This project tries to adhere to [Semantic Versioning][2].
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
 - Support `lotimer/hitimer` on `trigger=release` regions (#1264)
+- Data races between synth instances running on different threads: the random
+  generator is now thread-local, the SIMD dispatch table, sinc interpolator
+  tables and silence wavetable are initialized only once, and the file pool's
+  stop flags and shared thread pool are accessed safely.
 - Freewheeling renders (e.g. `sfizz_render`) could play only the preloaded part
   of a sample when the background loading thread was not scheduled in time,
   such as when many renders run in parallel.

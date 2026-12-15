@@ -182,7 +182,11 @@ void SIMDDispatch<float>::resetStatus()
 template<class T>
 static SIMDDispatch<T>& simdDispatch()
 {
+    // Initialized once, thread-safely, on first use. Synth instances created
+    // concurrently with others that are rendering must not rewrite the table.
     static SIMDDispatch<T> dispatch;
+    static const bool initialized = (dispatch.resetStatus(), true);
+    static_cast<void>(initialized);
     return dispatch;
 }
 
@@ -206,7 +210,7 @@ bool getSIMDOpStatus<float>(SIMDOps op)
 
 void initializeSIMDDispatchers()
 {
-    simdDispatch<float>().resetStatus();
+    static_cast<void>(simdDispatch<float>());
 }
 
 ///
