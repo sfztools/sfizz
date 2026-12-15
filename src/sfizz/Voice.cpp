@@ -1019,7 +1019,7 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
         return;
     }
 
-    pan(*modulationSpan, leftBuffer, rightBuffer);
+    applyPan(*modulationSpan, leftBuffer, rightBuffer);
 
     // By default, keep the -3dB of the pan law at center (unity when hard
     // panned). Legacy levels add +3dB to compensate for the pan stage.
@@ -1054,7 +1054,7 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
     if (balance)
         panBalance(*modulationSpan, leftBuffer, rightBuffer);
     else
-        pan(*modulationSpan, leftBuffer, rightBuffer);
+        applyPan(*modulationSpan, leftBuffer, rightBuffer);
 
     // Apply the width/position process
     fill(*modulationSpan, region_->width);
@@ -1079,7 +1079,7 @@ void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
         panBalance(*modulationSpan, leftBuffer, rightBuffer);
         return;
     }
-    pan(*modulationSpan, leftBuffer, rightBuffer);
+    applyPan(*modulationSpan, leftBuffer, rightBuffer);
 
     // The pan and position stages are -3dB each at center. By default only
     // one stage is compensated (+3dB), so a centered stereo region is -3dB

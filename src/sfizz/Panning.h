@@ -32,6 +32,18 @@ inline void pan(absl::Span<const float> panEnvelope, absl::Span<float> leftBuffe
 }
 
 /**
+ * @brief Same as pan(), for a pan value which is constant over the buffers.
+ */
+void panConstant(float panValue, absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) noexcept;
+
+/**
+ * @brief Same as pan(), using panConstant() when the envelope is constant,
+ *        as it is when nothing modulates the pan or the modulation doesn't
+ *        move during the block.
+ */
+void applyPan(absl::Span<const float> panEnvelope, absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) noexcept;
+
+/**
  * @brief Controls the width of a stereo signal, setting it to mono when width = 0 and inverting the channels
  * when width = -1. Width = 1 has no effect.
  *
