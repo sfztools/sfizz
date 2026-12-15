@@ -81,18 +81,18 @@ void sfz::FilterHolder::process(const float** inputs, float** outputs, unsigned 
         return;
 
     fill<float>(*cutoffSpan, baseCutoff);
-    if (float* mod = mm.getModulation(cutoffTarget)) {
+    if (float* mod = mm.getModulation(cutoffTarget).data) {
         for (size_t i = 0; i < numFrames; ++i)
             (*cutoffSpan)[i] *= centsFactor(mod[i]);
     }
     sfz::clampAll(*cutoffSpan, Default::filterCutoff.bounds);
 
     fill<float>(*resonanceSpan, baseResonance);
-    if (float* mod = mm.getModulation(resonanceTarget))
+    if (float* mod = mm.getModulation(resonanceTarget).data)
         add<float>(absl::Span<float>(mod, numFrames), *resonanceSpan);
 
     fill<float>(*gainSpan, baseGain);
-    if (float* mod = mm.getModulation(gainTarget))
+    if (float* mod = mm.getModulation(gainTarget).data)
         add<float>(absl::Span<float>(mod, numFrames), *gainSpan);
 
     if (!prepared) {

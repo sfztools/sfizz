@@ -6,6 +6,7 @@
 
 #pragma once
 #include "../utility/NumericId.h"
+#include <absl/types/span.h>
 #include <string>
 #include <memory>
 #include <cstdint>
@@ -20,6 +21,22 @@ struct Region;
 /**
  * @brief Modulation matrix
  */
+/**
+ * @brief The modulation of a target for the current block
+ */
+struct Modulation {
+    // Values for each frame, or null if the target doesn't apply
+    float* data { nullptr };
+    // Whether every value of `data` is the same over the block
+    bool constant { true };
+
+    explicit operator bool() const noexcept { return data != nullptr; }
+    float operator[](size_t i) const noexcept { return data[i]; }
+    absl::Span<float> span(size_t numFrames) const noexcept { return { data, data ? numFrames : 0 }; }
+    // The first value, or `neutral` if the target doesn't apply
+    float valueOr(float neutral) const noexcept { return data ? data[0] : neutral; }
+};
+
 class ModMatrix {
 public:
     ModMatrix();
@@ -156,22 +173,20 @@ public:
     void endVoice();
 
     /**
-     * @brief Get the modulation buffer for the given target.
-     * If the target does not exist, the result is null.
+     * @brief Get the modulation of the given target for this block.
+     * If the target does not exist, its data is null.
      *
      * @param targetId identifier of the modulation target
-     * @param constant if not null, set to true when every value of the
-     *                 buffer is the same for this block
      */
-    float* getModulation(TargetId targetId, bool* constant = nullptr);
+    Modulation getModulation(TargetId targetId);
 
     /**
-     * @brief Get the modulation buffer for the given target.
+     * @brief Get the modulation of the given target for this block.
      * Same as `getModulation`, but accepting a key directly.
      *
      * @param targetKey key of the modulation target
      */
-    float* getModulationByKey(const ModKey& targetKey)
+    Modulation getModulationByKey(const ModKey& targetKey)
         { return getModulation(findTarget(targetKey)); }
 
     /**

@@ -1049,33 +1049,32 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
     const auto numSamples = modulationSpan.size();
 
     ModMatrix& mm = resources_.getModMatrix();
-    bool constant = true;
 
     // Amplitude EG
-    const float* ampegOut = mm.getModulation(masterAmplitudeTarget_, &constant);
-    ASSERT(ampegOut);
-    if (ampegOut)
-        copy(absl::MakeConstSpan(ampegOut, numSamples), modulationSpan);
+    const Modulation ampeg = mm.getModulation(masterAmplitudeTarget_);
+    ASSERT(ampeg);
+    if (ampeg)
+        copy(absl::MakeConstSpan(ampeg.data, numSamples), modulationSpan);
     else
         fill<float>(modulationSpan, 1.0f);
 
     // Amplitude envelope
     applyGain1<float>(baseGain_, modulationSpan);
-    bool modConstant = true;
-    if (float* mod = mm.getModulation(amplitudeTarget_, &modConstant)) {
+    const Modulation amplitude = mm.getModulation(amplitudeTarget_);
+    if (amplitude) {
         for (size_t i = 0; i < numSamples; ++i)
-            modulationSpan[i] *= mod[i];
+            modulationSpan[i] *= amplitude[i];
     }
-    constant = constant && modConstant;
 
     // Volume envelope
     applyGain1<float>(db2mag(baseVolumedB_), modulationSpan);
-    modConstant = true;
-    if (float* mod = mm.getModulation(volumeTarget_, &modConstant)) {
+    const Modulation volume = mm.getModulation(volumeTarget_);
+    if (volume) {
         for (size_t i = 0; i < numSamples; ++i)
-            modulationSpan[i] *= db2mag(mod[i]);
+            modulationSpan[i] *= db2mag(volume[i]);
     }
-    constant = constant && modConstant;
+
+    const bool constant = ampeg.constant && amplitude.constant && volume.constant;
 
     // Smooth the gain transitions
     const bool copied = gainSmoother_.process(modulationSpan, modulationSpan, constant);
@@ -1087,14 +1086,14 @@ Voice::Impl::PanConstancy Voice::Impl::panEnvelopes(absl::Span<float> pan, absl:
     ModMatrix& mm = resources_.getModMatrix();
     const auto envelope = [&mm](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) -> bool {
         fill(output, base);
-        bool constant = true;
-        if (!output.empty()) {
-            if (float* mod = mm.getModulation(target, &constant)) {
-                for (size_t i = 0; i < output.size(); ++i)
-                    output[i] += mod[i];
-            }
+        if (output.empty())
+            return true;
+        const Modulation mod = mm.getModulation(target);
+        if (mod) {
+            for (size_t i = 0; i < output.size(); ++i)
+                output[i] += mod[i];
         }
-        return constant;
+        return mod.constant;
     };
     PanConstancy constancy;
     constancy.pan = envelope(pan, region_->pan, panTarget_);
@@ -1971,7 +1970,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             if (!tempSpan || !tempLeftSpan || !tempRightSpan)
                 return;
 
-            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_);
+            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_).data;
             for (unsigned u = 0, uSize = waveUnisonSize_; u < uSize; ++u) {
                 WavetableOscillator& osc = waveOscillators_[u];
                 osc.setQuality(quality);
@@ -2012,7 +2011,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             if (!modulatorSpan)
                 return;
 
-            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_);
+            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_).data;
             if (!detuneMod)
                 fill(*detuneSpan, waveDetuneRatio_[1]);
             else {
@@ -2027,7 +2026,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             const float oscillatorModDepth = region_->oscillatorModDepth;
             if (oscillatorModDepth != 1.0f)
                 applyGain1(oscillatorModDepth, *modulatorSpan);
-            const float* modDepthMod = modMatrix.getModulation(oscillatorModDepthTarget_);
+            const float* modDepthMod = modMatrix.getModulation(oscillatorModDepthTarget_).data;
             if (modDepthMod)
                 applyGain(absl::MakeConstSpan(modDepthMod, numFrames), *modulatorSpan);
 
@@ -2407,11 +2406,11 @@ bool Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
 
     ModMatrix& mm = resources_.getModMatrix();
 
-    bool constantMod = true;
-    if (float* mod = mm.getModulation(pitchTarget_, &constantMod))
-        add<float>(absl::MakeSpan(mod, numFrames), pitchSpan);
+    const Modulation mod = mm.getModulation(pitchTarget_);
+    if (mod)
+        add<float>(mod.span(numFrames), pitchSpan);
 
-    return constantBend && copied && constantMod;
+    return constantBend && copied && mod.constant;
 }
 
 void Voice::Impl::resetSmoothers() noexcept
