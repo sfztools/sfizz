@@ -78,6 +78,15 @@ struct Voice::Impl
     };
 
     /**
+     * @brief A source position: a frame and the interpolation coefficient
+     *        toward the next one.
+     */
+    struct SourcePosition {
+        int index { 0 };
+        float coeff { 0.0f };
+    };
+
+    /**
      * @brief A run of output frames which all read the source the same way.
      *
      * Within a segment, no frame crosses the loop end, the sample end, or a
@@ -116,6 +125,71 @@ struct Voice::Impl
         const float* xfOutGain { nullptr };
         const float* xfInGain { nullptr };
         int loopSize { 0 };
+
+        /**
+         * @brief Read the output frames [first, last) all at one source
+         *        position. Resets the other per-segment fields.
+         */
+        void hold(unsigned first, unsigned last, int index, float coeff) noexcept
+        {
+            this->first = first;
+            this->last = last;
+            indices = nullptr;
+            coeffs = nullptr;
+            offset = 0;
+            constIndex = index;
+            constCoeff = coeff;
+            xfOutGain = nullptr;
+            xfInGain = nullptr;
+        }
+
+        /**
+         * @brief Read the output frames [first, last) at the source positions
+         *        `offset + indices[j]`, with the coefficients `coeffs[j]`.
+         *        Resets the other per-segment fields.
+         */
+        void follow(unsigned first, unsigned last, int64_t offset, const int* indices, const float* coeffs) noexcept
+        {
+            this->first = first;
+            this->last = last;
+            this->indices = indices;
+            this->coeffs = coeffs;
+            this->offset = offset;
+            constIndex = 0;
+            constCoeff = 0.0f;
+            xfOutGain = nullptr;
+            xfInGain = nullptr;
+        }
+
+        /**
+         * @brief Fade out the frames with `outGain`, and fade in the frames
+         *        `loopSize` earlier with `inGain`. Both are indexed by output frame.
+         */
+        void crossfade(const float* outGain, const float* inGain) noexcept
+        {
+            xfOutGain = outGain;
+            xfInGain = inGain;
+        }
+
+        /**
+         * @brief Source position of an output frame, as a frame and a fraction
+         */
+        float positionAt(unsigned frame) const noexcept
+        {
+            if (indices)
+                return static_cast<float>(offset + indices[frame]) + coeffs[frame];
+            return static_cast<float>(constIndex) + constCoeff;
+        }
+
+        /**
+         * @brief Source frame and coefficient of the last output frame
+         */
+        SourcePosition lastPosition() const noexcept
+        {
+            if (indices)
+                return { static_cast<int>(offset + indices[last - 1]), coeffs[last - 1] };
+            return { constIndex, constCoeff };
+        }
     };
 
     /**
@@ -1376,6 +1450,13 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     // loop end, and at [loop start, startZoneLast] reads before the loop start.
     const int64_t endZoneFirst = int64_t { loop.end } - support.last + 1;
     const int64_t startZoneLast = int64_t { loop.start } - support.first - 1;
+    const auto zoneAt = [&](const LoopSeam& seam, int64_t index) {
+        if (seam.wrapsAfterEnd && index >= endZoneFirst && index <= seam.end)
+            return ReadSegment::kLoopEnd;
+        if (seam.wrapsBeforeStart && index >= seam.start && index <= startZoneLast)
+            return ReadSegment::kLoopStart;
+        return ReadSegment::kPlain;
+    };
 
     // Once it does not loop, whether the voice plays behind a loop it played:
     // frames before the loop start read from the loop end
@@ -1388,8 +1469,8 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
     // Source frames skipped back by loop or count restarts within this block
     int64_t skipped = 0;
     bool looping = shouldLoop;
-    int lastIndex = 0;
-    float lastCoeff = 0.0f;
+    // Source position of the last frame read
+    SourcePosition lastPosition;
 
     unsigned i = 0;
     while (i < numSamples) {
@@ -1444,19 +1525,10 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
             if (pos >= sampleEnd) {
                 // The rest of the block holds at the sample end
                 off(int(i), true);
-                segment.indices = nullptr;
-                segment.coeffs = nullptr;
-                segment.constIndex = sampleEnd;
-                segment.constCoeff = 0x1.fffffep-1;
-                segment.first = i;
-                segment.last = static_cast<unsigned>(numSamples);
-                segment.xfOutGain = nullptr;
-                segment.xfInGain = nullptr;
-                segment.zone = (wrappedAfterLoop && sampleEnd <= startZoneLast && sampleEnd >= loop.start)
-                    ? ReadSegment::kLoopStart : ReadSegment::kPlain;
+                segment.hold(i, static_cast<unsigned>(numSamples), sampleEnd, 0x1.fffffep-1f);
+                segment.zone = zoneAt(segment.seam, sampleEnd);
                 readSegment(segment, numChannels, model);
-                lastIndex = segment.constIndex;
-                lastCoeff = segment.constCoeff;
+                lastPosition = segment.lastPosition();
                 break;
             }
 
@@ -1474,17 +1546,11 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
                 hi = min(hi, b - 1);
         };
 
-        segment.zone = ReadSegment::kPlain;
-        if (seam.wrapsAfterEnd) {
+        if (seam.wrapsAfterEnd)
             boundary(endZoneFirst);
-            if (index >= endZoneFirst && index <= seam.end)
-                segment.zone = ReadSegment::kLoopEnd;
-        }
         if (seam.wrapsBeforeStart) {
             boundary(seam.start);
             boundary(startZoneLast + 1);
-            if (segment.zone == ReadSegment::kPlain && index <= startZoneLast && index >= seam.start)
-                segment.zone = ReadSegment::kLoopStart;
         }
         bool crossfade = false;
         if (looping && shouldCrossfade) {
@@ -1492,64 +1558,40 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
             crossfade = index >= loop.xfOutStart;
         }
 
-        // Extend the segment over the next frames in the range
-        unsigned end = i + 1;
         if (pos < 0) {
             // Clamped to the first frame: read it alone
-            segment.indices = nullptr;
-            segment.coeffs = nullptr;
-            segment.constIndex = 0;
-            segment.constCoeff = coeffs[i];
+            segment.hold(i, i + 1, 0, coeffs[i]);
         } else {
-            segment.indices = indices.data();
-            segment.coeffs = coeffs.data();
-            segment.offset = offset;
-            if (!stopsLooping)
-                end = endOfRange(indices, i + 1, lo - offset, hi - offset);
+            // Extend the segment over the next frames in the range
+            const unsigned end = stopsLooping ? i + 1 : endOfRange(indices, i + 1, lo - offset, hi - offset);
+            segment.follow(i, end, offset, indices.data(), coeffs.data());
         }
+        segment.zone = zoneAt(seam, index);
 
-        segment.first = i;
-        segment.last = end;
-        segment.xfOutGain = nullptr;
-        segment.xfInGain = nullptr;
         if (crossfade) {
             // Fade out the signal nearing the loop end, and fade in the signal
             // preceding the loop start, which the loop start continues.
             float* xfInGain = xfInGainBuffer->data();
             float* xfOutGain = xfOutGainBuffer->data();
-            for (unsigned j = i; j < end; ++j) {
-                float indexAndCoeff;
-                if (segment.indices) {
-                    indexAndCoeff = static_cast<float>(offset + indices[j]) + coeffs[j];
-                } else {
-                    indexAndCoeff = static_cast<float>(segment.constIndex) + segment.constCoeff;
-                }
-                const float xfPos = (indexAndCoeff - float(loop.xfOutStart)) / float(loop.xfSize);
+            for (unsigned j = segment.first; j < segment.last; ++j) {
+                const float xfPos = (segment.positionAt(j) - float(loop.xfOutStart)) / float(loop.xfSize);
                 xfInGain[j] = crossfadeIn(xfPos);
                 xfOutGain[j] = crossfadeOut(xfPos);
             }
-            segment.xfOutGain = xfOutGain;
-            segment.xfInGain = xfInGain;
+            segment.crossfade(xfOutGain, xfInGain);
         }
 
         readSegment(segment, numChannels, model);
-
-        if (segment.indices) {
-            lastIndex = static_cast<int>(offset + indices[end - 1]);
-            lastCoeff = coeffs[end - 1];
-        } else {
-            lastIndex = segment.constIndex;
-            lastCoeff = segment.constCoeff;
-        }
+        lastPosition = segment.lastPosition();
 
         if (stopsLooping)
             looping = false;
 
-        i = end;
+        i = segment.last;
     }
 
-    sourcePosition_ = lastIndex;
-    floatPositionOffset_ = lastCoeff;
+    sourcePosition_ = lastPosition.index;
+    floatPositionOffset_ = lastPosition.coeff;
 
 #if 1
     ASSERT(!hasNanInf(buffer.getConstSpan(0)));
