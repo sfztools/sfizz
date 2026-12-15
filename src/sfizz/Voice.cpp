@@ -241,24 +241,27 @@ struct Voice::Impl
     void resetCrossfades() noexcept;
 
     /**
-     * @brief Amplitude stage for a mono source
-     *
-     * @param buffer
+     * @brief Compute the pan, width and position envelopes
      */
-    void ampStageMono(AudioSpan<float> buffer) noexcept;
+    void panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position) noexcept;
     /**
-     * @brief Amplitude stage for a stereo source
-     *
-     * @param buffer
+     * @brief Apply the pan, width and position stages to a stereo source
      */
-    void ampStageStereo(AudioSpan<float> buffer) noexcept;
+    void panStereo(absl::Span<const float> pan, absl::Span<const float> width, absl::Span<const float> position,
+        absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) const noexcept;
     /**
-     * @brief Amplitude stage for a mono source
-     *
-     * @param buffer
+     * @brief Pan a mono source in the left buffer to the left and right buffers
      */
-    void panStageMono(AudioSpan<float> buffer) noexcept;
-    void panStageStereo(AudioSpan<float> buffer) noexcept;
+    void panMono(absl::Span<const float> pan, absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) const noexcept;
+    /**
+     * @brief Amplitude, crossfade, pan, width and position stages, applied
+     *        after the filters, as one pass when the pan doesn't move
+     *
+     * @param buffer the voice buffer, with a mono source in its left channel
+     *               if not stereo
+     * @param stereo whether the source is stereo
+     */
+    void gainStage(AudioSpan<float> buffer, bool stereo) noexcept;
     /**
      * @brief Amplitude stage for a mono source
      *
@@ -417,10 +420,11 @@ struct Voice::Impl
     float waveLeftGain_[config::oscillatorsPerVoice] {};
     float waveRightGain_[config::oscillatorsPerVoice] {};
 
-    double dataDuration_;
-    double amplitudeDuration_;
-    double panningDuration_;
-    double filterDuration_;
+    double dataDuration_ { 0.0 };
+    double amplitudeDuration_ { 0.0 };
+    // The pan is applied with the amplitude, and timed with it
+    double panningDuration_ { 0.0 };
+    double filterDuration_ { 0.0 };
 
     fast_real_distribution<float> uniformNoiseDist_ { -config::uniformNoiseBounds, config::uniformNoiseBounds };
     fast_gaussian_generator<float> gaussianNoiseDist_ { 0.0f, config::noiseVariance };
@@ -932,13 +936,11 @@ void Voice::renderBlock(AudioSpan<float, 2> buffer) noexcept
     }
 
     if (region->isStereo()) {
-        impl.ampStageStereo(buffer);
-        impl.panStageStereo(buffer);
         impl.filterStageStereo(buffer);
+        impl.gainStage(buffer, true);
     } else {
-        impl.ampStageMono(buffer);
         impl.filterStageMono(buffer);
-        impl.panStageMono(buffer);
+        impl.gainStage(buffer, false);
     }
 
     if (!region->flexAmpEG) {
@@ -1059,72 +1061,67 @@ void Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
     gainSmoother_.process(modulationSpan, modulationSpan);
 }
 
-void Voice::Impl::ampStageMono(AudioSpan<float> buffer) noexcept
+void Voice::Impl::panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position) noexcept
 {
-    ScopedTiming logger { amplitudeDuration_ };
-
-    const auto numSamples = buffer.getNumFrames();
-    const auto leftBuffer = buffer.getSpan(0);
-
-    BufferPool& bufferPool = resources_.getBufferPool();
-
-    auto modulationSpan = bufferPool.getBuffer(numSamples);
-    if (!modulationSpan)
-        return;
-
-    amplitudeEnvelope(*modulationSpan);
-    applyCrossfades(*modulationSpan);
-    applyGain<float>(*modulationSpan, leftBuffer);
-}
-
-void Voice::Impl::ampStageStereo(AudioSpan<float> buffer) noexcept
-{
-    ScopedTiming logger { amplitudeDuration_ };
-
-    BufferPool& bufferPool = resources_.getBufferPool();
-
-    const auto numSamples = buffer.getNumFrames();
-    auto modulationSpan = bufferPool.getBuffer(numSamples);
-    if (!modulationSpan)
-        return;
-
-    amplitudeEnvelope(*modulationSpan);
-    applyCrossfades(*modulationSpan);
-    buffer.applyGain(*modulationSpan);
-}
-
-void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
-{
-    ScopedTiming logger { panningDuration_ };
-
-    const auto numSamples = buffer.getNumFrames();
-    const auto leftBuffer = buffer.getSpan(0);
-    const auto rightBuffer = buffer.getSpan(1);
-
-    BufferPool& bufferPool = resources_.getBufferPool();
-
-    auto modulationSpan = bufferPool.getBuffer(numSamples);
-    if (!modulationSpan)
-        return;
-
     ModMatrix& mm = resources_.getModMatrix();
+    const auto envelope = [&mm](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) {
+        fill(output, base);
+        if (!output.empty()) {
+            if (float* mod = mm.getModulation(target)) {
+                for (size_t i = 0; i < output.size(); ++i)
+                    output[i] += mod[i];
+            }
+        }
+    };
+    envelope(pan, region_->pan, panTarget_);
+    envelope(width, region_->width, widthTarget_);
+    envelope(position, region_->position, positionTarget_);
+}
 
+void Voice::Impl::panStereo(absl::Span<const float> pan, absl::Span<const float> width, absl::Span<const float> position,
+    absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) const noexcept
+{
+    const bool balance = region_->panLaw == PanLaw::balance;
+    if (balance)
+        panBalance(pan, leftBuffer, rightBuffer);
+    else
+        applyPan(pan, leftBuffer, rightBuffer);
+
+    const WidthLaw widthLaw = region_->widthLaw.value_or(
+        resources_.getSynthConfig().legacyLevels ? WidthLaw::power : WidthLaw::linear);
+    if (widthLaw == WidthLaw::power)
+        sfz::width(width, leftBuffer, rightBuffer);
+    else
+        widthLinear(width, leftBuffer, rightBuffer);
+
+    if (balance) {
+        // Unity at center, no make-up gain
+        panBalance(position, leftBuffer, rightBuffer);
+        return;
+    }
+    applyPan(position, leftBuffer, rightBuffer);
+
+    // The pan and position stages are -3dB each at center. By default only
+    // one stage is compensated (+3dB), so a centered stereo region is -3dB
+    // overall, like a mono one. Legacy levels compensate both stages (+6dB).
+    const float makeup = resources_.getSynthConfig().legacyLevels ?
+        1.9952623149688797f : 1.4125375446227544f;
+    applyGain1(makeup, leftBuffer);
+    applyGain1(makeup, rightBuffer);
+}
+
+void Voice::Impl::panMono(absl::Span<const float> pan, absl::Span<float> leftBuffer, absl::Span<float> rightBuffer) const noexcept
+{
     // Prepare for stereo output
     copy<float>(leftBuffer, rightBuffer);
 
-    // Apply panning
-    fill(*modulationSpan, region_->pan);
-    if (float* mod = mm.getModulation(panTarget_)) {
-        for (size_t i = 0; i < numSamples; ++i)
-            (*modulationSpan)[i] += mod[i];
-    }
     if (region_->panLaw == PanLaw::balance) {
         // Unity at center, no make-up gain
-        panBalance(*modulationSpan, leftBuffer, rightBuffer);
+        panBalance(pan, leftBuffer, rightBuffer);
         return;
     }
 
-    applyPan(*modulationSpan, leftBuffer, rightBuffer);
+    applyPan(pan, leftBuffer, rightBuffer);
 
     // By default, keep the -3dB of the pan law at center (unity when hard
     // panned). Legacy levels add +3dB to compensate for the pan stage.
@@ -1134,65 +1131,79 @@ void Voice::Impl::panStageMono(AudioSpan<float> buffer) noexcept
     }
 }
 
-void Voice::Impl::panStageStereo(AudioSpan<float> buffer) noexcept
+void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo) noexcept
 {
-    ScopedTiming logger { panningDuration_ };
+    ScopedTiming logger { amplitudeDuration_ };
+
     const auto numSamples = buffer.getNumFrames();
     const auto leftBuffer = buffer.getSpan(0);
     const auto rightBuffer = buffer.getSpan(1);
 
     BufferPool& bufferPool = resources_.getBufferPool();
-
-    auto modulationSpan = bufferPool.getBuffer(numSamples);
-    if (!modulationSpan)
+    auto gainBuffer = bufferPool.getBuffer(numSamples);
+    auto panBuffer = bufferPool.getBuffer(numSamples);
+    auto widthBuffer = bufferPool.getBuffer(numSamples);
+    auto positionBuffer = bufferPool.getBuffer(numSamples);
+    if (!gainBuffer || !panBuffer || !widthBuffer || !positionBuffer)
         return;
 
-    ModMatrix& mm = resources_.getModMatrix();
+    absl::Span<float> gain = *gainBuffer;
+    amplitudeEnvelope(gain);
+    applyCrossfades(gain);
+    panEnvelopes(*panBuffer, *widthBuffer, *positionBuffer);
 
-    // Apply panning
-    fill(*modulationSpan, region_->pan);
-    if (float* mod = mm.getModulation(panTarget_)) {
-        for (size_t i = 0; i < numSamples; ++i)
-            (*modulationSpan)[i] += mod[i];
-    }
-    const bool balance = region_->panLaw == PanLaw::balance;
-    if (balance)
-        panBalance(*modulationSpan, leftBuffer, rightBuffer);
-    else
-        applyPan(*modulationSpan, leftBuffer, rightBuffer);
+    const auto isConstant = [](absl::Span<const float> envelope) {
+        return envelope.empty() || allEqual(envelope, envelope[0]);
+    };
+    const bool constantPan = isConstant(*panBuffer)
+        && (!stereo || (isConstant(*widthBuffer) && isConstant(*positionBuffer)));
 
-    // Apply the width/position process
-    fill(*modulationSpan, region_->width);
-    if (float* mod = mm.getModulation(widthTarget_)) {
-        for (size_t i = 0; i < numSamples; ++i)
-            (*modulationSpan)[i] += mod[i];
-    }
-    const WidthLaw widthLaw = region_->widthLaw.value_or(
-        resources_.getSynthConfig().legacyLevels ? WidthLaw::power : WidthLaw::linear);
-    if (widthLaw == WidthLaw::power)
-        width(*modulationSpan, leftBuffer, rightBuffer);
-    else
-        widthLinear(*modulationSpan, leftBuffer, rightBuffer);
-
-    fill(*modulationSpan, region_->position);
-    if (float* mod = mm.getModulation(positionTarget_)) {
-        for (size_t i = 0; i < numSamples; ++i)
-            (*modulationSpan)[i] += mod[i];
-    }
-    if (balance) {
-        // Unity at center, no make-up gain
-        panBalance(*modulationSpan, leftBuffer, rightBuffer);
+    if (!constantPan) {
+        // Moving pan, width or position: apply the stages one by one
+        applyGain<float>(gain, leftBuffer);
+        if (stereo) {
+            applyGain<float>(gain, rightBuffer);
+            panStereo(*panBuffer, *widthBuffer, *positionBuffer, leftBuffer, rightBuffer);
+        } else {
+            panMono(*panBuffer, leftBuffer, rightBuffer);
+        }
         return;
     }
-    applyPan(*modulationSpan, leftBuffer, rightBuffer);
 
-    // The pan and position stages are -3dB each at center. By default only
-    // one stage is compensated (+3dB), so a centered stereo region is -3dB
-    // overall, like a mono one. Legacy levels compensate both stages (+6dB).
-    const float makeup = resources_.getSynthConfig().legacyLevels ?
-        1.9952623149688797f : 1.4125375446227544f;
-    applyGain1(makeup, leftBuffer);
-    applyGain1(makeup, rightBuffer);
+    // The pan, width and position stages are linear in the left and right
+    // inputs: with constant envelopes, they reduce to a 2x2 matrix, which is
+    // the output of the stages for a left-only and a right-only input.
+    float left[2] = { 1.0f, 0.0f };
+    float right[2] = { 0.0f, 1.0f };
+    const float pan2[2] = { (*panBuffer)[0], (*panBuffer)[0] };
+    if (stereo) {
+        const float width2[2] = { (*widthBuffer)[0], (*widthBuffer)[0] };
+        const float position2[2] = { (*positionBuffer)[0], (*positionBuffer)[0] };
+        panStereo(pan2, width2, position2, left, right);
+    } else {
+        panMono(absl::MakeConstSpan(pan2, 1), absl::MakeSpan(left, 1), absl::MakeSpan(right, 1));
+    }
+
+    // Apply the gain and the matrix in one pass
+    const float* g = gain.data();
+    float* l = leftBuffer.data();
+    float* r = rightBuffer.data();
+    if (stereo) {
+        const float ll = left[0], lr = left[1], rl = right[0], rr = right[1];
+        for (size_t i = 0; i < numSamples; ++i) {
+            const float inL = l[i] * g[i];
+            const float inR = r[i] * g[i];
+            l[i] = ll * inL + lr * inR;
+            r[i] = rl * inL + rr * inR;
+        }
+    } else {
+        const float gl = left[0], gr = right[0];
+        for (size_t i = 0; i < numSamples; ++i) {
+            const float in = l[i] * g[i];
+            l[i] = gl * in;
+            r[i] = gr * in;
+        }
+    }
 }
 
 void Voice::Impl::filterStageMono(AudioSpan<float> buffer) noexcept

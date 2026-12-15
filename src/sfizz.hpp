@@ -1136,7 +1136,7 @@ public:
         double data;
         double amplitude;
         double filters;
-        double panning;
+        double panning; //!< Always 0: the panning is timed with the amplitude.
         double effects;
     };
 
