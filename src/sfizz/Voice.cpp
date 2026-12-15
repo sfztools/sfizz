@@ -420,10 +420,11 @@ struct Voice::Impl
     float waveLeftGain_[config::oscillatorsPerVoice] {};
     float waveRightGain_[config::oscillatorsPerVoice] {};
 
-    double dataDuration_;
-    double amplitudeDuration_;
-    double panningDuration_;
-    double filterDuration_;
+    double dataDuration_ { 0.0 };
+    double amplitudeDuration_ { 0.0 };
+    // The pan is applied with the amplitude, and timed with it
+    double panningDuration_ { 0.0 };
+    double filterDuration_ { 0.0 };
 
     fast_real_distribution<float> uniformNoiseDist_ { -config::uniformNoiseBounds, config::uniformNoiseBounds };
     fast_gaussian_generator<float> gaussianNoiseDist_ { 0.0f, config::noiseVariance };
