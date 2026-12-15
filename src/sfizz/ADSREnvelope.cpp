@@ -69,30 +69,47 @@ void ADSREnvelope::updateValues(int delay) noexcept
     sustainThreshold = this->sustain + config::virtuallyZero;
 }
 
-void ADSREnvelope::getBlock(absl::Span<Float> output) noexcept
+bool ADSREnvelope::getBlock(absl::Span<Float> output) noexcept
 {
     if (dynamic_) {
+        bool constant = true;
         int processed = 0;
         int remaining = static_cast<int>(output.size());
         while(remaining > 0) {
             updateValues(processed);
             int chunkSize = min(config::processChunkSize, remaining);
-            getBlockInternal(output.subspan(processed, chunkSize));
+            constant &= getBlockInternal(output.subspan(processed, chunkSize));
+            constant = constant && output[processed] == output[0];
             processed += chunkSize;
             remaining -= chunkSize;
         }
-    } else {
-        getBlockInternal(output);
+        return constant;
     }
+
+    return getBlockInternal(output);
 }
 
-void ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
+bool ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
 {
     State currentState = this->currentState;
     Float currentValue = this->currentValue;
     bool shouldRelease = this->shouldRelease;
     int releaseDelay = this->releaseDelay;
     Float transitionDelta = this->transitionDelta;
+
+    // Whether the block holds a single value: only the delay, hold, settled
+    // sustain and done segments are flat.
+    bool constant = true;
+    bool hasValue = false;
+    Float constantValue = 0;
+    const auto flatSegment = [&](size_t count, bool flat, Float value) {
+        if (count == 0)
+            return;
+        if (!flat || (hasValue && value != constantValue))
+            constant = false;
+        hasValue = true;
+        constantValue = value;
+    };
 
     while (!output.empty()) {
         size_t count = 0;
@@ -125,12 +142,14 @@ void ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
                 currentValue = start;
                 output[count++] = currentValue;
             }
+            flatSegment(count, true, start);
             if (delay <= 0)
                 currentState = State::Attack;
             break;
         case State::Attack:
             while (count < size && (currentValue += attackStep) < 1)
                 output[count++] = currentValue;
+            flatSegment(count, false, 0);
             if (currentValue >= 1) {
                 currentValue = 1;
                 currentState = State::Hold;
@@ -139,12 +158,14 @@ void ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
         case State::Hold:
             while (count < size && hold-- > 0)
                 output[count++] = currentValue;
+            flatSegment(count, true, currentValue);
             if (hold <= 0)
                 currentState = State::Decay;
             break;
         case State::Decay:
             while (count < size && (currentValue *= decayRate) > sustain)
                 output[count++] = currentValue;
+            flatSegment(count, false, 0);
             if (currentValue <= sustainThreshold) {
                 currentState = State::Sustain;
                 currentValue = std::max(sustain, currentValue);
@@ -156,16 +177,21 @@ void ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
                 shouldRelease = true;
                 break;
             }
-            while (count < size) {
-                if (currentValue > sustain)
-                    currentValue += transitionDelta;
-                output[count++] = currentValue;
+            {
+                const bool settled = !(currentValue > sustain);
+                while (count < size) {
+                    if (currentValue > sustain)
+                        currentValue += transitionDelta;
+                    output[count++] = currentValue;
+                }
+                flatSegment(count, settled, currentValue);
             }
             break;
         case State::Release:
             previousValue = currentValue;
             while (count < size && (currentValue *= releaseRate) > config::egReleaseThreshold)
                 output[count++] = previousValue = currentValue;
+            flatSegment(count, false, 0);
             if (currentValue <= config::egReleaseThreshold) {
                 currentState = State::Fadeout;
                 currentValue = previousValue;
@@ -176,6 +202,7 @@ void ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
         case State::Fadeout:
             while (count < size && (currentValue += transitionDelta) > 0)
                 output[count++] = currentValue;
+            flatSegment(count, false, 0);
             if (currentValue <= 0) {
                 currentState = State::Done;
                 currentValue = 0;
@@ -185,6 +212,7 @@ void ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
             count = size;
             currentValue = 0.0;
             sfz::fill(output, currentValue);
+            flatSegment(count, true, currentValue);
             break;
         }
 
@@ -201,6 +229,7 @@ void ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
     this->transitionDelta = transitionDelta;
 
     ASSERT(!hasNanInf(output));
+    return constant;
 }
 
 void ADSREnvelope::startRelease(int releaseDelay) noexcept

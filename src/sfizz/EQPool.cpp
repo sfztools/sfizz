@@ -61,15 +61,15 @@ void sfz::EQHolder::process(const float** inputs, float** outputs, unsigned numF
         return;
 
     fill<float>(*frequencySpan, baseFrequency);
-    if (float* mod = mm.getModulation(frequencyTarget))
+    if (float* mod = mm.getModulation(frequencyTarget).data)
         add<float>(absl::Span<float>(mod, numFrames), *frequencySpan);
 
     fill<float>(*bandwidthSpan, baseBandwidth);
-    if (float* mod = mm.getModulation(bandwidthTarget))
+    if (float* mod = mm.getModulation(bandwidthTarget).data)
         add<float>(absl::Span<float>(mod, numFrames), *bandwidthSpan);
 
     fill<float>(*gainSpan, baseGain);
-    if (float* mod = mm.getModulation(gainTarget))
+    if (float* mod = mm.getModulation(gainTarget).data)
         add<float>(absl::Span<float>(mod, numFrames), *gainSpan);
 
     if (!prepared) {

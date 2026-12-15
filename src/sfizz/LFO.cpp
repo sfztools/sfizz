@@ -348,9 +348,9 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
     const float* phaseMod = nullptr;
     // Note(jpc) we might switch between beats and frequency, if host
     //           switches play state on and off; continually generate both.
-    beatsMod = modMatrix.getModulation(impl.beatsKeyId);
-    freqMod = modMatrix.getModulation(impl.freqKeyId);
-    phaseMod = modMatrix.getModulation(impl.phaseKeyId);
+    beatsMod = modMatrix.getModulation(impl.beatsKeyId).data;
+    freqMod = modMatrix.getModulation(impl.freqKeyId).data;
+    phaseMod = modMatrix.getModulation(impl.phaseKeyId).data;
 
     if (beatClock.isPlaying() && beats > 0) {
         // generate using the beat clock

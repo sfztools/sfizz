@@ -229,21 +229,27 @@ struct Voice::Impl
      * or stereo buffer
      *
      * @param modulationSpan
+     * @return true if the envelope is constant over the block
      */
-    void amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept;
+    bool amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept;
 
     /**
      * @brief Apply the crossfade envelope to a span.
      *
      * @param modulationSpan
+     * @return true if the crossfade gain is constant over the block
      */
-    void applyCrossfades(absl::Span<float> modulationSpan) noexcept;
+    bool applyCrossfades(absl::Span<float> modulationSpan) noexcept;
     void resetCrossfades() noexcept;
 
     /**
      * @brief Compute the pan, width and position envelopes
+     *
+     * @param stereo whether the source is stereo: a mono source is only panned
+     * @return true if the envelopes that apply to the source are constant
+     *         over the block
      */
-    void panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position) noexcept;
+    bool panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position, bool stereo) noexcept;
     /**
      * @brief Apply the pan, width and position stages to a stereo source
      */
@@ -275,8 +281,9 @@ struct Voice::Impl
      * point intervals for sample-based voices, or phases for generators)
      *
      * @param pitchSpan
+     * @return true if the pitch is constant over the block
      */
-    void pitchEnvelope(absl::Span<float> pitchSpan) noexcept;
+    bool pitchEnvelope(absl::Span<float> pitchSpan) noexcept;
 
     /**
      * @brief Initialize frequency and gain coefficients for the oscillators.
@@ -989,8 +996,12 @@ void Voice::Impl::resetCrossfades() noexcept
     xfadeSmoother_.reset(xfadeValue);
 }
 
-void Voice::Impl::applyCrossfades(absl::Span<float> modulationSpan) noexcept
+bool Voice::Impl::applyCrossfades(absl::Span<float> modulationSpan) noexcept
 {
+    // No crossfade: the gain is 1
+    if (region_->crossfadeCCInRange.empty() && region_->crossfadeCCOutRange.empty())
+        return true;
+
     const auto numSamples = modulationSpan.size();
     const auto xfCurve = region_->crossfadeCCCurve;
 
@@ -1001,7 +1012,7 @@ void Voice::Impl::applyCrossfades(absl::Span<float> modulationSpan) noexcept
     auto xfadeSpan = bufferPool.getBuffer(numSamples);
 
     if (!tempSpan || !xfadeSpan)
-        return;
+        return false;
 
     fill<float>(*xfadeSpan, 1.0f);
 
@@ -1024,58 +1035,67 @@ void Voice::Impl::applyCrossfades(absl::Span<float> modulationSpan) noexcept
         applyGain<float>(*tempSpan, *xfadeSpan);
     }
 
-    xfadeSmoother_.process(*xfadeSpan, *xfadeSpan, canShortcut);
+    const bool copied = xfadeSmoother_.process(*xfadeSpan, *xfadeSpan, canShortcut);
     applyGain<float>(*xfadeSpan, modulationSpan);
+    return canShortcut && copied;
 }
 
 
-void Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
+bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 {
     const auto numSamples = modulationSpan.size();
 
     ModMatrix& mm = resources_.getModMatrix();
 
     // Amplitude EG
-    const float* ampegOut = mm.getModulation(masterAmplitudeTarget_);
-    ASSERT(ampegOut);
-    if (ampegOut)
-        copy(absl::MakeConstSpan(ampegOut, numSamples), modulationSpan);
+    const Modulation ampeg = mm.getModulation(masterAmplitudeTarget_);
+    ASSERT(ampeg);
+    if (ampeg)
+        copy(absl::MakeConstSpan(ampeg.data, numSamples), modulationSpan);
     else
         fill<float>(modulationSpan, 1.0f);
 
     // Amplitude envelope
     applyGain1<float>(baseGain_, modulationSpan);
-    if (float* mod = mm.getModulation(amplitudeTarget_)) {
+    const Modulation amplitude = mm.getModulation(amplitudeTarget_);
+    if (amplitude) {
         for (size_t i = 0; i < numSamples; ++i)
-            modulationSpan[i] *= mod[i];
+            modulationSpan[i] *= amplitude[i];
     }
 
     // Volume envelope
     applyGain1<float>(db2mag(baseVolumedB_), modulationSpan);
-    if (float* mod = mm.getModulation(volumeTarget_)) {
+    const Modulation volume = mm.getModulation(volumeTarget_);
+    if (volume) {
         for (size_t i = 0; i < numSamples; ++i)
-            modulationSpan[i] *= db2mag(mod[i]);
+            modulationSpan[i] *= db2mag(volume[i]);
     }
 
+    const bool constant = ampeg.constant && amplitude.constant && volume.constant;
+
     // Smooth the gain transitions
-    gainSmoother_.process(modulationSpan, modulationSpan);
+    const bool copied = gainSmoother_.process(modulationSpan, modulationSpan, constant);
+    return constant && copied;
 }
 
-void Voice::Impl::panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position) noexcept
+bool Voice::Impl::panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position, bool stereo) noexcept
 {
     ModMatrix& mm = resources_.getModMatrix();
-    const auto envelope = [&mm](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) {
+    const auto envelope = [&mm](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) -> bool {
         fill(output, base);
-        if (!output.empty()) {
-            if (float* mod = mm.getModulation(target)) {
-                for (size_t i = 0; i < output.size(); ++i)
-                    output[i] += mod[i];
-            }
+        if (output.empty())
+            return true;
+        const Modulation mod = mm.getModulation(target);
+        if (mod) {
+            for (size_t i = 0; i < output.size(); ++i)
+                output[i] += mod[i];
         }
+        return mod.constant;
     };
-    envelope(pan, region_->pan, panTarget_);
-    envelope(width, region_->width, widthTarget_);
-    envelope(position, region_->position, positionTarget_);
+    const bool constantPan = envelope(pan, region_->pan, panTarget_);
+    const bool constantWidth = envelope(width, region_->width, widthTarget_);
+    const bool constantPosition = envelope(position, region_->position, positionTarget_);
+    return constantPan && (!stereo || (constantWidth && constantPosition));
 }
 
 void Voice::Impl::panStereo(absl::Span<const float> pan, absl::Span<const float> width, absl::Span<const float> position,
@@ -1148,15 +1168,9 @@ void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo) noexcept
         return;
 
     absl::Span<float> gain = *gainBuffer;
-    amplitudeEnvelope(gain);
-    applyCrossfades(gain);
-    panEnvelopes(*panBuffer, *widthBuffer, *positionBuffer);
-
-    const auto isConstant = [](absl::Span<const float> envelope) {
-        return envelope.empty() || allEqual(envelope, envelope[0]);
-    };
-    const bool constantPan = isConstant(*panBuffer)
-        && (!stereo || (isConstant(*widthBuffer) && isConstant(*positionBuffer)));
+    bool constantGain = amplitudeEnvelope(gain);
+    constantGain &= applyCrossfades(gain);
+    const bool constantPan = panEnvelopes(*panBuffer, *widthBuffer, *positionBuffer, stereo);
 
     if (!constantPan) {
         // Moving pan, width or position: apply the stages one by one
@@ -1188,7 +1202,25 @@ void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo) noexcept
     const float* g = gain.data();
     float* l = leftBuffer.data();
     float* r = rightBuffer.data();
-    if (stereo) {
+    if (constantGain && numSamples > 0) {
+        const float g0 = g[0];
+        if (stereo) {
+            const float ll = left[0], lr = left[1], rl = right[0], rr = right[1];
+            for (size_t i = 0; i < numSamples; ++i) {
+                const float inL = l[i] * g0;
+                const float inR = r[i] * g0;
+                l[i] = ll * inL + lr * inR;
+                r[i] = rl * inL + rr * inR;
+            }
+        } else {
+            const float gl = left[0], gr = right[0];
+            for (size_t i = 0; i < numSamples; ++i) {
+                const float in = l[i] * g0;
+                l[i] = gl * in;
+                r[i] = gr * in;
+            }
+        }
+    } else if (stereo) {
         const float ll = left[0], lr = left[1], rl = right[0], rr = right[1];
         for (size_t i = 0; i < numSamples; ++i) {
             const float inL = l[i] * g[i];
@@ -1245,7 +1277,7 @@ void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indi
 {
     const size_t numSamples = jumps.size();
     absl::Span<float> pitch = jumps; // temporary, replaced by the jumps
-    pitchEnvelope(pitch);
+    const bool constantPitch = pitchEnvelope(pitch);
 
     // Cap per-sample jumps, so positions stay within the exact integers of float32
     static constexpr float maxJump = static_cast<float>(maxInterpolationJump);
@@ -1261,7 +1293,6 @@ void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indi
     // The pitch is mostly constant over the block, or over runs of frames:
     // compute the jump once for each run.
     const float firstPitch = pitch[0];
-    const bool constantPitch = allEqual(pitch, firstPitch);
     const float constantJump = constantPitch ? jumpForPitch(firstPitch) : 0.0f;
     if (constantPitch) {
         fill<float>(jumps, constantJump);
@@ -1934,7 +1965,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             if (!tempSpan || !tempLeftSpan || !tempRightSpan)
                 return;
 
-            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_);
+            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_).data;
             for (unsigned u = 0, uSize = waveUnisonSize_; u < uSize; ++u) {
                 WavetableOscillator& osc = waveOscillators_[u];
                 osc.setQuality(quality);
@@ -1975,7 +2006,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             if (!modulatorSpan)
                 return;
 
-            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_);
+            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_).data;
             if (!detuneMod)
                 fill(*detuneSpan, waveDetuneRatio_[1]);
             else {
@@ -1990,7 +2021,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             const float oscillatorModDepth = region_->oscillatorModDepth;
             if (oscillatorModDepth != 1.0f)
                 applyGain1(oscillatorModDepth, *modulatorSpan);
-            const float* modDepthMod = modMatrix.getModulation(oscillatorModDepthTarget_);
+            const float* modDepthMod = modMatrix.getModulation(oscillatorModDepthTarget_).data;
             if (modDepthMod)
                 applyGain(absl::MakeConstSpan(modDepthMod, numFrames), *modulatorSpan);
 
@@ -2351,7 +2382,7 @@ void Voice::Impl::switchState(State s)
     }
 }
 
-void Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
+bool Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
 {
     const size_t numFrames = pitchSpan.size();
 
@@ -2365,12 +2396,16 @@ void Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
         linearEnvelope(events, pitchSpan, bendLambda, region_->bendStep);
     else
         linearEnvelope(events, pitchSpan, bendLambda);
-    bendSmoother_.process(pitchSpan, pitchSpan);
+    const bool constantBend = events.size() == 1;
+    const bool copied = bendSmoother_.process(pitchSpan, pitchSpan, constantBend);
 
     ModMatrix& mm = resources_.getModMatrix();
 
-    if (float* mod = mm.getModulation(pitchTarget_))
-        add<float>(absl::MakeSpan(mod, numFrames), pitchSpan);
+    const Modulation mod = mm.getModulation(pitchTarget_);
+    if (mod)
+        add<float>(mod.span(numFrames), pitchSpan);
+
+    return constantBend && copied && mod.constant;
 }
 
 void Voice::Impl::resetSmoothers() noexcept

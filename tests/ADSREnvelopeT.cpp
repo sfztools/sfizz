@@ -50,6 +50,28 @@ TEST_CASE("[ADSREnvelope] Attack")
     REQUIRE(approxEqual<float>(output, expected));
 }
 
+TEST_CASE("[ADSREnvelope] Reports constant blocks")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    std::array<float, 5> output;
+    // Done
+    REQUIRE(envelope.getBlock(absl::MakeSpan(output)));
+
+    sfz::Region region { 0 };
+    region.amplitudeEG.attack = 0.02f;
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
+    // Attack, then sustain
+    REQUIRE(!envelope.getBlock(absl::MakeSpan(output)));
+    // Sustain
+    REQUIRE(envelope.getBlock(absl::MakeSpan(output)));
+    REQUIRE(approxEqual<float>(output, { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }));
+    // Release
+    envelope.startRelease(0);
+    REQUIRE(!envelope.getBlock(absl::MakeSpan(output)));
+}
+
 TEST_CASE("[ADSREnvelope] Attack again")
 {
     sfz::MidiState state;

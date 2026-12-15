@@ -85,7 +85,7 @@ void ControllerSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, u
     }
 }
 
-void ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
+bool ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
 {
     const ModKey::Parameters p = sourceKey.parameters();
     const Resources& res = *impl_->res_;
@@ -201,8 +201,11 @@ void ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceI
     auto it = impl_->smoother_.find(sourceKey);
     if (it != impl_->smoother_.end()) {
         Smoother& s = it->second;
-        s.process(buffer, buffer, canShortcut);
+        if (!s.process(buffer, buffer, canShortcut))
+            return false;
     }
+
+    return canShortcut;
 }
 
 } // namespace sfz

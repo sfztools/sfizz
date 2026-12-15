@@ -64,7 +64,7 @@ void LFOSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned
     lfo->start(delay);
 }
 
-void LFOSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
+bool LFOSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
 {
     const unsigned lfoIndex = sourceKey.parameters().N;
 
@@ -72,7 +72,7 @@ void LFOSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl
     if (!voice) {
         ASSERTFALSE;
         fill(buffer, 0.0f);
-        return;
+        return true;
     }
 
     const Region* region = voice->getRegion();
@@ -93,17 +93,18 @@ void LFOSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl
             if (lfoIndex >= region->lfos.size()) {
                 ASSERTFALSE;
                 fill(buffer, 0.0f);
-                return;
+                return true;
             }
             lfo = voice->getLFO(lfoIndex);
         }
         break;
     default:
         ASSERTFALSE;
-        return;
+        return false;
     }
 
     lfo->process(buffer);
+    return false;
 }
 
 } // namespace sfz

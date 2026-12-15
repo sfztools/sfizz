@@ -36,8 +36,9 @@ public:
      * @brief Get the next block of values for the envelope.
      *
      * @param output
+     * @return true if every value of the block is the same
      */
-    void getBlock(absl::Span<Float> output) noexcept;
+    bool getBlock(absl::Span<Float> output) noexcept;
     /**
      * @brief Set the release time for the envelope
      *
@@ -89,7 +90,7 @@ private:
     Float secondsToLinRate(Float timeInSeconds) const noexcept;
     Float secondsToExpRate(Float timeInSeconds) const noexcept;
     void updateValues(int delay = 0) noexcept;
-    void getBlockInternal(absl::Span<Float> output) noexcept;
+    bool getBlockInternal(absl::Span<Float> output) noexcept;
 
     enum class State {
         Delay,
