@@ -39,11 +39,11 @@ void OnePoleSmoother::resetToTarget()
     reset(target_);
 }
 
-void OnePoleSmoother::process(absl::Span<const float> input, absl::Span<float> output, bool canShortcut)
+bool OnePoleSmoother::process(absl::Span<const float> input, absl::Span<float> output, bool canShortcut)
 {
     CHECK_SPAN_SIZES(input, output);
     if (input.size() == 0)
-        return;
+        return true;
 
     if (canShortcut) {
         float in = input.front();
@@ -51,6 +51,7 @@ void OnePoleSmoother::process(absl::Span<const float> input, absl::Span<float> o
         canShortcut = rel < config::smoothingShortcutThreshold;
     }
 
+    bool copied = true;
     if (canShortcut) {
         if (input.data() != output.data())
             copy<float>(input, output);
@@ -58,11 +59,13 @@ void OnePoleSmoother::process(absl::Span<const float> input, absl::Span<float> o
         filter.reset(input.back());
     } else if (smoothing) {
         filter.processLowpass(input, output);
+        copied = false;
     } else if (input.data() != output.data()) {
         copy<float>(input, output);
     }
 
     target_ = input.back();
+    return copied;
 }
 
 ///
@@ -89,14 +92,14 @@ void LinearSmoother::resetToTarget()
     reset(target_);
 }
 
-void LinearSmoother::process(absl::Span<const float> input, absl::Span<float> output, bool canShortcut)
+bool LinearSmoother::process(absl::Span<const float> input, absl::Span<float> output, bool canShortcut)
 {
     CHECK_SPAN_SIZES(input, output);
 
     uint32_t i = 0;
     const uint32_t count = static_cast<uint32_t>(input.size());
     if (count == 0)
-        return;
+        return true;
 
     float current = current_;
     float target = target_;
@@ -106,7 +109,7 @@ void LinearSmoother::process(absl::Span<const float> input, absl::Span<float> ou
         if (input.data() != output.data())
             copy<float>(input, output);
         reset(input.back());
-        return;
+        return true;
     }
 
     float step = step_;
@@ -214,6 +217,7 @@ void LinearSmoother::process(absl::Span<const float> input, absl::Span<float> ou
     target_ = target;
     step_ = step;
     //framesToTarget_ = max(0, framesToTarget);
+    return false;
 }
 
 }

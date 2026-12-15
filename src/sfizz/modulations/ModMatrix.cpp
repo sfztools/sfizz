@@ -34,6 +34,7 @@ struct ModMatrix::Impl {
         ModKey key;
         ModGenerator* gen {};
         bool bufferReady {};
+        bool constant {};
         Buffer<float> buffer;
     };
 
@@ -49,6 +50,7 @@ struct ModMatrix::Impl {
         uint32_t region {};
         absl::flat_hash_map<uint32_t, ConnectionData> connectedSources;
         bool bufferReady {};
+        bool constant {};
         Buffer<float> buffer;
     };
 
@@ -383,7 +385,7 @@ void ModMatrix::endVoice()
     impl.currentVoiceTriggerValue_ = 0.0f;
 }
 
-float* ModMatrix::getModulation(TargetId targetId)
+float* ModMatrix::getModulation(TargetId targetId, bool* constant)
 {
     if (!validTarget(targetId))
         return nullptr;
@@ -403,12 +405,20 @@ float* ModMatrix::getModulation(TargetId targetId)
         return nullptr;
 
     // check if already processed
-    if (target.bufferReady)
+    if (target.bufferReady) {
+        if (constant)
+            *constant = target.constant;
         return buffer.data();
+    }
 
     // set the ready flag to prevent a cycle
     // in case there is, be sure to initialize the buffer
     target.bufferReady = true;
+    target.constant = false;
+
+    // the target is constant over the block if all its sources and their
+    // depth modulations are
+    bool targetConstant = true;
 
     auto sourcesPos = target.connectedSources.begin();
     auto sourcesEnd = target.connectedSources.end();
@@ -430,9 +440,10 @@ float* ModMatrix::getModulation(TargetId targetId)
 
             // unless source is already done, process it
             if (!source.bufferReady) {
-                source.gen->generate(source.key, impl.currentVoiceId_, sourceBuffer);
+                source.constant = source.gen->generate(source.key, impl.currentVoiceId_, sourceBuffer);
                 source.bufferReady = true;
             }
+            targetConstant = targetConstant && source.constant;
 
             float sourceDepth = sourcesPos->second.sourceDepth_;
             if (sourceFlags & kModIsPerVoice) {
@@ -440,7 +451,9 @@ float* ModMatrix::getModulation(TargetId targetId)
                 sourceDepth += triggerValue * velToDepth;
             }
 
-            const float* sourceDepthMod = getModulation(sourcesPos->second.sourceDepthModId_);
+            bool depthConstant = true;
+            const float* sourceDepthMod = getModulation(sourcesPos->second.sourceDepthModId_, &depthConstant);
+            targetConstant = targetConstant && depthConstant;
 
             if (isFirstSource) {
                 if (sourceDepth == 1 && !sourceDepthMod)
@@ -494,6 +507,9 @@ float* ModMatrix::getModulation(TargetId targetId)
         }
     }
 
+    target.constant = targetConstant;
+    if (constant)
+        *constant = targetConstant;
     return buffer.data();
 }
 

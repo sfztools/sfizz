@@ -160,8 +160,10 @@ public:
      * If the target does not exist, the result is null.
      *
      * @param targetId identifier of the modulation target
+     * @param constant if not null, set to true when every value of the
+     *                 buffer is the same for this block
      */
-    float* getModulation(TargetId targetId);
+    float* getModulation(TargetId targetId, bool* constant = nullptr);
 
     /**
      * @brief Get the modulation buffer for the given target.

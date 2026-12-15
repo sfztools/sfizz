@@ -110,18 +110,18 @@ void ADSREnvelopeSource::cancelRelease(const ModKey& sourceKey, NumericId<Voice>
     eg->cancelRelease(delay);
 }
 
-void ADSREnvelopeSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
+bool ADSREnvelopeSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
 {
     Voice* voice = voiceManager_.getVoiceById(voiceId);
     if (!voice) {
         ASSERTFALSE;
-        return;
+        return false;
     }
 
     ADSREnvelope* eg = getEG(voice, sourceKey);
     ASSERT(eg);
 
-    eg->getBlock(buffer);
+    return eg->getBlock(buffer);
 }
 
 } // namespace sfz

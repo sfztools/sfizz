@@ -44,8 +44,9 @@ public:
      * @param canShortcut whether we can have a fast path if the filter is within
      *                    a reasonable range around the first value of the input
      *                    span.
+     * @return true if the output is a copy of the input
      */
-    void process(absl::Span<const float> input, absl::Span<float> output, bool canShortcut = false);
+    bool process(absl::Span<const float> input, absl::Span<float> output, bool canShortcut = false);
 
     float current() const { return filter.current(); }
 private:
@@ -88,8 +89,9 @@ public:
      * @param canShortcut whether we can have a fast path if the filter is within
      *                    a reasonable range around the first value of the input
      *                    span.
+     * @return true if the output is a copy of the input
      */
-    void process(absl::Span<const float> input, absl::Span<float> output, bool canShortcut = false);
+    bool process(absl::Span<const float> input, absl::Span<float> output, bool canShortcut = false);
 
     float current() const { return current_; }
 private:
