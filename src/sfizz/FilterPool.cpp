@@ -72,6 +72,29 @@ void sfz::FilterHolder::process(const float** inputs, float** outputs, unsigned 
     }
 
     ModMatrix& mm = resources.getModMatrix();
+
+    const Modulation cutoffMod = mm.getModulation(cutoffTarget);
+    const Modulation resonanceMod = mm.getModulation(resonanceTarget);
+    const Modulation gainMod = mm.getModulation(gainTarget);
+
+    if (cutoffMod.constant && resonanceMod.constant && gainMod.constant) {
+        // Configure the filter once for the whole block
+        float cutoff = baseCutoff;
+        if (cutoffMod)
+            cutoff *= centsFactor(cutoffMod[0]);
+        cutoff = clamp(cutoff, Default::filterCutoff.bounds.getStart(), Default::filterCutoff.bounds.getEnd());
+        const float resonance = resonanceMod ? baseResonance + resonanceMod[0] : baseResonance;
+        const float gain = gainMod ? baseGain + gainMod[0] : baseGain;
+
+        if (!prepared) {
+            filter->prepare(cutoff, resonance, gain);
+            prepared = true;
+        }
+
+        filter->process(inputs, outputs, cutoff, resonance, gain, numFrames);
+        return;
+    }
+
     BufferPool& bufferPool = resources.getBufferPool();
     auto cutoffSpan = bufferPool.getBuffer(numFrames);
     auto resonanceSpan = bufferPool.getBuffer(numFrames);
@@ -81,19 +104,19 @@ void sfz::FilterHolder::process(const float** inputs, float** outputs, unsigned 
         return;
 
     fill<float>(*cutoffSpan, baseCutoff);
-    if (float* mod = mm.getModulation(cutoffTarget).data) {
+    if (cutoffMod) {
         for (size_t i = 0; i < numFrames; ++i)
-            (*cutoffSpan)[i] *= centsFactor(mod[i]);
+            (*cutoffSpan)[i] *= centsFactor(cutoffMod[i]);
     }
     sfz::clampAll(*cutoffSpan, Default::filterCutoff.bounds);
 
     fill<float>(*resonanceSpan, baseResonance);
-    if (float* mod = mm.getModulation(resonanceTarget).data)
-        add<float>(absl::Span<float>(mod, numFrames), *resonanceSpan);
+    if (resonanceMod)
+        add<float>(resonanceMod.span(numFrames), *resonanceSpan);
 
     fill<float>(*gainSpan, baseGain);
-    if (float* mod = mm.getModulation(gainTarget).data)
-        add<float>(absl::Span<float>(mod, numFrames), *gainSpan);
+    if (gainMod)
+        add<float>(gainMod.span(numFrames), *gainSpan);
 
     if (!prepared) {
         filter->prepare(cutoffSpan->front(), resonanceSpan->front(), gainSpan->front());
