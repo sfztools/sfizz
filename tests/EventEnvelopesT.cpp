@@ -85,7 +85,8 @@ TEST_CASE("[LinearEnvelope] 3 events, out of block")
         { 10, 3.0f }
     };
     std::array<float, 9> output;
-    std::array<float, 9> expected { 0.0f, 0.5f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f };
+    // The last event lies past the block: ramp toward it without reaching it
+    std::array<float, 9> expected { 0.0f, 0.5f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f };
     linearEnvelope(events, absl::MakeSpan(output), idModifier);
     REQUIRE(approxEqual<float>(output, expected));
 }
@@ -151,7 +152,8 @@ TEST_CASE("[LinearEnvelope] Get quantized with 2 steps and an unquantized out of
         { 10, 4.2f },
     };
     std::array<float, 8> output;
-    std::array<float, 8> expected { 0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f, 3.0f, 4.0f };
+    // The step toward the last event falls past the block
+    std::array<float, 8> expected { 0.0f, 0.0f, 1.0f, 1.0f, 2.0f, 2.0f, 3.0f, 3.0f };
     linearEnvelope(events, absl::MakeSpan(output), idModifier, 1.0f);
     REQUIRE(approxEqual<float>(output, expected));
 }

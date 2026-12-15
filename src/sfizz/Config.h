@@ -61,6 +61,12 @@ namespace config {
     constexpr float powerFollowerAttackTime { 5e-3f };
     constexpr float powerFollowerReleaseTime { 200e-3f };
     constexpr uint16_t numCCs { SFIZZ_MIDI_CC_COUNT };
+    /**
+       @brief Duration of the ramp toward a new MIDI CC value. The CC holds its
+       value until the event, then moves linearly to the new value over this
+       time, as sforzando does.
+     */
+    constexpr float ccRampTime { 128.0f / 48000.0f };
     constexpr int maxCurves { 256 };
     constexpr int fileChunkSize { 1024 };
     constexpr int processChunkSize { 16 };
