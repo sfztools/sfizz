@@ -932,12 +932,12 @@ void Voice::renderBlock(AudioSpan<float, 2> buffer) noexcept
     }
 
     if (region->isStereo()) {
+        impl.filterStageStereo(buffer);
         impl.ampStageStereo(buffer);
         impl.panStageStereo(buffer);
-        impl.filterStageStereo(buffer);
     } else {
-        impl.ampStageMono(buffer);
         impl.filterStageMono(buffer);
+        impl.ampStageMono(buffer);
         impl.panStageMono(buffer);
     }
 
