@@ -52,6 +52,26 @@ void sfz::EQHolder::process(const float** inputs, float** outputs, unsigned numF
     }
 
     ModMatrix& mm = resources.getModMatrix();
+
+    const Modulation frequencyMod = mm.getModulation(frequencyTarget);
+    const Modulation bandwidthMod = mm.getModulation(bandwidthTarget);
+    const Modulation gainMod = mm.getModulation(gainTarget);
+
+    if (frequencyMod.constant && bandwidthMod.constant && gainMod.constant) {
+        // Configure the equalizer once for the whole block
+        const float frequency = frequencyMod ? baseFrequency + frequencyMod[0] : baseFrequency;
+        const float bandwidth = bandwidthMod ? baseBandwidth + bandwidthMod[0] : baseBandwidth;
+        const float gain = gainMod ? baseGain + gainMod[0] : baseGain;
+
+        if (!prepared) {
+            eq->prepare(frequency, bandwidth, gain);
+            prepared = true;
+        }
+
+        eq->process(inputs, outputs, frequency, bandwidth, gain, numFrames);
+        return;
+    }
+
     BufferPool& bufferPool = resources.getBufferPool();
     auto frequencySpan = bufferPool.getBuffer(numFrames);
     auto bandwidthSpan = bufferPool.getBuffer(numFrames);
@@ -61,16 +81,16 @@ void sfz::EQHolder::process(const float** inputs, float** outputs, unsigned numF
         return;
 
     fill<float>(*frequencySpan, baseFrequency);
-    if (float* mod = mm.getModulation(frequencyTarget).data)
-        add<float>(absl::Span<float>(mod, numFrames), *frequencySpan);
+    if (frequencyMod)
+        add<float>(frequencyMod.span(numFrames), *frequencySpan);
 
     fill<float>(*bandwidthSpan, baseBandwidth);
-    if (float* mod = mm.getModulation(bandwidthTarget).data)
-        add<float>(absl::Span<float>(mod, numFrames), *bandwidthSpan);
+    if (bandwidthMod)
+        add<float>(bandwidthMod.span(numFrames), *bandwidthSpan);
 
     fill<float>(*gainSpan, baseGain);
-    if (float* mod = mm.getModulation(gainTarget).data)
-        add<float>(absl::Span<float>(mod, numFrames), *gainSpan);
+    if (gainMod)
+        add<float>(gainMod.span(numFrames), *gainSpan);
 
     if (!prepared) {
         eq->prepare(frequencySpan->front(), bandwidthSpan->front(), gainSpan->front());
