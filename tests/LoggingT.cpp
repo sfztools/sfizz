@@ -15,22 +15,28 @@
 #include "Catch.h"
 #include <algorithm>
 #include <cstring>
-#include <list>
+#include <deque>
 #include <string>
 #include <vector>
 
 namespace {
 
 struct ReceivedMessage {
-    int delay;
+    int delay { 0 };
     std::string path;
     std::string sig;
     std::vector<sfizz_arg_t> args;
-    std::list<std::string> stringArgs; // backing storage for 's' args, which are only valid during the callback
+    std::deque<std::string> stringArgs; // backing storage for 's' args, which are only valid during the callback
+
+    ReceivedMessage() = default;
+    ReceivedMessage(const ReceivedMessage&) = delete;
+    ReceivedMessage& operator=(const ReceivedMessage&) = delete;
+    ReceivedMessage(ReceivedMessage&&) = delete;
+    ReceivedMessage& operator=(ReceivedMessage&&) = delete;
 };
 
 struct Receiver {
-    std::vector<ReceivedMessage> messages;
+    std::deque<ReceivedMessage> messages;
     sfz::Client client { this };
 
     Receiver()
@@ -41,22 +47,20 @@ struct Receiver {
     static void trampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
     {
         auto& self = *static_cast<Receiver*>(data);
-        ReceivedMessage msg;
+        auto& msg = self.messages.emplace_back();
         msg.delay = delay;
         msg.path = path;
         msg.sig = sig != nullptr ? sig : "";
         const size_t count = msg.sig.size();
-        if (args != nullptr)
+        if (args != nullptr) {
             msg.args.assign(args, args + count);
-
-        for (size_t i = 0; i < count; ++i) {
-            if ((msg.sig[i] == 's' || msg.sig[i] == 'S') && msg.args[i].s != nullptr) {
-                msg.stringArgs.emplace_back(msg.args[i].s);
-                msg.args[i].s = msg.stringArgs.back().c_str();
+            for (size_t i = 0; i < count; ++i) {
+                if ((msg.sig[i] == 's' || msg.sig[i] == 'S') && msg.args[i].s != nullptr) {
+                    msg.stringArgs.emplace_back(msg.args[i].s);
+                    msg.args[i].s = msg.stringArgs.back().c_str();
+                }
             }
         }
-
-        self.messages.push_back(std::move(msg));
     }
 };
 
