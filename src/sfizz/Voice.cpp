@@ -242,17 +242,14 @@ struct Voice::Impl
     bool applyCrossfades(absl::Span<float> modulationSpan) noexcept;
     void resetCrossfades() noexcept;
 
-    struct PanConstancy {
-        bool pan;
-        bool width;
-        bool position;
-    };
     /**
      * @brief Compute the pan, width and position envelopes
      *
-     * @return which of the envelopes are constant over the block
+     * @param stereo whether the source is stereo: a mono source is only panned
+     * @return true if the envelopes that apply to the source are constant
+     *         over the block
      */
-    PanConstancy panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position) noexcept;
+    bool panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position, bool stereo) noexcept;
     /**
      * @brief Apply the pan, width and position stages to a stereo source
      */
@@ -1081,7 +1078,7 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
     return constant && copied;
 }
 
-Voice::Impl::PanConstancy Voice::Impl::panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position) noexcept
+bool Voice::Impl::panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position, bool stereo) noexcept
 {
     ModMatrix& mm = resources_.getModMatrix();
     const auto envelope = [&mm](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) -> bool {
@@ -1095,11 +1092,10 @@ Voice::Impl::PanConstancy Voice::Impl::panEnvelopes(absl::Span<float> pan, absl:
         }
         return mod.constant;
     };
-    PanConstancy constancy;
-    constancy.pan = envelope(pan, region_->pan, panTarget_);
-    constancy.width = envelope(width, region_->width, widthTarget_);
-    constancy.position = envelope(position, region_->position, positionTarget_);
-    return constancy;
+    const bool constantPan = envelope(pan, region_->pan, panTarget_);
+    const bool constantWidth = envelope(width, region_->width, widthTarget_);
+    const bool constantPosition = envelope(position, region_->position, positionTarget_);
+    return constantPan && (!stereo || (constantWidth && constantPosition));
 }
 
 void Voice::Impl::panStereo(absl::Span<const float> pan, absl::Span<const float> width, absl::Span<const float> position,
@@ -1174,8 +1170,7 @@ void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo) noexcept
     absl::Span<float> gain = *gainBuffer;
     bool constantGain = amplitudeEnvelope(gain);
     constantGain &= applyCrossfades(gain);
-    const PanConstancy pc = panEnvelopes(*panBuffer, *widthBuffer, *positionBuffer);
-    const bool constantPan = pc.pan && (!stereo || (pc.width && pc.position));
+    const bool constantPan = panEnvelopes(*panBuffer, *widthBuffer, *positionBuffer, stereo);
 
     if (!constantPan) {
         // Moving pan, width or position: apply the stages one by one
