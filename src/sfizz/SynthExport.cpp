@@ -180,7 +180,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
             loadedDefault = 1.0f;
 
         if (defaultCCValues_[cc] != loadedDefault)
-            control.emplace_back(absl::StrCat("set_hdcc", cc), Opcode::stringValue(Default::loNormalized, defaultCCValues_[cc]));
+            control.emplace_back(absl::StrCat("set_hdcc", cc), Default::loNormalized.toString(defaultCCValues_[cc]));
     }
 
     for (const CCNamePair& label : ccLabels_) {
@@ -201,7 +201,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         control.emplace_back("image_controls", exportPath(image_controls_));
 
     if (resources_.getFilePool().getRamLoading() != config::loadInRam)
-        control.emplace_back("hint_ram_based", Opcode::stringValue(Default::ramBased, resources_.getFilePool().getRamLoading()));
+        control.emplace_back("hint_ram_based", Default::ramBased.toString(resources_.getFilePool().getRamLoading()));
 
     switch (voiceManager_.getStealingAlgorithm()) {
     case StealingAlgorithm::First:
@@ -216,10 +216,10 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
 
     const bool sustainCancelsRelease = resources_.getSynthConfig().sustainCancelsRelease;
     if (sustainCancelsRelease != Default::sustainCancelsRelease)
-        control.emplace_back("hint_sustain_cancels_release", Opcode::stringValue(Default::sustainCancelsRelease, sustainCancelsRelease));
+        control.emplace_back("hint_sustain_cancels_release", Default::sustainCancelsRelease.toString(sustainCancelsRelease));
 
     if (minSampleRate_ != Default::minSampleRate)
-        control.emplace_back("hint_min_samplerate", Opcode::stringValue(Default::minSampleRate, minSampleRate_));
+        control.emplace_back("hint_min_samplerate", Default::minSampleRate.toString(minSampleRate_));
 
     // note_offset and octave_offset are not written: the keys of the regions
     // already include them.
@@ -319,7 +319,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
                 const bool masterLimit = header->level == kOpcodeScopeGroup && parent
                     && parent->level == kOpcodeScopeMaster && parent->polyphony;
                 if (limit != config::maxVoices || masterLimit)
-                    header->polyphony = Opcode("polyphony", Opcode::stringValue(Default::polyphony, limit));
+                    header->polyphony = Opcode("polyphony", Default::polyphony.toString(limit));
 
                 if (parent)
                     parent->children.push_back(&header->opcodes);
@@ -368,7 +368,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
 
         // A header polyphony limit also sets the polyphony of its regions
         if (hasOpcodeNamed(inherited, "polyphony") && !hasOpcodeNamed(allOpcodes[i], "polyphony")) {
-            const Opcode polyphony { "polyphony", Opcode::stringValue(Default::polyphony, region.polyphony) };
+            const Opcode polyphony { "polyphony", Default::polyphony.toString(region.polyphony) };
             allOpcodes[i].push_back(polyphony);
             regionOpcodes[i].push_back(polyphony);
         }
