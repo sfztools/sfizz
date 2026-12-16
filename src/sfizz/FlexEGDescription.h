@@ -23,7 +23,7 @@ namespace FlexEGs {
 struct FlexEGPoint {
     float time { Default::flexEGPointTime }; // duration until next step (s)
     float level { Default::flexEGPointLevel }; // normalized amplitude
-    uint8_t curveIndex { Default::curveCC }; // curve index;
+    uint8_t curveIndex { Default::curveCC }; // egN_curveX, used when no shape is set
 
     CCMap<float> ccTime;
     CCMap<float> ccLevel;
