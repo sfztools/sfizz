@@ -938,3 +938,30 @@ TEST_CASE("[Files] Waiting for background loading includes files not yet dispatc
         REQUIRE(promise->getData().getNumFrames() == numFrames);
     }
 }
+
+TEST_CASE("[Files] Many promises for one file in a burst all get the file")
+{
+    // A chord that plays the same file in many voices asks for its promise
+    // many times in one block. The background loading queue holds 256 files,
+    // and the dispatching thread takes them one at a time: a voice must not
+    // be refused because the queue is full, least of all of a file that is
+    // already queued or streaming.
+    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    REQUIRE(pool.preloadFile(*fileId, 0));
+
+    constexpr int numPromises = 4 * config::maxVoices;
+    std::vector<FileDataHolder> promises;
+    promises.reserve(numPromises);
+    for (int i = 0; i < numPromises; ++i)
+        promises.push_back(pool.getFilePromise(fileId));
+
+    const auto refused = std::count_if(promises.begin(), promises.end(),
+        [](const FileDataHolder& promise) { return !promise; });
+    CAPTURE(refused);
+    REQUIRE(refused == 0);
+
+    promises.clear();
+    pool.waitForBackgroundLoading();
+}
