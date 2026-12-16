@@ -249,6 +249,46 @@ public:
     bool loadSfzString(const std::string& path, const std::string& text);
 
     /**
+     * @brief How saveSfzFile() lays out the headers of the saved file.
+     * @since 1.3.0
+     */
+    enum class ExportMode {
+        //! Only <region> headers, each with all of its opcodes. The polyphony
+        //! limits of <global>, <master> and <group> headers are lost.
+        Flat,
+        //! A <group> for each loaded group, holding the opcodes all of its
+        //! regions share. <global> and <master> are only written to keep
+        //! their polyphony limits.
+        GroupsOnly,
+        //! The loaded <global>, <master> and <group> headers, each holding
+        //! the opcodes that all of the regions below it share.
+        OriginalStructure,
+    };
+
+    /**
+     * @brief Saves the loaded instrument to an SFZ file.
+     *
+     * The file is written from the regions as they are now, including the
+     * changes made after loading. It is a single file without #define or
+     * #include, and opcodes left at their default value are not written.
+     * Sample and image paths are written relative to the saved file. Loading
+     * the saved file gives back the same instrument.
+     *
+     * @since 1.3.0
+     *
+     * @param path The path of the file to write, as string.
+     * @param mode How the <global>, <master> and <group> headers are laid out.
+     *
+     * @return @true when the file was written,
+     *         @false if it could not be written.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+     */
+    bool saveSfzFile(const std::string& path, ExportMode mode = ExportMode::GroupsOnly) const;
+
+    /**
      * @brief Sets the tuning from a Scala file loaded from the file system.
      *
      * @since 0.4.0
