@@ -102,6 +102,7 @@ public:
 
     void reply(const std::string& value) { client.receive<'s'>(delay, path, value.data()); }
     void reply(const char* value) { client.receive<'s'>(delay, path, value); }
+    void reply(absl::string_view value) { reply(std::string(value)); }
     // void reply(float value) { client.receive<'f'>(delay, path, value); }
     void reply(const float& value) { client.receive<'f'>(delay, path, value); }
     void reply(absl::nullopt_t) { client.receive<'N'>(delay, path, {}); }
@@ -139,107 +140,15 @@ public:
     // sfizz specific types
     void reply(const LFOWave& wave) { reply(static_cast<int>(wave)); }
     void reply(const SelfMask& mode) { reply(mode == SelfMask::mask); }
-    void reply(const LoopMode& mode)
-    {
-        switch (mode) {
-        case LoopMode::no_loop: reply("no_loop"); break;
-        case LoopMode::loop_continuous: reply("loop_continuous"); break;
-        case LoopMode::loop_sustain: reply("loop_sustain"); break;
-        case LoopMode::one_shot: reply("one_shot"); break;
-        }
-    }
-
-    void reply(const CrossfadeCurve& curve)
-    {
-        switch (curve) {
-        case CrossfadeCurve::gain: reply("gain"); break;
-        case CrossfadeCurve::power: reply("power"); break;
-        }
-    }
-
-    void reply(const Trigger& mode)
-    {
-        switch (mode) {
-        case Trigger::attack: reply("attack"); break;
-        case Trigger::first: reply("first"); break;
-        case Trigger::legato: reply("legato"); break;
-        case Trigger::release: reply("release"); break;
-        case Trigger::release_key: reply("release_key"); break;
-        }
-    }
-
-    void reply(const VelocityOverride& mode)
-    {
-        switch (mode) {
-        case VelocityOverride::current: reply("current"); break;
-        case VelocityOverride::previous: reply("previous"); break;
-        }
-    }
-
-    void reply(const OffMode& mode)
-    {
-        switch (mode) {
-        case OffMode::fast: reply("fast"); break;
-        case OffMode::time: reply("time"); break;
-        case OffMode::normal: reply("normal"); break;
-        }
-    }
-
-    void reply(const PanLaw& law)
-    {
-        switch (law) {
-        case PanLaw::mma: reply("mma"); break;
-        case PanLaw::balance: reply("balance"); break;
-        }
-    }
-
-    void reply(const WidthLaw& law)
-    {
-        switch (law) {
-        case WidthLaw::linear: reply("linear"); break;
-        case WidthLaw::power: reply("power"); break;
-        }
-    }
-
-    void reply(const FilterType& type)
-    {
-        switch (type) {
-        case FilterType::kFilterLpf1p: reply("lpf_1p"); break;
-        case FilterType::kFilterHpf1p: reply("hpf_1p"); break;
-        case FilterType::kFilterLpf2p: reply("lpf_2p"); break;
-        case FilterType::kFilterHpf2p: reply("hpf_2p"); break;
-        case FilterType::kFilterBpf2p: reply("bpf_2p"); break;
-        case FilterType::kFilterBrf2p: reply("brf_2p"); break;
-        case FilterType::kFilterBpf1p: reply("bpf_1p"); break;
-        case FilterType::kFilterBrf1p: reply("brf_1p"); break;
-        case FilterType::kFilterApf1p: reply("apf_1p"); break;
-        case FilterType::kFilterLpf2pSv: reply("lpf_2p_sv"); break;
-        case FilterType::kFilterHpf2pSv: reply("hpf_2p_sv"); break;
-        case FilterType::kFilterBpf2pSv: reply("bpf_2p_sv"); break;
-        case FilterType::kFilterBrf2pSv: reply("brf_2p_sv"); break;
-        case FilterType::kFilterLpf4p: reply("lpf_4p"); break;
-        case FilterType::kFilterHpf4p: reply("hpf_4p"); break;
-        case FilterType::kFilterLpf6p: reply("lpf_6p"); break;
-        case FilterType::kFilterHpf6p: reply("hpf_6p"); break;
-        case FilterType::kFilterPink: reply("pink"); break;
-        case FilterType::kFilterLsh: reply("lsh"); break;
-        case FilterType::kFilterHsh: reply("hsh"); break;
-        case FilterType::kFilterPeq: reply("peq"); break;
-        case FilterType::kFilterBpf4p: reply("bpf_4p"); break;
-        case FilterType::kFilterBpf6p: reply("bpf_6p"); break;
-        case FilterType::kFilterNone: reply("none"); break;
-        }
-    }
-
-    void reply(const EqType& type)
-    {
-        switch (type) {
-        case EqType::kEqNone: reply("none"); break;
-        case EqType::kEqPeak: reply("peak"); break;
-        case EqType::kEqLshelf: reply("lshelf"); break;
-        case EqType::kEqHshelf: reply("hshelf"); break;
-        }
-    }
+    void reply(const LoopMode& mode) { reply(opcodeValueText(mode)); }
+    void reply(const CrossfadeCurve& curve) { reply(opcodeValueText(curve)); }
+    void reply(const Trigger& mode) { reply(opcodeValueText(mode)); }
+    void reply(const VelocityOverride& mode) { reply(opcodeValueText(mode)); }
+    void reply(const OffMode& mode) { reply(opcodeValueText(mode)); }
+    void reply(const PanLaw& law) { reply(opcodeValueText(law)); }
+    void reply(const WidthLaw& law) { reply(opcodeValueText(law)); }
+    void reply(const FilterType& type) { reply(opcodeValueText(type)); }
+    void reply(const EqType& type) { reply(opcodeValueText(type)); }
 
     void reply(const TriggerEventType& type)
     {

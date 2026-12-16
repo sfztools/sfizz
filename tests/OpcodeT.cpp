@@ -6,6 +6,7 @@
 
 #include "Defaults.h"
 #include "sfizz/Region.h"
+#include "sfizz/MathHelpers.h"
 #include "Catch.h"
 using namespace Catch::literals;
 using namespace sfz;
@@ -581,4 +582,121 @@ TEST_CASE("[Opcode] denormalize")
     REQUIRE(Default::egTimeMod.denormalizeInput(1.0f) == 1.0f);
     REQUIRE(Default::egPercentMod.denormalizeInput(0.0f) == 0.0f);
     REQUIRE(Default::egPercentMod.denormalizeInput(0.01f) == 1.0f);
+}
+
+namespace {
+template <class T>
+void checkStringValueRoundTrip(const OpcodeSpec<T>& spec, absl::string_view input)
+{
+    INFO("Input: " << input);
+    const absl::optional<T> value = Opcode::readOptional(spec, input);
+    REQUIRE(value);
+    const std::string text = Opcode::stringValue(spec, *value);
+    INFO("Written: " << text);
+    const absl::optional<T> readBack = Opcode::readOptional(spec, text);
+    REQUIRE(readBack);
+    REQUIRE(*readBack == *value);
+}
+} // namespace
+
+TEST_CASE("[Opcode] Write values back as text")
+{
+    SECTION("Plain floats use the shortest exact form")
+    {
+        REQUIRE(Opcode::stringValue(Default::volume, 0.0f) == "0");
+        REQUIRE(Opcode::stringValue(Default::volume, -6.0f) == "-6");
+        REQUIRE(Opcode::stringValue(Default::volume, 0.1f) == "0.1");
+        REQUIRE(Opcode::stringValue(Default::volume, 1.0f / 3.0f) == "0.33333334");
+        REQUIRE(Opcode::stringValue(Default::filterCutoff, 1234.5f) == "1234.5");
+    }
+
+    SECTION("Normalized floats are denormalized")
+    {
+        REQUIRE(Opcode::stringValue(Default::amplitude, 0.5f) == "50");
+        REQUIRE(Opcode::stringValue(Default::pan, -1.0f) == "-100");
+        REQUIRE(Opcode::stringValue(Default::loCC, 64.0f / 127.0f) == "64");
+        REQUIRE(Opcode::stringValue(Default::loBend, -1.0f) == "-8191");
+        REQUIRE(Opcode::stringValue(Default::hiCC, Default::hiCC.normalizeInput(100.0f)) == "100");
+        REQUIRE(Opcode::stringValue(Default::hiCC, 1.0f) == "127");
+        REQUIRE(Opcode::stringValue(Default::compGain, db2mag(6.0f)) == "6");
+    }
+
+    SECTION("Floats read back to the same value")
+    {
+        for (absl::string_view input : { "0", "-6", "0.1", "12.345678", "-143.99", "48" })
+            checkStringValueRoundTrip(Default::volume, input);
+
+        for (absl::string_view input : { "0", "33.3", "100", "9999.9", "0.001" })
+            checkStringValueRoundTrip(Default::amplitude, input);
+
+        for (absl::string_view input : { "-100", "-33.3", "0", "12.5", "100" })
+            checkStringValueRoundTrip(Default::pan, input);
+
+        for (absl::string_view input : { "0", "1", "63", "64", "100.5", "126", "127" }) {
+            checkStringValueRoundTrip(Default::loCC, input);
+            checkStringValueRoundTrip(Default::hiCC, input);
+            checkStringValueRoundTrip(Default::loVel, input);
+            checkStringValueRoundTrip(Default::hiVel, input);
+        }
+
+        for (absl::string_view input : { "-8192", "-8191", "-1", "0", "100", "8191" }) {
+            checkStringValueRoundTrip(Default::loBend, input);
+            checkStringValueRoundTrip(Default::hiBend, input);
+        }
+
+        for (absl::string_view input : { "-12", "0", "0.5", "6" })
+            checkStringValueRoundTrip(Default::compGain, input);
+    }
+
+    SECTION("Integers")
+    {
+        REQUIRE(Opcode::stringValue(Default::offset, int64_t(1234567)) == "1234567");
+        REQUIRE(Opcode::stringValue(Default::sampleCount, uint32_t(3)) == "3");
+        for (absl::string_view input : { "0", "12", "c4", "127" })
+            checkStringValueRoundTrip(Default::key, input);
+    }
+
+    SECTION("Booleans")
+    {
+        REQUIRE(Opcode::stringValue(Default::checkSustain, true) == "on");
+        REQUIRE(Opcode::stringValue(Default::checkSustain, false) == "off");
+        checkStringValueRoundTrip(Default::checkSustain, "on");
+        checkStringValueRoundTrip(Default::checkSustain, "0");
+    }
+
+    SECTION("Enumerations")
+    {
+        for (absl::string_view input : { "attack", "release", "release_key", "first", "legato" })
+            checkStringValueRoundTrip(Default::trigger, input);
+        for (absl::string_view input : { "no_loop", "one_shot", "loop_continuous", "loop_sustain" })
+            checkStringValueRoundTrip(Default::loopMode, input);
+        for (absl::string_view input : { "fast", "normal", "time" })
+            checkStringValueRoundTrip(Default::offMode, input);
+        for (absl::string_view input : { "linear", "power" })
+            checkStringValueRoundTrip(Default::widthLaw, input);
+        for (absl::string_view input : { "mma", "balance" })
+            checkStringValueRoundTrip(Default::panLaw, input);
+        for (absl::string_view input : { "current", "previous" })
+            checkStringValueRoundTrip(Default::velocityOverride, input);
+        for (absl::string_view input : { "gain", "power" })
+            checkStringValueRoundTrip(Default::crossfadeCurve, input);
+        for (absl::string_view input : { "on", "off" })
+            checkStringValueRoundTrip(Default::selfMask, input);
+        for (absl::string_view input : { "auto", "on", "off" })
+            checkStringValueRoundTrip(Default::oscillator, input);
+        for (absl::string_view input : { "peak", "lshelf", "hshelf" })
+            checkStringValueRoundTrip(Default::eq, input);
+        for (absl::string_view input : { "0", "3", "7" })
+            checkStringValueRoundTrip(Default::lfoWave, input);
+        for (absl::string_view input : { "lpf_1p", "hpf_1p", "lpf_2p", "hpf_2p", "bpf_2p", "brf_2p",
+                 "bpf_1p", "lpf_2p_sv", "hpf_2p_sv", "bpf_2p_sv", "brf_2p_sv", "lpf_4p", "hpf_4p",
+                 "lpf_6p", "hpf_6p", "pink", "lsh", "hsh", "peq" })
+            checkStringValueRoundTrip(Default::filter, input);
+    }
+
+    SECTION("Opcode text")
+    {
+        REQUIRE(Opcode("sample", "a b.wav").toString() == "sample=a b.wav");
+        REQUIRE(Opcode("cutoff_oncc11", "1200").toString() == "cutoff_oncc11=1200");
+    }
 }

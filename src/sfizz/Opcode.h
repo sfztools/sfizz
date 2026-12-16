@@ -13,6 +13,7 @@
 #include "absl/types/optional.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/string_view.h"
+#include <string>
 #include <vector>
 #include <type_traits>
 #include <iosfwd>
@@ -106,13 +107,6 @@ struct Opcode {
             category == kOpcodeStepCcN || category == kOpcodeSmoothCcN;
     }
 
-    /**
-     * @brief Returns the full opcode name and value
-     * @param quote whether to surround the value with double quotes
-     * @return the full string output of the opcode for serialization purposes
-     */
-    std::string toString(bool quote=false) const;
-    
     ///
     template <class T>
     absl::optional<T> readOptional(OpcodeSpec<T> spec) const { return readOptional(spec, value); }
@@ -136,8 +130,22 @@ struct Opcode {
     template <class T>
     static T transform(OpcodeSpec<T> spec, Intermediate<T> value) { return transformOptional(spec, value).value_or(spec); }
 
+    /**
+     * @brief Format a value stored by the engine as the text of an opcode
+     * value, so that `read(spec, stringValue(spec, value))` gives back `value`.
+     *
+     * Normalized values are denormalized according to the spec. Floating
+     * point values use the shortest decimal form that reads back exactly.
+     */
     template <class T>
     static std::string stringValue(OpcodeSpec<T> spec, T value);
+
+    /**
+     * @brief Returns the full opcode name and value
+     * @param quote whether to surround the value with double quotes
+     * @return the full string output of the opcode for serialization purposes
+     */
+    std::string toString(bool quote = false) const;
 
 private:
     static OpcodeCategory identifyCategory(absl::string_view name);
@@ -166,6 +174,24 @@ absl::optional<uint8_t> readNoteValue(std::u8string_view value);
  * @brief Read a boolean value from the sfz file and cast it to the destination parameter.
  */
 absl::optional<bool> readBoolean(absl::string_view value);
+
+/**
+ * @brief Text of an enumerated opcode value, as accepted by `Opcode::read`.
+ *
+ * `FilterType` and `EqType` have no SFZ text for their "none" values, and
+ * return "none" for them.
+ */
+absl::string_view opcodeValueText(Trigger value);
+absl::string_view opcodeValueText(LoopMode value);
+absl::string_view opcodeValueText(OffMode value);
+absl::string_view opcodeValueText(WidthLaw value);
+absl::string_view opcodeValueText(PanLaw value);
+absl::string_view opcodeValueText(VelocityOverride value);
+absl::string_view opcodeValueText(CrossfadeCurve value);
+absl::string_view opcodeValueText(SelfMask value);
+absl::string_view opcodeValueText(OscillatorEnabled value);
+absl::string_view opcodeValueText(FilterType value);
+absl::string_view opcodeValueText(EqType value);
 
 }
 

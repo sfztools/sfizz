@@ -12,6 +12,9 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <array>
+#include <cmath>
 #include <limits>
 #include <iostream>
 #include <cctype>
@@ -125,7 +128,7 @@ std::string Opcode::getDerivedName(OpcodeCategory newCategory, unsigned number) 
 
 std::string Opcode::toString(bool quote) const
 {
-    if (quote) // jlc
+    if (quote)
         return absl::StrCat(name, "=\"", value, "\"");
     else
         return absl::StrCat(name, "=", value);
@@ -208,11 +211,10 @@ absl::optional<T> readInt_(OpcodeSpec<T> spec, absl::string_view v)
         return transformInt_<T>(spec, value);                           \
     }                                                                   \
     template <>                                                         \
-    std::string Opcode::stringValue(OpcodeSpec<T> spec, T value)        \
+    std::string Opcode::stringValue(OpcodeSpec<T> spec, T value)              \
     {                                                                   \
         return absl::StrCat(spec.denormalizeInput(value));              \
     }
-
 
 INSTANTIATE_FOR_INTEGRAL(uint8_t)
 INSTANTIATE_FOR_INTEGRAL(uint16_t)
@@ -254,6 +256,36 @@ absl::optional<T> readFloat_(OpcodeSpec<T> spec, absl::string_view v)
     return transformFloat_(spec, returnedValue);
 }
 
+template <typename T>
+std::string writeFloat_(OpcodeSpec<T> spec, T value)
+{
+    // Candidates for the text value, in order of preference
+    std::array<T, 2> candidates {{ spec.denormalizeInput(value), spec.denormalizeInput(value) }};
+    size_t numCandidates = 1;
+
+    if (spec.flags & kNormalizeMidi) {
+        // Try the closest MIDI value first, then the exact denormalized one.
+        // When reading filled the gap up to the next MIDI value, undo it.
+        const T offset = ((spec.flags & kFillGap) && value < T(1)) ? T(1) : T(0);
+        candidates[0] = std::round(value * T(127)) - offset;
+        candidates[1] = value * T(127) - offset;
+        numCandidates = 2;
+    }
+
+    // Use the shortest representation which reads back to the same value
+    constexpr int maxDigits = std::numeric_limits<T>::max_digits10;
+    for (size_t i = 0; i < numCandidates; ++i) {
+        for (int digits = 6; digits <= maxDigits; ++digits) {
+            std::string text = absl::StrFormat("%.*g", digits, static_cast<double>(candidates[i]));
+            const absl::optional<T> readBack = readFloat_(spec, text);
+            if (readBack && *readBack == value)
+                return text;
+        }
+    }
+
+    return absl::StrFormat("%.*g", maxDigits, static_cast<double>(candidates[0]));
+}
+
 #define INSTANTIATE_FOR_FLOATING_POINT(T)                       \
     template <>                                                 \
     absl::optional<T> Opcode::readOptional(OpcodeSpec<T> spec, absl::string_view value)    \
@@ -264,12 +296,13 @@ absl::optional<T> readFloat_(OpcodeSpec<T> spec, absl::string_view v)
     absl::optional<T> Opcode::transformOptional(OpcodeSpec<T> spec, T value) \
     {                                                                   \
         return transformFloat_<T>(spec, value);                         \
-    }                                                               \
+    }                                                                   \
     template <>                                                         \
-    std::string Opcode::stringValue(OpcodeSpec<T> spec, T value)        \
+    std::string Opcode::stringValue(OpcodeSpec<T> spec, T value)              \
     {                                                                   \
-        return absl::StrCat(spec.denormalizeInput(value));              \
+        return writeFloat_<T>(spec, value);                             \
     }
+
 INSTANTIATE_FOR_FLOATING_POINT(float)
 INSTANTIATE_FOR_FLOATING_POINT(double)
 
@@ -361,14 +394,11 @@ absl::optional<OscillatorEnabled> Opcode::readOptional(OpcodeSpec<OscillatorEnab
 
     return *v ? OscillatorEnabled::On : OscillatorEnabled::Off;
 }
+
 template <>
 std::string Opcode::stringValue(OpcodeSpec<OscillatorEnabled>, OscillatorEnabled value)
 {
-    switch (value) {
-        case OscillatorEnabled::Auto: return "auto";
-        case OscillatorEnabled::On: return "on";
-        default: return "off";
-    };
+    return std::string(opcodeValueText(value));
 }
 
 template <class E>
@@ -391,6 +421,14 @@ absl::optional<E> transformEnum_(OpcodeSpec<E> spec, int64_t value)
         return transformEnum_<T>(spec, static_cast<int64_t>(value));    \
     }
 
+#define INSTANTIATE_WRITE_FOR_ENUM(T)                                   \
+    INSTANTIATE_FOR_ENUM(T)                                             \
+    template <>                                                         \
+    std::string Opcode::stringValue(OpcodeSpec<T>, T value)                   \
+    {                                                                   \
+        return std::string(opcodeValueText(value));                     \
+    }
+
 template <>
 absl::optional<Trigger> Opcode::readOptional(OpcodeSpec<Trigger>, absl::string_view value)
 {
@@ -404,20 +442,8 @@ absl::optional<Trigger> Opcode::readOptional(OpcodeSpec<Trigger>, absl::string_v
 
     return absl::nullopt;
 }
-template <>
-std::string Opcode::stringValue(OpcodeSpec<Trigger>, Trigger value)
-{
-    switch (value) {
-        case Trigger::attack: return "attack";
-        case Trigger::first: return "first";
-        case Trigger::legato: return "legato";
-        case Trigger::release: return "release";
-        case Trigger::release_key: return "release_key";
-    };
-    return "";
-}
 
-INSTANTIATE_FOR_ENUM(Trigger)
+INSTANTIATE_WRITE_FOR_ENUM(Trigger)
 
 template <>
 absl::optional<CrossfadeCurve> Opcode::readOptional(OpcodeSpec<CrossfadeCurve>, absl::string_view value)
@@ -429,17 +455,8 @@ absl::optional<CrossfadeCurve> Opcode::readOptional(OpcodeSpec<CrossfadeCurve>, 
 
     return absl::nullopt;
 }
-template <>
-std::string Opcode::stringValue(OpcodeSpec<CrossfadeCurve>, CrossfadeCurve value)
-{
-    switch (value) {
-        case CrossfadeCurve::power: return "power";
-        case CrossfadeCurve::gain: return "gain";
-    };
-    return "";
-}
 
-INSTANTIATE_FOR_ENUM(CrossfadeCurve)
+INSTANTIATE_WRITE_FOR_ENUM(CrossfadeCurve)
 
 template <>
 absl::optional<OffMode> Opcode::readOptional(OpcodeSpec<OffMode>, absl::string_view value)
@@ -452,18 +469,8 @@ absl::optional<OffMode> Opcode::readOptional(OpcodeSpec<OffMode>, absl::string_v
 
     return absl::nullopt;
 }
-template <>
-std::string Opcode::stringValue(OpcodeSpec<OffMode>, OffMode value)
-{
-    switch (value) {
-        case OffMode::fast: return "fast";
-        case OffMode::normal: return "normal";
-        case OffMode::time: return "time";
-    };
-    return "";
-}
 
-INSTANTIATE_FOR_ENUM(OffMode)
+INSTANTIATE_WRITE_FOR_ENUM(OffMode)
 
 template <>
 absl::optional<WidthLaw> Opcode::readOptional(OpcodeSpec<WidthLaw>, absl::string_view value)
@@ -476,7 +483,7 @@ absl::optional<WidthLaw> Opcode::readOptional(OpcodeSpec<WidthLaw>, absl::string
     return absl::nullopt;
 }
 
-INSTANTIATE_FOR_ENUM(WidthLaw)
+INSTANTIATE_WRITE_FOR_ENUM(WidthLaw)
 
 template <>
 absl::optional<PanLaw> Opcode::readOptional(OpcodeSpec<PanLaw>, absl::string_view value)
@@ -490,7 +497,7 @@ absl::optional<PanLaw> Opcode::readOptional(OpcodeSpec<PanLaw>, absl::string_vie
     return absl::nullopt;
 }
 
-INSTANTIATE_FOR_ENUM(PanLaw)
+INSTANTIATE_WRITE_FOR_ENUM(PanLaw)
 
 template <>
 absl::optional<FilterType> Opcode::readOptional(OpcodeSpec<FilterType>, absl::string_view value)
@@ -523,40 +530,8 @@ absl::optional<FilterType> Opcode::readOptional(OpcodeSpec<FilterType>, absl::st
 
     return absl::nullopt;
 }
-template <>
-std::string Opcode::stringValue(OpcodeSpec<FilterType>, FilterType value)
-{
-    switch (value) {
-        case kFilterLpf1p: return "lpf_1p";
-        case kFilterHpf1p: return "hpf_1p";
-        case kFilterLpf2p: return "lpf_2p";
-        case kFilterHpf2p: return "hpf_2p";
-        case kFilterBpf2p: return "bpf_2p";
-        case kFilterBrf1p: return "brf_1p";
-        case kFilterBrf2p: return "brf_2p";
-        case kFilterBpf1p: return "bpf_1p";
-        // case kFilterApf1p: return "apf_1p"; // TODO: replace with the delay-less version later
-        case kFilterLpf2pSv: return "lpf_2p_sv";
-        case kFilterHpf2pSv: return "hpf_2p_sv";
-        case kFilterBpf2pSv: return "bpf_2p_sv";
-        case kFilterBrf2pSv: return "brf_2p_sv";
-        case kFilterBpf4p: return "bpf_4p";
-        case kFilterBpf6p: return "bpf_6p";
-        case kFilterLpf4p: return "lpf_4p";
-        case kFilterHpf4p: return "hpf_4p";
-        case kFilterLpf6p: return "lpf_6p";
-        case kFilterHpf6p: return "hpf_6p";
-        case kFilterPink: return "pink";
-        case kFilterLsh: return "lsh";
-        case kFilterHsh: return "hsh";
-        case kFilterPeq: return "peq";
-        case kFilterNone: return "";
-        case kFilterApf1p: return "apf_1p";
-    };
-    return "";
-}
 
-INSTANTIATE_FOR_ENUM(FilterType)
+INSTANTIATE_WRITE_FOR_ENUM(FilterType)
 
 template <>
 absl::optional<EqType> Opcode::readOptional(OpcodeSpec<EqType>, absl::string_view value)
@@ -569,18 +544,8 @@ absl::optional<EqType> Opcode::readOptional(OpcodeSpec<EqType>, absl::string_vie
 
     return absl::nullopt;
 }
-template <>
-std::string Opcode::stringValue(OpcodeSpec<EqType>, EqType value)
-{
-    switch (value) {
-        case kEqPeak: return "peak";
-        case kEqLshelf: return "lshelf";
-        case kEqHshelf: return "hshelf";
-        case kEqNone: return "";
-    };
-    return "";
-}
-INSTANTIATE_FOR_ENUM(EqType)
+
+INSTANTIATE_WRITE_FOR_ENUM(EqType)
 
 template <>
 absl::optional<VelocityOverride> Opcode::readOptional(OpcodeSpec<VelocityOverride>, absl::string_view value)
@@ -592,17 +557,8 @@ absl::optional<VelocityOverride> Opcode::readOptional(OpcodeSpec<VelocityOverrid
 
     return absl::nullopt;
 }
-template <>
-std::string Opcode::stringValue(OpcodeSpec<VelocityOverride>, VelocityOverride value)
-{
-    switch (value) {
-        case VelocityOverride::current: return "current";
-        case VelocityOverride::previous: return "previous";
-    };
-    return "";
-}
 
-INSTANTIATE_FOR_ENUM(VelocityOverride)
+INSTANTIATE_WRITE_FOR_ENUM(VelocityOverride)
 
 template <>
 absl::optional<SelfMask> Opcode::readOptional(OpcodeSpec<SelfMask>, absl::string_view value)
@@ -615,17 +571,8 @@ absl::optional<SelfMask> Opcode::readOptional(OpcodeSpec<SelfMask>, absl::string
 
     return absl::nullopt;
 }
-template <>
-std::string Opcode::stringValue(OpcodeSpec<SelfMask>, SelfMask value)
-{
-    switch (value) {
-        case SelfMask::mask: return "on";
-        case SelfMask::dontMask: return "off";
-    };
-    return "";
-}
 
-INSTANTIATE_FOR_ENUM(SelfMask)
+INSTANTIATE_WRITE_FOR_ENUM(SelfMask)
 
 template <>
 absl::optional<LoopMode> Opcode::readOptional(OpcodeSpec<LoopMode>, absl::string_view value)
@@ -639,25 +586,15 @@ absl::optional<LoopMode> Opcode::readOptional(OpcodeSpec<LoopMode>, absl::string
 
     return absl::nullopt;
 }
-template <>
-std::string Opcode::stringValue(OpcodeSpec<LoopMode>, LoopMode value)
-{
-    switch (value) {
-        case LoopMode::no_loop: return "no_loop";
-        case LoopMode::one_shot: return "one_shot";
-        case LoopMode::loop_continuous: return "loop_continuous";
-        case LoopMode::loop_sustain: return "loop_sustain";
-    };
-    return "";
-}
 
-INSTANTIATE_FOR_ENUM(LoopMode)
+INSTANTIATE_WRITE_FOR_ENUM(LoopMode)
 
 template <>
 absl::optional<bool> Opcode::readOptional(OpcodeSpec<bool>, absl::string_view value)
 {
     return readBoolean(value);
 }
+
 template <>
 std::string Opcode::stringValue(OpcodeSpec<bool>, bool value)
 {
@@ -678,13 +615,155 @@ absl::optional<LFOWave> Opcode::readOptional(OpcodeSpec<LFOWave> spec, absl::str
 
     return absl::nullopt;
 }
+
+INSTANTIATE_FOR_ENUM(LFOWave)
+
 template <>
 std::string Opcode::stringValue(OpcodeSpec<LFOWave>, LFOWave value)
 {
-    return absl::StrCat(value);
+    return absl::StrCat(static_cast<int>(value));
 }
 
-INSTANTIATE_FOR_ENUM(LFOWave)
+absl::string_view opcodeValueText(Trigger value)
+{
+    switch (value) {
+    case Trigger::attack: return "attack";
+    case Trigger::first: return "first";
+    case Trigger::legato: return "legato";
+    case Trigger::release: return "release";
+    case Trigger::release_key: return "release_key";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(LoopMode value)
+{
+    switch (value) {
+    case LoopMode::no_loop: return "no_loop";
+    case LoopMode::one_shot: return "one_shot";
+    case LoopMode::loop_continuous: return "loop_continuous";
+    case LoopMode::loop_sustain: return "loop_sustain";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(OffMode value)
+{
+    switch (value) {
+    case OffMode::fast: return "fast";
+    case OffMode::normal: return "normal";
+    case OffMode::time: return "time";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(WidthLaw value)
+{
+    switch (value) {
+    case WidthLaw::linear: return "linear";
+    case WidthLaw::power: return "power";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(PanLaw value)
+{
+    switch (value) {
+    case PanLaw::mma: return "mma";
+    case PanLaw::balance: return "balance";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(VelocityOverride value)
+{
+    switch (value) {
+    case VelocityOverride::current: return "current";
+    case VelocityOverride::previous: return "previous";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(CrossfadeCurve value)
+{
+    switch (value) {
+    case CrossfadeCurve::gain: return "gain";
+    case CrossfadeCurve::power: return "power";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(SelfMask value)
+{
+    switch (value) {
+    case SelfMask::mask: return "on";
+    case SelfMask::dontMask: return "off";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(OscillatorEnabled value)
+{
+    switch (value) {
+    case OscillatorEnabled::Auto: return "auto";
+    case OscillatorEnabled::On: return "on";
+    case OscillatorEnabled::Off: return "off";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(FilterType value)
+{
+    switch (value) {
+    case kFilterLpf1p: return "lpf_1p";
+    case kFilterHpf1p: return "hpf_1p";
+    case kFilterLpf2p: return "lpf_2p";
+    case kFilterHpf2p: return "hpf_2p";
+    case kFilterBpf2p: return "bpf_2p";
+    case kFilterBrf2p: return "brf_2p";
+    case kFilterBpf1p: return "bpf_1p";
+    case kFilterBrf1p: return "brf_1p";
+    case kFilterApf1p: return "apf_1p";
+    case kFilterLpf2pSv: return "lpf_2p_sv";
+    case kFilterHpf2pSv: return "hpf_2p_sv";
+    case kFilterBpf2pSv: return "bpf_2p_sv";
+    case kFilterBrf2pSv: return "brf_2p_sv";
+    case kFilterLpf4p: return "lpf_4p";
+    case kFilterHpf4p: return "hpf_4p";
+    case kFilterLpf6p: return "lpf_6p";
+    case kFilterHpf6p: return "hpf_6p";
+    case kFilterPink: return "pink";
+    case kFilterLsh: return "lsh";
+    case kFilterHsh: return "hsh";
+    case kFilterPeq: return "peq";
+    case kFilterBpf4p: return "bpf_4p";
+    case kFilterBpf6p: return "bpf_6p";
+    case kFilterNone: return "none";
+    }
+
+    return {};
+}
+
+absl::string_view opcodeValueText(EqType value)
+{
+    switch (value) {
+    case kEqNone: return "none";
+    case kEqPeak: return "peak";
+    case kEqLshelf: return "lshelf";
+    case kEqHshelf: return "hshelf";
+    }
+
+    return {};
+}
 
 } // namespace sfz
 
