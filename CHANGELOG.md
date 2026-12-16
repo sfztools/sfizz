@@ -71,6 +71,9 @@ This project tries to adhere to [Semantic Versioning][2].
   generator is now thread-local, the SIMD dispatch table, sinc interpolator
   tables and silence wavetable are initialized only once, and the file pool's
   stop flags and shared thread pool are accessed safely.
+- ARM and AArch64: the floating-point control register is restored after a
+  render, so flush-to-zero no longer leaks into the host thread (from the
+  oscairn fork)
 - Freewheeling renders (e.g. `sfizz_render`) could play only the preloaded part
   of a sample when the background loading thread was not scheduled in time,
   such as when many renders run in parallel.
