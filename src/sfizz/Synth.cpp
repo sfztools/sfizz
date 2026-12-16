@@ -781,8 +781,24 @@ void Synth::Impl::finalizeSfzLoad()
     absl::flat_hash_map<sfz::FileId, int64_t> filesToLoad;
 
     auto removeCurrentRegion = [this, &currentRegionIndex, &currentRegionCount]() {
-        const Region& region = layers_[currentRegionIndex]->getRegion();
+        Layer* layer = layers_[currentRegionIndex].get();
+        const Region& region = layer->getRegion();
         resources_.getLogger().log(LogMessage::Debug, "Removing the region with sample %s", region.sampleId->filename().c_str());
+
+        // buildRegion() registered the layer in these, do not leave it dangling
+        auto forget = [layer](LayerViewVector& list) {
+            list.erase(std::remove(list.begin(), list.end(), layer), list.end());
+        };
+        for (auto& list : lastKeyswitchLists_)
+            forget(list);
+        for (auto& list : upKeyswitchLists_)
+            forget(list);
+        for (auto& list : downKeyswitchLists_)
+            forget(list);
+        forget(previousKeyswitchLists_);
+        if (region.parent != nullptr)
+            region.parent->removeRegion(&region);
+
         layers_.erase(layers_.begin() + currentRegionIndex);
         --currentRegionCount;
     };
