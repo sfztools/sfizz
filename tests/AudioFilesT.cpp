@@ -114,10 +114,8 @@ static void writeRawPcm(const fs::path& source, const fs::path& output, int byte
 
 TEST_CASE("[AudioFiles] ARIA raw PCM files")
 {
-    const fs::path dir = fs::temp_directory_path() / "sfizz_raw_pcm_test";
-    std::error_code ec;
-    fs::remove_all(dir, ec);
-    fs::create_directories(dir);
+    const TempDir tempDir { "sfizz_raw_pcm_test" };
+    const fs::path& dir = tempDir.path;
 
     // 1 channel, 16 bits (0x10), 44.1 kHz (0x2c)
     const fs::path raw16 = dir / "kick_0001102c.audio";
@@ -155,16 +153,12 @@ TEST_CASE("[AudioFiles] ARIA raw PCM files")
     // A size that is not a whole number of frames is rejected
     fs::copy_file(raw16, dir / "odd_0002182c.audio", fs::copy_options::overwrite_existing);
     REQUIRE( fileType(dir / "odd_0002182c.audio") != st_audio_file_raw_pcm );
-
-    fs::remove_all(dir, ec);
 }
 
 TEST_CASE("[AudioFiles] ARIA raw PCM files in regions")
 {
-    const fs::path dir = fs::temp_directory_path() / "sfizz_raw_pcm_region_test";
-    std::error_code ec;
-    fs::remove_all(dir, ec);
-    fs::create_directories(dir);
+    const TempDir tempDir { "sfizz_raw_pcm_region_test" };
+    const fs::path& dir = tempDir.path;
     writeRawPcm(testFile("kick.wav"), dir / "kick_0001102c.audio", 2);
 
     sfz::Synth synth;
@@ -172,8 +166,6 @@ TEST_CASE("[AudioFiles] ARIA raw PCM files in regions")
     REQUIRE( synth.getNumRegions() == 1 );
     REQUIRE( synth.getNumPreloadedSamples() == 1 );
     REQUIRE( synth.getRegionView(0)->sampleEnd == 44011 );
-
-    fs::remove_all(dir, ec);
 }
 #endif
 

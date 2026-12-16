@@ -36,7 +36,7 @@ const char* st_type_string(int type)
         type_string = "WV";
         break;
     case st_audio_file_raw_pcm:
-        type_string = "RAW_PCM";
+        type_string = "RAW";
         break;
     case st_audio_file_other:
         type_string = "other";

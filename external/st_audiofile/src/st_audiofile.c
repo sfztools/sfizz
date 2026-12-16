@@ -210,12 +210,10 @@ static st_open_result st_open_file_wv(const void* filename, int widepath, st_aud
     return st_open_ok;
 }
 
-/*
- * ARIA raw audio: headerless little-endian PCM, whose format is encoded in
- * the file name as `<name>_CCCCBBRR.audio`, with 8 hexadecimal digits:
- * CCCC the channel count (1 or 2), BB the bit depth (16 or 24) and RR the
- * sample rate in kHz (44, 48, 88, 96 or 192).
- */
+// ARIA raw audio: headerless little-endian PCM, whose format is encoded in
+// the file name as `<name>_CCCCBBRR.audio`, with 8 hexadecimal digits:
+// CCCC the channel count (1 or 2), BB the bit depth (16 or 24) and RR the
+// sample rate in kHz (44, 48, 88, 96 or 192).
 static int st_parse_raw_pcm_name(const void* filename, int widepath,
     uint32_t* channels, uint32_t* bytes_per_sample, float* sample_rate)
 {
@@ -335,11 +333,10 @@ static st_open_result st_open_file_raw_pcm(const void* filename, int widepath, s
     return st_open_ok;
 }
 
-/*
- * Read up to `count` frames of raw PCM and convert each sample to a 32-bit
- * signed integer, left-aligned. Returns the number of frames read.
- */
-static uint64_t st_read_raw_pcm_s32(st_audio_file* af, int32_t* buffer, uint64_t count)
+// Reads up to `count` frames of raw PCM into `buffer`, as int16_t samples
+// when `as_float` is 0 and as float samples otherwise. Returns the number of
+// frames read.
+static uint64_t st_read_raw_pcm(st_audio_file* af, void* buffer, uint64_t count, int as_float)
 {
     const uint32_t channels = af->cache.raw.channels;
     const uint32_t bytes_per_sample = af->cache.raw.bytes_per_sample;
@@ -354,13 +351,17 @@ static uint64_t st_read_raw_pcm_s32(st_audio_file* af, int32_t* buffer, uint64_t
             frames = frames_per_chunk;
         const size_t got = fread(chunk, frame_size, (size_t)frames, af->raw);
         const size_t samples = got * channels;
-        int32_t* out = buffer + frames_read * channels;
+        const uint64_t offset = frames_read * channels;
         for (size_t i = 0; i < samples; ++i) {
+            // Left-align the sample in 32 bits
             const unsigned char* b = &chunk[i * bytes_per_sample];
-            uint32_t value = (bytes_per_sample == 2) ?
+            const int32_t value = (int32_t)((bytes_per_sample == 2) ?
                 ((uint32_t)b[0] << 16) | ((uint32_t)b[1] << 24) :
-                ((uint32_t)b[0] << 8) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 24);
-            out[i] = (int32_t)value;
+                ((uint32_t)b[0] << 8) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 24));
+            if (as_float)
+                ((float*)buffer)[offset + i] = (float)(value / 2147483648.0);
+            else
+                ((int16_t*)buffer)[offset + i] = (int16_t)(value >> 16);
         }
         frames_read += got;
         if (got < frames)
@@ -827,25 +828,7 @@ uint64_t st_read_s16(st_audio_file* af, int16_t* buffer, uint64_t count)
         }
         break;
     case st_audio_file_raw_pcm:
-        {
-            const uint32_t channels = af->cache.raw.channels;
-            int32_t chunk[1024];
-            const uint64_t frames_per_chunk = 1024 / channels;
-            uint64_t frames_read = 0;
-            while (frames_read < count) {
-                uint64_t frames = count - frames_read;
-                if (frames > frames_per_chunk)
-                    frames = frames_per_chunk;
-                const uint64_t got = st_read_raw_pcm_s32(af, chunk, frames);
-                int16_t* out = buffer + frames_read * channels;
-                for (uint64_t i = 0; i < got * channels; ++i)
-                    out[i] = (int16_t)(chunk[i] >> 16);
-                frames_read += got;
-                if (got < frames)
-                    break;
-            }
-            count = frames_read;
-        }
+        count = st_read_raw_pcm(af, buffer, count, 0);
         break;
     }
 
@@ -900,13 +883,7 @@ uint64_t st_read_f32(st_audio_file* af, float* buffer, uint64_t count)
         }
         break;
     case st_audio_file_raw_pcm:
-        {
-            // Convert in place: each float takes the slot of its int32 sample
-            const uint32_t channels = af->cache.raw.channels;
-            int32_t* samples = (int32_t*)buffer;
-            count = st_read_raw_pcm_s32(af, samples, count);
-            drwav_s32_to_f32(buffer, (drwav_int32*)samples, (size_t)(count * channels));
-        }
+        count = st_read_raw_pcm(af, buffer, count, 1);
         break;
     }
 
