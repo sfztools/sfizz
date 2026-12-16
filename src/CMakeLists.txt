@@ -100,6 +100,8 @@ set(SFIZZ_HEADERS
     sfizz/railsback/4-1.h
     sfizz/railsback/4-2.h
     sfizz/Region.h
+    sfizz/RegionOpcodes.h
+    sfizz/OpcodeWriter.h
     sfizz/RegionStateful.h
     sfizz/RegionSet.h
     sfizz/Resources.h
@@ -138,6 +140,7 @@ set(SFIZZ_SOURCES
     sfizz/EQPool.cpp
     sfizz/RegionStateful.cpp
     sfizz/Region.cpp
+    sfizz/RegionOpcodes.cpp
     sfizz/Voice.cpp
     sfizz/ScopedFTZ.cpp
     sfizz/MidiState.cpp

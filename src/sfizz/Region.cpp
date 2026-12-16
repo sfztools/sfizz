@@ -7,6 +7,8 @@
 #include "Region.h"
 #include "Defaults.h"
 #include "Opcode.h"
+#include "OpcodeWriter.h"
+#include "RegionOpcodes.h"
 #include "MathHelpers.h"
 #include "utility/SwapAndPop.h"
 #include "utility/StringViewHelpers.h"
@@ -99,6 +101,10 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
 {
     const Opcode opcode = cleanOpcode ? rawOpcode.cleanUp(kOpcodeScopeRegion) : rawOpcode;
 
+    // Opcodes that follow a common pattern
+    if (const RegionOpcode* entry = findRegionOpcode(opcode.lettersOnlyHash))
+        return entry->read(*this, opcode);
+
     switch (opcode.lettersOnlyHash) {
 
     // Sound source: sample playback
@@ -117,29 +123,14 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             *sampleId = FileId(std::move(filename), sampleId->isReverse());
         }
         break;
-    case hash("sample_quality"):
-        sampleQuality = opcode.read(Default::sampleQuality);
-        break;
     case hash("direction"):
         *sampleId = sampleId->reversed(opcode.value == "reverse");
-        break;
-    case hash("delay"):
-        delay = opcode.read(Default::delay);
         break;
     case hash("delay_oncc&"): // also delay_cc&
         if (opcode.parameters.back() > config::numCCs)
             return ParseResult::UnknownOpcode;
 
         delayCC[opcode.parameters.back()] = opcode.read(Default::delayMod);
-        break;
-    case hash("delay_random"):
-        delayRandom = opcode.read(Default::delayRandom);
-        break;
-    case hash("offset"):
-        offset = opcode.read(Default::offset);
-        break;
-    case hash("offset_random"):
-        offsetRandom = opcode.read(Default::offsetRandom);
         break;
     case hash("offset_oncc&"): // also offset_cc&
         if (opcode.parameters.back() > config::numCCs)
@@ -165,9 +156,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
     case hash("loop_end"): // also loopend
         loopRange.setEnd(opcode.read(Default::loopEnd));
         break;
-    case hash("loop_count"):
-        loopCount = opcode.readOptional(Default::loopCount);
-        break;
     case hash("loop_start"): // also loopstart
         loopRange.setStart(opcode.read(Default::loopStart));
         break;
@@ -183,9 +171,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
 
         loopEndCC[opcode.parameters.back()] = opcode.read(Default::loopMod);
         break;
-    case hash("loop_crossfade"):
-        loopCrossfade = opcode.read(Default::loopCrossfade);
-        break;
 
     // Wavetable oscillator
     case hash("oscillator_phase"):
@@ -194,58 +179,22 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             oscillatorPhase = (phase >= 0) ? wrapPhase(phase) : -1.0f;
         }
         break;
-    case hash("oscillator"):
-        return readInto(oscillatorEnabled, opcode, Default::oscillator);
-    case hash("oscillator_mode"):
-        oscillatorMode = opcode.read(Default::oscillatorMode);
-        break;
-    case hash("oscillator_multi"):
-        oscillatorMulti = opcode.read(Default::oscillatorMulti);
-        break;
-    case hash("oscillator_detune"):
-        oscillatorDetune = opcode.read(Default::oscillatorDetune);
-        break;
     case_any_ccN("oscillator_detune"):
         processGenericCc(opcode, Default::oscillatorDetuneMod,
             ModKey::createNXYZ(ModId::OscillatorDetune, id));
-        break;
-    case hash("oscillator_mod_depth"):
-        oscillatorModDepth = opcode.read(Default::oscillatorModDepth);
         break;
     case_any_ccN("oscillator_mod_depth"):
         processGenericCc(opcode, Default::oscillatorModDepthMod,
             ModKey::createNXYZ(ModId::OscillatorModDepth, id));
         break;
-    case hash("oscillator_quality"):
-        oscillatorQuality = opcode.readOptional(Default::oscillatorQuality);
-        break;
 
     // Instrument settings: voice lifecycle
-    case hash("group"): // also polyphony_group
-        group = opcode.read(Default::group);
-        break;
-    case hash("output"):
-        output = opcode.read(Default::output);
-        break;
-    case hash("off_by"): // also offby
-        offBy = opcode.readOptional(Default::group);
-        break;
     case hash("off_mode"): // also offmode
         return readInto(offMode, opcode, Default::offMode);
     case hash("off_time"):
         offMode = OffMode::time;
         offTime = opcode.read(Default::offTime);
         break;
-    case hash("polyphony"):
-        polyphony = opcode.read(Default::polyphony);
-        break;
-    case hash("note_polyphony"):
-        notePolyphony = opcode.read(Default::notePolyphony);
-        break;
-    case hash("note_selfmask"):
-        return readInto(selfMask, opcode, Default::selfMask);
-    case hash("rt_dead"):
-        return readInto(rtDead, opcode, Default::rtDead);
     // Region logic: key mapping
     case hash("lokey"):
         keyRange.setStart(opcode.read(Default::loKey));
@@ -381,32 +330,11 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         downKeyswitch = opcode.readOptional(Default::key);
         usesKeySwitches = downKeyswitch.has_value();
         break;
-    case hash("sw_up"):
-        upKeyswitch = opcode.readOptional(Default::key);
-        break;
     case hash("sw_previous"):
         previousKeyswitch = opcode.readOptional(Default::key);
         usesPreviousKeySwitches = previousKeyswitch.has_value();
         break;
-    case hash("sw_vel"):
-        return readInto(velocityOverride, opcode, Default::velocityOverride);
 
-    case hash("sustain_cc"):
-        sustainCC = opcode.read(Default::sustainCC);
-        break;
-    case hash("sostenuto_cc"):
-        sostenutoCC = opcode.read(Default::sostenutoCC);
-        break;
-    case hash("sustain_lo"):
-        sustainThreshold = opcode.read(Default::sustainThreshold);
-        break;
-    case hash("sostenuto_lo"):
-        sostenutoThreshold = opcode.read(Default::sostenutoThreshold);
-        break;
-    case hash("sustain_sw"):
-        return readInto(checkSustain, opcode, Default::checkSustain);
-    case hash("sostenuto_sw"):
-        return readInto(checkSostenuto, opcode, Default::checkSostenuto);
     // Region logic: internal conditions
     case hash("lochanaft"):
         aftertouchRange.setStart(opcode.read(Default::loChannelAftertouch));
@@ -432,16 +360,11 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
     case hash("hirand"):
         randRange.setEnd(opcode.read(Default::hiNormalized));
         break;
-    case hash("seq_length"):
-        sequenceLength = opcode.read(Default::sequence);
-        break;
     case hash("seq_position"):
         sequencePosition = opcode.read(Default::sequence);
         usesSequenceSwitches = true;
         break;
     // Region logic: triggers
-    case hash("trigger"):
-        return readInto(trigger, opcode, Default::trigger);
     case hash("start_locc&"): // also on_locc&
         if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
@@ -475,48 +398,20 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         break;
 
     // Performance parameters: amplifier
-    case hash("volume"): // also gain
-        volume = opcode.read(Default::volume);
-        break;
     case_any_ccN("volume"): // also gain
         processGenericCc(opcode, Default::volumeMod, ModKey::createNXYZ(ModId::Volume, id));
-        break;
-    case hash("amplitude"):
-        amplitude = opcode.read(Default::amplitude);
         break;
     case_any_ccN("amplitude"):
         processGenericCc(opcode, Default::amplitudeMod, ModKey::createNXYZ(ModId::Amplitude, id));
         break;
-    case hash("pan"):
-        pan = opcode.read(Default::pan);
-        break;
     case_any_ccN("pan"):
         processGenericCc(opcode, Default::panMod, ModKey::createNXYZ(ModId::Pan, id));
-        break;
-    case hash("position"):
-        position = opcode.read(Default::position);
         break;
     case_any_ccN("position"):
         processGenericCc(opcode, Default::positionMod, ModKey::createNXYZ(ModId::Position, id));
         break;
-    case hash("width"):
-        width = opcode.read(Default::width);
-        break;
-    case hash("pan_law"):
-        return readInto(panLaw, opcode, Default::panLaw);
-    case hash("width_law"):
-        return readInto(widthLaw, opcode, Default::widthLaw);
     case_any_ccN("width"):
         processGenericCc(opcode, Default::widthMod, ModKey::createNXYZ(ModId::Width, id));
-        break;
-    case hash("amp_keycenter"):
-        ampKeycenter = opcode.read(Default::key);
-        break;
-    case hash("amp_keytrack"):
-        ampKeytrack = opcode.read(Default::ampKeytrack);
-        break;
-    case hash("amp_veltrack"):
-        ampVeltrack = opcode.read(Default::ampVeltrack);
         break;
     case hash("amp_veltrack_oncc&"):
         if (opcode.parameters.back() >= config::numCCs)
@@ -529,9 +424,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             return ParseResult::UnknownOpcode;
 
         ampVeltrackCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
-        break;
-    case hash("amp_random"):
-        ampRandom = opcode.read(Default::ampRandom);
         break;
     case hash("amp_velcurve_&"):
         {
@@ -566,10 +458,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
     case hash("xfout_hivel"):
         crossfadeVelOutRange.setEnd(opcode.read(Default::xfoutHi));
         break;
-    case hash("xf_keycurve"):
-        return readInto(crossfadeKeyCurve, opcode, Default::crossfadeCurve);
-    case hash("xf_velcurve"):
-        return readInto(crossfadeVelCurve, opcode, Default::crossfadeCurve);
     case hash("xfin_locc&"):
         if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
@@ -597,29 +485,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         crossfadeCCOutRange[opcode.parameters.back()].setEnd(
             opcode.read(Default::xfoutHi)
         );
-        break;
-    case hash("xf_cccurve"):
-        return readInto(crossfadeCCCurve, opcode, Default::crossfadeCurve);
-    case hash("rt_decay"):
-        rtDecay = opcode.read(Default::rtDecay);
-        break;
-    case hash("global_amplitude"):
-        globalAmplitude = opcode.read(Default::amplitude);
-        break;
-    case hash("master_amplitude"):
-        masterAmplitude = opcode.read(Default::amplitude);
-        break;
-    case hash("group_amplitude"):
-        groupAmplitude = opcode.read(Default::amplitude);
-        break;
-    case hash("global_volume"):
-        globalVolume = opcode.read(Default::volume);
-        break;
-    case hash("master_volume"):
-        masterVolume = opcode.read(Default::volume);
-        break;
-    case hash("group_volume"):
-        groupVolume = opcode.read(Default::volume);
         break;
 
     case hash("lotimer"):
@@ -858,12 +723,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             pitchKeycenter = opcode.read(Default::key);
         }
         break;
-    case hash("pitch_keytrack"):
-        pitchKeytrack = opcode.read(Default::pitchKeytrack);
-        break;
-    case hash("pitch_veltrack"):
-        pitchVeltrack = opcode.read(Default::pitchVeltrack);
-        break;
     case hash("pitch_veltrack_oncc&"):
         if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
@@ -876,29 +735,8 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
 
         pitchVeltrackCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
         break;
-    case hash("pitch_random"):
-        pitchRandom = opcode.read(Default::pitchRandom);
-        break;
-    case hash("transpose"):
-        transpose = opcode.read(Default::transpose);
-        break;
-    case hash("pitch"): // also tune
-        pitch = opcode.read(Default::pitch);
-        break;
     case_any_ccN("pitch"): // also tune
         processGenericCc(opcode, Default::pitchMod, ModKey::createNXYZ(ModId::Pitch, id));
-        break;
-    case hash("bend_up"): // also bendup
-        bendUp = opcode.read(Default::bendUp);
-        break;
-    case hash("bend_down"): // also benddown
-        bendDown = opcode.read(Default::bendDown);
-        break;
-    case hash("bend_step"):
-        bendStep = opcode.read(Default::bendStep);
-        break;
-    case hash("bend_smooth"):
-        bendSmooth = opcode.read(Default::smoothCC);
         break;
 
     case hash("effect&"):
@@ -911,9 +749,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         gainToEffect[effectNumber] = opcode.read(Default::effect);
         break;
     }
-    case hash("sw_default"):
-        defaultSwitch = opcode.read(Default::key);
-        break;
 
     // Ignored opcodes
     case hash("hichan"):
@@ -1992,76 +1827,8 @@ using sfz::ModKey;
 using sfz::ModId;
 namespace Default = sfz::Default;
 
-/**
- * @brief Collects opcodes, skipping those that keep their default value
- */
-class OpcodeWriter {
-public:
-    explicit OpcodeWriter(std::vector<Opcode>& opcodes)
-        : opcodes_(opcodes)
-    {
-    }
-
-    void text(absl::string_view name, absl::string_view value)
-    {
-        opcodes_.emplace_back(name, value);
-    }
-
-    template <class T>
-    void value(absl::string_view name, const OpcodeSpec<T>& spec, T value)
-    {
-        opcodes_.emplace_back(name, spec.toString(value));
-    }
-
-    // Skips the value when it is the default of the spec
-    template <class T>
-    void changed(absl::string_view name, const OpcodeSpec<T>& spec, T value)
-    {
-        changed(name, spec, value, static_cast<T>(spec));
-    }
-
-    // Skips the value when it is the given default, for specs shared by
-    // opcodes with different defaults
-    template <class T>
-    void changed(absl::string_view name, const OpcodeSpec<T>& spec, T value, T reference)
-    {
-        if (value != reference)
-            this->value(name, spec, value);
-    }
-
-    template <class T>
-    void optional(absl::string_view name, const OpcodeSpec<T>& spec, const absl::optional<T>& value)
-    {
-        if (value)
-            this->value(name, spec, *value);
-    }
-
-    template <class T, class U>
-    void ccMap(absl::string_view prefix, absl::string_view suffix,
-        const OpcodeSpec<T>& spec, const sfz::CCMap<U>& map, U reference)
-    {
-        for (const auto& item : map) {
-            if (item.data != reference)
-                value(absl::StrCat(prefix, item.cc, suffix), spec, static_cast<T>(item.data));
-        }
-    }
-
-    template <class T>
-    void modifierCurveMap(absl::string_view modifierPrefix, absl::string_view curvePrefix,
-        const OpcodeSpec<T>& spec, const sfz::CCMap<sfz::ModifierCurvePair<T>>& map,
-        const sfz::ModifierCurvePair<T>& reference)
-    {
-        for (const auto& item : map) {
-            if (item.data.modifier != reference.modifier)
-                value(absl::StrCat(modifierPrefix, item.cc), spec, item.data.modifier);
-            if (item.data.curve != reference.curve)
-                value(absl::StrCat(curvePrefix, item.cc), Default::curveCC, item.data.curve);
-        }
-    }
-
-private:
-    std::vector<Opcode>& opcodes_;
-};
+using sfz::OpcodeWriter;
+using sfz::RegionOpcode;
 
 const sfz::Region& defaultRegion()
 {
@@ -2422,12 +2189,7 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.text("sample", sampleId->filename());
     if (sampleId->isReverse())
         w.text("direction", "reverse");
-    w.optional("sample_quality", Default::sampleQuality, sampleQuality);
-    w.changed("delay", Default::delay, delay);
     w.ccMap("delay_oncc", "", Default::delayMod, delayCC, static_cast<float>(Default::delayMod));
-    w.changed("delay_random", Default::delayRandom, delayRandom);
-    w.changed("offset", Default::offset, offset);
-    w.changed("offset_random", Default::offsetRandom, offsetRandom);
     w.ccMap("offset_oncc", "", Default::offsetMod, offsetCC, static_cast<int64_t>(Default::offsetMod));
     if (sampleEnd < fileSampleEnd && sampleEnd != ref.sampleEnd)
         w.value("end", Default::sampleEnd, sampleEnd);
@@ -2463,31 +2225,15 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.value("loop_end", Default::loopEnd, loopRange.getEnd());
     w.ccMap("loop_start_oncc", "", Default::loopMod, loopStartCC, static_cast<int64_t>(Default::sampleEndMod));
     w.ccMap("loop_end_oncc", "", Default::loopMod, loopEndCC, static_cast<int64_t>(Default::sampleEndMod));
-    w.optional("loop_count", Default::loopCount, loopCount);
-    w.changed("loop_crossfade", Default::loopCrossfade, loopCrossfade);
 
     // Wavetable oscillator
     w.changed("oscillator_phase", Default::oscillatorPhase, oscillatorPhase);
-    w.changed("oscillator", Default::oscillator, oscillatorEnabled);
-    w.changed("oscillator_mode", Default::oscillatorMode, static_cast<int32_t>(oscillatorMode));
-    w.changed("oscillator_multi", Default::oscillatorMulti, static_cast<int32_t>(oscillatorMulti));
-    w.changed("oscillator_detune", Default::oscillatorDetune, oscillatorDetune);
-    w.changed("oscillator_mod_depth", Default::oscillatorModDepth, oscillatorModDepth);
-    if (oscillatorQuality)
-        w.value("oscillator_quality", Default::oscillatorQuality, static_cast<int32_t>(*oscillatorQuality));
 
     // Instrument settings: voice lifecycle
-    w.changed("group", Default::group, group);
-    w.changed("output", Default::output, output);
-    w.optional("off_by", Default::group, offBy);
     // `off_time` sets the off mode, which is written next
     w.changed("off_time", Default::offTime, offTime);
     if (offMode != ref.offMode || offTime != ref.offTime)
         w.value("off_mode", Default::offMode, offMode);
-    w.changed("polyphony", Default::polyphony, polyphony);
-    w.optional("note_polyphony", Default::notePolyphony, notePolyphony);
-    w.changed("note_selfmask", Default::selfMask, selfMask);
-    w.changed("rt_dead", Default::rtDead, rtDead);
 
     // Region logic: key mapping
     if (!triggerOnNote) {
@@ -2530,16 +2276,7 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     if (keyswitchLabel)
         w.text("sw_label", *keyswitchLabel);
     w.optional("sw_down", Default::key, downKeyswitch);
-    w.optional("sw_up", Default::key, upKeyswitch);
     w.optional("sw_previous", Default::key, previousKeyswitch);
-    w.optional("sw_default", Default::key, defaultSwitch);
-    w.changed("sw_vel", Default::velocityOverride, velocityOverride);
-    w.changed("sustain_cc", Default::sustainCC, sustainCC);
-    w.changed("sostenuto_cc", Default::sostenutoCC, sostenutoCC);
-    w.changed("sustain_lo", Default::sustainThreshold, sustainThreshold);
-    w.changed("sostenuto_lo", Default::sostenutoThreshold, sostenutoThreshold);
-    w.changed("sustain_sw", Default::checkSustain, checkSustain);
-    w.changed("sostenuto_sw", Default::checkSostenuto, checkSostenuto);
 
     // Region logic: internal conditions
     w.changed("lochanaft", Default::loChannelAftertouch, aftertouchRange.getStart());
@@ -2550,7 +2287,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     w.changed("hibpm", Default::hiBPM, bpmRange.getEnd());
     w.changed("lorand", Default::loNormalized, randRange.getStart());
     w.changed("hirand", Default::hiNormalized, randRange.getEnd());
-    w.changed("seq_length", Default::sequence, sequenceLength);
     if (usesSequenceSwitches)
         w.value("seq_position", Default::sequence, sequencePosition);
     if (useTimerRange) {
@@ -2559,7 +2295,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     }
 
     // Region logic: triggers
-    w.changed("trigger", Default::trigger, trigger);
     for (const auto& item : ccTriggers) {
         if (triggerOnCC || item.data.getStart() != Default::loNormalized)
             w.value(absl::StrCat("start_lohdcc", item.cc), Default::loNormalized, item.data.getStart());
@@ -2567,22 +2302,15 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
             w.value(absl::StrCat("start_hihdcc", item.cc), Default::hiNormalized, item.data.getEnd());
     }
 
+    // Opcodes that follow a common pattern, mostly performance parameters
+    for (const RegionOpcode& entry : regionOpcodes())
+        entry.write(*this, w);
+
     // Performance parameters: amplifier
-    w.changed("volume", Default::volume, volume);
-    w.changed("amplitude", Default::amplitude, amplitude);
-    w.changed("pan", Default::pan, pan);
-    w.changed("pan_law", Default::panLaw, panLaw);
-    w.changed("width", Default::width, width);
-    w.optional("width_law", Default::widthLaw, widthLaw);
-    w.changed("position", Default::position, position);
-    w.changed("amp_keycenter", Default::key, ampKeycenter);
-    w.changed("amp_keytrack", Default::ampKeytrack, ampKeytrack);
-    w.changed("amp_veltrack", Default::ampVeltrack, ampVeltrack);
     w.modifierCurveMap("amp_veltrack_oncc", "amp_veltrack_curvecc", Default::ampVeltrackMod, ampVeltrackCC,
         ModifierCurvePair<float> { Default::ampVeltrackMod, Default::curveCC });
     for (const auto& point : velocityPoints)
         w.value(absl::StrCat("amp_velcurve_", point.first), Default::ampVelcurve, point.second);
-    w.changed("amp_random", Default::ampRandom, ampRandom);
     w.changed("xfin_lokey", Default::loKey, crossfadeKeyInRange.getStart());
     w.changed("xfin_hikey", Default::loKey, crossfadeKeyInRange.getEnd());
     w.changed("xfout_lokey", Default::hiKey, crossfadeKeyOutRange.getStart());
@@ -2591,9 +2319,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     w.changed("xfin_hivel", Default::xfinHi, crossfadeVelInRange.getEnd(), ref.crossfadeVelInRange.getEnd());
     w.changed("xfout_lovel", Default::xfoutLo, crossfadeVelOutRange.getStart());
     w.changed("xfout_hivel", Default::xfoutHi, crossfadeVelOutRange.getEnd());
-    w.changed("xf_keycurve", Default::crossfadeCurve, crossfadeKeyCurve);
-    w.changed("xf_velcurve", Default::crossfadeCurve, crossfadeVelCurve);
-    w.changed("xf_cccurve", Default::crossfadeCurve, crossfadeCCCurve);
     for (const auto& item : crossfadeCCInRange) {
         w.value(absl::StrCat("xfin_locc", item.cc), Default::xfinLo, item.data.getStart());
         w.value(absl::StrCat("xfin_hicc", item.cc), Default::xfinHi, item.data.getEnd());
@@ -2602,13 +2327,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.value(absl::StrCat("xfout_locc", item.cc), Default::xfoutLo, item.data.getStart());
         w.value(absl::StrCat("xfout_hicc", item.cc), Default::xfoutHi, item.data.getEnd());
     }
-    w.changed("rt_decay", Default::rtDecay, rtDecay);
-    w.changed("global_amplitude", Default::amplitude, globalAmplitude);
-    w.changed("master_amplitude", Default::amplitude, masterAmplitude);
-    w.changed("group_amplitude", Default::amplitude, groupAmplitude);
-    w.changed("global_volume", Default::volume, globalVolume);
-    w.changed("master_volume", Default::volume, masterVolume);
-    w.changed("group_volume", Default::volume, groupVolume);
 
     // Performance parameters: filters
     for (size_t i = 0; i < filters.size(); ++i) {
@@ -2645,17 +2363,8 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.text("pitch_keycenter", "sample");
     else
         w.changed("pitch_keycenter", Default::key, pitchKeycenter);
-    w.changed("pitch_keytrack", Default::pitchKeytrack, pitchKeytrack);
-    w.changed("pitch_veltrack", Default::pitchVeltrack, pitchVeltrack);
     w.modifierCurveMap("pitch_veltrack_oncc", "pitch_veltrack_curvecc", Default::pitchVeltrackMod, pitchVeltrackCC,
         ModifierCurvePair<float> { Default::pitchVeltrackMod, Default::curveCC });
-    w.changed("pitch_random", Default::pitchRandom, pitchRandom);
-    w.changed("transpose", Default::transpose, transpose);
-    w.changed("pitch", Default::pitch, pitch);
-    w.changed("bend_up", Default::bendUp, bendUp);
-    w.changed("bend_down", Default::bendDown, bendDown);
-    w.changed("bend_step", Default::bendStep, bendStep);
-    w.changed("bend_smooth", Default::smoothCC, bendSmooth);
 
     // Effect sends, the first one being the main output
     for (size_t i = 1; i < gainToEffect.size(); ++i)
