@@ -37,6 +37,8 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/legacy_levels", "") { m.reply(&SynthConfig::legacyLevels); } break;
         MATCH("/legacy_levels", "T") { m.set(&SynthConfig::legacyLevels, Default::legacyLevels); } break;
         MATCH("/legacy_levels", "F") { m.set(&SynthConfig::legacyLevels, Default::legacyLevels); } break;
+        MATCH("/minimum_note_duration", "") { m.reply(&SynthConfig::minimumNoteDuration); } break;
+        MATCH("/minimum_note_duration", "f") { m.set(&SynthConfig::minimumNoteDuration, Default::minimumNoteDuration); } break;
         MATCH("/sample_quality", "i") { m.set(&SynthConfig::liveSampleQuality, Default::sampleQuality); } break;
         MATCH("/oscillator_quality", "") { m.reply(&SynthConfig::liveOscillatorQuality); } break;
         MATCH("/oscillator_quality", "i") { m.set(&SynthConfig::liveOscillatorQuality, Default::oscillatorQuality); } break;
@@ -577,6 +579,16 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/eg&/point&/level", "f") { m.set(&FlexEGPoint::level, Default::flexEGPointLevel); } break;
         MATCH("/region&/eg&/point&/level_cc&", "") { m.reply(&FlexEGPoint::ccLevel); } break;
         MATCH("/region&/eg&/point&/level_cc&", "f") { m.set(&FlexEGPoint::ccLevel, Default::flexEGPointLevelMod); } break;
+        MATCH("/region&/eg&/point&/curve", "") { m.reply(&FlexEGPoint::curveIndex); } break;
+        MATCH("/region&/eg&/point&/curve", "i") { m.set(&FlexEGPoint::curveIndex, Default::curveCC); } break;
+        MATCH("/region&/eg&/point&/shape", "") { if (auto point = m.getEGPoint()) m.reply(point->shape()); } break;
+        MATCH("/region&/eg&/point&/shape", "f") {
+            if (auto point = m.getEGPoint()) {
+                float shape;
+                m.set(shape, Default::flexEGPointShape);
+                point->setShape(shape);
+            }
+        } break;
         //----------------------------------------------------------------------
         MATCH("/voice&/trigger_value", "") { m.reply(&TriggerEvent::value); } break;
         MATCH("/voice&/trigger_number", "") { m.reply(&TriggerEvent::number); } break;

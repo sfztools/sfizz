@@ -183,9 +183,8 @@ private:
  *
  * The file request is immediately served using the preloaded data. A promise is
  * then provided to the voice that requested the file, and the file loading
- * happens in the background. File reads happen on whole samples but
- * oversampling is done in chunks, and the promise contains a counter for the
- * frames that are loaded. When the voice dies it releases its handle on the
+ * happens in the background. The file is read in chunks, and the promise
+ * contains a counter for the frames that are loaded. When the voice dies it releases its handle on the
  * promise, which should decrease the  reference count to 1. A garbage
  * collection thread then runs regularly to clear the memory of all file handles
  * with a reference count of 1.

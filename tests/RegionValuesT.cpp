@@ -2198,6 +2198,14 @@ SECTION("Amp Veltrack")
         REQUIRE( d.read<float>("/region0/eg0/point1/level") == 1.0f); // Level values in EGs are clamped in Sforzando
         REQUIRE( d.read<float>("/region0/eg1/point0/time") == 4.0f);
         REQUIRE( d.read<float>("/region0/eg1/point0/level") == 0.1f);
+
+        d.load(R"(
+            <region> sample=kick.wav eg1_time1=0.1 eg1_level1=0.5 eg1_curve1=7 eg1_shape2=2.5
+        )");
+        REQUIRE( d.read<int32_t>("/region0/eg0/point0/curve") == 7);
+        REQUIRE( d.read<float>("/region0/eg0/point0/shape") == 0.0f);
+        REQUIRE( d.read<int32_t>("/region0/eg0/point1/curve") == 0);
+        REQUIRE( d.read<float>("/region0/eg0/point1/shape") == 2.5f);
     }
 
     SECTION("Flex EGs CC")

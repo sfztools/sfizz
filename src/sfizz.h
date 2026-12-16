@@ -787,18 +787,18 @@ SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned in
 /**
  * @brief Get the internal oversampling rate.
  *
- * As of 1.0, This is an inactive stub for future work on oversampling in the engine.
+ * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
  *
  * @since 0.2.0
  *
  * @param synth  The synth.
  */
-SFIZZ_EXPORTED_API sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfizz_synth_t* synth);
+SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfizz_synth_t* synth);
 
 /**
  * @brief Set the internal oversampling rate.
  *
- * As of 1.0, This is an inactive stub for future work on oversampling in the engine.
+ * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
  * @since 0.2.0
  *
  * @param      synth         The synth.
@@ -810,7 +810,7 @@ SFIZZ_EXPORTED_API sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfi
  * - @b CT: the function must be invoked from the Control thread
  * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
-SFIZZ_EXPORTED_API bool sfizz_set_oversampling_factor(sfizz_synth_t* synth, sfizz_oversampling_factor_t oversampling);
+SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API bool sfizz_set_oversampling_factor(sfizz_synth_t* synth, sfizz_oversampling_factor_t oversampling);
 
 /**
  * @brief Get the default resampling quality.
@@ -908,6 +908,25 @@ SFIZZ_EXPORTED_API void sfizz_set_legacy_levels(sfizz_synth_t* synth, bool value
  * @param      synth    The synth.
 */
 SFIZZ_EXPORTED_API bool sfizz_get_legacy_levels(sfizz_synth_t* synth);
+
+/**
+ * @brief Set the minimum duration of a note, in seconds. A note released
+ * earlier has its release postponed until it has played this long, so very
+ * short notes from pads or sequencers stay audible. 0 (the default) disables it.
+ * @since 1.3.0
+ *
+ * @param      synth     The synth.
+ * @param      duration  The duration in seconds, between 0 and 10.
+*/
+SFIZZ_EXPORTED_API void sfizz_set_minimum_note_duration(sfizz_synth_t* synth, float duration);
+
+/**
+ * @brief Get the minimum duration of a note, in seconds.
+ * @since 1.3.0
+ *
+ * @param      synth    The synth.
+*/
+SFIZZ_EXPORTED_API float sfizz_get_minimum_note_duration(sfizz_synth_t* synth);
 
 /**
  * @brief Set the global instrument volume.

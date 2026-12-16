@@ -6,6 +6,7 @@
 
 #include "sfizz/Layer.h"
 #include "sfizz/Region.h"
+#include "sfizz/RegionSet.h"
 #include "sfizz/Synth.h"
 #include "sfizz/SfzHelpers.h"
 #include "TestHelpers.h"
@@ -210,6 +211,38 @@ TEST_CASE("[Keyswitches] Normal lastKeyswitch range")
     synth.noteOn(0, 62, 64);
     synth.renderBlock(buffer);
     REQUIRE(synth.getNumActiveVoices() == 2);
+}
+
+TEST_CASE("[Keyswitches] Regions dropped for a missing sample leave no keyswitch behind")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFile("keyswitches.sfz"), R"(
+        <global> sw_lokey=40 sw_hikey=42 sw_default=40
+        <region> sw_last=40 key=60 sample=*sine
+        <region> sw_last=41 key=60 sample=does_not_exist.wav
+        <region> sw_up=42 key=61 sample=does_not_exist.wav
+        <region> sw_down=43 key=61 sample=does_not_exist.wav
+        <region> sw_previous=44 key=61 sample=does_not_exist.wav
+        <group> sw_lolast=45 sw_hilast=46
+        <region> key=60 sample=does_not_exist.wav
+    )");
+    REQUIRE(synth.getNumRegions() == 1);
+    // The region sets only hold the region that was kept
+    for (int i = 0; const sfz::RegionSet* set = synth.getRegionSetView(i); ++i) {
+        for (const sfz::Region* region : set->getRegions())
+            REQUIRE(region == synth.getRegionView(0));
+    }
+
+    // None of these notes switch anything anymore
+    for (int note : { 41, 42, 43, 44, 45, 46 }) {
+        synth.noteOn(0, note, 64);
+        synth.noteOff(1, note, 0);
+    }
+
+    synth.noteOn(0, 60, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { "*sine" });
 }
 
 TEST_CASE("[Keyswitches] No lastKeyswitch range")

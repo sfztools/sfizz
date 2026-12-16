@@ -199,6 +199,13 @@ struct Synth::Impl final: public Parser::Listener {
     void finalizeSfzLoad();
 
     /**
+     * @brief Set the oversampling factor of the voices from the sample rate
+     * and `hint_min_samplerate`. Voices only oversample if the file asks for
+     * a minimum sample rate above the current one.
+     */
+    void updateOversampling();
+
+    /**
      * @brief Set the current keyswitch. Keyswitches are not affected by
      * octave/note offsets unless hint_transpose_keyswitches is set.
      *
@@ -345,6 +352,7 @@ struct Synth::Impl final: public Parser::Listener {
     int noteOffset_ { Default::noteOffset };
     int octaveOffset_ { Default::octaveOffset };
     bool transposeKeyswitches_ { Default::transposeKeyswitches };
+    float minSampleRate_ { Default::minSampleRate };
 
     // Modulation source generators
     std::unique_ptr<ControllerSource> genController_;

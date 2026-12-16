@@ -539,10 +539,8 @@ public:
     template <class T, class F, class... Args>
     void dispatch(F&& f, T FlexEGPoint::*member, Args&&... args)
     {
-        if (auto region = getRegion())
-            if (auto eg = getEG(*region))
-                if (auto point = getEGPoint(*eg))
-                    std::invoke(std::forward<F>(f), this, (*point).*member, std::forward<Args>(args)...);
+        if (auto point = getEGPoint())
+            std::invoke(std::forward<F>(f), this, (*point).*member, std::forward<Args>(args)...);
     }
 
     // No need to dispatch for voices, they are read-only for now
@@ -662,6 +660,15 @@ public:
             return {};
 
         return &desc.points[idx];
+    }
+
+    FlexEGPoint* getEGPoint()
+    {
+        if (auto region = getRegion())
+            if (auto eg = getEG(*region))
+                return getEGPoint(*eg);
+
+        return {};
     }
 
     Voice* getVoice(absl::optional<unsigned> index = {})

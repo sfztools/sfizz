@@ -62,6 +62,13 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE( d.read<OSC>("/sustain_cancels_release") == OSC::True );
     }
 
+    SECTION("Minimum note duration") {
+        d.load(R"( <region> sample=kick.wav )");
+        REQUIRE( d.read<float>("/minimum_note_duration") == 0.0f );
+        REQUIRE( d.sendAndRead("/minimum_note_duration", 0.05f) == 0.05f );
+        REQUIRE( d.sendAndRead("/minimum_note_duration", -1.0f) == 0.0f );
+    }
+
     SECTION("Delay") {
         d.load(R"( <region> sample=kick.wav )");
         REQUIRE( d.sendAndRead("/region0/delay", 10.0f) == 10.0f);
@@ -508,5 +515,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE(d.read<int32_t>("/region0/eg0/add_point") == 0);
         REQUIRE( d.sendAndRead<float>("/region0/eg0/point0/time", 1.0f) == 1.0f);
         REQUIRE( d.sendAndRead<float>("/region0/eg0/point0/level", 0.5f) == 0.5f);
+        REQUIRE( d.sendAndRead<int32_t>("/region0/eg0/point0/curve", 7) == 7);
+        REQUIRE( d.sendAndRead<float>("/region0/eg0/point0/shape", 2.0f) == 2.0f);
     }
 }

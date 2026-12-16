@@ -36,5 +36,17 @@ struct SynthConfig
      * Set by the host, kept across file loads.
      */
     bool legacyLevels { Default::legacyLevels };
+    /**
+     * Minimum duration of a note, in seconds. A note released earlier has
+     * its release postponed until it has played this long. Set by the host,
+     * kept across file loads. 0 disables it.
+     */
+    float minimumNoteDuration { Default::minimumNoteDuration };
+    /**
+     * Factor by which voices oversample their sample playback, so that it
+     * runs at least at the rate of `hint_min_samplerate`. 1 when the file
+     * does not ask for it, in which case nothing is oversampled.
+     */
+    int oversampling { 1 };
 };
 }
