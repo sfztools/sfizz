@@ -311,7 +311,10 @@ INSTANTIATE_FOR_FLOATING_POINT(double)
 
 absl::optional<uint8_t> readNoteValue(absl::string_view value)
 {
-    char noteLetter = absl::ascii_tolower(value.empty() ? '\0' : value.front());
+    if (value.empty())
+        return absl::nullopt;
+
+    char noteLetter = absl::ascii_tolower(value.front());
     value.remove_prefix(1);
     if (noteLetter < 'a' || noteLetter > 'g')
         return absl::nullopt;
