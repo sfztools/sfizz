@@ -1490,7 +1490,16 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
     updateLoopInformation();
     const auto loop = this->loop_;
 
-    const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), int(source.getNumFrames()) - 1));
+    const InterpolatorModel model = interpolatorForQuality(getCurrentSampleQuality());
+    const InterpolatorSupport support = interpolatorSupport(model);
+
+    // While the file is still streaming, the frames past those published are
+    // being written by the loader: stop early enough that the interpolator's
+    // taps stay within the published frames.
+    const int numPublished = static_cast<int>(source.getNumFrames());
+    const bool streaming = numPublished <= int(currentPromise_->information.end);
+    const int lastReadable = streaming ? numPublished - 1 - support.last : numPublished - 1;
+    const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), lastReadable));
     const int64_t basePos = max(int64_t { 0 }, static_cast<int64_t>(sourcePosition_));
 
     // An offset at or past the end of the sample mutes the voice (issue #1302)
@@ -1552,9 +1561,6 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
     // Frames are read in segments: a segment ends where the voice wraps
     // around the loop, reaches the sample end, or crosses into a zone which
     // is read differently (the loop seam windows, the crossfade).
-    const InterpolatorModel model = interpolatorForQuality(getCurrentSampleQuality());
-    const InterpolatorSupport support = interpolatorSupport(model);
-
     ReadSegment segment;
     const size_t numChannels = (source.getNumChannels() == 1 || buffer.getNumChannels() == 1) ? 1 : 2;
     for (size_t c = 0; c < numChannels; ++c) {
