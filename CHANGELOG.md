@@ -87,6 +87,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - `memcpy` and `memset` were called with null pointers on a buffer's first
   allocation, a copy of an empty buffer, and an OSC message size query
   (undefined behaviour, reported by UBSan; from the oscairn and txhiago forks)
+- Integer WavPack samples were widened to 32 bits with a left shift of
+  negative values (undefined behaviour; from the oscairn fork)
 
 ## [1.2.3] - 2024-01-15
 
