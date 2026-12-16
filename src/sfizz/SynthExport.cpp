@@ -218,6 +218,9 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     if (sustainCancelsRelease != Default::sustainCancelsRelease)
         control.emplace_back("hint_sustain_cancels_release", Opcode::stringValue(Default::sustainCancelsRelease, sustainCancelsRelease));
 
+    if (minSampleRate_ != Default::minSampleRate)
+        control.emplace_back("hint_min_samplerate", Opcode::stringValue(Default::minSampleRate, minSampleRate_));
+
     // note_offset and octave_offset are not written: the keys of the regions
     // already include them.
     if (!control.empty())

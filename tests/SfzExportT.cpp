@@ -224,6 +224,20 @@ TEST_CASE("[SfzExport] Layout of each mode")
     }
 }
 
+TEST_CASE("[SfzExport] Control hints")
+{
+    const absl::string_view sfz = R"(
+        <control> hint_min_samplerate=96000 hint_stealing=first hint_sustain_cancels_release=on
+        <region> sample=*sine
+    )";
+
+    for (SfzExportMode mode : allModes) {
+        REQUIRE(exportString(sfz, mode) ==
+            "<control> hint_stealing=first hint_sustain_cancels_release=on hint_min_samplerate=96000\n"
+            "<region> sample=*sine\n");
+    }
+}
+
 TEST_CASE("[SfzExport] Polyphony limits")
 {
     const std::vector<absl::string_view> instruments {
