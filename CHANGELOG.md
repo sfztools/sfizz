@@ -24,6 +24,10 @@ This project tries to adhere to [Semantic Versioning][2].
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - C++20 Support (#1235 by @KKQ-KKQ)
+- `hint_min_samplerate` (`<control>`): when the host runs below this rate, sample
+  playback is oversampled by the next power of 2 (at most 8x) and decimated, so
+  pitching samples up no longer aliases. Nothing changes for files without it
+  (#1013, based on #566 by @PythonBlue).
 
 ### Changed
 

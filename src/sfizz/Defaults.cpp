@@ -204,6 +204,7 @@ FloatSpec loTimer { 0.0f, {0.0f, float_max}, 0 };
 FloatSpec hiTimer { float_max, {0.0f, float_max}, 0 };
 BoolSpec ramBased { false, {0, 1}, kEnforceBounds };
 BoolSpec transposeKeyswitches { false, {0, 1}, kEnforceBounds };
+FloatSpec minSampleRate { 0.0f, {0.0f, float_max}, kEnforceBounds };
 BoolSpec legacyLevels { false, {0, 1}, kEnforceBounds };
 
 ESpec<Trigger> trigger { Trigger::attack, {Trigger::attack, Trigger::release_key}, 0};
