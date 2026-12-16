@@ -65,20 +65,7 @@ readInto(T& dst, const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec)
 
 } // namespace
 
-template<class T>
-bool extendIfNecessary(std::vector<T>& vec, unsigned size, unsigned defaultCapacity)
-{
-    if (size == 0)
-        return false;
-
-    if (vec.capacity() == 0)
-        vec.reserve(defaultCapacity);
-
-    if (vec.size() < size)
-        vec.resize(size);
-
-    return true;
-}
+using sfz::extendIfNecessary;
 
 sfz::Region::Region(int regionNumber, absl::string_view defaultPath)
 : id{regionNumber}, defaultPath(defaultPath)
@@ -432,40 +419,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         break;
 
     // Performance parameters: filters
-    case hash("cutoff&"): // also cutoff
-        {
-            const auto filterIndex = opcode.parameters.empty() ? 0 : (opcode.parameters.back() - 1);
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-            filters[filterIndex].cutoff = opcode.read(Default::filterCutoff);
-        }
-        break;
-    case hash("resonance&"): // also resonance
-        {
-            const auto filterIndex = opcode.parameters.empty() ? 0 : (opcode.parameters.back() - 1);
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-            filters[filterIndex].resonance = opcode.read(Default::filterResonance);
-        }
-        break;
-    case_any_ccN("cutoff&"): // also cutoff_oncc&, cutoff_cc&, cutoff&_cc&
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-
-            processGenericCc(opcode, Default::filterCutoffMod, ModKey::createNXYZ(ModId::FilCutoff, id, filterIndex));
-        }
-        break;
-    case_any_ccN("resonance&"): // also resonance_oncc&, resonance_cc&, resonance&_cc&
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-
-            processGenericCc(opcode, Default::filterResonanceMod, ModKey::createNXYZ(ModId::FilResonance, id, filterIndex));
-        }
-        break;
     case hash("cutoff&_chanaft"):
         {
             const auto filterIndex = opcode.parameters.front() - 1;
@@ -488,167 +441,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             getOrCreateConnection(source, target).sourceDepth = opcode.read(Default::filterCutoffMod);
         }
         break;
-    case hash("fil&_keytrack"): // also fil_keytrack
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-            filters[filterIndex].keytrack = opcode.read(Default::filterKeytrack);
-        }
-        break;
-    case hash("fil&_keycenter"): // also fil_keycenter
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-            filters[filterIndex].keycenter = opcode.read(Default::key);
-        }
-        break;
-    case hash("fil&_veltrack"): // also fil_veltrack
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-            filters[filterIndex].veltrack = opcode.read(Default::filterVeltrack);
-        }
-        break;
-    case hash("fil&_veltrack_oncc&"):
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-
-            const auto cc = opcode.parameters.back();
-            if (cc >= config::numCCs)
-                return ParseResult::UnknownOpcode;
-
-            filters[filterIndex].veltrackCC[cc].modifier = opcode.read(Default::filterVeltrackMod);
-        }
-        break;
-    case hash("fil&_veltrack_curvecc&"):
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-
-            const auto cc = opcode.parameters.back();
-            if (cc >= config::numCCs)
-                return ParseResult::UnknownOpcode;
-
-            filters[filterIndex].veltrackCC[cc].curve = opcode.read(Default::curveCC);
-        }
-        break;
-    case hash("fil&_random"): // also fil_random, cutoff_random, cutoff&_random
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-            filters[filterIndex].random = opcode.read(Default::filterRandom);
-        }
-        break;
-    case hash("fil&_gain"): // also fil_gain
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-            filters[filterIndex].gain = opcode.read(Default::filterGain);
-        }
-        break;
-    case_any_ccN("fil&_gain"): // also fil_gain_oncc&
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-
-            processGenericCc(opcode, Default::filterGainMod, ModKey::createNXYZ(ModId::FilGain, id, filterIndex));
-        }
-        break;
-    case hash("fil&_type"): // also fil_type, filtype
-        {
-            const auto filterIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
-                return ParseResult::UnknownOpcode;
-
-            return readInto(filters[filterIndex].type, opcode, Default::filter);
-        }
-
-    // Performance parameters: EQ
-    case hash("eq&_bw"):
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-            equalizers[eqIndex].bandwidth = opcode.read(Default::eqBandwidth);
-        }
-        break;
-    case_any_ccN("eq&_bw"): // also eq&_bwcc&
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-
-            processGenericCc(opcode, Default::eqBandwidthMod, ModKey::createNXYZ(ModId::EqBandwidth, id, eqIndex));
-        }
-        break;
-    case hash("eq&_freq"):
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-            equalizers[eqIndex].frequency = opcode.read(Default::eqFrequency);
-        }
-        break;
-    case_any_ccN("eq&_freq"): // also eq&_freqcc&
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-
-            processGenericCc(opcode, Default::eqFrequencyMod, ModKey::createNXYZ(ModId::EqFrequency, id, eqIndex));
-        }
-        break;
-    case hash("eq&_veltofreq"): // also eq&_vel2freq
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-            equalizers[eqIndex].vel2frequency = opcode.read(Default::eqVel2Frequency);
-        }
-        break;
-    case hash("eq&_gain"):
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-            equalizers[eqIndex].gain = opcode.read(Default::eqGain);
-        }
-        break;
-    case_any_ccN("eq&_gain"): // also eq&_gaincc&
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-
-            processGenericCc(opcode, Default::eqGainMod, ModKey::createNXYZ(ModId::EqGain, id, eqIndex));
-        }
-        break;
-    case hash("eq&_veltogain"): // also eq&_vel2gain
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-            equalizers[eqIndex].vel2gain = opcode.read(Default::eqVel2Gain);
-        }
-        break;
-    case hash("eq&_type"):
-        {
-            const auto eqIndex = opcode.parameters.front() - 1;
-            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
-                return ParseResult::UnknownOpcode;
-
-            return readInto(equalizers[eqIndex].type, opcode, Default::eq);
-        }
-
     // Performance parameters: pitch
     case hash("pitch_keycenter"):
         if (opcode.value == "sample")
@@ -1872,17 +1664,17 @@ absl::optional<TargetName> connectionName(const ModKey& source, const ModKey& ta
  */
 absl::optional<TargetName> ccTargetName(const sfz::Region& region, const ModKey& target)
 {
-    if (const sfz::RegionTarget* entry = sfz::findRegionTarget(target.id()))
-        return TargetName { std::string(entry->stem), entry->spec };
+    if (const sfz::RegionTarget* entry = sfz::findRegionTarget(target.id())) {
+        if (entry->elements == sfz::RegionTarget::None)
+            return TargetName { std::string(entry->stem), entry->spec };
+
+        const size_t position = entry->stem.find('&');
+        return TargetName { absl::StrCat(entry->stem.substr(0, position), index1(target.parameters().N),
+            entry->stem.substr(position + 1)), entry->spec };
+    }
 
     const ModKey::Parameters& p = target.parameters();
     switch (target.id()) {
-    case ModId::FilCutoff: return TargetName { absl::StrCat("cutoff", index1(p.N)), Default::filterCutoffMod };
-    case ModId::FilResonance: return TargetName { absl::StrCat("resonance", index1(p.N)), Default::filterResonanceMod };
-    case ModId::FilGain: return TargetName { absl::StrCat("fil", index1(p.N), "_gain"), Default::filterGainMod };
-    case ModId::EqGain: return TargetName { absl::StrCat("eq", index1(p.N), "_gain"), Default::eqGainMod };
-    case ModId::EqFrequency: return TargetName { absl::StrCat("eq", index1(p.N), "_freq"), Default::eqFrequencyMod };
-    case ModId::EqBandwidth: return TargetName { absl::StrCat("eq", index1(p.N), "_bw"), Default::eqBandwidthMod };
     case ModId::PitchEGDepth: return TargetName { "pitcheg_depth", Default::pitchMod };
     case ModId::FilEGDepth: return TargetName { "fileg_depth", Default::filterCutoffMod };
     case ModId::AmpLFODepth: return TargetName { "amplfo_depth", Default::volumeMod };
@@ -2234,36 +2026,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     for (const auto& item : crossfadeCCOutRange) {
         w.value(absl::StrCat("xfout_locc", item.cc), Default::xfoutLo, item.data.getStart());
         w.value(absl::StrCat("xfout_hicc", item.cc), Default::xfoutHi, item.data.getEnd());
-    }
-
-    // Performance parameters: filters
-    for (size_t i = 0; i < filters.size(); ++i) {
-        const FilterDescription& filter = filters[i];
-        const std::string n = index1(i);
-        // Always written, as it creates the filter
-        w.value(absl::StrCat("fil", n, "_type"), Default::filter, filter.type);
-        w.changed(absl::StrCat("cutoff", n), Default::filterCutoff, filter.cutoff);
-        w.changed(absl::StrCat("resonance", n), Default::filterResonance, filter.resonance);
-        w.changed(absl::StrCat("fil", n, "_gain"), Default::filterGain, filter.gain);
-        w.changed(absl::StrCat("fil", n, "_keytrack"), Default::filterKeytrack, filter.keytrack);
-        w.changed(absl::StrCat("fil", n, "_keycenter"), Default::key, filter.keycenter);
-        w.changed(absl::StrCat("fil", n, "_veltrack"), Default::filterVeltrack, filter.veltrack);
-        w.modifierCurveMap(absl::StrCat("fil", n, "_veltrack_oncc"), absl::StrCat("fil", n, "_veltrack_curvecc"),
-            Default::filterVeltrackMod, filter.veltrackCC, ModifierCurvePair<float> { Default::filterVeltrackMod, Default::curveCC });
-        w.changed(absl::StrCat("fil", n, "_random"), Default::filterRandom, filter.random);
-    }
-
-    // Performance parameters: EQ
-    for (size_t i = 0; i < equalizers.size(); ++i) {
-        const EQDescription& eq = equalizers[i];
-        const std::string n = index1(i);
-        // Always written, as it creates the EQ
-        w.value(absl::StrCat("eq", n, "_type"), Default::eq, eq.type);
-        w.changed(absl::StrCat("eq", n, "_bw"), Default::eqBandwidth, eq.bandwidth);
-        w.changed(absl::StrCat("eq", n, "_freq"), Default::eqFrequency, eq.frequency);
-        w.changed(absl::StrCat("eq", n, "_gain"), Default::eqGain, eq.gain);
-        w.changed(absl::StrCat("eq", n, "_veltofreq"), Default::eqVel2Frequency, eq.vel2frequency);
-        w.changed(absl::StrCat("eq", n, "_veltogain"), Default::eqVel2Gain, eq.vel2gain);
     }
 
     // Performance parameters: pitch

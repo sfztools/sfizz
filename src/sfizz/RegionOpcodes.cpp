@@ -145,6 +145,117 @@ RegionOpcode ccModifiers(absl::string_view stem, CCMap<ModifierCurvePair<T>> Reg
     };
 }
 
+/**
+ * @brief The filters or the EQs of a region, which opcodes such as
+ * fil&_gain or eq&_freq create as needed
+ */
+template <class E>
+struct Family {
+    std::vector<E> Region::*list;
+    unsigned capacity;
+
+    // The element of the opcode index, created if needed
+    E* element(Region& region, const Opcode& opcode) const
+    {
+        const auto index = opcode.parameters.empty() ? 0 : opcode.parameters.front() - 1;
+        if (!extendIfNecessary(region.*list, index + 1, capacity))
+            return nullptr;
+
+        return &(region.*list)[index];
+    }
+};
+
+const Family<FilterDescription> filters { &Region::filters, Default::numFilters };
+const Family<EQDescription> equalizers { &Region::equalizers, Default::numEQs };
+
+// The name of an opcode of an element, such as fil2_gain for fil&_gain
+std::string elementName(absl::string_view pattern, size_t index)
+{
+    const size_t position = pattern.find('&');
+    return absl::StrCat(pattern.substr(0, position), index + 1, pattern.substr(position + 1));
+}
+
+/**
+ * @brief A field of each filter or EQ, such as fil&_gain
+ */
+template <class E, class T, class F>
+RegionOpcode elementValue(const Family<E>& family, absl::string_view pattern, F E::*member, const OpcodeSpec<T>& spec)
+{
+    return {
+        { std::string(pattern) },
+        [family, member, spec](Region& region, const Opcode& opcode) {
+            E* element = family.element(region, opcode);
+            if (!element)
+                return ParseResult::UnknownOpcode;
+
+            element->*member = opcode.read(spec);
+            return ParseResult::Ok;
+        },
+        [family, pattern, member, spec](const Region& region, OpcodeWriter& writer) {
+            const std::vector<E>& list = region.*(family.list);
+            for (size_t i = 0; i < list.size(); ++i)
+                writer.field(elementName(pattern, i), spec, list[i].*member);
+        },
+    };
+}
+
+/**
+ * @brief The type of each filter or EQ, always written as it creates them
+ */
+template <class E, class T>
+RegionOpcode elementType(const Family<E>& family, absl::string_view pattern, T E::*member, const OpcodeSpec<T>& spec)
+{
+    return {
+        { std::string(pattern) },
+        [family, member, spec](Region& region, const Opcode& opcode) {
+            E* element = family.element(region, opcode);
+            if (!element)
+                return ParseResult::UnknownOpcode;
+
+            return readInto(element->*member, opcode, spec);
+        },
+        [family, pattern, member, spec](const Region& region, OpcodeWriter& writer) {
+            const std::vector<E>& list = region.*(family.list);
+            for (size_t i = 0; i < list.size(); ++i)
+                writer.value(elementName(pattern, i), spec, list[i].*member);
+        },
+    };
+}
+
+/**
+ * @brief Per-CC modifiers of a field of each filter or EQ, with a curve,
+ * such as fil&_veltrack_oncc& and fil&_veltrack_curvecc&
+ */
+template <class E, class T>
+RegionOpcode elementModifiers(const Family<E>& family, absl::string_view stem,
+    CCMap<ModifierCurvePair<T>> E::*member, const OpcodeSpec<T>& spec)
+{
+    return {
+        { absl::StrCat(stem, "_oncc&"), absl::StrCat(stem, "_curvecc&") },
+        [family, member, spec](Region& region, const Opcode& opcode) {
+            E* element = family.element(region, opcode);
+            const auto cc = opcode.parameters.back();
+            if (!element || cc >= config::numCCs)
+                return ParseResult::UnknownOpcode;
+
+            if (absl::EndsWith(opcode.name, absl::StrCat("_curvecc", cc)))
+                (element->*member)[cc].curve = opcode.read(Default::curveCC);
+            else
+                (element->*member)[cc].modifier = opcode.read(spec);
+
+            return ParseResult::Ok;
+        },
+        [family, stem, member, spec](const Region& region, OpcodeWriter& writer) {
+            const std::vector<E>& list = region.*(family.list);
+            for (size_t i = 0; i < list.size(); ++i) {
+                const std::string name = elementName(stem, i);
+                writer.modifierCurveMap(absl::StrCat(name, "_oncc"), absl::StrCat(name, "_curvecc"),
+                    spec, list[i].*member, ModifierCurvePair<T> { spec, Default::curveCC });
+            }
+        },
+    };
+}
+
 const std::vector<RegionTarget>& targets()
 {
     static const std::vector<RegionTarget> list {
@@ -156,6 +267,12 @@ const std::vector<RegionTarget>& targets()
         { "position", ModId::Position, Default::positionMod },
         { "width", ModId::Width, Default::widthMod },
         { "pitch", ModId::Pitch, Default::pitchMod }, // also tune
+        { "cutoff&", ModId::FilCutoff, Default::filterCutoffMod, RegionTarget::Filters }, // also cutoff_oncc&, cutoff_cc&, cutoff&_cc&
+        { "resonance&", ModId::FilResonance, Default::filterResonanceMod, RegionTarget::Filters }, // also resonance_oncc&, resonance_cc&, resonance&_cc&
+        { "fil&_gain", ModId::FilGain, Default::filterGainMod, RegionTarget::Filters }, // also fil_gain_oncc&
+        { "eq&_bw", ModId::EqBandwidth, Default::eqBandwidthMod, RegionTarget::Equalizers }, // also eq&_bwcc&
+        { "eq&_freq", ModId::EqFrequency, Default::eqFrequencyMod, RegionTarget::Equalizers }, // also eq&_freqcc&
+        { "eq&_gain", ModId::EqGain, Default::eqGainMod, RegionTarget::Equalizers }, // also eq&_gaincc&
     };
     return list;
 }
@@ -175,8 +292,20 @@ RegionOpcode ccTarget(const RegionTarget& target)
             absl::StrCat(target.stem, "_stepcc&"),
             absl::StrCat(target.stem, "_smoothcc&"),
         },
-        [id, spec](Region& region, const Opcode& opcode) {
-            region.processGenericCc(opcode, spec, ModKey::createNXYZ(id, region.id));
+        [id, spec, elements = target.elements](Region& region, const Opcode& opcode) {
+            if (elements == RegionTarget::None) {
+                region.processGenericCc(opcode, spec, ModKey::createNXYZ(id, region.id));
+                return ParseResult::Ok;
+            }
+
+            const auto index = opcode.parameters.front() - 1;
+            const bool created = (elements == RegionTarget::Filters)
+                ? filters.element(region, opcode) != nullptr
+                : equalizers.element(region, opcode) != nullptr;
+            if (!created)
+                return ParseResult::UnknownOpcode;
+
+            region.processGenericCc(opcode, spec, ModKey::createNXYZ(id, region.id, index));
             return ParseResult::Ok;
         },
         [](const Region&, OpcodeWriter&) {},
@@ -255,6 +384,21 @@ const std::vector<RegionOpcode>& table()
         ccValues("loop_end_oncc&", &Region::loopEndCC, Default::loopMod), // also loop_end_cc&, loop_lengthcc&, loop_length_oncc&, loop_length_cc&
         ccModifiers("amp_veltrack", &Region::ampVeltrackCC, Default::ampVeltrackMod),
         ccModifiers("pitch_veltrack", &Region::pitchVeltrackCC, Default::pitchVeltrackMod),
+        elementType(filters, "fil&_type", &FilterDescription::type, Default::filter), // also fil_type, filtype
+        elementValue(filters, "cutoff&", &FilterDescription::cutoff, Default::filterCutoff), // also cutoff
+        elementValue(filters, "resonance&", &FilterDescription::resonance, Default::filterResonance), // also resonance
+        elementValue(filters, "fil&_gain", &FilterDescription::gain, Default::filterGain), // also fil_gain
+        elementValue(filters, "fil&_keytrack", &FilterDescription::keytrack, Default::filterKeytrack), // also fil_keytrack
+        elementValue(filters, "fil&_keycenter", &FilterDescription::keycenter, Default::key), // also fil_keycenter
+        elementValue(filters, "fil&_veltrack", &FilterDescription::veltrack, Default::filterVeltrack), // also fil_veltrack
+        elementModifiers(filters, "fil&_veltrack", &FilterDescription::veltrackCC, Default::filterVeltrackMod),
+        elementValue(filters, "fil&_random", &FilterDescription::random, Default::filterRandom), // also fil_random, cutoff_random, cutoff&_random
+        elementType(equalizers, "eq&_type", &EQDescription::type, Default::eq),
+        elementValue(equalizers, "eq&_bw", &EQDescription::bandwidth, Default::eqBandwidth),
+        elementValue(equalizers, "eq&_freq", &EQDescription::frequency, Default::eqFrequency),
+        elementValue(equalizers, "eq&_gain", &EQDescription::gain, Default::eqGain),
+        elementValue(equalizers, "eq&_veltofreq", &EQDescription::vel2frequency, Default::eqVel2Frequency), // also eq&_vel2freq
+        elementValue(equalizers, "eq&_veltogain", &EQDescription::vel2gain, Default::eqVel2Gain), // also eq&_vel2gain
     };
 
     static const bool withTargets = [] {

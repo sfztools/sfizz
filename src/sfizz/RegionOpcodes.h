@@ -40,10 +40,35 @@ struct RegionOpcode {
  * `_stepcc` and `_smoothcc` opcodes of its stem, such as `pan_oncc10`.
  */
 struct RegionTarget {
+    //! The stem, with & for the index of a filter or an EQ, as in `fil&_gain`
     absl::string_view stem;
     ModId id;
     OpcodeSpec<float> spec;
+    //! The elements the target is indexed by, if any
+    enum Elements { None, Filters, Equalizers } elements { None };
 };
+
+/**
+ * @brief Resize a list of filters, EQs and the like so that it holds `size`
+ * elements, reserving `defaultCapacity` the first time.
+ *
+ * @return false for a size of 0, which comes from an index of 0 in an
+ * opcode name
+ */
+template <class T>
+bool extendIfNecessary(std::vector<T>& vec, unsigned size, unsigned defaultCapacity)
+{
+    if (size == 0)
+        return false;
+
+    if (vec.capacity() == 0)
+        vec.reserve(defaultCapacity);
+
+    if (vec.size() < size)
+        vec.resize(size);
+
+    return true;
+}
 
 /**
  * @brief The modulation target with this id, if it is in the table.
