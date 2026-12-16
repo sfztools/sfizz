@@ -206,6 +206,13 @@ struct Synth::Impl final: public Parser::Listener {
     void updateOversampling();
 
     /**
+     * @brief Actually save the current instrument state as a monolithic SFZ into.
+     *
+     * @param outStream to write the output to
+     */
+    bool writeSfzState(fs::ofstream & outStream) const;
+
+    /**
      * @brief Set the current keyswitch. Keyswitches are not affected by
      * octave/note offsets unless hint_transpose_keyswitches is set.
      *
