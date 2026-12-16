@@ -260,16 +260,19 @@ template <typename T>
 std::string writeFloat_(OpcodeSpec<T> spec, T value)
 {
     // Candidates for the text value, in order of preference
-    std::array<T, 2> candidates {{ spec.denormalizeInput(value), spec.denormalizeInput(value) }};
+    std::array<T, 4> candidates {};
+    candidates[0] = spec.denormalizeInput(value);
     size_t numCandidates = 1;
 
     if (spec.flags & kNormalizeMidi) {
-        // Try the closest MIDI value first, then the exact denormalized one.
-        // When reading filled the gap up to the next MIDI value, undo it.
-        const T offset = ((spec.flags & kFillGap) && value < T(1)) ? T(1) : T(0);
-        candidates[0] = std::round(value * T(127)) - offset;
-        candidates[1] = value * T(127) - offset;
-        numCandidates = 2;
+        // Try the closest MIDI value first, then the exact denormalized one,
+        // with and without undoing the gap filled when reading.
+        const T midi = value * T(127);
+        const bool gapFilled = (spec.flags & kFillGap) && value < T(1);
+        candidates = { std::round(midi), midi, std::round(midi) - T(1), midi - T(1) };
+        if (gapFilled)
+            candidates = { std::round(midi) - T(1), midi - T(1), std::round(midi), midi };
+        numCandidates = 4;
     }
 
     // Use the shortest representation which reads back to the same value

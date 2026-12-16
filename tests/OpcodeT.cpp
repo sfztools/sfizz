@@ -639,6 +639,10 @@ TEST_CASE("[Opcode] Write values back as text")
             checkStringValueRoundTrip(Default::hiVel, input);
         }
 
+        // A high bound below every MIDI value, which disables the region
+        checkStringValueRoundTrip(Default::hiVel, "-1");
+        checkStringValueRoundTrip(Default::hiCC, "-1");
+
         for (absl::string_view input : { "-8192", "-8191", "-1", "0", "100", "8191" }) {
             checkStringValueRoundTrip(Default::loBend, input);
             checkStringValueRoundTrip(Default::hiBend, input);
