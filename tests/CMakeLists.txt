@@ -21,6 +21,7 @@ set(SFIZZ_TEST_SOURCES
     MidiStateT.cpp
     InterpolatorsT.cpp
     LoopSeamT.cpp
+    VoiceStartT.cpp
     MinSampleRateT.cpp
     SmoothersT.cpp
     PolyphonyT.cpp
