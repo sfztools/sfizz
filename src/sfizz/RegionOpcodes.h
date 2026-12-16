@@ -6,9 +6,12 @@
 
 #pragma once
 #include "Region.h"
+#include "modulations/ModId.h"
 #include <absl/strings/string_view.h>
 #include <absl/types/span.h>
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace sfz {
 
@@ -23,14 +26,29 @@ class OpcodeWriter;
  * own logic stay in Region::parseOpcode().
  */
 struct RegionOpcode {
-    //! Canonical name as written in the case labels of Region::parseOpcode(),
+    //! Canonical names as written in the case labels of Region::parseOpcode(),
     //! with & for the numbers. Aliases are resolved by Opcode::cleanUp().
-    absl::string_view name;
+    std::vector<std::string> names;
     //! Reads the opcode into the region
     std::function<Region::ParseResult(Region&, const Opcode&)> read;
     //! Writes the opcode of the region, unless it has its default value
     std::function<void(const Region&, OpcodeWriter&)> write;
 };
+
+/**
+ * @brief A modulation target of the region, set by the `_oncc`, `_curvecc`,
+ * `_stepcc` and `_smoothcc` opcodes of its stem, such as `pan_oncc10`.
+ */
+struct RegionTarget {
+    absl::string_view stem;
+    ModId id;
+    OpcodeSpec<float> spec;
+};
+
+/**
+ * @brief The modulation target with this id, if it is in the table.
+ */
+const RegionTarget* findRegionTarget(ModId id);
 
 /**
  * @brief All the region opcodes of the table, in the order they are written.

@@ -126,26 +126,8 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
     case hash("direction"):
         *sampleId = sampleId->reversed(opcode.value == "reverse");
         break;
-    case hash("delay_oncc&"): // also delay_cc&
-        if (opcode.parameters.back() > config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        delayCC[opcode.parameters.back()] = opcode.read(Default::delayMod);
-        break;
-    case hash("offset_oncc&"): // also offset_cc&
-        if (opcode.parameters.back() > config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        offsetCC[opcode.parameters.back()] = opcode.read(Default::offsetMod);
-        break;
     case hash("end"):
         sampleEnd = opcode.read(Default::sampleEnd);
-        break;
-    case hash("end_oncc&"): // also end_cc&
-        if (opcode.parameters.back() > config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        endCC[opcode.parameters.back()] = opcode.read(Default::sampleEndMod);
         break;
     case hash("count"):
         sampleCount = opcode.readOptional(Default::sampleCount);
@@ -159,18 +141,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
     case hash("loop_start"): // also loopstart
         loopRange.setStart(opcode.read(Default::loopStart));
         break;
-    case hash("loop_start_oncc&"): // also loop_start_cc&, loop_startcc&
-        if (opcode.parameters.back() > config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        loopStartCC[opcode.parameters.back()] = opcode.read(Default::loopMod);
-        break;
-    case hash("loop_end_oncc&"): // also loop_end_cc&, loop_lengthcc&, loop_length_oncc&, loop_length_cc&
-        if (opcode.parameters.back() > config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        loopEndCC[opcode.parameters.back()] = opcode.read(Default::loopMod);
-        break;
 
     // Wavetable oscillator
     case hash("oscillator_phase"):
@@ -178,14 +148,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             auto phase = opcode.read(Default::oscillatorPhase);
             oscillatorPhase = (phase >= 0) ? wrapPhase(phase) : -1.0f;
         }
-        break;
-    case_any_ccN("oscillator_detune"):
-        processGenericCc(opcode, Default::oscillatorDetuneMod,
-            ModKey::createNXYZ(ModId::OscillatorDetune, id));
-        break;
-    case_any_ccN("oscillator_mod_depth"):
-        processGenericCc(opcode, Default::oscillatorModDepthMod,
-            ModKey::createNXYZ(ModId::OscillatorModDepth, id));
         break;
 
     // Instrument settings: voice lifecycle
@@ -398,33 +360,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         break;
 
     // Performance parameters: amplifier
-    case_any_ccN("volume"): // also gain
-        processGenericCc(opcode, Default::volumeMod, ModKey::createNXYZ(ModId::Volume, id));
-        break;
-    case_any_ccN("amplitude"):
-        processGenericCc(opcode, Default::amplitudeMod, ModKey::createNXYZ(ModId::Amplitude, id));
-        break;
-    case_any_ccN("pan"):
-        processGenericCc(opcode, Default::panMod, ModKey::createNXYZ(ModId::Pan, id));
-        break;
-    case_any_ccN("position"):
-        processGenericCc(opcode, Default::positionMod, ModKey::createNXYZ(ModId::Position, id));
-        break;
-    case_any_ccN("width"):
-        processGenericCc(opcode, Default::widthMod, ModKey::createNXYZ(ModId::Width, id));
-        break;
-    case hash("amp_veltrack_oncc&"):
-        if (opcode.parameters.back() >= config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        ampVeltrackCC[opcode.parameters.back()].modifier = opcode.read(Default::ampVeltrackMod);
-        break;
-    case hash("amp_veltrack_curvecc&"):
-        if (opcode.parameters.back() >= config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        ampVeltrackCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
-        break;
     case hash("amp_velcurve_&"):
         {
             if (opcode.parameters.back() > 127)
@@ -722,21 +657,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             pitchKeycenterFromSample = false;
             pitchKeycenter = opcode.read(Default::key);
         }
-        break;
-    case hash("pitch_veltrack_oncc&"):
-        if (opcode.parameters.back() >= config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        pitchVeltrackCC[opcode.parameters.back()].modifier = opcode.read(Default::pitchVeltrackMod);
-        break;
-    case hash("pitch_veltrack_curvecc&"):
-        if (opcode.parameters.back() >= config::numCCs)
-            return ParseResult::UnknownOpcode;
-
-        pitchVeltrackCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
-        break;
-    case_any_ccN("pitch"): // also tune
-        processGenericCc(opcode, Default::pitchMod, ModKey::createNXYZ(ModId::Pitch, id));
         break;
 
     case hash("effect&"):
@@ -1952,16 +1872,11 @@ absl::optional<TargetName> connectionName(const ModKey& source, const ModKey& ta
  */
 absl::optional<TargetName> ccTargetName(const sfz::Region& region, const ModKey& target)
 {
+    if (const sfz::RegionTarget* entry = sfz::findRegionTarget(target.id()))
+        return TargetName { std::string(entry->stem), entry->spec };
+
     const ModKey::Parameters& p = target.parameters();
     switch (target.id()) {
-    case ModId::Amplitude: return TargetName { "amplitude", Default::amplitudeMod };
-    case ModId::Pan: return TargetName { "pan", Default::panMod };
-    case ModId::Width: return TargetName { "width", Default::widthMod };
-    case ModId::Position: return TargetName { "position", Default::positionMod };
-    case ModId::Pitch: return TargetName { "pitch", Default::pitchMod };
-    case ModId::Volume: return TargetName { "volume", Default::volumeMod };
-    case ModId::OscillatorDetune: return TargetName { "oscillator_detune", Default::oscillatorDetuneMod };
-    case ModId::OscillatorModDepth: return TargetName { "oscillator_mod_depth", Default::oscillatorModDepthMod };
     case ModId::FilCutoff: return TargetName { absl::StrCat("cutoff", index1(p.N)), Default::filterCutoffMod };
     case ModId::FilResonance: return TargetName { absl::StrCat("resonance", index1(p.N)), Default::filterResonanceMod };
     case ModId::FilGain: return TargetName { absl::StrCat("fil", index1(p.N), "_gain"), Default::filterGainMod };
@@ -2189,11 +2104,8 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.text("sample", sampleId->filename());
     if (sampleId->isReverse())
         w.text("direction", "reverse");
-    w.ccMap("delay_oncc", "", Default::delayMod, delayCC, static_cast<float>(Default::delayMod));
-    w.ccMap("offset_oncc", "", Default::offsetMod, offsetCC, static_cast<int64_t>(Default::offsetMod));
     if (sampleEnd < fileSampleEnd && sampleEnd != ref.sampleEnd)
         w.value("end", Default::sampleEnd, sampleEnd);
-    w.ccMap("end_oncc", "", Default::sampleEndMod, endCC, static_cast<int64_t>(Default::sampleEndMod));
 
     // The loop is set from the sample file on load when the opcodes leave
     // it unset, so only write what differs from the loop of the file.
@@ -2223,8 +2135,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.value("loop_start", Default::loopStart, loopRange.getStart());
     if (loopRange.getEnd() != loadedLoopEnd)
         w.value("loop_end", Default::loopEnd, loopRange.getEnd());
-    w.ccMap("loop_start_oncc", "", Default::loopMod, loopStartCC, static_cast<int64_t>(Default::sampleEndMod));
-    w.ccMap("loop_end_oncc", "", Default::loopMod, loopEndCC, static_cast<int64_t>(Default::sampleEndMod));
 
     // Wavetable oscillator
     w.changed("oscillator_phase", Default::oscillatorPhase, oscillatorPhase);
@@ -2307,8 +2217,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         entry.write(*this, w);
 
     // Performance parameters: amplifier
-    w.modifierCurveMap("amp_veltrack_oncc", "amp_veltrack_curvecc", Default::ampVeltrackMod, ampVeltrackCC,
-        ModifierCurvePair<float> { Default::ampVeltrackMod, Default::curveCC });
     for (const auto& point : velocityPoints)
         w.value(absl::StrCat("amp_velcurve_", point.first), Default::ampVelcurve, point.second);
     w.changed("xfin_lokey", Default::loKey, crossfadeKeyInRange.getStart());
@@ -2363,8 +2271,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.text("pitch_keycenter", "sample");
     else
         w.changed("pitch_keycenter", Default::key, pitchKeycenter);
-    w.modifierCurveMap("pitch_veltrack_oncc", "pitch_veltrack_curvecc", Default::pitchVeltrackMod, pitchVeltrackCC,
-        ModifierCurvePair<float> { Default::pitchVeltrackMod, Default::curveCC });
 
     // Effect sends, the first one being the main output
     for (size_t i = 1; i < gainToEffect.size(); ++i)
