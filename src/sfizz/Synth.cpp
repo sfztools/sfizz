@@ -273,18 +273,6 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     lastLayer->initializeActivations();
 }
 
-void Synth::Impl::cleanupRegionReferences(const Region* region)
-{
-    for (auto& voice : voiceManager_) {
-        if (voice.getRegion() == region)
-            voice.reset();
-    }
-
-    // unfortunately the mod matrix is not set up to easily remove things
-    // because all its ids are indexes
-    // so a full clear and setup of the MM is probably a good idea upstream
-}
-
 void Synth::Impl::addEffectBusesIfNecessary(uint16_t output)
 {
     while (effectBuses_.size() <= output) {
@@ -1041,18 +1029,28 @@ void Synth::Impl::finalizeSfzLoad()
     // cache the set of used CCs for future access
     currentUsedCCs_ = collectAllUsedCCs();
 
-    // cache the set of keys assigned
+    updateKeySlots();
+}
+
+void Synth::Impl::updateKeySlots() noexcept
+{
+    keySlots_.clear();
+    swLastSlots_.clear();
+
     for (const LayerPtr& layerPtr : layers_) {
+        if (layerPtr->isRemoved())
+            continue;
+
         const Region& region = layerPtr->getRegion();
+
+        // cache the set of keys assigned
         UncheckedRange<uint8_t> keyRange = region.keyRange;
         unsigned loKey = keyRange.getStart();
         unsigned hiKey = keyRange.getEnd();
         for (unsigned key = loKey; key <= hiKey; ++key)
             keySlots_.set(key);
-    }
-    // cache the set of keyswitches assigned
-    for (const LayerPtr& layerPtr : layers_) {
-        const Region& region = layerPtr->getRegion();
+
+        // cache the set of keyswitches assigned
         if (absl::optional<uint8_t> sw = region.lastKeyswitch) {
             swLastSlots_.set(*sw);
         }
@@ -1063,6 +1061,19 @@ void Synth::Impl::finalizeSfzLoad()
                 swLastSlots_.set(key);
         }
     }
+}
+
+bool Synth::Impl::removeLayer(int index, int delay) noexcept
+{
+    if (index < 0 || static_cast<size_t>(index) >= layers_.size())
+        return false;
+
+    if (!layers_[index]->markRemoved())
+        return false;
+
+    updateKeySlots();
+    resources_.getLogger().send(delay, LogMessage::RegionRemoved, static_cast<int32_t>(index));
+    return true;
 }
 
 bool Synth::loadScalaFile(const fs::path& path)
@@ -1358,7 +1369,7 @@ void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexce
     Impl& impl = *impl_;
     ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    if (impl.lastKeyswitchLists_[noteNumber].empty())
+    if (!impl.swLastSlots_.test(noteNumber))
         impl.resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
 
     impl.noteOnDispatch(delay, noteNumber, normalizedVelocity);
@@ -1382,7 +1393,7 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     // auto replacedVelocity = (velocity == 0 ? getNoteVelocity(noteNumber) : velocity);
     MidiState& midiState = impl.resources_.getMidiState();
 
-    if (impl.lastKeyswitchLists_[noteNumber].empty())
+    if (!impl.swLastSlots_.test(noteNumber))
         midiState.noteOffEvent(delay, noteNumber, normalizedVelocity);
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
@@ -1443,6 +1454,9 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
         for (Layer* layer : noteActivationLists_[noteNumber]) {
+            if (layer->isRemoved())
+                continue;
+
             const Region& region = layer->getRegion();
             if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
                 if (region.trigger == Trigger::release && !region.rtDead && !voiceManager_.playingAttackVoice(&region))
@@ -1464,7 +1478,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
 
-    if (!lastKeyswitchLists_[noteNumber].empty()) {
+    if (swLastSlots_.test(noteNumber)) {
         if (!currentSwitch_ || *currentSwitch_ != noteNumber) {
             if (currentSwitch_) {
                 for (Layer* layer : lastKeyswitchLists_[*currentSwitch_])
@@ -1492,6 +1506,9 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
         for (Layer* layer : noteActivationLists_[noteNumber]) {
+            if (layer->isRemoved())
+                continue;
+
             if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
                 const Region& region = layer->getRegion();
                 if (region.useTimerRange && !voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
@@ -1560,6 +1577,9 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
     const auto randValue = randNoteDistribution_(Random::randomGenerator);
     MidiState& midiState = resources_.getMidiState();
     for (Layer* layer : ccActivationLists_[ccNumber]) {
+        if (layer->isRemoved())
+            continue;
+
         const Region& region = layer->getRegion();
 
         if (region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold)
@@ -1939,19 +1959,10 @@ const PolyphonyGroup* Synth::getPolyphonyGroupView(int idx) const noexcept
 Layer* Synth::getLayerById(NumericId<Region> id) noexcept
 {
     Impl& impl = *impl_;
-
-    auto index = getLayerIndexById(id);
-    return index.has_value() ? impl.layers_[*index].get() : nullptr;
-}
-
-absl::optional<size_t> Synth::getLayerIndexById(NumericId<Region> id) const noexcept
-{
-    Impl& impl = *impl_;
     const size_t size = impl.layers_.size();
-    absl::optional<size_t> ret;
 
     if (size == 0 || !id.valid())
-        return ret;
+        return nullptr;
 
     // search a sequence of ordered identifiers with potential gaps
     size_t index = static_cast<size_t>(id.number());
@@ -1960,10 +1971,8 @@ absl::optional<size_t> Synth::getLayerIndexById(NumericId<Region> id) const noex
     while (index > 0 && impl.layers_[index]->getRegion().getId().number() > id.number())
         --index;
 
-    if (impl.layers_[index]->getRegion().getId() == id)
-        ret = index;
-
-    return ret;
+    return (impl.layers_[index]->getRegion().getId() == id) ?
+        impl.layers_[index].get() : nullptr;
 }
 
 const Region* Synth::getRegionById(NumericId<Region> id) const noexcept
@@ -1972,41 +1981,17 @@ const Region* Synth::getRegionById(NumericId<Region> id) const noexcept
     return layer ? &layer->getRegion() : nullptr;
 }
 
-bool Synth::removeRegionById(NumericId<Region> id, bool rebuildModMatrix) noexcept
+bool Synth::removeRegion(int index) noexcept
 {
     Impl& impl = *impl_;
-    auto index = getLayerIndexById(id);
-    if (index.has_value()) {
-        const Region& region = impl.layers_[*index]->getRegion();
-        // clean up any references in mod matrix, etc
-        impl.cleanupRegionReferences(&region);
-
-        impl.layers_.erase(impl.layers_.begin() + *index);
-        if (rebuildModMatrix) {
-            impl.resources_.getModMatrix().clear();
-            impl.setupModMatrix();
-        }
-        return true;
-    }
-    return false;
+    return impl.removeLayer(index, 0);
 }
 
-bool Synth::removeRegionsById(const std::vector<NumericId<Region>> & regionIds, bool rebuildModMatrix) noexcept
+bool Synth::isRegionRemoved(int index) const noexcept
 {
     Impl& impl = *impl_;
-    bool removedSome = false;
-
-    for (const auto & rid : regionIds) {
-        auto ret = removeRegionById(rid, false);
-        removedSome = removedSome || ret;
-    }
-
-    if (rebuildModMatrix) {
-        impl.resources_.getModMatrix().clear();
-        impl.setupModMatrix();
-    }
-
-    return removedSome;
+    return index >= 0 && static_cast<size_t>(index) < impl.layers_.size()
+        && impl.layers_[index]->isRemoved();
 }
 
 const Voice* Synth::getVoiceView(int idx) const noexcept

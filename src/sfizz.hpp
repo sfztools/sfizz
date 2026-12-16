@@ -369,6 +369,24 @@ public:
     int getNumRegions() const noexcept;
 
     /**
+     * @brief Remove a region while the instrument is playing.
+     * @since 1.3.0
+     *
+     * The region never triggers again, including release triggers, but the
+     * voices it already started play on. It keeps its index, so the other
+     * regions keep theirs, and it still counts in getNumRegions(), until the
+     * next load. Subscribers to SFIZZ_PATH_EVENT_REGION_REMOVED are notified.
+     *
+     * @param index  The 0-based region index, as in "/region<N>".
+     *
+     * @return @true if the region existed and was not removed yet.
+     *
+     * @par Thread-safety constraints
+     * - @b RT: the function may be invoked from the Real-time thread
+     */
+    bool removeRegion(int index) noexcept;
+
+    /**
      * @brief Return the current number of groups loaded.
      * @since 0.2.0
      */

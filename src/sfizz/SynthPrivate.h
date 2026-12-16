@@ -265,12 +265,20 @@ struct Synth::Impl final: public Parser::Listener {
     void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false);
 
     /**
-     * @brief Remove any references to this region in the mod matrix, etc. called before
-     * a region is removed from the instrument.
+     * @brief Mark a layer as removed, refresh the key and keyswitch slots and
+     * notify the subscribers. Real-time safe.
      *
-     * @param region
+     * @param index
+     * @param delay
+     * @return true if the layer existed and was not removed yet
      */
-    void cleanupRegionReferences(const Region* region);
+    bool removeLayer(int index, int delay) noexcept;
+
+    /**
+     * @brief Compute the key and sw_last keyswitch slots from the layers that
+     * are not removed. Does not allocate.
+     */
+    void updateKeySlots() noexcept;
 
     /**
      * @brief Resets the callback duration breakdown to 0

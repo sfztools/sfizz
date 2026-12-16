@@ -217,13 +217,6 @@ public:
      */
     Layer* getLayerById(NumericId<Region> id) noexcept;
     /**
-     * @brief Find the layer index which is associated with the given identifier.
-     *
-     * @param id
-     * @return absl::optional<size_t>
-     */
-    absl::optional<size_t> getLayerIndexById(NumericId<Region> id) const noexcept;
-    /**
      * @brief Find the region which is associated with the given identifier.
      *
      * @param id
@@ -231,23 +224,23 @@ public:
      */
     const Region* getRegionById(NumericId<Region> id) const noexcept;
     /**
-     * @brief Remove the region which is associated with the given identifier.
-     * Should not be called on or at the same time as the RT audio thread context.
+     * @brief Remove a region while the instrument is playing.
      *
-     * @param id
-     * @return bool ,true if successful
+     * The region never triggers again, including release triggers, but the
+     * voices it already started play on. It keeps its index, so the other
+     * regions keep theirs, until the next full load. This only sets a flag
+     * and is real-time safe.
+     *
+     * @param index the 0-based region index, as in "/region<N>"
+     * @return true if the region existed and was not removed yet
      */
-    bool removeRegionById(NumericId<Region> id, bool rebuildModMatrix=false) noexcept;
+    bool removeRegion(int index) noexcept;
     /**
-     * @brief Remove multiple regions which are associated with the given list of identifiers.
+     * @brief Whether the region at this index was removed with removeRegion().
      *
-     * Should not be called on or at the same time as the RT audio thread context.
-     *
-     * @param regionIds
-     * @param rebuildModMatrix if true completely rebuilds mod matrix so it doesn't include connections to deleted regions
-     * @return bool ,true if successful
+     * @param index the 0-based region index
      */
-    bool removeRegionsById(const std::vector<NumericId<Region>> & regionIds, bool rebuildModMatrix=true) noexcept;
+    bool isRegionRemoved(int index) const noexcept;
     /**
      * @brief Get a raw view into a specific layer. This is mostly used
      * for testing.

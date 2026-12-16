@@ -276,6 +276,25 @@ SFIZZ_EXPORTED_API void sfizz_load_stretch_tuning_by_ratio(sfizz_synth_t* synth,
 SFIZZ_EXPORTED_API int sfizz_get_num_regions(sfizz_synth_t* synth);
 
 /**
+ * @brief Remove a region while the instrument is playing.
+ * @since 1.3.0
+ *
+ * The region never triggers again, including release triggers, but the voices
+ * it already started play on. It keeps its index, so the other regions keep
+ * theirs, and it still counts in sfizz_get_num_regions(), until the next load.
+ * Subscribers to SFIZZ_PATH_EVENT_REGION_REMOVED are notified.
+ *
+ * @param synth  The synth.
+ * @param index  The 0-based region index, as in "/region<N>".
+ *
+ * @return @true if the region existed and was not removed yet.
+ *
+ * @par Thread-safety constraints
+ * - @b RT: the function may be invoked from the Real-time thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_remove_region(sfizz_synth_t* synth, int index);
+
+/**
  * @brief Return the number of groups in the currently loaded SFZ file.
  * @since 0.2.0
  *
@@ -1323,7 +1342,8 @@ SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_set_broadcast_callback(sfizz_
 /// thread, so live subscribers to "/log/*" must also be thread-safe. Engine
 /// events under "/event/*" are emitted on the thread that caused the change:
 /// SFIZZ_PATH_EVENT_LOADED on the control thread that loaded the file, and
-/// SFIZZ_PATH_EVENT_KEYSWITCH on the real-time thread. The path
+/// SFIZZ_PATH_EVENT_KEYSWITCH on the real-time thread, and
+/// SFIZZ_PATH_EVENT_REGION_REMOVED on the thread that removed the region. The path
 /// may end in "/*" to match direct children (OSC 1.0) or "//*" to match a whole
 /// subtree at any depth (OSC 1.1).
 /// Subscribing is what enables the corresponding messages; without a subscriber
