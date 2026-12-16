@@ -206,11 +206,15 @@ struct Synth::Impl final: public Parser::Listener {
     void updateOversampling();
 
     /**
-     * @brief Actually save the current instrument state as a monolithic SFZ into.
+     * @brief Write the loaded instrument as SFZ text.
      *
-     * @param outStream to write the output to
+     * Implemented in SynthExport.cpp.
+     *
+     * @param directory the directory the text will be saved in; sample and
+     *                  image paths are written relative to it
+     * @param mode how the headers of the text are laid out
      */
-    bool writeSfzState(fs::ofstream & outStream) const;
+    std::string exportSfz(const fs::path& directory, SfzExportMode mode);
 
     /**
      * @brief Set the current keyswitch. Keyswitches are not affected by
@@ -295,6 +299,10 @@ struct Synth::Impl final: public Parser::Listener {
     bool globalOpcodesLogged_ { false };
     bool masterOpcodesLogged_ { false };
     bool groupOpcodesLogged_ { false };
+
+    // The <effect> and <sample> headers as they were read, to save them back
+    std::vector<std::vector<Opcode>> effectHeaders_;
+    std::vector<std::vector<Opcode>> sampleHeaders_;
 
     // Names for the CC and notes as set by label_cc and label_key
     std::vector<CCNamePair> ccLabels_;

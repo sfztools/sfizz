@@ -28,6 +28,10 @@ This project tries to adhere to [Semantic Versioning][2].
   playback is oversampled by the next power of 2 (at most 8x) and decimated, so
   pitching samples up no longer aliases. Nothing changes for files without it
   (#1013, based on #566 by @PythonBlue).
+- Save the loaded instrument to an SFZ file (`sfizz_save_file`,
+  `sfz::Sfizz::saveSfzFile`), with the regions as they are now. Three layouts:
+  flat regions, one `<group>` per loaded group (the default), or the loaded
+  `<global>`/`<master>`/`<group>` headers. Based on work by Jesse Chappell.
 
 ### Changed
 
