@@ -2395,6 +2395,9 @@ void writeFlexEG(const sfz::FlexEGDescription& eg, unsigned index, OpcodeWriter&
             point.ccLevel, static_cast<float>(Default::flexEGPointLevelMod));
         if (point.shape() != Default::flexEGPointShape)
             writer.value(name(absl::StrCat("shape", pointIndex)), Default::flexEGPointShape, point.shape());
+
+        if (point.curveIndex != Default::curveCC)
+            writer.value(name(absl::StrCat("curve", pointIndex)), Default::curveCC, point.curveIndex);
     }
 
     if (eg.points.empty())
