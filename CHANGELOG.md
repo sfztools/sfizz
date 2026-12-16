@@ -82,6 +82,8 @@ This project tries to adhere to [Semantic Versioning][2].
   loop end (#1091)
 - `loop_crossfade` defaults to 0, as in other players, and `loop_crossfade=0`
   disables the loop crossfade instead of clamping to 1 ms
+- Two synths with the same patch could round their modulations differently,
+  since a target's sources were summed in hash map order (from the oscairn fork)
 
 ## [1.2.3] - 2024-01-15
 

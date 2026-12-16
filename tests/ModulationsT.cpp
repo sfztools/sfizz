@@ -10,6 +10,9 @@
 #include "sfizz/Synth.h"
 #include "TestHelpers.h"
 #include "Catch.h"
+#include <algorithm>
+#include <memory>
+#include <vector>
 
 TEST_CASE("[Modulations] Identifiers")
 {
@@ -624,4 +627,35 @@ TEST_CASE("[Modulations] Lone smoothcc7 without oncc7 preserves default CC7 ampl
 
     const std::string graph = synth.getResources().getModMatrix().toDotGraph();
     REQUIRE(graph == createDefaultGraph({}, 1));
+}
+
+TEST_CASE("[Modulations] Synths sum the sources of a target in the same order")
+{
+    // (1200 - 1200) + 0.0001 and (1200 + 0.0001) - 1200 differ in float, so the
+    // order the sources are summed in shows in the output. Synths alive at the
+    // same time hold their connection tables at different addresses.
+    const std::string sfz = R"(
+        <control> set_cc20=127 set_cc21=127 set_cc22=127
+        <region> sample=*sine pitch_oncc20=1200 pitch_oncc21=-1200 pitch_oncc22=0.0001
+    )";
+
+    constexpr size_t numSynths = 64;
+    std::vector<std::unique_ptr<sfz::Synth>> synths;
+    for (size_t i = 0; i < numSynths; ++i) {
+        synths.emplace_back(new sfz::Synth);
+        synths.back()->loadSfzString(fs::current_path() / "tests/TestFiles/mod_order.sfz", sfz);
+    }
+
+    std::vector<std::vector<float>> outputs;
+    for (auto& synth : synths) {
+        synth->noteOn(0, 60, 100);
+        sfz::AudioBuffer<float> buffer { 2, 256 };
+        synth->renderBlock(buffer);
+        const auto left = buffer.getConstSpan(0);
+        outputs.emplace_back(left.begin(), left.end());
+    }
+
+    REQUIRE(std::any_of(outputs[0].begin(), outputs[0].end(), [](float x) { return x != 0.0f; }));
+    for (const auto& output : outputs)
+        REQUIRE(output == outputs[0]);
 }
