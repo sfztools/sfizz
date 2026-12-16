@@ -326,6 +326,7 @@ void Synth::Impl::clear()
     noteOffset_ = 0;
     octaveOffset_ = 0;
     transposeKeyswitches_ = Default::transposeKeyswitches;
+    minSampleRate_ = Default::minSampleRate;
     currentSwitch_ = absl::nullopt;
     defaultPath_ = "";
     image_ = "";
@@ -515,6 +516,9 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             break;
         case hash("hint_transpose_keyswitches"):
             transposeKeyswitches_ = readBool(member, Default::transposeKeyswitches);
+            break;
+        case hash("hint_min_samplerate"):
+            minSampleRate_ = member.read(Default::minSampleRate);
             break;
         default:
             // Unsupported control opcode
@@ -1023,6 +1027,7 @@ void Synth::Impl::finalizeSfzLoad()
     settingsPerVoice_.haveFilterLFO = haveFilterLFO;
 
     applySettingsPerVoice();
+    updateOversampling();
     addEffectBusesIfNecessary(numOutputs_);
     setupModMatrix();
 
@@ -1051,6 +1056,22 @@ void Synth::Impl::finalizeSfzLoad()
                 swLastSlots_.set(key);
         }
     }
+}
+
+void Synth::Impl::updateOversampling()
+{
+    int factor = 1;
+    while (factor < config::maxOversampling && sampleRate_ * factor < minSampleRate_)
+        factor *= 2;
+
+    SynthConfig& synthConfig = resources_.getSynthConfig();
+    if (factor == synthConfig.oversampling)
+        return;
+
+    synthConfig.oversampling = factor;
+    // The voices read their samples into buffers of `factor` times the block size
+    resources_.getBufferPool().setBufferSize(samplesPerBlock_ * factor);
+    resources_.getLogger().log(LogMessage::Info, "Oversampling sample playback by %d", factor);
 }
 
 bool Synth::loadScalaFile(const fs::path& path)
@@ -1165,6 +1186,7 @@ void Synth::setSampleRate(float sampleRate) noexcept
         voice.setSampleRate(sampleRate);
 
     impl.resources_.setSampleRate(sampleRate);
+    impl.updateOversampling();
 
     for (int i = 0; i < impl.numOutputs_; ++i) {
         for (auto& bus : impl.getEffectBusesForOutput(i)) {
