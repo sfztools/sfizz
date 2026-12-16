@@ -91,6 +91,8 @@ This project tries to adhere to [Semantic Versioning][2].
   negative values (undefined behaviour; from the oscairn fork)
 - The file pool started its background threads before the members they use
   were constructed (from the oscairn fork)
+- Outside x86, the windowed-sinc table lookups read 4-byte aligned float
+  pairs through 64-bit pointers (from the oscairn fork)
 
 ## [1.2.3] - 2024-01-15
 
