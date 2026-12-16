@@ -256,6 +256,155 @@ RegionOpcode elementModifiers(const Family<E>& family, absl::string_view stem,
     };
 }
 
+/**
+ * @brief One of the envelopes of a region, such as the pitch envelope set by
+ * the pitcheg_ opcodes
+ */
+struct Envelope {
+    absl::string_view prefix;
+    //! The envelope, created with its connection if needed
+    EGDescription& (*get)(Region&);
+    //! The envelope if the region has it
+    const EGDescription* (*view)(const Region&);
+    //! The envelope of a new region, to which the values are compared
+    EGDescription reference;
+};
+
+const std::vector<Envelope>& envelopes()
+{
+    static const std::vector<Envelope> list {
+        {
+            "ampeg_",
+            [](Region& region) -> EGDescription& { return region.amplitudeEG; },
+            [](const Region& region) -> const EGDescription* { return &region.amplitudeEG; },
+            [] {
+                EGDescription reference;
+                reference.release = Default::egRelease;
+                return reference;
+            }(),
+        },
+        {
+            "pitcheg_",
+            [](Region& region) -> EGDescription& {
+                region.getOrCreateConnection(
+                    ModKey::createNXYZ(ModId::PitchEG, region.id),
+                    ModKey::createNXYZ(ModId::Pitch, region.id));
+                if (!region.pitchEG)
+                    region.pitchEG = EGDescription();
+
+                return *region.pitchEG;
+            },
+            [](const Region& region) { return region.pitchEG ? &*region.pitchEG : nullptr; },
+            EGDescription(),
+        },
+        {
+            "fileg_",
+            [](Region& region) -> EGDescription& {
+                region.getOrCreateConnection(
+                    ModKey::createNXYZ(ModId::FilEG, region.id),
+                    ModKey::createNXYZ(ModId::FilCutoff, region.id, 0));
+                if (!region.filterEG)
+                    region.filterEG = EGDescription();
+
+                return *region.filterEG;
+            },
+            [](const Region& region) { return region.filterEG ? &*region.filterEG : nullptr; },
+            EGDescription(),
+        },
+    };
+    return list;
+}
+
+/**
+ * @brief A field of an envelope, such as pitcheg_attack, written when it
+ * differs from the envelope of a new region
+ */
+template <class T>
+RegionOpcode envelopeValue(const Envelope& envelope, absl::string_view param, T EGDescription::*member, const OpcodeSpec<T>& spec)
+{
+    const std::string name = absl::StrCat(envelope.prefix, param);
+    return {
+        { name },
+        [&envelope, member, spec](Region& region, const Opcode& opcode) {
+            envelope.get(region).*member = opcode.read(spec);
+            return ParseResult::Ok;
+        },
+        [&envelope, name, member, spec](const Region& region, OpcodeWriter& writer) {
+            if (const EGDescription* eg = envelope.view(region))
+                writer.changed(name, spec, eg->*member, envelope.reference.*member);
+        },
+    };
+}
+
+/**
+ * @brief Per-CC modifiers of a field of an envelope, with a curve, such as
+ * pitcheg_attack_oncc& and pitcheg_attack_curvecc&
+ */
+RegionOpcode envelopeModifiers(const Envelope& envelope, absl::string_view param,
+    CCMap<ModifierCurvePair<float>> EGDescription::*member, const OpcodeSpec<float>& spec)
+{
+    const std::string modifierPrefix = absl::StrCat(envelope.prefix, param, "_oncc");
+    const std::string curvePrefix = absl::StrCat(envelope.prefix, param, "_curvecc");
+    return {
+        { absl::StrCat(modifierPrefix, "&"), absl::StrCat(curvePrefix, "&") },
+        [&envelope, member, spec](Region& region, const Opcode& opcode) {
+            const auto cc = opcode.parameters.back();
+            if (cc >= config::numCCs)
+                return ParseResult::UnknownOpcode;
+
+            ModifierCurvePair<float>& pair = (envelope.get(region).*member)[cc];
+            if (absl::EndsWith(opcode.name, absl::StrCat("_curvecc", cc)))
+                pair.curve = opcode.read(Default::curveCC);
+            else
+                pair.modifier = opcode.read(spec);
+
+            return ParseResult::Ok;
+        },
+        [&envelope, modifierPrefix, curvePrefix, member, spec](const Region& region, OpcodeWriter& writer) {
+            if (const EGDescription* eg = envelope.view(region))
+                writer.modifierCurveMap(modifierPrefix, curvePrefix, spec, eg->*member,
+                    ModifierCurvePair<float> { spec, Default::curveCC });
+        },
+    };
+}
+
+void addEnvelopeOpcodes(std::vector<RegionOpcode>& opcodes, const Envelope& envelope)
+{
+    const std::vector<RegionOpcode> list {
+        envelopeValue(envelope, "delay", &EGDescription::delay, Default::egTime),
+        envelopeValue(envelope, "start", &EGDescription::start, Default::egPercent),
+        envelopeValue(envelope, "attack", &EGDescription::attack, Default::egTime),
+        envelopeValue(envelope, "hold", &EGDescription::hold, Default::egTime),
+        envelopeValue(envelope, "decay", &EGDescription::decay, Default::egTime),
+        envelopeValue(envelope, "sustain", &EGDescription::sustain, Default::egPercent),
+        envelopeValue(envelope, "release", &EGDescription::release, Default::egRelease),
+        envelopeValue(envelope, "veltodelay", &EGDescription::vel2delay, Default::egTimeMod), // also vel2delay
+        envelopeValue(envelope, "veltoattack", &EGDescription::vel2attack, Default::egTimeMod), // also vel2attack
+        envelopeValue(envelope, "veltohold", &EGDescription::vel2hold, Default::egTimeMod), // also vel2hold
+        envelopeValue(envelope, "veltodecay", &EGDescription::vel2decay, Default::egTimeMod), // also vel2decay
+        envelopeValue(envelope, "veltosustain", &EGDescription::vel2sustain, Default::egPercentMod), // also vel2sustain
+        envelopeValue(envelope, "veltorelease", &EGDescription::vel2release, Default::egTimeMod), // also vel2release
+        envelopeModifiers(envelope, "delay", &EGDescription::ccDelay, Default::egTimeMod), // also delaycc&
+        envelopeModifiers(envelope, "start", &EGDescription::ccStart, Default::egPercentMod), // also startcc&
+        envelopeModifiers(envelope, "attack", &EGDescription::ccAttack, Default::egTimeMod), // also attackcc&
+        envelopeModifiers(envelope, "hold", &EGDescription::ccHold, Default::egTimeMod), // also holdcc&
+        envelopeModifiers(envelope, "decay", &EGDescription::ccDecay, Default::egTimeMod), // also decaycc&
+        envelopeModifiers(envelope, "sustain", &EGDescription::ccSustain, Default::egPercentMod), // also sustaincc&
+        envelopeModifiers(envelope, "release", &EGDescription::ccRelease, Default::egTimeMod), // also releasecc&
+        {
+            { absl::StrCat(envelope.prefix, "dynamic") },
+            [&envelope](Region& region, const Opcode& opcode) {
+                return readInto(envelope.get(region).dynamic, opcode, Default::egDynamic);
+            },
+            [&envelope](const Region& region, OpcodeWriter& writer) {
+                if (const EGDescription* eg = envelope.view(region))
+                    writer.changed(absl::StrCat(envelope.prefix, "dynamic"), Default::egDynamic, eg->dynamic);
+            },
+        },
+    };
+    opcodes.insert(opcodes.end(), list.begin(), list.end());
+}
+
 const std::vector<RegionTarget>& targets()
 {
     static const std::vector<RegionTarget> list {
@@ -401,13 +550,16 @@ const std::vector<RegionOpcode>& table()
         elementValue(equalizers, "eq&_veltogain", &EQDescription::vel2gain, Default::eqVel2Gain), // also eq&_vel2gain
     };
 
-    static const bool withTargets = [] {
+    static const bool withFamilies = [] {
+        for (const Envelope& envelope : envelopes())
+            addEnvelopeOpcodes(opcodes, envelope);
+
         for (const RegionTarget& target : targets())
             opcodes.push_back(ccTarget(target));
 
         return true;
     }();
-    (void)withTargets;
+    (void)withFamilies;
     return opcodes;
 }
 

@@ -373,7 +373,6 @@ struct Region {
 private:
     ParseResult parseLFOOpcode(const Opcode& opcode, LFODescription& lfo);
     ParseResult parseLFOOpcode(const Opcode& opcode, absl::optional<LFODescription>& lfo);
-    ParseResult parseEGOpcode(const Opcode& opcode, EGDescription& eg);
     ParseResult parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg);
     ParseResult parseLFOOpcodeV2(const Opcode& opcode);
     ParseResult parseEGOpcodeV2(const Opcode& opcode);

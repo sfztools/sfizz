@@ -470,11 +470,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         break;
 
     default: {
-        // Amplitude Envelope
-        if (absl::StartsWith(opcode.name, "ampeg_")) {
-            if (auto res = parseEGOpcode(opcode, amplitudeEG); res != ParseResult::UnknownOpcode)
-                return res;
-        }
         // Pitch Envelope
         if (absl::StartsWith(opcode.name, "pitcheg_")) {
             if (auto res = parseEGOpcode(opcode, pitchEG); res != ParseResult::UnknownOpcode) {
@@ -661,131 +656,10 @@ sfz::Region::ParseResult sfz::Region::parseLFOOpcode(const Opcode& opcode, absl:
     return result;
 }
 
-template<class Member, class T, class U>
-bool parseEGModifierCurveHelper(const sfz::Opcode& opcode, sfz::CCMap<sfz::ModifierCurvePair<T>>& ccMap, sfz::OpcodeSpec<U> spec, Member member)
+sfz::Region::ParseResult sfz::Region::parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg)
 {
-    if (opcode.parameters.back() >= sfz::config::numCCs)
-        return false;
-
-    ccMap[opcode.parameters.back()].*member = opcode.read(spec);
-    return true;
-}
-
-sfz::Region::ParseResult sfz::Region::parseEGOpcode(const Opcode& opcode, EGDescription& eg)
-{
-    #define case_any_eg(param)                      \
-        case hash("ampeg_" param):                  \
-        case hash("pitcheg_" param):                \
-        case hash("fileg_" param)                   \
-
-    auto setModifier = [&opcode] (auto& ccMap, auto& spec) -> bool {
-        return parseEGModifierCurveHelper(opcode, ccMap, spec, &ModifierCurvePair<float>::modifier);
-    };
-
-    auto setCurve = [&opcode] (auto& ccMap) -> bool {
-        return parseEGModifierCurveHelper(opcode, ccMap, Default::curveCC, &ModifierCurvePair<float>::curve);
-    };
-
+    // The other opcodes of the envelopes are in RegionOpcodes.cpp
     switch (opcode.lettersOnlyHash) {
-    case_any_eg("attack"):
-        eg.attack = opcode.read(Default::egTime);
-        break;
-    case_any_eg("decay"):
-        eg.decay = opcode.read(Default::egTime);
-        break;
-    case_any_eg("delay"):
-        eg.delay = opcode.read(Default::egTime);
-        break;
-    case_any_eg("hold"):
-        eg.hold = opcode.read(Default::egTime);
-        break;
-    case_any_eg("release"):
-        eg.release = opcode.read(Default::egRelease);
-        break;
-    case_any_eg("start"):
-        eg.start = opcode.read(Default::egPercent);
-        break;
-    case_any_eg("sustain"):
-        eg.sustain = opcode.read(Default::egPercent);
-        break;
-    case_any_eg("veltoattack"): // also vel2attack
-        eg.vel2attack = opcode.read(Default::egTimeMod);
-        break;
-    case_any_eg("veltodecay"): // also vel2decay
-        eg.vel2decay = opcode.read(Default::egTimeMod);
-        break;
-    case_any_eg("veltodelay"): // also vel2delay
-        eg.vel2delay = opcode.read(Default::egTimeMod);
-        break;
-    case_any_eg("veltohold"): // also vel2hold
-        eg.vel2hold = opcode.read(Default::egTimeMod);
-        break;
-    case_any_eg("veltorelease"): // also vel2release
-        eg.vel2release = opcode.read(Default::egTimeMod);
-        break;
-    case_any_eg("veltosustain"): // also vel2sustain
-        eg.vel2sustain = opcode.read(Default::egPercentMod);
-        break;
-    case_any_eg("attack_oncc&"): // also attackcc&
-        if (!setModifier(eg.ccAttack, Default::egTimeMod))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("attack_curvecc&"):
-        if (!setCurve(eg.ccAttack))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("decay_oncc&"): // also decaycc&
-        if (!setModifier(eg.ccDecay, Default::egTimeMod))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("decay_curvecc&"):
-        if (!setCurve(eg.ccDecay))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("delay_oncc&"): // also delaycc&
-        if (!setModifier(eg.ccDelay, Default::egTimeMod))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("delay_curvecc&"):
-        if (!setCurve(eg.ccDelay))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("hold_oncc&"): // also holdcc&
-        if (!setModifier(eg.ccHold, Default::egTimeMod))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("hold_curvecc&"): // also attackcc&
-        if (!setCurve(eg.ccHold))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("release_oncc&"): // also releasecc&
-        if (!setModifier(eg.ccRelease, Default::egTimeMod))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("release_curvecc&"): // also attackcc&
-        if (!setCurve(eg.ccRelease))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("start_oncc&"): // also startcc&
-        if (!setModifier(eg.ccStart, Default::egPercentMod))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("start_curvecc&"): // also startcc&
-        if (!setCurve(eg.ccStart))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("sustain_oncc&"): // also sustaincc&
-        if (!setModifier(eg.ccSustain, Default::egPercentMod))
-            return ParseResult::UnknownOpcode;
-        break;
-    case_any_eg("sustain_curvecc&"): // also attackcc&
-        if (!setCurve(eg.ccSustain))
-            return ParseResult::UnknownOpcode;
-        break;
-
-    case_any_eg("dynamic"):
-        return readInto(eg.dynamic, opcode, Default::egDynamic);
-
     case hash("pitcheg_depth"):
         getOrCreateConnection(
             ModKey::createNXYZ(ModId::PitchEG, id),
@@ -825,22 +699,10 @@ sfz::Region::ParseResult sfz::Region::parseEGOpcode(const Opcode& opcode, EGDesc
         return ParseResult::UnknownOpcode;
     }
 
-    return ParseResult::Ok;
-
-    #undef case_any_eg
-}
-
-sfz::Region::ParseResult sfz::Region::parseEGOpcode(const Opcode& opcode, absl::optional<EGDescription>& eg)
-{
-    bool create = eg == absl::nullopt;
-    if (create)
+    if (!eg)
         eg = EGDescription();
 
-    const ParseResult result = parseEGOpcode(opcode, *eg);
-    if (result == ParseResult::UnknownOpcode && create)
-        eg = absl::nullopt;
-
-    return result;
+    return ParseResult::Ok;
 }
 
 sfz::Region::ParseResult sfz::Region::parseLFOOpcodeV2(const Opcode& opcode)
@@ -1774,38 +1636,6 @@ void writeConnections(const sfz::Region& region, OpcodeWriter& writer)
     }
 }
 
-void writeEG(const sfz::EGDescription& eg, const sfz::EGDescription& reference,
-    absl::string_view prefix, OpcodeWriter& writer)
-{
-    auto name = [prefix](absl::string_view param) { return absl::StrCat(prefix, param); };
-
-    writer.changed(name("delay"), Default::egTime, eg.delay);
-    writer.changed(name("start"), Default::egPercent, eg.start);
-    writer.changed(name("attack"), Default::egTime, eg.attack);
-    writer.changed(name("hold"), Default::egTime, eg.hold);
-    writer.changed(name("decay"), Default::egTime, eg.decay);
-    writer.changed(name("sustain"), Default::egPercent, eg.sustain, reference.sustain);
-    writer.changed(name("release"), Default::egRelease, eg.release, reference.release);
-    writer.changed(name("veltodelay"), Default::egTimeMod, eg.vel2delay);
-    writer.changed(name("veltoattack"), Default::egTimeMod, eg.vel2attack);
-    writer.changed(name("veltohold"), Default::egTimeMod, eg.vel2hold);
-    writer.changed(name("veltodecay"), Default::egTimeMod, eg.vel2decay);
-    writer.changed(name("veltosustain"), Default::egPercentMod, eg.vel2sustain);
-    writer.changed(name("veltorelease"), Default::egTimeMod, eg.vel2release);
-
-    const sfz::ModifierCurvePair<float> timeReference { Default::egTimeMod, Default::curveCC };
-    const sfz::ModifierCurvePair<float> percentReference { Default::egPercentMod, Default::curveCC };
-    writer.modifierCurveMap(name("delay_oncc"), name("delay_curvecc"), Default::egTimeMod, eg.ccDelay, timeReference);
-    writer.modifierCurveMap(name("start_oncc"), name("start_curvecc"), Default::egPercentMod, eg.ccStart, percentReference);
-    writer.modifierCurveMap(name("attack_oncc"), name("attack_curvecc"), Default::egTimeMod, eg.ccAttack, timeReference);
-    writer.modifierCurveMap(name("hold_oncc"), name("hold_curvecc"), Default::egTimeMod, eg.ccHold, timeReference);
-    writer.modifierCurveMap(name("decay_oncc"), name("decay_curvecc"), Default::egTimeMod, eg.ccDecay, timeReference);
-    writer.modifierCurveMap(name("sustain_oncc"), name("sustain_curvecc"), Default::egPercentMod, eg.ccSustain, percentReference);
-    writer.modifierCurveMap(name("release_oncc"), name("release_curvecc"), Default::egTimeMod, eg.ccRelease, timeReference);
-
-    writer.changed(name("dynamic"), Default::egDynamic, eg.dynamic);
-}
-
 void writeLFOv1(const sfz::LFODescription& lfo, absl::string_view prefix, OpcodeWriter& writer)
 {
     auto name = [prefix](absl::string_view param) { return absl::StrCat(prefix, param); };
@@ -2039,11 +1869,6 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.value(absl::StrCat("effect", i), Default::effect, gainToEffect[i]);
 
     // Envelopes
-    writeEG(amplitudeEG, ref.amplitudeEG, "ampeg_", w);
-    if (pitchEG)
-        writeEG(*pitchEG, EGDescription(), "pitcheg_", w);
-    if (filterEG)
-        writeEG(*filterEG, EGDescription(), "fileg_", w);
     for (size_t i = 0; i < flexEGs.size(); ++i)
         writeFlexEG(flexEGs[i], static_cast<unsigned>(i), w);
 
