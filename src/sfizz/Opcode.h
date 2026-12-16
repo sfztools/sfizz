@@ -106,6 +106,13 @@ struct Opcode {
             category == kOpcodeStepCcN || category == kOpcodeSmoothCcN;
     }
 
+    /**
+     * @brief Returns the full opcode name and value
+     * @param quote whether to surround the value with double quotes
+     * @return the full string output of the opcode for serialization purposes
+     */
+    std::string toString(bool quote=false) const;
+    
     ///
     template <class T>
     absl::optional<T> readOptional(OpcodeSpec<T> spec) const { return readOptional(spec, value); }
@@ -128,6 +135,9 @@ struct Opcode {
 
     template <class T>
     static T transform(OpcodeSpec<T> spec, Intermediate<T> value) { return transformOptional(spec, value).value_or(spec); }
+
+    template <class T>
+    static std::string stringValue(OpcodeSpec<T> spec, T value);
 
 private:
     static OpcodeCategory identifyCategory(absl::string_view name);
