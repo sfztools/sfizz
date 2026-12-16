@@ -12,6 +12,7 @@
 #include "st_audiofile.hpp"
 #include <algorithm>
 #include <vector>
+#include <fstream>
 using namespace Catch::literals;
 
 void compareFiles(const fs::path& lFile, const fs::path& rFile)
@@ -85,6 +86,86 @@ TEST_CASE("[AudioFiles] Files open whatever their extension")
         REQUIRE( fileType(copy) == c.type );
         compareFiles(testFile("kick.wav"), copy);
     }
+}
+#endif
+
+#if !defined(SFIZZ_USE_SNDFILE)
+// Write the frames of a mono 16-bit WAV as headerless little-endian PCM
+static void writeRawPcm(const fs::path& source, const fs::path& output, int bytesPerSample)
+{
+    auto file = ST_AudioFile();
+#if defined(_WIN32)
+    file.open_file_w(source.wstring().c_str());
+#else
+    file.open_file(source.string().c_str());
+#endif
+    REQUIRE( file );
+    std::vector<int16_t> samples(file.get_frame_count());
+    file.read_s16(samples.data(), samples.size());
+    std::ofstream out(output, std::ios::binary);
+    for (int16_t sample : samples) {
+        const auto value = static_cast<uint16_t>(sample);
+        if (bytesPerSample == 3)
+            out.put(0);
+        out.put(static_cast<char>(value & 0xff));
+        out.put(static_cast<char>(value >> 8));
+    }
+}
+
+TEST_CASE("[AudioFiles] ARIA raw PCM files")
+{
+    const TempDir tempDir { "sfizz_raw_pcm_test" };
+    const fs::path& dir = tempDir.path;
+
+    // 1 channel, 16 bits (0x10), 44.1 kHz (0x2c)
+    const fs::path raw16 = dir / "kick_0001102c.audio";
+    writeRawPcm(testFile("kick.wav"), raw16, 2);
+    // 1 channel, 24 bits (0x18), 44.1 kHz (0x2c), upper case digits
+    const fs::path raw24 = dir / "kick_0001182C.audio";
+    writeRawPcm(testFile("kick.wav"), raw24, 3);
+
+    for (const fs::path& raw : { raw16, raw24 }) {
+        INFO(raw.filename().string());
+        auto file = ST_AudioFile();
+        file.open_file(raw.string().c_str());
+        REQUIRE( file );
+        REQUIRE( file.get_type() == st_audio_file_raw_pcm );
+        REQUIRE( file.get_channels() == 1 );
+        REQUIRE( file.get_sample_rate() == 44100.0f );
+        REQUIRE( file.get_frame_count() == 44012 );
+        compareFiles(testFile("kick.wav"), raw);
+
+        // Seek and read the tail, which ends before the requested count
+        std::vector<int16_t> tail(100);
+        REQUIRE( file.seek(44000) );
+        REQUIRE( file.read_s16(tail.data(), 100) == 12 );
+    }
+
+    // Names that do not encode a supported format are not read as raw PCM
+    // (the other decoders may still accept the bytes, as they did before)
+    for (const char* name : { "kick_0003102c.audio", "kick_0001202c.audio",
+                              "kick_00011022.audio", "kick_0001102g.audio", "kick.audio" }) {
+        INFO(name);
+        fs::copy_file(raw16, dir / name, fs::copy_options::overwrite_existing);
+        REQUIRE( fileType(dir / name) != st_audio_file_raw_pcm );
+    }
+
+    // A size that is not a whole number of frames is rejected
+    fs::copy_file(raw16, dir / "odd_0002182c.audio", fs::copy_options::overwrite_existing);
+    REQUIRE( fileType(dir / "odd_0002182c.audio") != st_audio_file_raw_pcm );
+}
+
+TEST_CASE("[AudioFiles] ARIA raw PCM files in regions")
+{
+    const TempDir tempDir { "sfizz_raw_pcm_region_test" };
+    const fs::path& dir = tempDir.path;
+    writeRawPcm(testFile("kick.wav"), dir / "kick_0001102c.audio", 2);
+
+    sfz::Synth synth;
+    synth.loadSfzString(dir / "raw.sfz", "<region> sample=kick_0001102c.audio");
+    REQUIRE( synth.getNumRegions() == 1 );
+    REQUIRE( synth.getNumPreloadedSamples() == 1 );
+    REQUIRE( synth.getRegionView(0)->sampleEnd == 44011 );
 }
 #endif
 
