@@ -2010,9 +2010,18 @@ public:
     template <class T>
     void value(absl::string_view name, const OpcodeSpec<T>& spec, T value)
     {
-        opcodes_.emplace_back(name, Opcode::stringValue(spec, value));
+        opcodes_.emplace_back(name, spec.toString(value));
     }
 
+    // Skips the value when it is the default of the spec
+    template <class T>
+    void changed(absl::string_view name, const OpcodeSpec<T>& spec, T value)
+    {
+        changed(name, spec, value, static_cast<T>(spec));
+    }
+
+    // Skips the value when it is the given default, for specs shared by
+    // opcodes with different defaults
     template <class T>
     void changed(absl::string_view name, const OpcodeSpec<T>& spec, T value, T reference)
     {
@@ -2296,19 +2305,19 @@ void writeEG(const sfz::EGDescription& eg, const sfz::EGDescription& reference,
 {
     auto name = [prefix](absl::string_view param) { return absl::StrCat(prefix, param); };
 
-    writer.changed(name("delay"), Default::egTime, eg.delay, reference.delay);
-    writer.changed(name("start"), Default::egPercent, eg.start, reference.start);
-    writer.changed(name("attack"), Default::egTime, eg.attack, reference.attack);
-    writer.changed(name("hold"), Default::egTime, eg.hold, reference.hold);
-    writer.changed(name("decay"), Default::egTime, eg.decay, reference.decay);
+    writer.changed(name("delay"), Default::egTime, eg.delay);
+    writer.changed(name("start"), Default::egPercent, eg.start);
+    writer.changed(name("attack"), Default::egTime, eg.attack);
+    writer.changed(name("hold"), Default::egTime, eg.hold);
+    writer.changed(name("decay"), Default::egTime, eg.decay);
     writer.changed(name("sustain"), Default::egPercent, eg.sustain, reference.sustain);
     writer.changed(name("release"), Default::egRelease, eg.release, reference.release);
-    writer.changed(name("veltodelay"), Default::egTimeMod, eg.vel2delay, reference.vel2delay);
-    writer.changed(name("veltoattack"), Default::egTimeMod, eg.vel2attack, reference.vel2attack);
-    writer.changed(name("veltohold"), Default::egTimeMod, eg.vel2hold, reference.vel2hold);
-    writer.changed(name("veltodecay"), Default::egTimeMod, eg.vel2decay, reference.vel2decay);
-    writer.changed(name("veltosustain"), Default::egPercentMod, eg.vel2sustain, reference.vel2sustain);
-    writer.changed(name("veltorelease"), Default::egTimeMod, eg.vel2release, reference.vel2release);
+    writer.changed(name("veltodelay"), Default::egTimeMod, eg.vel2delay);
+    writer.changed(name("veltoattack"), Default::egTimeMod, eg.vel2attack);
+    writer.changed(name("veltohold"), Default::egTimeMod, eg.vel2hold);
+    writer.changed(name("veltodecay"), Default::egTimeMod, eg.vel2decay);
+    writer.changed(name("veltosustain"), Default::egPercentMod, eg.vel2sustain);
+    writer.changed(name("veltorelease"), Default::egTimeMod, eg.vel2release);
 
     const sfz::ModifierCurvePair<float> timeReference { Default::egTimeMod, Default::curveCC };
     const sfz::ModifierCurvePair<float> percentReference { Default::egPercentMod, Default::curveCC };
@@ -2320,17 +2329,16 @@ void writeEG(const sfz::EGDescription& eg, const sfz::EGDescription& reference,
     writer.modifierCurveMap(name("sustain_oncc"), name("sustain_curvecc"), Default::egPercentMod, eg.ccSustain, percentReference);
     writer.modifierCurveMap(name("release_oncc"), name("release_curvecc"), Default::egTimeMod, eg.ccRelease, timeReference);
 
-    writer.changed(name("dynamic"), Default::egDynamic, eg.dynamic, reference.dynamic);
+    writer.changed(name("dynamic"), Default::egDynamic, eg.dynamic);
 }
 
 void writeLFOv1(const sfz::LFODescription& lfo, absl::string_view prefix, OpcodeWriter& writer)
 {
     auto name = [prefix](absl::string_view param) { return absl::StrCat(prefix, param); };
-    const sfz::LFODescription reference;
 
-    writer.changed(name("delay"), Default::lfoDelay, lfo.delay, reference.delay);
-    writer.changed(name("fade"), Default::lfoFade, lfo.fade, reference.fade);
-    writer.changed(name("freq"), Default::lfoFreq, lfo.freq, reference.freq);
+    writer.changed(name("delay"), Default::lfoDelay, lfo.delay);
+    writer.changed(name("fade"), Default::lfoFade, lfo.fade);
+    writer.changed(name("freq"), Default::lfoFreq, lfo.freq);
     if (!lfo.sub.empty() && lfo.sub[0].wave != sfz::LFOWave::Sine)
         writer.value(name("wave"), Default::lfoWave, lfo.sub[0].wave);
 }
@@ -2339,17 +2347,16 @@ void writeLFO(const sfz::LFODescription& lfo, unsigned index, OpcodeWriter& writ
 {
     const std::string prefix = absl::StrCat("lfo", index1(index), "_");
     auto name = [&prefix](absl::string_view param) { return absl::StrCat(prefix, param); };
-    const sfz::LFODescription reference;
 
     // Always written, as it creates the LFO
     writer.value(name("freq"), Default::lfoFreq, lfo.freq);
-    writer.changed(name("beats"), Default::lfoBeats, lfo.beats, reference.beats);
-    writer.changed(name("phase"), Default::lfoPhase, lfo.phase0, reference.phase0);
-    writer.changed(name("delay"), Default::lfoDelay, lfo.delay, reference.delay);
+    writer.changed(name("beats"), Default::lfoBeats, lfo.beats);
+    writer.changed(name("phase"), Default::lfoPhase, lfo.phase0);
+    writer.changed(name("delay"), Default::lfoDelay, lfo.delay);
     writer.ccMap(name("delay_oncc"), "", Default::lfoDelayMod, lfo.delayCC, static_cast<float>(Default::lfoDelayMod));
-    writer.changed(name("fade"), Default::lfoFade, lfo.fade, reference.fade);
+    writer.changed(name("fade"), Default::lfoFade, lfo.fade);
     writer.ccMap(name("fade_oncc"), "", Default::lfoFadeMod, lfo.fadeCC, static_cast<float>(Default::lfoFadeMod));
-    writer.changed(name("count"), Default::lfoCount, static_cast<uint32_t>(lfo.count), static_cast<uint32_t>(reference.count));
+    writer.changed(name("count"), Default::lfoCount, static_cast<uint32_t>(lfo.count));
 
     if (lfo.seq) {
         writer.value(name("steps"), Default::lfoSteps, static_cast<uint32_t>(lfo.seq->steps.size()));
@@ -2365,10 +2372,10 @@ void writeLFO(const sfz::LFODescription& lfo, unsigned index, OpcodeWriter& writ
         if (i + 1 == lfo.sub.size() && i > 0)
             writer.value(name(absl::StrCat("wave", subIndex)), Default::lfoWave, sub.wave);
         else
-            writer.changed(name(absl::StrCat("wave", subIndex)), Default::lfoWave, sub.wave, subReference.wave);
-        writer.changed(name(absl::StrCat("offset", subIndex)), Default::lfoOffset, sub.offset, subReference.offset);
-        writer.changed(name(absl::StrCat("ratio", subIndex)), Default::lfoRatio, sub.ratio, subReference.ratio);
-        writer.changed(name(absl::StrCat("scale", subIndex)), Default::lfoScale, sub.scale, subReference.scale);
+            writer.changed(name(absl::StrCat("wave", subIndex)), Default::lfoWave, sub.wave);
+        writer.changed(name(absl::StrCat("offset", subIndex)), Default::lfoOffset, sub.offset);
+        writer.changed(name(absl::StrCat("ratio", subIndex)), Default::lfoRatio, sub.ratio);
+        writer.changed(name(absl::StrCat("scale", subIndex)), Default::lfoScale, sub.scale);
     }
 }
 
@@ -2376,11 +2383,10 @@ void writeFlexEG(const sfz::FlexEGDescription& eg, unsigned index, OpcodeWriter&
 {
     const std::string prefix = absl::StrCat("eg", index1(index), "_");
     auto name = [&prefix](absl::string_view param) { return absl::StrCat(prefix, param); };
-    const sfz::FlexEGDescription reference;
 
-    writer.changed(name("dynamic"), Default::flexEGDynamic, eg.dynamic, reference.dynamic);
-    writer.changed(name("sustain"), Default::flexEGSustain, static_cast<int32_t>(eg.sustain), static_cast<int32_t>(reference.sustain));
-    writer.changed(name("ampeg"), Default::flexEGAmpeg, eg.ampeg, reference.ampeg);
+    writer.changed(name("dynamic"), Default::flexEGDynamic, eg.dynamic);
+    writer.changed(name("sustain"), Default::flexEGSustain, static_cast<int32_t>(eg.sustain));
+    writer.changed(name("ampeg"), Default::flexEGAmpeg, eg.ampeg);
 
     // Points are numbered from 0. Their time and level are always written,
     // as they create the points.
@@ -2417,11 +2423,11 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     if (sampleId->isReverse())
         w.text("direction", "reverse");
     w.optional("sample_quality", Default::sampleQuality, sampleQuality);
-    w.changed("delay", Default::delay, delay, ref.delay);
+    w.changed("delay", Default::delay, delay);
     w.ccMap("delay_oncc", "", Default::delayMod, delayCC, static_cast<float>(Default::delayMod));
-    w.changed("delay_random", Default::delayRandom, delayRandom, ref.delayRandom);
-    w.changed("offset", Default::offset, offset, ref.offset);
-    w.changed("offset_random", Default::offsetRandom, offsetRandom, ref.offsetRandom);
+    w.changed("delay_random", Default::delayRandom, delayRandom);
+    w.changed("offset", Default::offset, offset);
+    w.changed("offset_random", Default::offsetRandom, offsetRandom);
     w.ccMap("offset_oncc", "", Default::offsetMod, offsetCC, static_cast<int64_t>(Default::offsetMod));
     if (sampleEnd < fileSampleEnd && sampleEnd != ref.sampleEnd)
         w.value("end", Default::sampleEnd, sampleEnd);
@@ -2458,30 +2464,30 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     w.ccMap("loop_start_oncc", "", Default::loopMod, loopStartCC, static_cast<int64_t>(Default::sampleEndMod));
     w.ccMap("loop_end_oncc", "", Default::loopMod, loopEndCC, static_cast<int64_t>(Default::sampleEndMod));
     w.optional("loop_count", Default::loopCount, loopCount);
-    w.changed("loop_crossfade", Default::loopCrossfade, loopCrossfade, ref.loopCrossfade);
+    w.changed("loop_crossfade", Default::loopCrossfade, loopCrossfade);
 
     // Wavetable oscillator
-    w.changed("oscillator_phase", Default::oscillatorPhase, oscillatorPhase, ref.oscillatorPhase);
-    w.changed("oscillator", Default::oscillator, oscillatorEnabled, ref.oscillatorEnabled);
-    w.changed("oscillator_mode", Default::oscillatorMode, static_cast<int32_t>(oscillatorMode), static_cast<int32_t>(ref.oscillatorMode));
-    w.changed("oscillator_multi", Default::oscillatorMulti, static_cast<int32_t>(oscillatorMulti), static_cast<int32_t>(ref.oscillatorMulti));
-    w.changed("oscillator_detune", Default::oscillatorDetune, oscillatorDetune, ref.oscillatorDetune);
-    w.changed("oscillator_mod_depth", Default::oscillatorModDepth, oscillatorModDepth, ref.oscillatorModDepth);
+    w.changed("oscillator_phase", Default::oscillatorPhase, oscillatorPhase);
+    w.changed("oscillator", Default::oscillator, oscillatorEnabled);
+    w.changed("oscillator_mode", Default::oscillatorMode, static_cast<int32_t>(oscillatorMode));
+    w.changed("oscillator_multi", Default::oscillatorMulti, static_cast<int32_t>(oscillatorMulti));
+    w.changed("oscillator_detune", Default::oscillatorDetune, oscillatorDetune);
+    w.changed("oscillator_mod_depth", Default::oscillatorModDepth, oscillatorModDepth);
     if (oscillatorQuality)
         w.value("oscillator_quality", Default::oscillatorQuality, static_cast<int32_t>(*oscillatorQuality));
 
     // Instrument settings: voice lifecycle
-    w.changed("group", Default::group, group, ref.group);
-    w.changed("output", Default::output, output, ref.output);
+    w.changed("group", Default::group, group);
+    w.changed("output", Default::output, output);
     w.optional("off_by", Default::group, offBy);
     // `off_time` sets the off mode, which is written next
-    w.changed("off_time", Default::offTime, offTime, ref.offTime);
+    w.changed("off_time", Default::offTime, offTime);
     if (offMode != ref.offMode || offTime != ref.offTime)
         w.value("off_mode", Default::offMode, offMode);
-    w.changed("polyphony", Default::polyphony, polyphony, ref.polyphony);
+    w.changed("polyphony", Default::polyphony, polyphony);
     w.optional("note_polyphony", Default::notePolyphony, notePolyphony);
-    w.changed("note_selfmask", Default::selfMask, selfMask, ref.selfMask);
-    w.changed("rt_dead", Default::rtDead, rtDead, ref.rtDead);
+    w.changed("note_selfmask", Default::selfMask, selfMask);
+    w.changed("rt_dead", Default::rtDead, rtDead);
 
     // Region logic: key mapping
     if (!triggerOnNote) {
@@ -2491,17 +2497,17 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         else
             w.text("hikey", "-1");
     }
-    w.changed("lokey", Default::loKey, keyRange.getStart(), ref.keyRange.getStart());
+    w.changed("lokey", Default::loKey, keyRange.getStart());
     if (triggerOnNote)
-        w.changed("hikey", Default::hiKey, keyRange.getEnd(), ref.keyRange.getEnd());
-    w.changed("lovel", Default::loVel, velocityRange.getStart(), ref.velocityRange.getStart());
-    w.changed("hivel", Default::hiVel, velocityRange.getEnd(), ref.velocityRange.getEnd());
+        w.changed("hikey", Default::hiKey, keyRange.getEnd());
+    w.changed("lovel", Default::loVel, velocityRange.getStart());
+    w.changed("hivel", Default::hiVel, velocityRange.getEnd());
 
     // Region logic: MIDI conditions
-    w.changed("lobend", Default::loBend, bendRange.getStart(), ref.bendRange.getStart());
-    w.changed("hibend", Default::hiBend, bendRange.getEnd(), ref.bendRange.getEnd());
-    w.changed("loprog", Default::loProgram, programRange.getStart(), ref.programRange.getStart());
-    w.changed("hiprog", Default::hiProgram, programRange.getEnd(), ref.programRange.getEnd());
+    w.changed("lobend", Default::loBend, bendRange.getStart());
+    w.changed("hibend", Default::hiBend, bendRange.getEnd());
+    w.changed("loprog", Default::loProgram, programRange.getStart());
+    w.changed("hiprog", Default::hiProgram, programRange.getEnd());
     for (const auto& item : ccConditions) {
         const int cc = item.cc;
         const bool special = cc == ExtendedCCs::pitchBend || cc == ExtendedCCs::bipolarRandom
@@ -2527,24 +2533,24 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     w.optional("sw_up", Default::key, upKeyswitch);
     w.optional("sw_previous", Default::key, previousKeyswitch);
     w.optional("sw_default", Default::key, defaultSwitch);
-    w.changed("sw_vel", Default::velocityOverride, velocityOverride, ref.velocityOverride);
-    w.changed("sustain_cc", Default::sustainCC, sustainCC, ref.sustainCC);
-    w.changed("sostenuto_cc", Default::sostenutoCC, sostenutoCC, ref.sostenutoCC);
-    w.changed("sustain_lo", Default::sustainThreshold, sustainThreshold, ref.sustainThreshold);
-    w.changed("sostenuto_lo", Default::sostenutoThreshold, sostenutoThreshold, ref.sostenutoThreshold);
-    w.changed("sustain_sw", Default::checkSustain, checkSustain, ref.checkSustain);
-    w.changed("sostenuto_sw", Default::checkSostenuto, checkSostenuto, ref.checkSostenuto);
+    w.changed("sw_vel", Default::velocityOverride, velocityOverride);
+    w.changed("sustain_cc", Default::sustainCC, sustainCC);
+    w.changed("sostenuto_cc", Default::sostenutoCC, sostenutoCC);
+    w.changed("sustain_lo", Default::sustainThreshold, sustainThreshold);
+    w.changed("sostenuto_lo", Default::sostenutoThreshold, sostenutoThreshold);
+    w.changed("sustain_sw", Default::checkSustain, checkSustain);
+    w.changed("sostenuto_sw", Default::checkSostenuto, checkSostenuto);
 
     // Region logic: internal conditions
-    w.changed("lochanaft", Default::loChannelAftertouch, aftertouchRange.getStart(), ref.aftertouchRange.getStart());
-    w.changed("hichanaft", Default::hiChannelAftertouch, aftertouchRange.getEnd(), ref.aftertouchRange.getEnd());
-    w.changed("lopolyaft", Default::loPolyAftertouch, polyAftertouchRange.getStart(), ref.polyAftertouchRange.getStart());
-    w.changed("hipolyaft", Default::hiPolyAftertouch, polyAftertouchRange.getEnd(), ref.polyAftertouchRange.getEnd());
-    w.changed("lobpm", Default::loBPM, bpmRange.getStart(), ref.bpmRange.getStart());
-    w.changed("hibpm", Default::hiBPM, bpmRange.getEnd(), ref.bpmRange.getEnd());
-    w.changed("lorand", Default::loNormalized, randRange.getStart(), ref.randRange.getStart());
-    w.changed("hirand", Default::hiNormalized, randRange.getEnd(), ref.randRange.getEnd());
-    w.changed("seq_length", Default::sequence, sequenceLength, ref.sequenceLength);
+    w.changed("lochanaft", Default::loChannelAftertouch, aftertouchRange.getStart());
+    w.changed("hichanaft", Default::hiChannelAftertouch, aftertouchRange.getEnd());
+    w.changed("lopolyaft", Default::loPolyAftertouch, polyAftertouchRange.getStart());
+    w.changed("hipolyaft", Default::hiPolyAftertouch, polyAftertouchRange.getEnd());
+    w.changed("lobpm", Default::loBPM, bpmRange.getStart());
+    w.changed("hibpm", Default::hiBPM, bpmRange.getEnd());
+    w.changed("lorand", Default::loNormalized, randRange.getStart());
+    w.changed("hirand", Default::hiNormalized, randRange.getEnd());
+    w.changed("seq_length", Default::sequence, sequenceLength);
     if (usesSequenceSwitches)
         w.value("seq_position", Default::sequence, sequencePosition);
     if (useTimerRange) {
@@ -2553,7 +2559,7 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     }
 
     // Region logic: triggers
-    w.changed("trigger", Default::trigger, trigger, ref.trigger);
+    w.changed("trigger", Default::trigger, trigger);
     for (const auto& item : ccTriggers) {
         if (triggerOnCC || item.data.getStart() != Default::loNormalized)
             w.value(absl::StrCat("start_lohdcc", item.cc), Default::loNormalized, item.data.getStart());
@@ -2562,32 +2568,32 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     }
 
     // Performance parameters: amplifier
-    w.changed("volume", Default::volume, volume, ref.volume);
-    w.changed("amplitude", Default::amplitude, amplitude, ref.amplitude);
-    w.changed("pan", Default::pan, pan, ref.pan);
-    w.changed("pan_law", Default::panLaw, panLaw, ref.panLaw);
-    w.changed("width", Default::width, width, ref.width);
+    w.changed("volume", Default::volume, volume);
+    w.changed("amplitude", Default::amplitude, amplitude);
+    w.changed("pan", Default::pan, pan);
+    w.changed("pan_law", Default::panLaw, panLaw);
+    w.changed("width", Default::width, width);
     w.optional("width_law", Default::widthLaw, widthLaw);
-    w.changed("position", Default::position, position, ref.position);
-    w.changed("amp_keycenter", Default::key, ampKeycenter, ref.ampKeycenter);
-    w.changed("amp_keytrack", Default::ampKeytrack, ampKeytrack, ref.ampKeytrack);
-    w.changed("amp_veltrack", Default::ampVeltrack, ampVeltrack, ref.ampVeltrack);
+    w.changed("position", Default::position, position);
+    w.changed("amp_keycenter", Default::key, ampKeycenter);
+    w.changed("amp_keytrack", Default::ampKeytrack, ampKeytrack);
+    w.changed("amp_veltrack", Default::ampVeltrack, ampVeltrack);
     w.modifierCurveMap("amp_veltrack_oncc", "amp_veltrack_curvecc", Default::ampVeltrackMod, ampVeltrackCC,
         ModifierCurvePair<float> { Default::ampVeltrackMod, Default::curveCC });
     for (const auto& point : velocityPoints)
         w.value(absl::StrCat("amp_velcurve_", point.first), Default::ampVelcurve, point.second);
-    w.changed("amp_random", Default::ampRandom, ampRandom, ref.ampRandom);
-    w.changed("xfin_lokey", Default::loKey, crossfadeKeyInRange.getStart(), ref.crossfadeKeyInRange.getStart());
-    w.changed("xfin_hikey", Default::loKey, crossfadeKeyInRange.getEnd(), ref.crossfadeKeyInRange.getEnd());
-    w.changed("xfout_lokey", Default::hiKey, crossfadeKeyOutRange.getStart(), ref.crossfadeKeyOutRange.getStart());
-    w.changed("xfout_hikey", Default::hiKey, crossfadeKeyOutRange.getEnd(), ref.crossfadeKeyOutRange.getEnd());
-    w.changed("xfin_lovel", Default::xfinLo, crossfadeVelInRange.getStart(), ref.crossfadeVelInRange.getStart());
+    w.changed("amp_random", Default::ampRandom, ampRandom);
+    w.changed("xfin_lokey", Default::loKey, crossfadeKeyInRange.getStart());
+    w.changed("xfin_hikey", Default::loKey, crossfadeKeyInRange.getEnd());
+    w.changed("xfout_lokey", Default::hiKey, crossfadeKeyOutRange.getStart());
+    w.changed("xfout_hikey", Default::hiKey, crossfadeKeyOutRange.getEnd());
+    w.changed("xfin_lovel", Default::xfinLo, crossfadeVelInRange.getStart());
     w.changed("xfin_hivel", Default::xfinHi, crossfadeVelInRange.getEnd(), ref.crossfadeVelInRange.getEnd());
-    w.changed("xfout_lovel", Default::xfoutLo, crossfadeVelOutRange.getStart(), ref.crossfadeVelOutRange.getStart());
-    w.changed("xfout_hivel", Default::xfoutHi, crossfadeVelOutRange.getEnd(), ref.crossfadeVelOutRange.getEnd());
-    w.changed("xf_keycurve", Default::crossfadeCurve, crossfadeKeyCurve, ref.crossfadeKeyCurve);
-    w.changed("xf_velcurve", Default::crossfadeCurve, crossfadeVelCurve, ref.crossfadeVelCurve);
-    w.changed("xf_cccurve", Default::crossfadeCurve, crossfadeCCCurve, ref.crossfadeCCCurve);
+    w.changed("xfout_lovel", Default::xfoutLo, crossfadeVelOutRange.getStart());
+    w.changed("xfout_hivel", Default::xfoutHi, crossfadeVelOutRange.getEnd());
+    w.changed("xf_keycurve", Default::crossfadeCurve, crossfadeKeyCurve);
+    w.changed("xf_velcurve", Default::crossfadeCurve, crossfadeVelCurve);
+    w.changed("xf_cccurve", Default::crossfadeCurve, crossfadeCCCurve);
     for (const auto& item : crossfadeCCInRange) {
         w.value(absl::StrCat("xfin_locc", item.cc), Default::xfinLo, item.data.getStart());
         w.value(absl::StrCat("xfin_hicc", item.cc), Default::xfinHi, item.data.getEnd());
@@ -2596,62 +2602,60 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.value(absl::StrCat("xfout_locc", item.cc), Default::xfoutLo, item.data.getStart());
         w.value(absl::StrCat("xfout_hicc", item.cc), Default::xfoutHi, item.data.getEnd());
     }
-    w.changed("rt_decay", Default::rtDecay, rtDecay, ref.rtDecay);
-    w.changed("global_amplitude", Default::amplitude, globalAmplitude, ref.globalAmplitude);
-    w.changed("master_amplitude", Default::amplitude, masterAmplitude, ref.masterAmplitude);
-    w.changed("group_amplitude", Default::amplitude, groupAmplitude, ref.groupAmplitude);
-    w.changed("global_volume", Default::volume, globalVolume, ref.globalVolume);
-    w.changed("master_volume", Default::volume, masterVolume, ref.masterVolume);
-    w.changed("group_volume", Default::volume, groupVolume, ref.groupVolume);
+    w.changed("rt_decay", Default::rtDecay, rtDecay);
+    w.changed("global_amplitude", Default::amplitude, globalAmplitude);
+    w.changed("master_amplitude", Default::amplitude, masterAmplitude);
+    w.changed("group_amplitude", Default::amplitude, groupAmplitude);
+    w.changed("global_volume", Default::volume, globalVolume);
+    w.changed("master_volume", Default::volume, masterVolume);
+    w.changed("group_volume", Default::volume, groupVolume);
 
     // Performance parameters: filters
-    const FilterDescription filterReference;
     for (size_t i = 0; i < filters.size(); ++i) {
         const FilterDescription& filter = filters[i];
         const std::string n = index1(i);
         // Always written, as it creates the filter
         w.value(absl::StrCat("fil", n, "_type"), Default::filter, filter.type);
-        w.changed(absl::StrCat("cutoff", n), Default::filterCutoff, filter.cutoff, filterReference.cutoff);
-        w.changed(absl::StrCat("resonance", n), Default::filterResonance, filter.resonance, filterReference.resonance);
-        w.changed(absl::StrCat("fil", n, "_gain"), Default::filterGain, filter.gain, filterReference.gain);
-        w.changed(absl::StrCat("fil", n, "_keytrack"), Default::filterKeytrack, filter.keytrack, filterReference.keytrack);
-        w.changed(absl::StrCat("fil", n, "_keycenter"), Default::key, filter.keycenter, filterReference.keycenter);
-        w.changed(absl::StrCat("fil", n, "_veltrack"), Default::filterVeltrack, filter.veltrack, filterReference.veltrack);
+        w.changed(absl::StrCat("cutoff", n), Default::filterCutoff, filter.cutoff);
+        w.changed(absl::StrCat("resonance", n), Default::filterResonance, filter.resonance);
+        w.changed(absl::StrCat("fil", n, "_gain"), Default::filterGain, filter.gain);
+        w.changed(absl::StrCat("fil", n, "_keytrack"), Default::filterKeytrack, filter.keytrack);
+        w.changed(absl::StrCat("fil", n, "_keycenter"), Default::key, filter.keycenter);
+        w.changed(absl::StrCat("fil", n, "_veltrack"), Default::filterVeltrack, filter.veltrack);
         w.modifierCurveMap(absl::StrCat("fil", n, "_veltrack_oncc"), absl::StrCat("fil", n, "_veltrack_curvecc"),
             Default::filterVeltrackMod, filter.veltrackCC, ModifierCurvePair<float> { Default::filterVeltrackMod, Default::curveCC });
-        w.changed(absl::StrCat("fil", n, "_random"), Default::filterRandom, filter.random, filterReference.random);
+        w.changed(absl::StrCat("fil", n, "_random"), Default::filterRandom, filter.random);
     }
 
     // Performance parameters: EQ
-    const EQDescription eqReference;
     for (size_t i = 0; i < equalizers.size(); ++i) {
         const EQDescription& eq = equalizers[i];
         const std::string n = index1(i);
         // Always written, as it creates the EQ
         w.value(absl::StrCat("eq", n, "_type"), Default::eq, eq.type);
-        w.changed(absl::StrCat("eq", n, "_bw"), Default::eqBandwidth, eq.bandwidth, eqReference.bandwidth);
-        w.changed(absl::StrCat("eq", n, "_freq"), Default::eqFrequency, eq.frequency, eqReference.frequency);
-        w.changed(absl::StrCat("eq", n, "_gain"), Default::eqGain, eq.gain, eqReference.gain);
-        w.changed(absl::StrCat("eq", n, "_veltofreq"), Default::eqVel2Frequency, eq.vel2frequency, eqReference.vel2frequency);
-        w.changed(absl::StrCat("eq", n, "_veltogain"), Default::eqVel2Gain, eq.vel2gain, eqReference.vel2gain);
+        w.changed(absl::StrCat("eq", n, "_bw"), Default::eqBandwidth, eq.bandwidth);
+        w.changed(absl::StrCat("eq", n, "_freq"), Default::eqFrequency, eq.frequency);
+        w.changed(absl::StrCat("eq", n, "_gain"), Default::eqGain, eq.gain);
+        w.changed(absl::StrCat("eq", n, "_veltofreq"), Default::eqVel2Frequency, eq.vel2frequency);
+        w.changed(absl::StrCat("eq", n, "_veltogain"), Default::eqVel2Gain, eq.vel2gain);
     }
 
     // Performance parameters: pitch
     if (pitchKeycenterFromSample)
         w.text("pitch_keycenter", "sample");
     else
-        w.changed("pitch_keycenter", Default::key, pitchKeycenter, ref.pitchKeycenter);
-    w.changed("pitch_keytrack", Default::pitchKeytrack, pitchKeytrack, ref.pitchKeytrack);
-    w.changed("pitch_veltrack", Default::pitchVeltrack, pitchVeltrack, ref.pitchVeltrack);
+        w.changed("pitch_keycenter", Default::key, pitchKeycenter);
+    w.changed("pitch_keytrack", Default::pitchKeytrack, pitchKeytrack);
+    w.changed("pitch_veltrack", Default::pitchVeltrack, pitchVeltrack);
     w.modifierCurveMap("pitch_veltrack_oncc", "pitch_veltrack_curvecc", Default::pitchVeltrackMod, pitchVeltrackCC,
         ModifierCurvePair<float> { Default::pitchVeltrackMod, Default::curveCC });
-    w.changed("pitch_random", Default::pitchRandom, pitchRandom, ref.pitchRandom);
-    w.changed("transpose", Default::transpose, transpose, ref.transpose);
-    w.changed("pitch", Default::pitch, pitch, ref.pitch);
-    w.changed("bend_up", Default::bendUp, bendUp, ref.bendUp);
-    w.changed("bend_down", Default::bendDown, bendDown, ref.bendDown);
-    w.changed("bend_step", Default::bendStep, bendStep, ref.bendStep);
-    w.changed("bend_smooth", Default::smoothCC, bendSmooth, ref.bendSmooth);
+    w.changed("pitch_random", Default::pitchRandom, pitchRandom);
+    w.changed("transpose", Default::transpose, transpose);
+    w.changed("pitch", Default::pitch, pitch);
+    w.changed("bend_up", Default::bendUp, bendUp);
+    w.changed("bend_down", Default::bendDown, bendDown);
+    w.changed("bend_step", Default::bendStep, bendStep);
+    w.changed("bend_smooth", Default::smoothCC, bendSmooth);
 
     // Effect sends, the first one being the main output
     for (size_t i = 1; i < gainToEffect.size(); ++i)
