@@ -63,10 +63,8 @@ static int fileType(const fs::path& path)
 
 TEST_CASE("[AudioFiles] Files open whatever their extension")
 {
-    const fs::path dir = fs::temp_directory_path() / "sfizz_audiofile_extension_test";
-    std::error_code ec;
-    fs::remove_all(dir, ec);
-    fs::create_directories(dir);
+    const TempDir tempDir { "sfizz_audiofile_extension_test" };
+    const fs::path& dir = tempDir.path;
 
     struct Case { const char* source; const char* name; int type; };
     const Case cases[] = {
@@ -88,8 +86,6 @@ TEST_CASE("[AudioFiles] Files open whatever their extension")
         REQUIRE( fileType(copy) == c.type );
         compareFiles(testFile("kick.wav"), copy);
     }
-
-    fs::remove_all(dir, ec);
 }
 #endif
 
