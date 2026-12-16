@@ -132,6 +132,7 @@ set(SFIZZ_HEADERS
 
 set(SFIZZ_SOURCES
     sfizz/Synth.cpp
+    sfizz/SynthExport.cpp
     sfizz/FileId.cpp
     sfizz/FilePool.cpp
     sfizz/FileMetadata.cpp

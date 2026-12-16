@@ -33,6 +33,22 @@ using CCNamePair = std::pair<uint16_t, std::string>;
 using NoteNamePair = std::pair<uint8_t, std::string>;
 
 /**
+ * @brief How a saved SFZ file lays out its headers.
+ */
+enum class SfzExportMode {
+    //! Only <region> headers, each with all of its opcodes. Polyphony
+    //! limits of <global>, <master> and <group> headers are lost.
+    Flat,
+    //! A <group> for each loaded group, holding the opcodes all of its
+    //! regions share. <global> and <master> are only written to keep their
+    //! polyphony limits.
+    GroupsOnly,
+    //! The loaded <global>, <master> and <group> headers, each holding the
+    //! opcodes that all of the regions below it share.
+    OriginalStructure,
+};
+
+/**
  * @brief This class is the core of the sfizz library. In C++ it is the main point
  * of entry and in C the interface basically maps the functions of the class into
  * C bindings.
@@ -121,19 +137,28 @@ public:
     bool loadSfzString(const fs::path& path, absl::string_view text);
 
     /**
-     * @brief Saves the contents of the currently loaded instrument to a new file
+     * @brief Save the loaded instrument to an SFZ file.
      *
-     * The saved file will most likely not be the same as the loaded file (unless it was generated from this function),
-     * as it generates a monolithic SFZ from the internal region state. This can be used when
-     * changes were made to region properties (by an SFZ editor using this library, for example)
-     * and you want to save the changes you made. It makes a best effort to retain group/global/master
-     * hierarchy and outputs only the opcodes necessary, but it will not use any definitions or #includes
-     * like the original input might have.
-     * @param file
-     * @return true
-     * @return false if the file could not be written to this location
+     * The file is written from the regions as they are now, including the
+     * changes made after loading. It is a single file without #define or
+     * #include, and opcodes left at their default value are not written.
+     * Sample and image paths are written relative to the saved file. Loading
+     * the saved file gives back the same instrument.
+     *
+     * @param file the file to write
+     * @param mode how the <global>, <master> and <group> headers are laid out
+     * @return false if the file could not be written
      */
-    bool saveSfzFile(const fs::path& file) const;
+    bool saveSfzFile(const fs::path& file, SfzExportMode mode = SfzExportMode::GroupsOnly) const;
+
+    /**
+     * @brief Write the loaded instrument as SFZ text, like saveSfzFile().
+     *
+     * @param path the path the text will be saved to; sample and image paths
+     *             are written relative to its directory
+     * @param mode how the <global>, <master> and <group> headers are laid out
+     */
+    std::string exportSfzString(const fs::path& path, SfzExportMode mode = SfzExportMode::GroupsOnly) const;
 
     /**
      * @brief Sets the tuning from a Scala file loaded from the file system.

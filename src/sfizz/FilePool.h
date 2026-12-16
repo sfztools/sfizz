@@ -339,6 +339,10 @@ public:
      */
     void setRamLoading(bool loadInRam) noexcept;
     /**
+     * @brief Whether all samples are loaded in ram.
+     */
+    bool getRamLoading() const noexcept { return loadInRam; }
+    /**
      * @brief Prepares unused data to be freed on a background thread.
      * This should be called regularly by the Synth, otherwise memory
      * risk building up.

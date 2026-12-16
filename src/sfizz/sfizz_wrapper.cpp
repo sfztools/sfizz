@@ -38,6 +38,23 @@ bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text)
     return synth->synth.loadSfzString(u8Path(path), text);
 }
 
+bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
+{
+    if (synth == nullptr || path == nullptr)
+        return false;
+
+    switch (mode) {
+    case SFIZZ_EXPORT_FLAT:
+        return synth->synth.saveSfzFile(u8Path(path), sfz::SfzExportMode::Flat);
+    case SFIZZ_EXPORT_GROUPS_ONLY:
+        return synth->synth.saveSfzFile(u8Path(path), sfz::SfzExportMode::GroupsOnly);
+    case SFIZZ_EXPORT_ORIGINAL_STRUCTURE:
+        return synth->synth.saveSfzFile(u8Path(path), sfz::SfzExportMode::OriginalStructure);
+    }
+
+    return false;
+}
+
 bool sfizz_load_scala_file(sfizz_synth_t* synth, const char* path)
 {
     if (synth == nullptr || path == nullptr)

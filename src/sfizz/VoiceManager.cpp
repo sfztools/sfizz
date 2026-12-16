@@ -122,6 +122,7 @@ void VoiceManager::clear()
 
 void VoiceManager::setStealingAlgorithm(StealingAlgorithm algorithm)
 {
+    stealingAlgorithm_ = algorithm;
     switch(algorithm){
     case StealingAlgorithm::First:
         for (auto& voice : list_)

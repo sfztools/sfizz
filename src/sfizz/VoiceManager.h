@@ -102,6 +102,11 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     void setStealingAlgorithm(StealingAlgorithm algorithm);
 
     /**
+     * @brief Get the stealing algorithm
+     */
+    StealingAlgorithm getStealingAlgorithm() const noexcept { return stealingAlgorithm_; }
+
+    /**
      * @brief Off voices as necessary depending on the trigger event and started region
      *
      * @param region
@@ -158,6 +163,7 @@ private:
     // These are the `group=` groups where you can off voices
     absl::flat_hash_map<int, PolyphonyGroup> polyphonyGroups_;
     std::unique_ptr<VoiceStealer> stealer_ { absl::make_unique<OldestStealer>() };
+    StealingAlgorithm stealingAlgorithm_ { StealingAlgorithm::Oldest };
 
     /**
      * @brief Check the region polyphony, releasing voices if necessary

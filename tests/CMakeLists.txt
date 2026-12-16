@@ -5,6 +5,8 @@ set(SFIZZ_TEST_SOURCES
     DirectRegionT.cpp
     RegionValuesT.cpp
     RegionWriteT.cpp
+    SfzExportT.cpp
+    RoundTripHelpers.cpp
     RegionValuesSetT.cpp
     TestHelpers.h
     TestHelpers.cpp
