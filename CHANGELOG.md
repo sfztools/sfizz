@@ -84,6 +84,9 @@ This project tries to adhere to [Semantic Versioning][2].
   disables the loop crossfade instead of clamping to 1 ms
 - Two synths with the same patch could round their modulations differently,
   since a target's sources were summed in hash map order (from the oscairn fork)
+- `memcpy` and `memset` were called with null pointers on a buffer's first
+  allocation, a copy of an empty buffer, and an OSC message size query
+  (undefined behaviour, reported by UBSan; from the oscairn and txhiago forks)
 
 ## [1.2.3] - 2024-01-15
 
