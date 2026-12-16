@@ -24,6 +24,10 @@ This project tries to adhere to [Semantic Versioning][2].
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - C++20 Support (#1235 by @KKQ-KKQ)
+- `hint_min_samplerate` (`<control>`): when the host runs below this rate, sample
+  playback is oversampled by the next power of 2 (at most 8x) and decimated, so
+  pitching samples up no longer aliases. Nothing changes for files without it
+  (#1013, based on #566 by @PythonBlue).
 
 ### Changed
 
@@ -50,6 +54,10 @@ This project tries to adhere to [Semantic Versioning][2].
 - `sfizz_set_broadcast_callback` (and `Sfizz::setBroadcastCallback`) is
   deprecated and has no effect: the engine never sent broadcast messages.
   Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
+- `sfizz_set_oversampling_factor` / `sfizz_get_oversampling_factor` (and the
+  `Sfizz` methods) are marked deprecated: they have done nothing since 1.0.
+  The unused file `Oversampler` class and the JACK client's `--oversampling`
+  flag and `set_oversampling` command are removed.
 
 ### Fixed
 
@@ -57,6 +65,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
 - Support `lotimer/hitimer` on `trigger=release` regions (#1264)
+- Regions dropped at load time for a missing sample were left dangling in the
+  keyswitch lists and region sets (use-after-free on the next note)
 - Data races between synth instances running on different threads: the random
   generator is now thread-local, the SIMD dispatch table, sinc interpolator
   tables and silence wavetable are initialized only once, and the file pool's

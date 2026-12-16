@@ -371,6 +371,7 @@ namespace Default
     extern const OpcodeSpec<float> hiTimer;
     extern const OpcodeSpec<bool> ramBased;
     extern const OpcodeSpec<bool> transposeKeyswitches;
+    extern const OpcodeSpec<float> minSampleRate;
     extern const OpcodeSpec<bool> legacyLevels;
     extern const OpcodeSpec<float> minimumNoteDuration;
 

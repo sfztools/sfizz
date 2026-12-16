@@ -23,6 +23,7 @@
 #include "modulations/ModKey.h"
 #include "modulations/ModMatrix.h"
 #include "OnePoleFilter.h"
+#include "OversamplerHelpers.h"
 #include "Panning.h"
 #include "PowerFollower.h"
 #include "SfzHelpers.h"
@@ -51,8 +52,19 @@ struct Voice::Impl
      * in rendering each block of data.
      *
      * @param buffer
+     * @param oversampling the number of frames of the buffer for each output frame
      */
-    void fillWithData(AudioSpan<float> buffer) noexcept;
+    void fillWithData(AudioSpan<float> buffer, int oversampling = 1) noexcept;
+    /**
+     * @brief Fill a span with data from a file source, read at `oversampling`
+     * times the sample rate then decimated. The frequencies which pitching up
+     * the sample pushes above the Nyquist frequency are then filtered out
+     * instead of folding back. Opted into by `hint_min_samplerate`.
+     *
+     * @param buffer
+     * @param oversampling
+     */
+    void fillWithOversampledData(AudioSpan<float> buffer, int oversampling) noexcept;
     /**
      * @brief Fill a span with data from a generator source. This is the first step
      * in rendering each block of data.
@@ -200,7 +212,7 @@ struct Voice::Impl
      * @param indices the integral parts of the positions
      * @param coeffs the fractional parts of the positions
      */
-    void computePositions(absl::Span<float> jumps, absl::Span<int> indices, absl::Span<float> coeffs) noexcept;
+    void computePositions(absl::Span<float> jumps, absl::Span<int> indices, absl::Span<float> coeffs, int oversampling) noexcept;
 
     /**
      * @brief Read and interpolate a segment, for a given interpolator and a
@@ -455,6 +467,9 @@ struct Voice::Impl
     bool followPower_ { false };
     PowerFollower powerFollower_;
 
+    // Decimate the oversampled sample playback, if any
+    std::array<Downsampler, 2> downsamplers_;
+
     ExtendedCCValues extendedCCValues_;
 };
 
@@ -628,6 +643,10 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
         impl.updateLoopInformation();
         impl.speedRatio_ = static_cast<float>(impl.currentPromise_->information.sampleRate / impl.sampleRate_);
         impl.sourcePosition_ = sampleOffset(region, midiState);
+        if (resources.getSynthConfig().oversampling > 1) {
+            for (Downsampler& downsampler : impl.downsamplers_)
+                downsampler.clear();
+        }
     }
 
     // do Scala retuning and reconvert the frequency into a 12TET key number
@@ -955,8 +974,11 @@ void Voice::renderBlock(AudioSpan<float, 2> buffer) noexcept
 
     { // Fill buffer with raw data
         ScopedTiming logger { impl.dataDuration_ };
+        const int oversampling = impl.resources_.getSynthConfig().oversampling;
         if (region->isOscillator())
             impl.fillWithGenerator(delayed_buffer);
+        else if (oversampling > 1)
+            impl.fillWithOversampledData(delayed_buffer, oversampling);
         else
             impl.fillWithData(delayed_buffer);
     }
@@ -1292,15 +1314,18 @@ void Voice::Impl::filterStageStereo(AudioSpan<float> buffer) noexcept
     }
 }
 
-void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indices, absl::Span<float> coeffs) noexcept
+void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indices, absl::Span<float> coeffs, int oversampling) noexcept
 {
     const size_t numSamples = jumps.size();
-    absl::Span<float> pitch = jumps; // temporary, replaced by the jumps
+    // The pitch has one value per output frame, which holds over the
+    // `oversampling` frames read for it
+    const size_t numOutputFrames = numSamples / static_cast<size_t>(oversampling);
+    absl::Span<float> pitch = jumps.first(numOutputFrames); // temporary, replaced by the jumps
     const bool constantPitch = pitchEnvelope(pitch);
 
     // Cap per-sample jumps, so positions stay within the exact integers of float32
     static constexpr float maxJump = static_cast<float>(maxInterpolationJump);
-    float baseRatio = pitchRatio_ * speedRatio_;
+    float baseRatio = pitchRatio_ * speedRatio_ / static_cast<float>(oversampling);
     if (!std::isfinite(baseRatio) || baseRatio < 0.0f)
         baseRatio = 0.0f;
 
@@ -1318,12 +1343,19 @@ void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indi
     } else {
         float runPitch = firstPitch;
         float runJump = jumpForPitch(runPitch);
-        for (size_t i = 0; i < numSamples; ++i) {
+        for (size_t i = 0; i < numOutputFrames; ++i) {
             if (pitch[i] != runPitch) {
                 runPitch = pitch[i];
                 runJump = jumpForPitch(runPitch);
             }
             jumps[i] = runJump;
+        }
+
+        // Hold each jump over its oversampled frames, from the last frame
+        // since the jumps of the output frames are in the first ones
+        if (oversampling > 1) {
+            for (size_t i = numSamples; i-- > 0;)
+                jumps[i] = jumps[i / static_cast<size_t>(oversampling)];
         }
     }
 
@@ -1398,7 +1430,32 @@ static unsigned endOfRange(absl::Span<const int> indices, unsigned first, int64_
     return end;
 }
 
-void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
+void Voice::Impl::fillWithOversampledData(AudioSpan<float> buffer, int oversampling) noexcept
+{
+    const size_t numFrames = buffer.getNumFrames();
+    if (numFrames == 0)
+        return;
+
+    BufferPool& bufferPool = resources_.getBufferPool();
+    auto oversampled = bufferPool.getStereoBuffer(numFrames * oversampling);
+    if (!oversampled)
+        return;
+
+    oversampled->fill(0.0f);
+    fillWithData(*oversampled, oversampling);
+
+    auto temp = bufferPool.getBuffer(numFrames * oversampling);
+    if (!temp)
+        return;
+
+    const size_t numChannels = region_->isStereo() ? 2 : 1;
+    for (size_t c = 0; c < numChannels; ++c) {
+        downsamplers_[c].process(oversampling, oversampled->getConstSpan(c).data(), buffer.getSpan(c).data(),
+            static_cast<int>(numFrames), temp->data(), static_cast<int>(temp->size()));
+    }
+}
+
+void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexcept
 {
     const size_t numSamples = buffer.getNumFrames();
     if (numSamples == 0)
@@ -1427,7 +1484,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
         return;
     const absl::Span<const int> indices = *indexBuffer;
     const absl::Span<const float> coeffs = *coeffBuffer;
-    computePositions(*jumpBuffer, *indexBuffer, *coeffBuffer);
+    computePositions(*jumpBuffer, *indexBuffer, *coeffBuffer, oversampling);
 
     // Update loop characteristics with the current CC state
     updateLoopInformation();
@@ -1585,7 +1642,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer) noexcept
 
             if (pos >= sampleEnd) {
                 // The rest of the block holds at the sample end
-                off(int(i), true);
+                off(int(i) / oversampling, true);
                 segment.hold(i, static_cast<unsigned>(numSamples), sampleEnd, 0x1.fffffep-1f);
                 segment.zone = zoneAt(segment.seam, sampleEnd);
                 readSegment(segment, numChannels, model);
