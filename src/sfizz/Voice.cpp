@@ -397,6 +397,10 @@ struct Voice::Impl
     int sourcePosition_ { 0 };
     int initialDelay_ { 0 };
     int age_ { 0 };
+    // Whether the voice has yet to render a frame from its sample. This is not
+    // age_ == 0: the age counts from the trigger, so a voice that a region
+    // delay starts in a later block is already older than 0 by then.
+    bool firstFill_ { true };
     uint32_t count_ { 1 };
     int sampleEnd_ { 0 };
     int sampleSize_ { 0 };
@@ -592,6 +596,7 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
         delay = 0;
 
     impl.triggerDelay_ = delay;
+    impl.firstFill_ = true;
     impl.initialDelay_ = delay + static_cast<int>(regionDelay(region, midiState) * impl.sampleRate_);
     impl.startTimestamp_ = midiState.getInternalClock() + impl.initialDelay_; // need to set this before switchState
 
@@ -1360,7 +1365,7 @@ void Voice::Impl::computePositions(absl::Span<float> jumps, absl::Span<int> indi
     }
 
     // Take the first sample if the voice just started
-    if (age_ == 0)
+    if (firstFill_)
         jumps.front() = 0.0f;
 
     // Sum the positions in double: a float running sum over a block is off by
@@ -1485,6 +1490,8 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
     const absl::Span<const int> indices = *indexBuffer;
     const absl::Span<const float> coeffs = *coeffBuffer;
     computePositions(*jumpBuffer, *indexBuffer, *coeffBuffer, oversampling);
+    const bool firstFill = firstFill_;
+    firstFill_ = false;
 
     // Update loop characteristics with the current CC state
     updateLoopInformation();
@@ -1495,7 +1502,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
 
     // An offset at or past the end of the sample mutes the voice (issue #1302)
     const bool offsetPastEnd = basePos >= sampleEnd;
-    if (offsetPastEnd && age_ == 0) {
+    if (offsetPastEnd && firstFill) {
         switchState(State::cleanMeUp);
         return;
     }
@@ -2186,6 +2193,7 @@ void Voice::reset() noexcept
     impl.currentPromise_.reset();
     impl.sourcePosition_ = 0;
     impl.age_ = 0;
+    impl.firstFill_ = true;
     impl.count_ = 1;
     impl.floatPositionOffset_ = 0.0f;
     impl.noteIsOff_ = false;
