@@ -61,6 +61,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
 - Support `lotimer/hitimer` on `trigger=release` regions (#1264)
+- Regions dropped at load time for a missing sample were left dangling in the
+  keyswitch lists and region sets (use-after-free on the next note)
 - Data races between synth instances running on different threads: the random
   generator is now thread-local, the SIMD dispatch table, sinc interpolator
   tables and silence wavetable are initialized only once, and the file pool's

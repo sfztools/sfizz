@@ -32,6 +32,12 @@ public:
      */
     void addRegion(Region* region) noexcept;
     /**
+     * @brief Remove a region from the set
+     *
+     * @param region
+     */
+    void removeRegion(const Region* region) noexcept;
+    /**
      * @brief Add a subset to the set
      *
      * @param group
