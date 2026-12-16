@@ -3318,8 +3318,7 @@ static int blocksUntilSilent(float minimumNoteDuration)
     synth.setSampleRate(48000);
     synth.setSamplesPerBlock(480);
     synth.setMinimumNoteDuration(minimumNoteDuration);
-    synth.loadSfzString(fs::current_path() / "tests/TestFiles/min_note.sfz",
-        "<region> sample=*sine ampeg_release=0");
+    synth.loadSfzString(testFilesDir(), "<region> sample=*sine ampeg_release=0");
     sfz::AudioBuffer<float> buffer { 2, 480 };
     synth.noteOn(0, 60, 100);
     synth.noteOff(10, 60, 0);
