@@ -1631,6 +1631,13 @@ sfz::Region::ParseResult sfz::Region::parseEGOpcodeV2(const Opcode& opcode)
             return ParseResult::UnknownOpcode;
         break;
 
+    case hash("eg&_curve&"):
+        if (FlexEGPoint* point = getOrCreateEGPoint())
+            point->curveIndex = opcode.read(Default::curveCC);
+        else
+            return ParseResult::UnknownOpcode;
+        break;
+
     // Modulation: Flex EG (targets)
     case hash("eg&_amplitude"):
         EG_target(ModKey::createNXYZ(ModId::Amplitude, id), Default::amplitudeMod);
