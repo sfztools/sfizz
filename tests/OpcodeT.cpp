@@ -122,6 +122,7 @@ TEST_CASE("[Opcode] Construction")
 
 TEST_CASE("[Opcode] Note values")
 {
+    REQUIRE(!readNoteValue(""));
     auto noteValue = readNoteValue("c-1");
     REQUIRE(noteValue);
     REQUIRE(*noteValue == 0);
