@@ -62,6 +62,13 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE( d.read<OSC>("/sustain_cancels_release") == OSC::True );
     }
 
+    SECTION("Minimum note duration") {
+        d.load(R"( <region> sample=kick.wav )");
+        REQUIRE( d.read<float>("/minimum_note_duration") == 0.0f );
+        REQUIRE( d.sendAndRead("/minimum_note_duration", 0.05f) == 0.05f );
+        REQUIRE( d.sendAndRead("/minimum_note_duration", -1.0f) == 0.0f );
+    }
+
     SECTION("Delay") {
         d.load(R"( <region> sample=kick.wav )");
         REQUIRE( d.sendAndRead("/region0/delay", 10.0f) == 10.0f);

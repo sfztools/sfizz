@@ -2097,6 +2097,17 @@ bool Synth::getLegacyLevels() const noexcept
     return impl_->resources_.getSynthConfig().legacyLevels;
 }
 
+void Synth::setMinimumNoteDuration(float duration) noexcept
+{
+    impl_->resources_.getSynthConfig().minimumNoteDuration =
+        Default::minimumNoteDuration.bounds.clamp(duration);
+}
+
+float Synth::getMinimumNoteDuration() const noexcept
+{
+    return impl_->resources_.getSynthConfig().minimumNoteDuration;
+}
+
 float Synth::getVolume() const noexcept
 {
     Impl& impl = *impl_;

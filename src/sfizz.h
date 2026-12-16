@@ -910,6 +910,25 @@ SFIZZ_EXPORTED_API void sfizz_set_legacy_levels(sfizz_synth_t* synth, bool value
 SFIZZ_EXPORTED_API bool sfizz_get_legacy_levels(sfizz_synth_t* synth);
 
 /**
+ * @brief Set the minimum duration of a note, in seconds. A note released
+ * earlier has its release postponed until it has played this long, so very
+ * short notes from pads or sequencers stay audible. 0 (the default) disables it.
+ * @since 1.3.0
+ *
+ * @param      synth     The synth.
+ * @param      duration  The duration in seconds, between 0 and 10.
+*/
+SFIZZ_EXPORTED_API void sfizz_set_minimum_note_duration(sfizz_synth_t* synth, float duration);
+
+/**
+ * @brief Get the minimum duration of a note, in seconds.
+ * @since 1.3.0
+ *
+ * @param      synth    The synth.
+*/
+SFIZZ_EXPORTED_API float sfizz_get_minimum_note_duration(sfizz_synth_t* synth);
+
+/**
  * @brief Set the global instrument volume.
  * @since 0.2.0
  *

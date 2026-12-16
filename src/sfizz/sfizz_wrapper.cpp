@@ -281,6 +281,16 @@ bool sfizz_get_legacy_levels(sfizz_synth_t* synth)
     return synth->synth.getLegacyLevels();
 }
 
+void sfizz_set_minimum_note_duration(sfizz_synth_t* synth, float duration)
+{
+    synth->synth.setMinimumNoteDuration(duration);
+}
+
+float sfizz_get_minimum_note_duration(sfizz_synth_t* synth)
+{
+    return synth->synth.getMinimumNoteDuration();
+}
+
 void sfizz_set_volume(sfizz_synth_t* synth, float volume)
 {
     synth->synth.setVolume(volume);

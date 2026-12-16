@@ -817,6 +817,14 @@ void Voice::registerNoteOff(int delay, int noteNumber, float velocity) noexcept
         const bool sostenutoPedalReleaseCondition = !impl.region_->checkSostenuto
             || impl.sostenutoState_ != Impl::SostenutoState::Sustaining;
 
+        // Postpone the release of notes shorter than the minimum duration
+        const float minimumNoteDuration = impl.resources_.getSynthConfig().minimumNoteDuration;
+        if (minimumNoteDuration > 0.0f) {
+            const float noteDuration = impl.resources_.getMidiState().getNoteDuration(noteNumber, delay);
+            if (noteDuration < minimumNoteDuration)
+                delay += static_cast<int>((minimumNoteDuration - noteDuration) * impl.sampleRate_);
+        }
+
         if (sustainPedalReleaseCondition && sostenutoPedalReleaseCondition)
             release(delay);
     }
