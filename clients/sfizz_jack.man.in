@@ -24,8 +24,6 @@ It is possible it interact with the JACK client through the standard input.
 The possible commands are
 .IP "load_instrument \fIFILE\fR"
 Load an instrument
-.IP "set_oversampling \fINUMBER\fR"
-Change the oversampling factor
 .IP "set_preload_size \fINUMBER\fR"
 Set the number of bytes to preload in the cache for samples
 .IP "set_voices \fINUMBER\fR"

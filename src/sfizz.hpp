@@ -954,7 +954,7 @@ public:
     /**
      * @brief Set the oversampling factor to a new value.
      *
-     * As of 1.0, This is an inactive stub for future work on oversampling in the engine.
+     * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
      *
      *
      * @since 0.2.0
@@ -967,16 +967,16 @@ public:
      * - @b CT: the function must be invoked from the Control thread
      * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
-    bool setOversamplingFactor(int factor) noexcept;
+    SFIZZ_DEPRECATED_API bool setOversamplingFactor(int factor) noexcept;
 
     /**
      * @brief Return the current oversampling factor.
      * @since 0.2.0
      *
-     * As of 1.0, This is an inactive stub for future work on oversampling in the engine.
+     * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
      *
      */
-    int getOversamplingFactor() const noexcept;
+    SFIZZ_DEPRECATED_API int getOversamplingFactor() const noexcept;
 
     /**
      * @brief Set the preloaded file size.
