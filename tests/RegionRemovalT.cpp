@@ -215,14 +215,13 @@ TEST_CASE("[Region removal] Remove through OSC")
     synth.dispatchMessage(client, 0, "/region0/removed", "", nullptr);
     synth.dispatchMessage(client, 0, "/region1/removed", "", nullptr);
     synth.dispatchMessage(client, 0, "/region2/removed", "", nullptr);
-    synth.dispatchMessage(client, 0, "/num_regions", "", nullptr);
     std::vector<std::string> expected {
         "/region0/removed,F : {  }",
         "/region0/removed,T : {  }",
         "/region1/removed,F : {  }",
-        "/num_regions,h : { 2 }",
     };
     REQUIRE(messageList == expected);
+    REQUIRE(synth.getNumRegions() == 2);
 
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
