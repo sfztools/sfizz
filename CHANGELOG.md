@@ -50,6 +50,10 @@ This project tries to adhere to [Semantic Versioning][2].
 - `sfizz_set_broadcast_callback` (and `Sfizz::setBroadcastCallback`) is
   deprecated and has no effect: the engine never sent broadcast messages.
   Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
+- `sfizz_set_oversampling_factor` / `sfizz_get_oversampling_factor` (and the
+  `Sfizz` methods) are marked deprecated: they have done nothing since 1.0.
+  The unused file `Oversampler` class and the JACK client's `--oversampling`
+  flag and `set_oversampling` command are removed.
 
 ### Fixed
 

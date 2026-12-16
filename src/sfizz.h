@@ -787,18 +787,18 @@ SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned in
 /**
  * @brief Get the internal oversampling rate.
  *
- * As of 1.0, This is an inactive stub for future work on oversampling in the engine.
+ * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
  *
  * @since 0.2.0
  *
  * @param synth  The synth.
  */
-SFIZZ_EXPORTED_API sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfizz_synth_t* synth);
+SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfizz_synth_t* synth);
 
 /**
  * @brief Set the internal oversampling rate.
  *
- * As of 1.0, This is an inactive stub for future work on oversampling in the engine.
+ * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
  * @since 0.2.0
  *
  * @param      synth         The synth.
@@ -810,7 +810,7 @@ SFIZZ_EXPORTED_API sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfi
  * - @b CT: the function must be invoked from the Control thread
  * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
-SFIZZ_EXPORTED_API bool sfizz_set_oversampling_factor(sfizz_synth_t* synth, sfizz_oversampling_factor_t oversampling);
+SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API bool sfizz_set_oversampling_factor(sfizz_synth_t* synth, sfizz_oversampling_factor_t oversampling);
 
 /**
  * @brief Get the default resampling quality.

@@ -276,13 +276,6 @@ void cliThreadProc()
             } catch (...) {
                 std::cout << "ERROR: Can't load instrument!\n";
             }
-        } else if (kw == "set_oversampling") {
-            try {
-                std::lock_guard<SpinMutex> lock { processMutex };
-                synth.setOversamplingFactor(stoi(args));
-            } catch (...) {
-                std::cout << "ERROR: Can't set oversampling!\n";
-            }
         } else if (kw == "set_preload_size") {
             try {
                 std::lock_guard<SpinMutex> lock { processMutex };
@@ -306,7 +299,6 @@ void cliThreadProc()
 }
 
 ABSL_FLAG(std::string, client_name, "sfizz", "Jack client name");
-ABSL_FLAG(std::string, oversampling, "1x", "Internal oversampling factor (value values are x1, x2, x4, x8)");
 ABSL_FLAG(uint32_t, preload_size, 8192, "Preloaded size");
 ABSL_FLAG(uint32_t, num_voices, 32, "Num of voices");
 ABSL_FLAG(uint32_t, num_outputs, 1, "Num of stereo outputs");
@@ -319,7 +311,6 @@ int main(int argc, char** argv)
 
     auto filesToParse = absl::MakeConstSpan(arguments).subspan(1);
     const std::string clientName = absl::GetFlag(FLAGS_client_name);
-    const std::string oversampling = absl::GetFlag(FLAGS_oversampling);
     const uint32_t preload_size = absl::GetFlag(FLAGS_preload_size);
     const uint32_t num_voices = absl::GetFlag(FLAGS_num_voices);
     const uint32_t num_outputs = absl::GetFlag(FLAGS_num_outputs);
@@ -334,20 +325,11 @@ int main(int argc, char** argv)
 
     std::cout << "Flags" << '\n';
     std::cout << "- Client name: " << clientName << '\n';
-    std::cout << "- Oversampling: " << oversampling << '\n';
     std::cout << "- Preloaded size: " << preload_size << '\n';
     std::cout << "- Num of voices: " << num_voices << '\n';
     std::cout << "- Num of stereo outputs: " << num_outputs << '\n';
     std::cout << "- Audio Autoconnect: " << jack_autoconnect << '\n';
     std::cout << "- Verbose State: " << verboseState << '\n';
-
-    const auto factor = [&]() {
-        if (oversampling == "x1") return 1;
-        if (oversampling == "x2") return 2;
-        if (oversampling == "x4") return 4;
-        if (oversampling == "x8") return 8;
-        return 1;
-    }();
 
     std::cout << "Positional arguments:";
     for (auto& file : filesToParse)
@@ -355,7 +337,6 @@ int main(int argc, char** argv)
     std::cout << '\n';
 
 
-    synth.setOversamplingFactor(factor);
     synth.setPreloadSize(preload_size);
     synth.setNumVoices(num_voices);
 
