@@ -14,6 +14,9 @@
 #include "sfizz/parser/Parser.h"
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
+#include <catch2/generators/catch_generators.hpp>
+#include <algorithm>
+#include <limits>
 #include "sfizz/utility/bit_array/BitArray.h"
 #include "sfizz/utility/U8Strings.h"
 #include "Catch.h"
@@ -937,4 +940,50 @@ TEST_CASE("[Files] Waiting for background loading includes files not yet dispatc
         REQUIRE(promise->status == FileData::Status::Done);
         REQUIRE(promise->getData().getNumFrames() == numFrames);
     }
+}
+
+TEST_CASE("[Files] A voice reads only the frames streamed so far")
+{
+    // While a file streams, the frames past those published are being
+    // written by the loader. Make them NaN, publish only a part of the file,
+    // and play it fast so the voice catches up with the "loader": no tap of
+    // the interpolator may read the NaNs.
+    const int quality = GENERATE(1, 2, 3, 10);
+    CAPTURE(quality);
+
+    sfz::Synth synth;
+    synth.setPreloadSize(1024);
+    synth.loadSfzString(testFile("streaming_taps.sfz"),
+        "<region> sample=looped_flute.wav loop_mode=no_loop pitch_keycenter=60 transpose=24 sample_quality="
+        + std::to_string(quality));
+
+    FilePool& pool = synth.getResources().getFilePool();
+    const auto fileId = synth.getRegionView(0)->sampleId;
+    {
+        auto promise = pool.getFilePromise(fileId);
+        REQUIRE(promise);
+        pool.waitForBackgroundLoading();
+        REQUIRE(promise->status == FileData::Status::Done);
+
+        const size_t published = promise->preloadedData.getNumFrames() + 256;
+        REQUIRE(published < promise->fileData.getNumFrames());
+        for (size_t c = 0; c < promise->fileData.getNumChannels(); ++c) {
+            auto channel = promise->fileData.getSpan(c);
+            std::fill(channel.begin() + published, channel.end(), std::numeric_limits<float>::quiet_NaN());
+        }
+        promise->availableFrames = published;
+        promise->status = FileData::Status::Streaming;
+    }
+
+    synth.noteOn(0, 60, 100);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    bool finite = true;
+    for (int block = 0; block < 8; ++block) {
+        synth.renderBlock(buffer);
+        for (size_t c = 0; c < 2; ++c) {
+            for (float x : buffer.getConstSpan(c))
+                finite = finite && std::isfinite(x);
+        }
+    }
+    REQUIRE(finite);
 }
