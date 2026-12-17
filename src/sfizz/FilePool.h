@@ -294,9 +294,15 @@ public:
      * @brief Get a handle on a file, which triggers background loading
      *
      * @param fileId the file to preload
+     * @param canLoadNow when the loading queue is full, load the file on the
+     *                   calling thread instead of playing only its preloaded
+     *                   part. Freewheeling renders use this, so that with
+     *                   `waitForBackgroundLoading` a voice always plays the
+     *                   whole file. It may read the disk: never set it on a
+     *                   real-time thread.
      * @return FileDataHolder a file data handle
      */
-    FileDataHolder getFilePromise(const std::shared_ptr<FileId>& fileId) noexcept;
+    FileDataHolder getFilePromise(const std::shared_ptr<FileId>& fileId, bool canLoadNow = false) noexcept;
     /**
      * @brief Change the preloading size. This will trigger a full
      * reload of all samples, so don't call it on the audio thread.
@@ -382,6 +388,11 @@ private:
     bool dispatchQueuedFile() noexcept;
     void garbageJob() noexcept;
     void loadingJob(const QueuedFileData& data) noexcept;
+    /**
+     * @brief Load the rest of a preloaded file into its file data, unless
+     * another job loads it or has loaded it already.
+     */
+    void streamFile(const FileId& id, FileData& data) noexcept;
     std::mutex loadingJobsMutex;
     std::vector<std::future<void>> loadingJobs;
     // Started at the end of the constructor, once every member they use exists
