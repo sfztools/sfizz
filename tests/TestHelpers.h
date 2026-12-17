@@ -230,6 +230,16 @@ fs::path testFilesDir();
 fs::path testFile(absl::string_view relativePath);
 
 /**
+ * @brief Write a mono 32-bit float WAV file.
+ *
+ * This does not use an audio library, as the one sfizz reads with may not
+ * write (libsndfile builds have no dr_wav).
+ *
+ * @return true if the file was written
+ */
+bool writeMonoFloatWav(const fs::path& path, const std::vector<float>& frames, int sampleRate);
+
+/**
  * @brief RAII temporary directory with a unique path, cleaned up on destruction.
  */
 struct TempDir {

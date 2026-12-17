@@ -14,8 +14,6 @@
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <cmath>
-#include <cstdint>
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -26,48 +24,6 @@ constexpr int kSampleRate = 48000;
 int oversampling(sfz::Synth& synth)
 {
     return synth.getResources().getSynthConfig().oversampling;
-}
-
-// Write a mono 32-bit float WAV file at kSampleRate
-void writeWav(const fs::path& path, const std::vector<float>& frames)
-{
-    std::string bytes;
-    const auto put32 = [&bytes](uint32_t value) {
-        for (int i = 0; i < 4; ++i)
-            bytes.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
-    };
-    const auto put16 = [&bytes](uint16_t value) {
-        bytes.push_back(static_cast<char>(value & 0xff));
-        bytes.push_back(static_cast<char>(value >> 8));
-    };
-
-    const auto numFrames = static_cast<uint32_t>(frames.size());
-    const uint32_t dataSize = numFrames * 4;
-    bytes += "RIFF";
-    put32(4 + (8 + 16) + (8 + 4) + (8 + dataSize));
-    bytes += "WAVE";
-    bytes += "fmt ";
-    put32(16);
-    put16(3); // IEEE float
-    put16(1); // channels
-    put32(kSampleRate);
-    put32(kSampleRate * 4); // bytes per second
-    put16(4); // bytes per frame
-    put16(32); // bits per sample
-    bytes += "fact";
-    put32(4);
-    put32(numFrames);
-    bytes += "data";
-    put32(dataSize);
-    for (float frame : frames) {
-        uint32_t value;
-        std::memcpy(&value, &frame, 4);
-        put32(value);
-    }
-
-    fs::ofstream stream(path, std::ios::binary);
-    stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    REQUIRE(stream.good());
 }
 
 // A looped sine at 15 kHz: 16 frames hold exactly 5 periods
@@ -146,7 +102,7 @@ TEST_CASE("[Min sample rate] The factor is the smallest power of 2 reaching the 
 TEST_CASE("[Min sample rate] Oversampling filters out what pitching up folds back")
 {
     TempDir dir { "sfizz_min_samplerate" };
-    writeWav(dir.path / "sine.wav", makeSine());
+    REQUIRE(writeMonoFloatWav(dir.path / "sine.wav", makeSine(), kSampleRate));
     const std::string region = R"(
         <region> sample=sine.wav pitch_keycenter=60 loop_mode=loop_continuous
             loop_start=0 loop_end=4799 amp_veltrack=0 sample_quality=10

@@ -10,11 +10,9 @@
 
 #include "sfizz/Synth.h"
 #include "sfizz/Filesystem.h"
+#include "TestHelpers.h"
 #include "Catch.h"
 #include <catch2/generators/catch_generators.hpp>
-#include <chrono>
-#include <cstdint>
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -22,64 +20,6 @@ namespace {
 
 constexpr int kSampleRate = 48000;
 constexpr int kBlockSize = 256;
-
-struct TempDir {
-    fs::path path;
-    TempDir()
-    {
-        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-        path = fs::temp_directory_path() / ("sfizz_voice_start_" + std::to_string(stamp));
-        fs::create_directories(path);
-    }
-    ~TempDir()
-    {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-};
-
-// Write a mono 32-bit float WAV file. This does not use an audio library, as
-// the one sfizz reads with may not write (libsndfile builds have no dr_wav).
-void writeWav(const fs::path& path, const std::vector<float>& frames)
-{
-    std::string bytes;
-    const auto put32 = [&bytes](uint32_t value) {
-        for (int i = 0; i < 4; ++i)
-            bytes.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
-    };
-    const auto put16 = [&bytes](uint16_t value) {
-        bytes.push_back(static_cast<char>(value & 0xff));
-        bytes.push_back(static_cast<char>(value >> 8));
-    };
-
-    const auto numFrames = static_cast<uint32_t>(frames.size());
-    const uint32_t dataSize = numFrames * 4;
-    bytes += "RIFF";
-    put32(4 + (8 + 16) + (8 + 4) + (8 + dataSize));
-    bytes += "WAVE";
-    bytes += "fmt ";
-    put32(16);
-    put16(3); // IEEE float
-    put16(1); // channels
-    put32(kSampleRate);
-    put32(kSampleRate * 4); // bytes per second
-    put16(4); // bytes per frame
-    put16(32); // bits per sample
-    bytes += "fact";
-    put32(4);
-    put32(numFrames);
-    bytes += "data";
-    put32(dataSize);
-    for (float frame : frames) {
-        uint32_t value;
-        std::memcpy(&value, &frame, 4);
-        put32(value);
-    }
-
-    fs::ofstream stream(path, std::ios::binary);
-    stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    REQUIRE(stream.good());
-}
 
 std::vector<float> render(const fs::path& sfzPath, const std::string& sfz, int noteDelay, int numFrames)
 {
@@ -108,7 +48,7 @@ std::vector<float> render(const fs::path& sfzPath, const std::string& sfz, int n
 
 TEST_CASE("[Voice] A voice begins on its sample's first frame")
 {
-    TempDir dir;
+    TempDir dir { "sfizz_voice_start" };
 
     // A ramp that is never 0, so the first frame played shows
     constexpr int kSampleFrames = 4096;
@@ -116,7 +56,7 @@ TEST_CASE("[Voice] A voice begins on its sample's first frame")
     for (int i = 0; i < kSampleFrames; ++i)
         ramp[i] = 0.5f * static_cast<float>(i + 1) / kSampleFrames;
 
-    writeWav(dir.path / "ramp.wav", ramp);
+    REQUIRE(writeMonoFloatWav(dir.path / "ramp.wav", ramp, kSampleRate));
 
     // Region delays in frames: none, within the first block, and starting
     // the voice one and several blocks after its trigger
