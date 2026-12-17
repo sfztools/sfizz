@@ -939,24 +939,11 @@ TEST_CASE("[Files] Waiting for background loading includes files not yet dispatc
     }
 }
 
-namespace {
-// A mono 16-bit WAV file holding no frames
-const unsigned char emptyWav[] = {
-    'R', 'I', 'F', 'F', 36, 0, 0, 0, 'W', 'A', 'V', 'E',
-    'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0, 0x44, 0xac, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0,
-    'd', 'a', 't', 'a', 0, 0, 0, 0,
-};
-}
-
 TEST_CASE("[Files] Regions of sample files without frames are dropped")
 {
-    const fs::path dir = fs::temp_directory_path()
-        / ("sfizz_empty_sample_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    fs::create_directories(dir);
-    {
-        fs::ofstream stream(dir / "empty.wav", std::ios::binary);
-        stream.write(reinterpret_cast<const char*>(emptyWav), sizeof(emptyWav));
-    }
+    TempDir tempDir { "sfizz_empty_sample" };
+    const fs::path& dir = tempDir.path;
+    REQUIRE(writeMonoFloatWav(dir / "empty.wav", {}, 44100));
 
     sfz::Synth synth;
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
@@ -988,9 +975,6 @@ TEST_CASE("[Files] Regions of sample files without frames are dropped")
     for (int i = 0; i < 4; ++i)
         synth.renderBlock(buffer);
     REQUIRE(synth.getNumActiveVoices() == 1);
-
-    std::error_code ec;
-    fs::remove_all(dir, ec);
 }
 
 
