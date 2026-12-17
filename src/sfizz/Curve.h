@@ -121,7 +121,7 @@ private:
 
 private:
     std::array<float, NumValues> _points {{}};
-    std::vector<std::pair<int,float> > _origSpec;
+    std::vector<std::pair<int,float> > _originalSpec;
 };
 
 /**

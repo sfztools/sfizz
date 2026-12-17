@@ -42,7 +42,7 @@ Curve Curve::buildCurveFromHeader(
 
         auto val = opc.read(fullRange);
         setPoint(static_cast<int>(index), val);
-        curve._origSpec.push_back({static_cast<int>(index), val});
+        curve._originalSpec.push_back({static_cast<int>(index), val});
     }
 
     curve.fill(itp, fillStatus);
@@ -57,8 +57,8 @@ Curve Curve::buildCurveFromHeader(
 
 void Curve::generateOpcodes(std::vector<Opcode> & retOpcodes) const
 {
-    if (!_origSpec.empty()) {
-        for (auto spec : _origSpec) {
+    if (!_originalSpec.empty()) {
+        for (auto spec : _originalSpec) {
             retOpcodes.emplace_back(absl::StrCat("v",spec.first), absl::StrCat(spec.second));
         }
     }
@@ -92,7 +92,7 @@ Curve Curve::buildFromVelcurvePoints(
 
     for (const auto& point: points) {
         setPoint(point.first, point.second);
-        curve._origSpec.push_back({point.first, point.second});
+        curve._originalSpec.push_back({point.first, point.second});
     }
 
     curve.fill(itp, fillStatus);
