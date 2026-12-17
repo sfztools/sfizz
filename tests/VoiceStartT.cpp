@@ -21,29 +21,6 @@ namespace {
 constexpr int kSampleRate = 48000;
 constexpr int kBlockSize = 256;
 
-std::vector<float> render(const fs::path& sfzPath, const std::string& sfz, int noteDelay, int numFrames)
-{
-    {
-        fs::ofstream stream(sfzPath);
-        stream << sfz;
-    }
-    sfz::Synth synth;
-    synth.setSampleRate(kSampleRate);
-    synth.setSamplesPerBlock(kBlockSize);
-    REQUIRE(synth.loadSfzFile(sfzPath));
-    synth.noteOn(noteDelay, 60, 127);
-
-    std::vector<float> output;
-    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(kBlockSize) };
-    while (static_cast<int>(output.size()) < numFrames) {
-        synth.renderBlock(buffer);
-        const auto left = buffer.getConstSpan(0);
-        output.insert(output.end(), left.begin(), left.end());
-    }
-    output.resize(numFrames);
-    return output;
-}
-
 } // namespace
 
 TEST_CASE("[Voice] A voice begins on its sample's first frame")
@@ -68,7 +45,7 @@ TEST_CASE("[Voice] A voice begins on its sample's first frame")
     const std::string sfz = "<region> sample=ramp.wav pan=-100 amp_veltrack=0 delay="
         + std::to_string(static_cast<double>(regionDelay) / kSampleRate);
     int start = noteDelay + regionDelay;
-    const auto output = render(dir.path / "ramp.sfz", sfz, noteDelay, start + 2 * kBlockSize);
+    const auto output = renderNote(dir.path / "ramp.sfz", sfz, kSampleRate, kBlockSize, start + 2 * kBlockSize, 60, noteDelay);
 
     // Nothing before the start (the delay in seconds may round to a frame
     // before), then the ramp from its first frame, each frame one step above

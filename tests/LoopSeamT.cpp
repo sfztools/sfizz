@@ -55,29 +55,6 @@ std::vector<float> makeSample(int numFrames, int sineBegin, int sineEnd)
     return frames;
 }
 
-std::vector<float> render(const fs::path& sfzPath, const std::string& sfz, int numFrames, int blockSize)
-{
-    {
-        fs::ofstream stream(sfzPath);
-        stream << sfz;
-    }
-    sfz::Synth synth;
-    synth.setSampleRate(kSampleRate);
-    synth.setSamplesPerBlock(blockSize);
-    REQUIRE(synth.loadSfzFile(sfzPath));
-    synth.noteOn(0, 60, 127);
-
-    std::vector<float> output;
-    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(blockSize) };
-    while (static_cast<int>(output.size()) < numFrames) {
-        synth.renderBlock(buffer);
-        const auto left = buffer.getConstSpan(0);
-        output.insert(output.end(), left.begin(), left.end());
-    }
-    output.resize(numFrames);
-    return output;
-}
-
 std::string commonOpcodes(int quality, int tune)
 {
     return " pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100 sample_quality="
@@ -127,12 +104,12 @@ TEST_CASE("[Loop seam] Interpolation reads across the loop seam (issue #1091)")
         REQUIRE(writeMonoFloatWav(dir.path / "looped.wav", makeSample(256, 0, kPeriod), kSampleRate));
         REQUIRE(writeMonoFloatWav(dir.path / "reference.wav", makeSample(referenceFrames, 0, referenceFrames), kSampleRate));
 
-        const auto looped = render(dir.path / "looped.sfz",
+        const auto looped = renderNote(dir.path / "looped.sfz",
             "<region> sample=looped.wav loop_mode=loop_continuous loop_start=0 loop_end=9" + opcodes,
-            numOutputFrames, blockSize);
-        const auto reference = render(dir.path / "reference.sfz",
+            kSampleRate, blockSize, numOutputFrames);
+        const auto reference = renderNote(dir.path / "reference.sfz",
             "<region> sample=reference.wav offset=40 loop_mode=no_loop" + opcodes,
-            numOutputFrames, blockSize);
+            kSampleRate, blockSize, numOutputFrames);
         requireEqual(looped, reference, firstFrame, numOutputFrames, 1e-5f);
     }
 
@@ -143,13 +120,13 @@ TEST_CASE("[Loop seam] Interpolation reads across the loop seam (issue #1091)")
         REQUIRE(writeMonoFloatWav(dir.path / "looped.wav", makeSample(256, 40, 50), kSampleRate));
         REQUIRE(writeMonoFloatWav(dir.path / "reference.wav", makeSample(referenceFrames, 40, referenceFrames), kSampleRate));
 
-        const auto looped = render(dir.path / "looped.sfz",
+        const auto looped = renderNote(dir.path / "looped.sfz",
             "<region> sample=looped.wav offset=40 loop_mode=loop_continuous loop_start=40 loop_end=49"
                 + opcodes,
-            numOutputFrames, blockSize);
-        const auto reference = render(dir.path / "reference.sfz",
+            kSampleRate, blockSize, numOutputFrames);
+        const auto reference = renderNote(dir.path / "reference.sfz",
             "<region> sample=reference.wav offset=40 loop_mode=no_loop" + opcodes,
-            numOutputFrames, blockSize);
+            kSampleRate, blockSize, numOutputFrames);
         requireEqual(looped, reference, firstFrame, numOutputFrames, 1e-5f);
     }
 
@@ -160,14 +137,14 @@ TEST_CASE("[Loop seam] Interpolation reads across the loop seam (issue #1091)")
         REQUIRE(writeMonoFloatWav(dir.path / "looped.wav", makeSample(256, 0, 120), kSampleRate));
         REQUIRE(writeMonoFloatWav(dir.path / "reference.wav", makeSample(referenceFrames, 0, referenceFrames), kSampleRate));
 
-        const auto looped = render(dir.path / "looped.sfz",
+        const auto looped = renderNote(dir.path / "looped.sfz",
             "<region> sample=looped.wav loop_mode=loop_continuous loop_start=80 loop_end=119"
             " loop_crossfade=0.001"
                 + opcodes,
-            numOutputFrames, blockSize);
-        const auto reference = render(dir.path / "reference.sfz",
+            kSampleRate, blockSize, numOutputFrames);
+        const auto reference = renderNote(dir.path / "reference.sfz",
             "<region> sample=reference.wav loop_mode=no_loop" + opcodes,
-            numOutputFrames, blockSize);
+            kSampleRate, blockSize, numOutputFrames);
         requireEqual(looped, reference, 0, numOutputFrames, 1e-4f);
     }
 
@@ -180,14 +157,14 @@ TEST_CASE("[Loop seam] Interpolation reads across the loop seam (issue #1091)")
         REQUIRE(writeMonoFloatWav(dir.path / "looped.wav", makeSample(256, 40, sineEnd), kSampleRate));
         REQUIRE(writeMonoFloatWav(dir.path / "reference.wav", makeSample(referenceFrames, 40, referenceFrames), kSampleRate));
 
-        const auto looped = render(dir.path / "looped.sfz",
+        const auto looped = renderNote(dir.path / "looped.sfz",
             "<region> sample=looped.wav offset=40 loop_mode=loop_continuous loop_start=40 loop_end=49"
             " loop_crossfade=0 loop_count="
                 + std::to_string(loopCount) + opcodes,
-            numOutputFrames, blockSize);
-        const auto reference = render(dir.path / "reference.sfz",
+            kSampleRate, blockSize, numOutputFrames);
+        const auto reference = renderNote(dir.path / "reference.sfz",
             "<region> sample=reference.wav offset=40 loop_mode=no_loop" + opcodes,
-            numOutputFrames, blockSize);
+            kSampleRate, blockSize, numOutputFrames);
 
         // Compare until the interpolator reaches the junk after the sine
         const int sourceFrames = loopCount * kPeriod + (sineEnd - 40) - 36;
@@ -205,35 +182,24 @@ TEST_CASE("[Loop seam] Reads across the seam after billions of loop restarts")
     auto frames = makeSample(64, 0, 0);
     frames[10] = 0.5f;
     REQUIRE(writeMonoFloatWav(dir.path / "looped.wav", frames, kSampleRate));
-    {
-        fs::ofstream stream(dir.path / "looped.sfz");
-        stream << "<region> sample=looped.wav loop_mode=loop_continuous loop_start=10 loop_end=10"
-                  " sample_quality=2 pitch_keycenter=0 pitch_keytrack=1200 transpose=127"
-                  " amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100";
-    }
-
     constexpr int blockSize = 1024;
+    constexpr int numBlocks = 300;
     sfz::Synth synth;
     synth.setSampleRate(kSampleRate);
     synth.setSamplesPerBlock(blockSize);
-    REQUIRE(synth.loadSfzFile(dir.path / "looped.sfz"));
+    REQUIRE(synth.loadSfzString(dir.path / "looped.sfz",
+        "<region> sample=looped.wav loop_mode=loop_continuous loop_start=10 loop_end=10"
+        " sample_quality=2 pitch_keycenter=0 pitch_keytrack=1200 transpose=127"
+        " amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100"));
     synth.noteOn(0, 60, 127);
+    const auto output = renderLeftChannel(synth, numBlocks * blockSize);
 
-    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(blockSize) };
-    synth.renderBlock(buffer);
-    float expected = 0.0f;
-    for (int block = 1; block < 300; ++block) {
-        synth.renderBlock(buffer);
-        const auto left = buffer.getConstSpan(0);
-        // Past the first block, the voice plays the looped frame and nothing else
-        if (block == 1)
-            expected = left[0];
-
-        REQUIRE(expected != 0.0f);
-        for (size_t i = 0; i < left.size(); ++i) {
-            INFO("block " << block << " frame " << i);
-            REQUIRE(left[i] == Approx(expected).margin(1e-6f));
-        }
+    // Past the first block, the voice plays the looped frame and nothing else
+    const float expected = output[blockSize];
+    REQUIRE(expected != 0.0f);
+    for (int i = blockSize; i < numBlocks * blockSize; ++i) {
+        INFO("frame " << i);
+        REQUIRE(output[i] == Approx(expected).margin(1e-6f));
     }
 
     REQUIRE(synth.getNumActiveVoices() == 1);

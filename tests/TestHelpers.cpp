@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "TestHelpers.h"
+#include "sfizz/AudioBuffer.h"
 #include "sfizz/modulations/ModId.h"
 #include <absl/strings/str_cat.h>
 #include <cstdlib>
@@ -306,4 +307,29 @@ bool writeMonoFloatWav(const fs::path& path, const std::vector<float>& frames, i
     fs::ofstream stream(path, std::ios::binary);
     stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     return stream.good();
+}
+
+std::vector<float> renderLeftChannel(sfz::Synth& synth, int numFrames)
+{
+    std::vector<float> output;
+    output.reserve(numFrames);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    while (static_cast<int>(output.size()) < numFrames) {
+        synth.renderBlock(buffer);
+        const auto left = buffer.getConstSpan(0);
+        output.insert(output.end(), left.begin(), left.end());
+    }
+    output.resize(numFrames);
+    return output;
+}
+
+std::vector<float> renderNote(const fs::path& sfzPath, absl::string_view sfz, int sampleRate,
+    int blockSize, int numFrames, int key, int noteDelay)
+{
+    sfz::Synth synth;
+    synth.setSampleRate(sampleRate);
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(sfzPath, sfz));
+    synth.noteOn(noteDelay, key, 127);
+    return renderLeftChannel(synth, numFrames);
 }

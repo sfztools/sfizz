@@ -240,6 +240,24 @@ fs::path testFile(absl::string_view relativePath);
 bool writeMonoFloatWav(const fs::path& path, const std::vector<float>& frames, int sampleRate);
 
 /**
+ * @brief Render the left output of a synth block by block.
+ *
+ * @return the first numFrames frames
+ */
+std::vector<float> renderLeftChannel(sfz::Synth& synth, int numFrames);
+
+/**
+ * @brief Play one note at full velocity on an SFZ text and render the left output.
+ *
+ * The text loads as if it were the file at sfzPath, so sample paths resolve
+ * from that directory.
+ *
+ * @return the first numFrames frames
+ */
+std::vector<float> renderNote(const fs::path& sfzPath, absl::string_view sfz, int sampleRate,
+    int blockSize, int numFrames, int key = 60, int noteDelay = 0);
+
+/**
  * @brief RAII temporary directory with a unique path, cleaned up on destruction.
  */
 struct TempDir {

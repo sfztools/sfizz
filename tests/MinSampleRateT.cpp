@@ -36,27 +36,14 @@ std::vector<float> makeSine()
     return frames;
 }
 
-// RMS of the left output once the voice settled
+// RMS of the left output over the 4th block, once the voice settled
 float renderRms(const fs::path& sfzPath, const std::string& sfz, int key)
 {
-    {
-        fs::ofstream stream(sfzPath);
-        stream << sfz;
-    }
     constexpr int blockSize = 256;
-    sfz::Synth synth;
-    synth.setSampleRate(kSampleRate);
-    synth.setSamplesPerBlock(blockSize);
-    REQUIRE(synth.loadSfzFile(sfzPath));
-    synth.noteOn(0, key, 127);
-
-    sfz::AudioBuffer<float> buffer { 2, blockSize };
-    for (int i = 0; i < 4; ++i)
-        synth.renderBlock(buffer);
-
+    const auto output = renderNote(sfzPath, sfz, kSampleRate, blockSize, 4 * blockSize, key);
     double sum = 0.0;
-    for (float x : buffer.getConstSpan(0))
-        sum += double(x) * double(x);
+    for (int i = 3 * blockSize; i < 4 * blockSize; ++i)
+        sum += double(output[i]) * double(output[i]);
 
     return static_cast<float>(std::sqrt(sum / blockSize));
 }
