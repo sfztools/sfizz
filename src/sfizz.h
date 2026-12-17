@@ -189,6 +189,28 @@ SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path
 SFIZZ_EXPORTED_API bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode);
 
 /**
+ * @brief Writes the loaded instrument as SFZ text, like sfizz_save_file(),
+ *        for callers that store the text themselves.
+ * @since 1.3.0
+ *
+ * @param synth  The synth.
+ * @param path   A null-terminated string representing the path the text will
+ *               be saved to, which does not need to exist. Sample and image
+ *               paths are written relative to its directory, as
+ *               sfizz_load_string() reads them.
+ * @param mode   How the <global>, <master> and <group> headers are laid out.
+ *               SFIZZ_EXPORT_GROUPS_ONLY is a good default.
+ *
+ * @return A newly allocated string, which must be freed after use using
+ *         sfizz_free_memory(), or NULL if an argument is invalid.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ */
+SFIZZ_EXPORTED_API char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode);
+
+/**
  * @brief Sets the tuning from a Scala file loaded from the file system.
  * @since 0.4.0
  *

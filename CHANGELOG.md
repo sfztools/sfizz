@@ -31,7 +31,9 @@ This project tries to adhere to [Semantic Versioning][2].
 - Save the loaded instrument to an SFZ file (`sfizz_save_file`,
   `sfz::Sfizz::saveSfzFile`), with the regions as they are now. Three layouts:
   flat regions, one `<group>` per loaded group (the default), or the loaded
-  `<global>`/`<master>`/`<group>` headers. Based on work by Jesse Chappell.
+  `<global>`/`<master>`/`<group>` headers. The text is also available as a
+  string (`sfizz_export_string`, `sfz::Sfizz::exportSfzString`) for hosts that
+  store it themselves. Based on work by Jesse Chappell.
 
 ### Changed
 

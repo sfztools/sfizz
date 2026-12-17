@@ -289,6 +289,25 @@ public:
     bool saveSfzFile(const std::string& path, ExportMode mode = ExportMode::GroupsOnly) const;
 
     /**
+     * @brief Writes the loaded instrument as SFZ text, like saveSfzFile(),
+     *        for callers that store the text themselves.
+     *
+     * @since 1.3.0
+     *
+     * @param path The path the text will be saved to, which does not need to
+     *             exist. Sample and image paths are written relative to its
+     *             directory, as loadSfzString() reads them.
+     * @param mode How the <global>, <master> and <group> headers are laid out.
+     *
+     * @return The SFZ text.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+     */
+    std::string exportSfzString(const std::string& path, ExportMode mode = ExportMode::GroupsOnly) const;
+
+    /**
      * @brief Sets the tuning from a Scala file loaded from the file system.
      *
      * @since 0.4.0

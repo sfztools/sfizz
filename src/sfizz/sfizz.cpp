@@ -56,22 +56,28 @@ bool sfz::Sfizz::loadSfzString(const std::string& path, const std::string& text)
     return synth->synth.loadSfzString(u8Path(path), text);
 }
 
-bool sfz::Sfizz::saveSfzFile(const std::string& path, ExportMode mode) const
+static sfz::SfzExportMode synthExportMode(sfz::Sfizz::ExportMode mode)
 {
-    SfzExportMode synthMode = SfzExportMode::GroupsOnly;
     switch (mode) {
-    case ExportMode::Flat:
-        synthMode = SfzExportMode::Flat;
-        break;
-    case ExportMode::GroupsOnly:
-        synthMode = SfzExportMode::GroupsOnly;
-        break;
-    case ExportMode::OriginalStructure:
-        synthMode = SfzExportMode::OriginalStructure;
-        break;
+    case sfz::Sfizz::ExportMode::Flat:
+        return sfz::SfzExportMode::Flat;
+    case sfz::Sfizz::ExportMode::GroupsOnly:
+        return sfz::SfzExportMode::GroupsOnly;
+    case sfz::Sfizz::ExportMode::OriginalStructure:
+        return sfz::SfzExportMode::OriginalStructure;
     }
 
-    return synth->synth.saveSfzFile(u8Path(path), synthMode);
+    return sfz::SfzExportMode::GroupsOnly;
+}
+
+bool sfz::Sfizz::saveSfzFile(const std::string& path, ExportMode mode) const
+{
+    return synth->synth.saveSfzFile(u8Path(path), synthExportMode(mode));
+}
+
+std::string sfz::Sfizz::exportSfzString(const std::string& path, ExportMode mode) const
+{
+    return synth->synth.exportSfzString(u8Path(path), synthExportMode(mode));
 }
 
 bool sfz::Sfizz::loadScalaFile(const std::string& path)
