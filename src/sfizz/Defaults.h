@@ -26,6 +26,7 @@
 #pragma once
 #include <limits>
 #include <cstdint>
+#include <string>
 #include <type_traits>
 #include "Range.h"
 #include "Config.h"
@@ -128,6 +129,14 @@ struct OpcodeSpec
     }
 
     operator T() const { return normalizeInput(defaultInputValue); }
+
+    /**
+     * @brief Format a value stored by the engine as opcode text, so that
+     * reading the text with this spec gives back the value.
+     *
+     * Defined in Opcode.h, as Opcode::stringValue().
+     */
+    std::string toString(T value) const;
 
 
     /**
