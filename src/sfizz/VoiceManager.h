@@ -14,6 +14,8 @@
 #include "Resources.h"
 #include "Voice.h"
 #include "VoiceStealing.h"
+#include <array>
+#include <cstdint>
 #include <vector>
 
 namespace sfz {
@@ -130,6 +132,26 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     size_t getNumActiveVoices() const { return activeVoices_.size(); }
 
     /**
+     * @brief The first voice slot after `slot` whose voice is not free, or -1.
+     *
+     * Going through the slots this way visits the voices that a loop over all
+     * the slots skipping the free ones visits, in the same order, without
+     * touching the free ones. It reads the slots as they change, so the voices
+     * may change state on the way.
+     */
+    int nextActiveSlot(int slot) const noexcept;
+
+    /**
+     * @brief Call `f` on each voice that is not free, in slot order.
+     */
+    template <class F>
+    void forEachActiveVoice(F&& f)
+    {
+        for (int k = nextActiveSlot(-1); k >= 0; k = nextActiveSlot(k))
+            f(list_[static_cast<size_t>(k)]);
+    }
+
+    /**
      * @brief Get the number of polyphony groups
      *
      * @return size_t
@@ -167,6 +189,8 @@ private:
     bool releaseVoicesYield_ { Default::releaseVoicesYield };
     std::vector<Voice> list_;
     std::vector<Voice*> activeVoices_;
+    // A bit for each slot of list_ whose voice is not free
+    std::array<uint64_t, (config::maxVoices + 63) / 64> activeSlots_ {};
     std::vector<Voice*> temp_;
     // These are the `group=` groups where you can off voices
     absl::flat_hash_map<int, PolyphonyGroup> polyphonyGroups_;

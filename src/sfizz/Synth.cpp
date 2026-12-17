@@ -1297,10 +1297,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     { // Main render block
         ScopedTiming logger { callbackBreakdown.renderMethod, ScopedTiming::Operation::addToDuration };
 
-        for (auto& voice : impl.voiceManager_) {
-            if (voice.isFree())
-                continue;
-
+        impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
             mm.beginVoice(voice.getId(), voice.getRegion()->getId(), voice.getTriggerEvent().value);
 
             const Region* region = voice.getRegion();
@@ -1323,7 +1320,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
             if (voice.toBeCleanedUp())
                 voice.reset();
-        }
+        });
     }
 
     { // Apply effect buses
@@ -1427,8 +1424,9 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
 
-    for (auto& voice : impl.voiceManager_)
+    impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
         voice.registerNoteOff(delay, noteNumber, replacedVelocity);
+    });
 
     impl.noteOffDispatch(delay, noteNumber, replacedVelocity);
 }
@@ -1455,13 +1453,13 @@ void Synth::Impl::startVoice(Layer* layer, int delay, const TriggerEvent& trigge
 
 void Synth::Impl::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
 {
-    for (auto& voice : voiceManager_) {
+    voiceManager_.forEachActiveVoice([&](Voice& voice) {
         if (voice.checkOffGroup(region, delay, number)) {
             const TriggerEvent& event = voice.getTriggerEvent();
             if (event.type == TriggerEventType::NoteOn && !chokedByCC)
                 noteOffDispatch(delay, event.number, event.value);
         }
-    }
+    });
 }
 
 void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
@@ -1665,8 +1663,9 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
         }
     }
 
-    for (auto& voice : voiceManager_)
+    voiceManager_.forEachActiveVoice([&](Voice& voice) {
         voice.registerCC(delay, ccNumber, normValue);
+    });
 
     ccDispatch(delay, ccNumber, normValue, extendedArg);
     midiState.ccEvent(delay, ccNumber, normValue);
@@ -1712,9 +1711,9 @@ void Synth::hdPitchWheel(int delay, float normalizedPitch) noexcept
         layer->registerPitchWheel(normalizedPitch);
     }
 
-    for (auto& voice : impl.voiceManager_) {
+    impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
         voice.registerPitchWheel(delay, normalizedPitch);
-    }
+    });
 
     impl.performHdcc(delay, ExtendedCCs::pitchBend, normalizedPitch, false);
 }
@@ -1745,9 +1744,9 @@ void Synth::hdChannelAftertouch(int delay, float normAftertouch) noexcept
         layerPtr->registerAftertouch(normAftertouch);
     }
 
-    for (auto& voice : impl.voiceManager_) {
+    impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
         voice.registerAftertouch(delay, normAftertouch);
-    }
+    });
 
     impl.performHdcc(delay, ExtendedCCs::channelAftertouch, normAftertouch, false);
 }
@@ -1765,8 +1764,9 @@ void Synth::hdPolyAftertouch(int delay, int noteNumber, float normAftertouch) no
 
     impl.resources_.getMidiState().polyAftertouchEvent(delay, noteNumber, normAftertouch);
 
-    for (auto& voice : impl.voiceManager_)
+    impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
         voice.registerPolyAftertouch(delay, noteNumber, normAftertouch);
+    });
 
     impl.performHdcc(delay, ExtendedCCs::polyphonicAftertouch, normAftertouch, false, noteNumber);
 }
@@ -2013,6 +2013,23 @@ bool Synth::getReleaseVoicesYield() const noexcept
 {
     const Impl& impl = *impl_;
     return impl.voiceManager_.getReleaseVoicesYield();
+}
+
+int Synth::getNumVoiceSlots() const noexcept
+{
+    const Impl& impl = *impl_;
+    return static_cast<int>(impl.voiceManager_.cend() - impl.voiceManager_.cbegin());
+}
+
+const Voice* Synth::getVoiceSlotView(int slot) const noexcept
+{
+    const Impl& impl = *impl_;
+    return slot >= 0 && slot < getNumVoiceSlots() ? &impl.voiceManager_[static_cast<size_t>(slot)] : nullptr;
+}
+
+int Synth::nextActiveVoiceSlot(int slot) const noexcept
+{
+    return impl_->voiceManager_.nextActiveSlot(slot);
 }
 
 unsigned Synth::getNumPolyphonyGroups() const noexcept
@@ -2325,11 +2342,11 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
     for (int cc = 0; cc < config::numCCs; ++cc)
         midiState.ccEvent(delay, cc, defaultCCValues_[cc]);
 
-    for (auto& voice : voiceManager_) {
+    voiceManager_.forEachActiveVoice([&](Voice& voice) {
         voice.registerPitchWheel(delay, 0);
         for (int cc = 0; cc < config::numCCs; ++cc)
             voice.registerCC(delay, cc, defaultCCValues_[cc]);
-    }
+    });
 
     for (const LayerPtr& layerPtr : layers_) {
         Layer& layer = *layerPtr;
