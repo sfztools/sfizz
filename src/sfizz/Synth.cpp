@@ -860,6 +860,7 @@ void Synth::Impl::finalizeSfzLoad()
             region.fileSampleEnd = fileInformation->end;
 
             if (fileInformation->hasLoop) {
+                region.fileLoopRange.emplace(fileInformation->loopStart, fileInformation->loopEnd);
                 if (region.loopRange.getStart() == Default::loopStart)
                     region.loopRange.setStart(fileInformation->loopStart);
 
