@@ -12,6 +12,18 @@
 #if SFIZZ_HAVE_NEON
 #include <arm_neon.h>
 
+// o + a * b, fused where the target has a fused multiply-add (AArch64, ARMv7 with VFPv4) as the
+// compilers contract the scalar versions then, and rounded twice otherwise (ARMv7 with plain
+// NEON) as the scalar versions are
+static inline float32x4_t multiplyAddLanes(float32x4_t o, float32x4_t a, float32x4_t b) noexcept
+{
+#if defined(__ARM_FEATURE_FMA)
+    return vfmaq_f32(o, a, b);
+#else
+    return vaddq_f32(o, vmulq_f32(a, b));
+#endif
+}
+
 // Eight elements at a time, then four, then the rest through the scalar version. Each group's
 // loads come before its stores, so input and output may be the same array (the scalar versions'
 // vectorized forms fall back to one element at a time then).
@@ -53,7 +65,7 @@ void multiplyAddNEON(const float* gain, const float* input, float* output, unsig
 {
 #define ADVANCE(n) gain += n; input += n;
 #define LOAD(k) const float32x4_t g##k = vld1q_f32(gain + k), x##k = vld1q_f32(input + k), o##k = vld1q_f32(output + k);
-#define COMPUTE(k) vst1q_f32(output + k, vfmaq_f32(o##k, g##k, x##k));
+#define COMPUTE(k) vst1q_f32(output + k, multiplyAddLanes(o##k, g##k, x##k));
     SFIZZ_NEON_LOOP(LOAD, COMPUTE, multiplyAddScalar(gain, input, output, size & 3u))
 #undef ADVANCE
 #undef LOAD
@@ -65,7 +77,7 @@ void multiplyAdd1NEON(float gain, const float* input, float* output, unsigned si
     const float32x4_t g = vdupq_n_f32(gain);
 #define ADVANCE(n) input += n;
 #define LOAD(k) const float32x4_t x##k = vld1q_f32(input + k), o##k = vld1q_f32(output + k);
-#define COMPUTE(k) vst1q_f32(output + k, vfmaq_f32(o##k, g, x##k));
+#define COMPUTE(k) vst1q_f32(output + k, multiplyAddLanes(o##k, g, x##k));
     SFIZZ_NEON_LOOP(LOAD, COMPUTE, multiplyAdd1Scalar(gain, input, output, size & 3u))
 #undef ADVANCE
 #undef LOAD
