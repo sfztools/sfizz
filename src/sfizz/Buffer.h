@@ -185,7 +185,11 @@ public:
         else
             _alignedEnd = normalEnd;
 
-        std::memcpy(normalData, oldNormalData, std::min(newSize, oldSize) * sizeof(Type));
+        // A first allocation has nothing to keep and a null old pointer, which
+        // memcpy does not accept even for a size of 0
+        if (oldNormalData != nullptr)
+            std::memcpy(normalData, oldNormalData, std::min(newSize, oldSize) * sizeof(Type));
+
         std::free(oldData);
 
         return true;
@@ -235,7 +239,8 @@ public:
     Buffer(const Buffer<Type, Alignment>& other)
     {
         resize(other.size());
-        std::memcpy(this->data(), other.data(), other.size() * sizeof(value_type));
+        if (other.size() > 0) // an empty buffer's data() is null
+            std::memcpy(this->data(), other.data(), other.size() * sizeof(value_type));
     }
 
     /**
@@ -258,7 +263,8 @@ public:
     {
         if (this != &other) {
             resize(other.size());
-            std::memcpy(this->data(), other.data(), other.size() * sizeof(value_type));
+            if (other.size() > 0) // an empty buffer's data() is null
+                std::memcpy(this->data(), other.data(), other.size() * sizeof(value_type));
         }
         return *this;
     }

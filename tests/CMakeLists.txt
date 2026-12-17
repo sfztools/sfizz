@@ -17,6 +17,7 @@ set(SFIZZ_TEST_SOURCES
     OpcodeT.cpp
     BufferT.cpp
     SIMDHelpersT.cpp
+    ScopedFTZT.cpp
     FilesT.cpp
     MidiStateT.cpp
     InterpolatorsT.cpp

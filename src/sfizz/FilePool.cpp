@@ -150,6 +150,8 @@ sfz::FilePool::FilePool()
     loadingJobs.reserve(config::maxVoices);
     lastUsedFiles.reserve(config::maxVoices);
     garbageToCollect.reserve(config::maxVoices);
+    dispatchThread = std::thread(&FilePool::dispatchingJob, this);
+    garbageThread = std::thread(&FilePool::garbageJob, this);
 }
 
 sfz::FilePool::~FilePool()
@@ -252,6 +254,11 @@ bool sfz::FilePool::checkSampleId(FileId& fileId) const noexcept
 
 absl::optional<sfz::FileInformation> getReaderInformation(sfz::AudioReader* reader) noexcept
 {
+    // A file without frames has no end frame, nothing to play: the regions
+    // using it are dropped
+    if (reader->frames() <= 0)
+        return {};
+
     const unsigned channels = reader->channels();
     if (channels != 1 && channels != 2)
         return {};
@@ -424,6 +431,11 @@ sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::
 
     auto reader = createAudioReaderFromMemory(data.data(), data.size(), fileId.isReverse());
     auto fileInformation = getReaderInformation(reader.get());
+    if (!fileInformation) {
+        log(LogMessage::Warning, "Embedded sample data for %s holds no playable audio", fileId.filename().c_str());
+        return {};
+    }
+
     const auto frames = static_cast<uint32_t>(reader->frames());
     auto insertedPair = loadedFiles.insert_or_assign(fileId, {
         readFromFile(*reader, frames),
@@ -449,12 +461,20 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
     }
 
     auto& fileData = preloaded->second;
-    if (!fileData.fullyLoaded) {
+    // Queue the file only if no loading job has taken it yet: a job for a file
+    // already streaming or loaded returns at once, so queuing it again only
+    // fills the queue.
+    const auto status = fileData.status.load();
+    const bool needsLoading = status == FileData::Status::Preloaded
+        || status == FileData::Status::GarbageCollecting;
+    if (!fileData.fullyLoaded && needsLoading) {
         QueuedFileData queuedData { fileId, &fileData };
         if (!filesToLoad->try_push(queuedData)) {
+            // Play from the preloaded data rather than refusing the voice: the
+            // file is most likely queued already, by an earlier promise.
             log(LogMessage::Warning, "Could not enqueue the file to load for %s (queue capacity %d)",
                 fileId->filename().c_str(), static_cast<int>(filesToLoad->capacity()));
-            return {};
+            return { &fileData };
         }
 
         std::error_code ec;

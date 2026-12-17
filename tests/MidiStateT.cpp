@@ -375,3 +375,31 @@ TEST_CASE("[CC] Extended CCs on offset and delay")
         REQUIRE(messageList == expected);
     }
 }
+
+TEST_CASE("[MidiState] Event vectors do not grow past their reserved capacity")
+{
+    // The event vectors are reserved for one block, so that inserting events
+    // never allocates on the audio thread. Fill a block with one event per
+    // frame, in every way events are inserted.
+    constexpr int blockSize = 256;
+    sfz::MidiState state;
+    state.setSampleRate(48000.0f);
+    state.setSamplesPerBlock(blockSize);
+
+    const size_t ramped = state.getCCEvents(1).capacity();
+    const size_t plain = state.getCCEvents(200).capacity();
+    const size_t pitch = state.getPitchEvents().capacity();
+    REQUIRE(ramped >= blockSize);
+
+    // A delay past the block, which a host may send by mistake
+    for (int delay = 0; delay <= blockSize; ++delay) {
+        const float value = static_cast<float>(delay % 2);
+        state.ccEvent(delay, 1, value, true);
+        state.ccEvent(delay, 200, value, false);
+        state.pitchBendEvent(delay, value);
+    }
+
+    CHECK(state.getCCEvents(1).capacity() == ramped);
+    CHECK(state.getCCEvents(200).capacity() == plain);
+    CHECK(state.getPitchEvents().capacity() == pitch);
+}
