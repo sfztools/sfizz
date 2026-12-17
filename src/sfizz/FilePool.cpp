@@ -252,6 +252,11 @@ bool sfz::FilePool::checkSampleId(FileId& fileId) const noexcept
 
 absl::optional<sfz::FileInformation> getReaderInformation(sfz::AudioReader* reader) noexcept
 {
+    // A file without frames has no end frame, nothing to play: the regions
+    // using it are dropped
+    if (reader->frames() <= 0)
+        return {};
+
     const unsigned channels = reader->channels();
     if (channels != 1 && channels != 2)
         return {};
@@ -424,6 +429,11 @@ sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::
 
     auto reader = createAudioReaderFromMemory(data.data(), data.size(), fileId.isReverse());
     auto fileInformation = getReaderInformation(reader.get());
+    if (!fileInformation) {
+        log(LogMessage::Warning, "Embedded sample data for %s holds no playable audio", fileId.filename().c_str());
+        return {};
+    }
+
     const auto frames = static_cast<uint32_t>(reader->frames());
     auto insertedPair = loadedFiles.insert_or_assign(fileId, {
         readFromFile(*reader, frames),
