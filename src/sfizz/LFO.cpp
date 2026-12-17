@@ -375,11 +375,13 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
     else {
         // generate using the frequency
         if (!freqMod) {
-            float incr = ratio * samplePeriod * baseFreq;
-            for (size_t i = 0; i < numFrames; ++i) {
-                phases[i] = phase;
-                phase = wrapPhase(phase + incr);
-            }
+            // Each frame's phase from the block's first, not from the frame
+            // before it, so that the loop has no dependency between frames
+            // and vectorizes. The phases are wrapped below, with the offset.
+            const float incr = ratio * samplePeriod * baseFreq;
+            for (size_t i = 0; i < numFrames; ++i)
+                phases[i] = phase + static_cast<float>(i) * incr;
+            phase = wrapPhase(phase + static_cast<float>(numFrames) * incr);
         }
         else {
             for (size_t i = 0; i < numFrames; ++i) {
