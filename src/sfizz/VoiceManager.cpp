@@ -63,6 +63,7 @@ void VoiceManager::reset()
     polyphonyGroups_.clear();
     polyphonyGroups_.emplace(0, PolyphonyGroup{});
     setStealingAlgorithm(StealingAlgorithm::Oldest);
+    releaseVoicesYield_ = false;
 }
 
 bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
@@ -144,13 +145,13 @@ void VoiceManager::setStealingAlgorithm(StealingAlgorithm algorithm)
     }
 }
 
-void VoiceManager::checkPolyphony(const Region* region, int delay, const TriggerEvent& triggerEvent) noexcept
+bool VoiceManager::checkPolyphony(const Region* region, int delay, const TriggerEvent& triggerEvent) noexcept
 {
     checkNotePolyphony(region, delay, triggerEvent);
     checkRegionPolyphony(region, delay);
     checkGroupPolyphony(region, delay);
     checkSetPolyphony(region, delay);
-    checkEnginePolyphony(delay);
+    return checkEnginePolyphony(delay, triggerEvent);
 }
 
 Voice* VoiceManager::findFreeVoice() noexcept
@@ -282,11 +283,51 @@ void VoiceManager::checkSetPolyphony(const Region* region, int delay) noexcept
     }
 }
 
-void VoiceManager::checkEnginePolyphony(int delay) noexcept
+bool VoiceManager::checkEnginePolyphony(int delay, const TriggerEvent& triggerEvent) noexcept
 {
+    if (releaseVoicesYield_) {
+        // At the limit, the oldest voice started by a note-off gives way first,
+        // then for a new note the oldest released note. A voice started by a
+        // note-off never takes a released or held note: it does not start.
+        unsigned numPlaying = 0;
+        Voice* oldestReleaseVoice = nullptr;
+        Voice* oldestReleased = nullptr;
+        for (Voice* voice : activeVoices_) {
+            if (voice == nullptr || voice->offedOrFree())
+                continue;
+
+            ++numPlaying;
+            if (voice->getTriggerEvent().type == TriggerEventType::NoteOff) {
+                if (oldestReleaseVoice == nullptr || voice->getAge() > oldestReleaseVoice->getAge())
+                    oldestReleaseVoice = voice;
+            }
+            else if (voice->releasing()) {
+                if (oldestReleased == nullptr || voice->getAge() > oldestReleased->getAge())
+                    oldestReleased = voice;
+            }
+        }
+
+        if (numPlaying < static_cast<unsigned>(numRequiredVoices_))
+            return true;
+
+        if (oldestReleaseVoice != nullptr) {
+            stealVoice(oldestReleaseVoice, delay, true);
+            return true;
+        }
+
+        if (triggerEvent.type == TriggerEventType::NoteOff)
+            return false;
+
+        if (oldestReleased != nullptr) {
+            stealVoice(oldestReleased, delay, true);
+            return true;
+        }
+    }
+
     Voice* candidate = stealer_->checkPolyphony(
         absl::MakeSpan(activeVoices_), numRequiredVoices_);
     stealVoice(candidate, delay, true);
+    return true;
 }
 
 } // namespace sfz

@@ -248,6 +248,11 @@ public:
      */
     const Voice* getVoiceView(int idx) const noexcept;
     /**
+     * @brief Whether the voices started by a note-off, then the released
+     * notes, give way first at the polyphony (hint_release_voices_yield).
+     */
+    bool getReleaseVoicesYield() const noexcept;
+    /**
      * @brief Get a raw view into a specific effect bus. This is mostly used
      * for testing.
      * You'll need to include "Effects.h" to resolve the forward declaration.

@@ -2156,6 +2156,12 @@ bool Voice::released() const noexcept
     return impl.released();
 }
 
+bool Voice::releasing() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.releaseSent_ || impl.released();
+}
+
 bool Voice::Impl::released() const noexcept
 {
     if (!region_ || state_ != State::playing)

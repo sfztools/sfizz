@@ -28,6 +28,11 @@ This project tries to adhere to [Semantic Versioning][2].
   playback is oversampled by the next power of 2 (at most 8x) and decimated, so
   pitching samples up no longer aliases. Nothing changes for files without it
   (#1013, based on #566 by @PythonBlue).
+- `hint_release_voices_yield` (`<control>`): at the engine polyphony, the voices
+  started by a note-off make room first, then for a new note the released
+  notes, before any held note. A voice started by a note-off never takes a
+  released or held note, and is skipped when there is no older one to take.
+  Off by default (based on work in the txhiago/sfizz fork).
 
 ### Changed
 
