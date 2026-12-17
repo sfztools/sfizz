@@ -1238,16 +1238,19 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     FilePool& filePool = impl.resources_.getFilePool();
     BufferPool& bufferPool = impl.resources_.getBufferPool();
 
-    if (synthConfig.freeWheeling)
+    if (synthConfig.freeWheeling) {
+        // The files stay loaded until the synth runs live again, then the
+        // garbage collection frees the idle ones.
         filePool.waitForBackgroundLoading();
+    } else {
+        const auto now = highResNow();
+        const auto timeSinceLastCollection =
+            std::chrono::duration_cast<std::chrono::seconds>(now - impl.lastGarbageCollection_);
 
-    const auto now = highResNow();
-    const auto timeSinceLastCollection =
-        std::chrono::duration_cast<std::chrono::seconds>(now - impl.lastGarbageCollection_);
-
-    if (timeSinceLastCollection.count() > config::fileClearingPeriod) {
-        impl.lastGarbageCollection_ = now;
-        filePool.triggerGarbageCollection();
+        if (timeSinceLastCollection.count() > config::fileClearingPeriod) {
+            impl.lastGarbageCollection_ = now;
+            filePool.triggerGarbageCollection();
+        }
     }
 
     auto tempSpan = bufferPool.getStereoBuffer(numFrames);

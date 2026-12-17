@@ -448,7 +448,7 @@ sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::
     return { &insertedPair.first->second };
 }
 
-sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>& fileId) noexcept
+sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>& fileId, bool canLoadNow) noexcept
 {
     const auto loaded = loadedFiles.find(*fileId);
     if (loaded != loadedFiles.end())
@@ -461,15 +461,21 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
     }
 
     auto& fileData = preloaded->second;
-    // Queue the file only if no loading job has taken it yet: a job for a file
-    // already streaming or loaded returns at once, so queuing it again only
-    // fills the queue.
     const auto status = fileData.status.load();
     const bool needsLoading = status == FileData::Status::Preloaded
         || status == FileData::Status::GarbageCollecting;
+    // Queue the file only if no loading job has taken it yet: a job for a file
+    // already streaming or loaded returns at once, so queuing it again only
+    // fills the queue.
     if (!fileData.fullyLoaded && needsLoading) {
         QueuedFileData queuedData { fileId, &fileData };
         if (!filesToLoad->try_push(queuedData)) {
+            if (canLoadNow) {
+                FileDataHolder holder { &fileData };
+                streamFile(*fileId, fileData);
+                return holder;
+            }
+
             // Play from the preloaded data rather than refusing the voice: the
             // file is most likely queued already, by an earlier promise.
             log(LogMessage::Warning, "Could not enqueue the file to load for %s (queue capacity %d)",
@@ -515,13 +521,18 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
         return;
     }
 
-    const fs::path file { samplePath(id->filename()) };
+    streamFile(*id, *data.data);
+}
+
+void sfz::FilePool::streamFile(const FileId& id, FileData& data) noexcept
+{
+    const fs::path file { samplePath(id.filename()) };
     std::error_code readError;
-    AudioReaderPtr reader = createAudioReader(file, id->isReverse(), &readError);
+    AudioReaderPtr reader = createAudioReader(file, id.isReverse(), &readError);
 
     if (readError) {
         log(LogMessage::Error, "Reading the file errored for %s with code %d: %s",
-            id->filename().c_str(), readError.value(), readError.message().c_str());
+            id.filename().c_str(), readError.value(), readError.message().c_str());
         return;
     }
 
@@ -530,16 +541,16 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
     unsigned spinCounter { 0 };
 
     while (1) {
-        currentStatus = data.data->status.load();
+        currentStatus = data.status.load();
         while (currentStatus == FileData::Status::Invalid) {
             // Spin until the state changes
             if (spinCounter > 1024) {
-                log(LogMessage::Warning, "%s is stuck on Invalid; leaving the load", id->filename().c_str());
+                log(LogMessage::Warning, "%s is stuck on Invalid; leaving the load", id.filename().c_str());
                 return;
             }
 
             std::this_thread::sleep_for(std::chrono::microseconds(100));
-            currentStatus = data.data->status.load();
+            currentStatus = data.status.load();
             spinCounter += 1;
         }
         // wait for garbage collection
@@ -555,19 +566,19 @@ void sfz::FilePool::loadingJob(const QueuedFileData& data) noexcept
             return;
 
         // go outside loop if this gets token
-        if (data.data->status.compare_exchange_strong(currentStatus, FileData::Status::Streaming))
+        if (data.status.compare_exchange_strong(currentStatus, FileData::Status::Streaming))
             break;
     }
 
-    log(LogMessage::Debug, "Starting to load %s", id->filename().c_str());
-    streamFromFile(*reader, data.data->fileData, &data.data->availableFrames);
+    log(LogMessage::Debug, "Starting to load %s", id.filename().c_str());
+    streamFromFile(*reader, data.fileData, &data.availableFrames);
 
-    data.data->status = FileData::Status::Done;
-    log(LogMessage::Debug, "Loaded %s", id->filename().c_str());
+    data.status = FileData::Status::Done;
+    log(LogMessage::Debug, "Loaded %s", id.filename().c_str());
 
     std::lock_guard<SpinMutex> guard { garbageAndLastUsedMutex };
-    if (absl::c_find(lastUsedFiles, *id) == lastUsedFiles.end())
-        lastUsedFiles.push_back(*id);
+    if (absl::c_find(lastUsedFiles, id) == lastUsedFiles.end())
+        lastUsedFiles.push_back(id);
 }
 
 void sfz::FilePool::clear()
