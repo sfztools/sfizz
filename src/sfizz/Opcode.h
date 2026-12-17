@@ -196,3 +196,9 @@ absl::string_view opcodeValueText(EqType value);
 }
 
 std::ostream &operator<<(std::ostream &os, const sfz::Opcode &opcode);
+
+template <class T>
+std::string sfz::OpcodeSpec<T>::toString(T value) const
+{
+    return sfz::Opcode::stringValue(*this, value);
+}
