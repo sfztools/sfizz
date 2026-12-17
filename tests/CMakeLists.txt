@@ -4,6 +4,7 @@ include(Catch)
 set(SFIZZ_TEST_SOURCES
     DirectRegionT.cpp
     RegionValuesT.cpp
+    RegionWriteT.cpp
     RegionValuesSetT.cpp
     TestHelpers.h
     TestHelpers.cpp
