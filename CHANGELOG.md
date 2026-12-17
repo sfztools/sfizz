@@ -79,6 +79,10 @@ This project tries to adhere to [Semantic Versioning][2].
   loop end (#1091)
 - `loop_crossfade` defaults to 0, as in other players, and `loop_crossfade=0`
   disables the loop crossfade instead of clamping to 1 ms
+- Regions whose sample file holds no frames are dropped at load time instead
+  of playing a sample whose end frame wrapped to 4294967295, and embedded
+  sample data that cannot be read no longer dereferences missing file
+  information
 
 ## [1.2.3] - 2024-01-15
 
