@@ -988,6 +988,8 @@ void Synth::Impl::finalizeSfzLoad()
     for (const auto& toLoad: filesToLoad)
         filePool.preloadFile(toLoad.first, toLoad.second);
 
+    filePool.forgetReadFileInformation();
+
     // Remove preloaded data with no linked regions
     if (reloading)
         filePool.removeUnusedPreloadedData();

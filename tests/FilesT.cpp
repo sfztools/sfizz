@@ -1020,6 +1020,64 @@ TEST_CASE("[Files] Regions of sample files without frames are dropped")
 }
 
 
+TEST_CASE("[Files] A load reads each sample file's header once")
+{
+    // The regions of a load which share a file all ask for its information,
+    // and its preload asks again: the header is read the first time only,
+    // until the load ends.
+    TempDir tempDir { "sfizz_header_once" };
+    const fs::path& dir = tempDir.path;
+    REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(1000, 0.5f), 44100));
+
+    const FileId fileId { "a.wav" };
+    FilePool pool;
+    pool.setRootDirectory(dir);
+    auto information = pool.getFileInformation(fileId);
+    REQUIRE(information);
+    REQUIRE(information->end == 999);
+
+    // Asked again within the load, the header is not read again
+    REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(2000, 0.5f), 44100));
+    information = pool.getFileInformation(fileId);
+    REQUIRE(information);
+    REQUIRE(information->end == 999);
+
+    // A new load reads it again
+    pool.forgetReadFileInformation();
+    information = pool.getFileInformation(fileId);
+    REQUIRE(information);
+    REQUIRE(information->end == 1999);
+
+    pool.clear();
+    REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(3000, 0.5f), 44100));
+    information = pool.getFileInformation(fileId);
+    REQUIRE(information);
+    REQUIRE(information->end == 2999);
+}
+
+TEST_CASE("[Files] A new load reads the sample files' headers again")
+{
+    TempDir tempDir { "sfizz_header_reload" };
+    const fs::path& dir = tempDir.path;
+    REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(1000, 0.5f), 44100));
+
+    sfz::Synth synth;
+    const char* sfz = R"(
+        <region> key=60 sample=a.wav
+        <region> key=61 sample=a.wav
+    )";
+    REQUIRE(synth.loadSfzString(dir / "first.sfz", sfz));
+    REQUIRE(synth.getNumRegions() == 2);
+    REQUIRE(synth.getRegionView(0)->sampleEnd == 999);
+    REQUIRE(synth.getRegionView(1)->sampleEnd == 999);
+
+    REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(2000, 0.5f), 44100));
+    REQUIRE(synth.loadSfzString(dir / "second.sfz", sfz));
+    REQUIRE(synth.getNumRegions() == 2);
+    REQUIRE(synth.getRegionView(0)->sampleEnd == 1999);
+    REQUIRE(synth.getRegionView(1)->sampleEnd == 1999);
+}
+
 TEST_CASE("[Files] Many promises for one file in a burst all get the file")
 {
     // A chord that plays the same file in many voices asks for its promise

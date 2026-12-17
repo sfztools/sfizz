@@ -210,7 +210,11 @@ public:
      *
      * @param directory
      */
-    void setRootDirectory(const fs::path& directory) { rootDirectory = extendedLengthPath(directory); }
+    void setRootDirectory(const fs::path& directory)
+    {
+        rootDirectory = extendedLengthPath(directory);
+        readFileInformation.clear();
+    }
     /**
      * @brief Get the number of preloaded sample files
      *
@@ -221,10 +225,18 @@ public:
     /**
      * @brief Get metadata information about a file.
      *
+     * A file's header is read once until forgetReadFileInformation() or clear(),
+     * so that the regions of a load which share a file read it once.
+     *
      * @param fileId
      * @return absl::optional<FileInformation>
      */
     absl::optional<FileInformation> getFileInformation(const FileId& fileId) noexcept;
+
+    /**
+     * @brief Forget the file headers read by getFileInformation(), at the end of a load.
+     */
+    void forgetReadFileInformation() { readFileInformation.clear(); }
 
     /**
      * @brief Preload a file with the proper offset bounds
@@ -408,6 +420,8 @@ private:
     // Preloaded data
     absl::flat_hash_map<FileId, FileData> preloadedFiles;
     absl::flat_hash_map<FileId, FileData> loadedFiles;
+    // The headers read by getFileInformation() during a load
+    absl::flat_hash_map<FileId, FileInformation> readFileInformation;
     LEAK_DETECTOR(FilePool);
 };
 }
