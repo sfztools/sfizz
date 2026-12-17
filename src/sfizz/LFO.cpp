@@ -303,6 +303,49 @@ void LFO::process(absl::Span<float> out)
     processFadeIn(out);
 }
 
+bool LFO::advance(size_t numFrames)
+{
+    Impl& impl = *impl_;
+    const LFODescription& desc = *impl.desc_;
+
+    if (impl.beatsKeyId || impl.freqKeyId || impl.phaseKeyId)
+        return false;
+
+    if (impl.resources_.getBeatClock().isPlaying() && desc.beats > 0)
+        return false;
+
+    for (const LFODescription::Sub& sub : desc.sub) {
+        if (sub.wave == LFOWave::RandomSH)
+            return false;
+    }
+
+    const size_t skipFrames = std::min(numFrames, impl.delayFramesLeft_);
+    impl.delayFramesLeft_ -= skipFrames;
+    numFrames -= skipFrames;
+    if (numFrames == 0 || desc.sub.empty())
+        return true;
+
+    // The phases generatePhase() leaves after numFrames frames, for every
+    // subwaveform, including the first one which the step sequencer reads
+    const float samplePeriod = 1.0f / impl.sampleRate_;
+    for (size_t nth = 0; nth < desc.sub.size(); ++nth) {
+        const float incr = desc.sub[nth].ratio * samplePeriod * desc.freq;
+        impl.subPhases_[nth] = wrapPhase(impl.subPhases_[nth] + static_cast<float>(numFrames) * incr);
+    }
+
+    // The fade-in as processFadeIn() moves it, frame by frame
+    float fadePosition = impl.fadePosition_;
+    if (fadePosition < 1.0f) {
+        const float fadeStep = samplePeriod / impl.fadeTime_;
+        for (size_t i = 0; i < numFrames && fadePosition < 1; ++i)
+            fadePosition = std::min(1.0f, fadePosition + fadeStep);
+
+        impl.fadePosition_ = fadePosition;
+    }
+
+    return true;
+}
+
 void LFO::processFadeIn(absl::Span<float> out)
 {
     Impl& impl = *impl_;

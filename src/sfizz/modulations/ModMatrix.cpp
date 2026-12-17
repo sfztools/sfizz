@@ -389,6 +389,19 @@ void ModMatrix::endVoice()
     impl.currentVoiceTriggerValue_ = 0.0f;
 }
 
+static bool allZero(const Modulation& values, uint32_t numFrames) noexcept
+{
+    if (values.constant)
+        return values[0] == 0.0f;
+
+    for (uint32_t i = 0; i < numFrames; ++i) {
+        if (values[i] != 0.0f)
+            return false;
+    }
+
+    return true;
+}
+
 Modulation ModMatrix::getModulation(TargetId targetId)
 {
     if (!validTarget(targetId))
@@ -436,6 +449,26 @@ Modulation ModMatrix::getModulation(TargetId targetId)
         if (sourceFlags & kModIsPerVoice)
             useThisSource = (regionId == source.key.region());
 
+        float sourceDepth = sourcesPos->second.sourceDepth_;
+        Modulation sourceDepthMod;
+        if (useThisSource) {
+            if (sourceFlags & kModIsPerVoice) {
+                const float velToDepth = sourcesPos->second.velToDepth_;
+                sourceDepth += triggerValue * velToDepth;
+            }
+
+            sourceDepthMod = getModulation(sourcesPos->second.sourceDepthModId_);
+
+            // A connection to an additive target which adds nothing for the
+            // whole cycle, with a depth of zero and its depth controllers at
+            // rest, leaves its source alone. If nothing else reads the source,
+            // endVoice() moves it on with generateDiscarded(). On a
+            // multiplicative target, a depth of zero is a gain of zero.
+            if ((targetFlags & kModIsAdditive) && sourceDepth == 0.0f
+                && (!sourceDepthMod || allZero(sourceDepthMod, numFrames)))
+                useThisSource = false;
+        }
+
         if (useThisSource) {
             absl::Span<float> sourceBuffer(source.buffer.data(), numFrames);
 
@@ -444,16 +477,7 @@ Modulation ModMatrix::getModulation(TargetId targetId)
                 source.constant = source.gen->generate(source.key, impl.currentVoiceId_, sourceBuffer);
                 source.bufferReady = true;
             }
-            targetConstant = targetConstant && source.constant;
-
-            float sourceDepth = sourcesPos->second.sourceDepth_;
-            if (sourceFlags & kModIsPerVoice) {
-                const float velToDepth = sourcesPos->second.velToDepth_;
-                sourceDepth += triggerValue * velToDepth;
-            }
-
-            const Modulation sourceDepthMod = getModulation(sourcesPos->second.sourceDepthModId_);
-            targetConstant = targetConstant && sourceDepthMod.constant;
+            targetConstant = targetConstant && source.constant && sourceDepthMod.constant;
 
             if (isFirstSource) {
                 if (sourceDepth == 1 && !sourceDepthMod)

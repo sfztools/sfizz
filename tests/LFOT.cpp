@@ -125,3 +125,58 @@ TEST_CASE("[LFO] Fade and delay")
         REQUIRE(mse < mseThreshold);
     }
 }
+
+TEST_CASE("[LFO] Advancing an LFO leaves it where processing it would")
+{
+    // A modulation which nobody reads moves its LFO on with advance(): once
+    // read again, the LFO must give what it would have if it had run all along
+    const double sampleRate = 1000.0;
+    const size_t blockSize = 64;
+    const size_t numBlocks = 40;
+    const size_t numSkipped = 13;
+
+    sfz::Synth synth;
+    sfz::Resources& resources = synth.getResources();
+    REQUIRE(synth.loadSfzString(fs::current_path() / "tests/TestFiles/lfo_advance.sfz", R"(
+        <region> sample=*sine
+        lfo1_freq=3.3 lfo1_wave=1 lfo1_delay=0.1 lfo1_fade=0.5
+        lfo2_freq=1.7 lfo2_wave=3 lfo2_phase=0.3
+        lfo2_wave2=6 lfo2_ratio2=2.5 lfo2_scale2=0.5
+        lfo3_freq=2 lfo3_steps=4 lfo3_step1=0.1 lfo3_step2=0.5 lfo3_step3=-0.3 lfo3_step4=1
+        lfo4_freq=5 lfo4_wave=12
+    )"));
+    REQUIRE(synth.getNumRegions() == 1);
+
+    const std::vector<sfz::LFODescription>& desc = synth.getRegionView(0)->lfos;
+    REQUIRE(desc.size() == 4);
+
+    for (size_t l = 0; l < desc.size(); ++l) {
+        CAPTURE(l);
+        sfz::LFO processed(resources);
+        sfz::LFO advanced(resources);
+        for (sfz::LFO* lfo : { &processed, &advanced }) {
+            lfo->setSampleRate(sampleRate);
+            lfo->configure(&desc[l]);
+            lfo->start(0);
+        }
+
+        const bool sampleAndHold = desc[l].sub[0].wave == sfz::LFOWave::RandomSH;
+        std::vector<float> expected(blockSize), actual(blockSize);
+        for (size_t b = 0; b < numBlocks; ++b) {
+            CAPTURE(b);
+            processed.process(absl::MakeSpan(expected));
+            if (b < numSkipped) {
+                // A sample-and-hold is not a function of the frames alone
+                REQUIRE(advanced.advance(blockSize) == !sampleAndHold);
+                if (sampleAndHold)
+                    advanced.process(absl::MakeSpan(actual));
+
+                continue;
+            }
+
+            advanced.process(absl::MakeSpan(actual));
+            if (!sampleAndHold)
+                REQUIRE(actual == expected);
+        }
+    }
+}

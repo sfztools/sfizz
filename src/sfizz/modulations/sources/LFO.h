@@ -15,8 +15,12 @@ public:
     explicit LFOSource(VoiceManager &manager);
     void init(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned delay) override;
     bool generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer) override;
+    // Moves the LFO on without computing its wave where it can (LFO::advance)
+    void generateDiscarded(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer) override;
 
 private:
+    LFO* find(const ModKey& sourceKey, NumericId<Voice> voiceId) const;
+
     VoiceManager& voiceManager_;
 };
 
