@@ -681,8 +681,9 @@ std::map<std::string, std::vector<int>> heldKeys(const sfz::Synth& synth)
 TEST_CASE("[Polyphony] Release voices yield to held notes at the engine polyphony")
 {
     // A chord at the polyphony limit, three of its notes let go: each starts
-    // a release voice, which takes the oldest voice, a held note, unless
-    // release voices yield
+    // a release voice, which takes the oldest voice, a held note, when
+    // release voices don't yield. When they do, the first one takes a released
+    // note, and each of the next ones the release voice before it.
     sfz::Synth synth;
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
     synth.setNumVoices(8);
@@ -704,12 +705,46 @@ TEST_CASE("[Polyphony] Release voices yield to held notes at the engine polyphon
     synth.renderBlock(buffer);
     using Keys = std::map<std::string, std::vector<int>>;
     if (yield)
-        REQUIRE(heldKeys(synth) == Keys { { "*sine", { 60, 61, 62, 63, 64 } } });
+        REQUIRE(heldKeys(synth) == Keys { { "*sine", { 60, 61, 62, 63, 64 } }, { "*saw", { 67 } } });
     else
         REQUIRE(heldKeys(synth) == Keys { { "*sine", { 63, 64 } }, { "*saw", { 65, 66, 67 } } });
 }
 
-TEST_CASE("[Polyphony] A new note takes a released note before a held one when release voices yield")
+TEST_CASE("[Polyphony] A release voice which finds only held notes does not start when release voices yield")
+{
+    TempDir tempDir { "sfizz_release_yield" };
+    REQUIRE(writeMonoFloatWav(tempDir.path / "long.wav", std::vector<float>(48000 * 4, 0.5f), 48000));
+
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.setNumVoices(4);
+    const bool yield = GENERATE(false, true);
+    CAPTURE(yield);
+    REQUIRE(synth.loadSfzString(tempDir.path / "release_yield.sfz", absl::StrCat(R"(
+        <control> hint_release_voices_yield=)", yield ? "1" : "0", R"(
+        <region> lokey=60 hikey=70 sample=*sine ampeg_release=5
+        <region> key=71 sample=long.wav loop_mode=one_shot
+        <region> key=71 sample=*saw trigger=release ampeg_release=5
+    )")));
+
+    // A one-shot note is not released by its note-off, so it stays a held
+    // note when its release voice starts
+    for (int key = 60; key < 63; ++key)
+        synth.noteOn(0, key, 100);
+
+    synth.noteOn(0, 71, 100);
+    synth.renderBlock(buffer);
+    synth.noteOff(10, 71, 0);
+    synth.renderBlock(buffer);
+
+    using Keys = std::map<std::string, std::vector<int>>;
+    if (yield)
+        REQUIRE(heldKeys(synth) == Keys { { "*sine", { 60, 61, 62 } }, { "long.wav", { 71 } } });
+    else
+        REQUIRE(heldKeys(synth) == Keys { { "*sine", { 61, 62 } }, { "long.wav", { 71 } }, { "*saw", { 71 } } });
+}
+
+TEST_CASE("[Polyphony] A new note takes a released note before a held one, unless release voices don't yield")
 {
     sfz::Synth synth;
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
@@ -743,16 +778,17 @@ TEST_CASE("[Polyphony] A new note takes a released note before a held one when r
         REQUIRE(sounding == std::vector<int> { 61, 62, 63, 64 });
 }
 
-TEST_CASE("[Polyphony] Release voices yield is reset on a new load")
+TEST_CASE("[Polyphony] Release voices yield by default, and on a new load")
 {
     sfz::Synth synth;
-    REQUIRE(synth.loadSfzString(fs::current_path() / "tests/TestFiles/release_yield.sfz", R"(
-        <control> hint_release_voices_yield=1
-        <region> sample=*sine
-    )"));
     REQUIRE(synth.getReleaseVoicesYield());
-    REQUIRE(synth.loadSfzString(fs::current_path() / "tests/TestFiles/release_yield2.sfz", R"(
+    REQUIRE(synth.loadSfzString(fs::current_path() / "tests/TestFiles/release_yield.sfz", R"(
+        <control> hint_release_voices_yield=0
         <region> sample=*sine
     )"));
     REQUIRE(!synth.getReleaseVoicesYield());
+    REQUIRE(synth.loadSfzString(fs::current_path() / "tests/TestFiles/release_yield2.sfz", R"(
+        <region> sample=*sine
+    )"));
+    REQUIRE(synth.getReleaseVoicesYield());
 }

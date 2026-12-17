@@ -32,7 +32,9 @@ This project tries to adhere to [Semantic Versioning][2].
   started by a note-off make room first, then for a new note the released
   notes, before any held note. A voice started by a note-off never takes a
   released or held note, and is skipped when there is no older one to take.
-  Off by default (based on work in the txhiago/sfizz fork).
+  On by default: set it to 0 for the previous behaviour, where the
+  `hint_stealing` algorithm alone picks the voice (based on work in the
+  txhiago/sfizz fork).
 
 ### Changed
 
