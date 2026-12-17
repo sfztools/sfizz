@@ -19,9 +19,9 @@
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
 #include <absl/strings/str_cat.h>
-#include <catch2/generators/catch_generators.hpp>
-#include <algorithm>
 #include <limits>
+#include <algorithm>
+#include <catch2/generators/catch_generators.hpp>
 #if defined(__APPLE__)
 #include <unistd.h> // pathconf
 #endif
@@ -994,6 +994,34 @@ TEST_CASE("[Files] Regions of sample files without frames are dropped")
 
     std::error_code ec;
     fs::remove_all(dir, ec);
+}
+
+
+TEST_CASE("[Files] Many promises for one file in a burst all get the file")
+{
+    // A chord that plays the same file in many voices asks for its promise
+    // many times in one block. The background loading queue holds 256 files,
+    // and the dispatching thread takes them one at a time: a voice must not
+    // be refused because the queue is full, least of all of a file that is
+    // already queued or streaming.
+    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    REQUIRE(pool.preloadFile(*fileId, 0));
+
+    constexpr int numPromises = 4 * config::maxVoices;
+    std::vector<FileDataHolder> promises;
+    promises.reserve(numPromises);
+    for (int i = 0; i < numPromises; ++i)
+        promises.push_back(pool.getFilePromise(fileId));
+
+    const auto refused = std::count_if(promises.begin(), promises.end(),
+        [](const FileDataHolder& promise) { return !promise; });
+    CAPTURE(refused);
+    REQUIRE(refused == 0);
+
+    promises.clear();
+    pool.waitForBackgroundLoading();
 }
 
 

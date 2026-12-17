@@ -71,6 +71,9 @@ This project tries to adhere to [Semantic Versioning][2].
   generator is now thread-local, the SIMD dispatch table, sinc interpolator
   tables and silence wavetable are initialized only once, and the file pool's
   stop flags and shared thread pool are accessed safely.
+- ARM and AArch64: the floating-point control register is restored after a
+  render, so flush-to-zero no longer leaks into the host thread (from the
+  oscairn fork)
 - Freewheeling renders (e.g. `sfizz_render`) could play only the preloaded part
   of a sample when the background loading thread was not scheduled in time,
   such as when many renders run in parallel.
@@ -79,6 +82,17 @@ This project tries to adhere to [Semantic Versioning][2].
   loop end (#1091)
 - `loop_crossfade` defaults to 0, as in other players, and `loop_crossfade=0`
   disables the loop crossfade instead of clamping to 1 ms
+- Two synths with the same patch could round their modulations differently,
+  since a target's sources were summed in hash map order (from the oscairn fork)
+- `memcpy` and `memset` were called with null pointers on a buffer's first
+  allocation, a copy of an empty buffer, and an OSC message size query
+  (undefined behaviour, reported by UBSan; from the oscairn and txhiago forks)
+- Integer WavPack samples were widened to 32 bits with a left shift of
+  negative values (undefined behaviour; from the oscairn fork)
+- The file pool started its background threads before the members they use
+  were constructed (from the oscairn fork)
+- Outside x86, the windowed-sinc table lookups read 4-byte aligned float
+  pairs through 64-bit pointers (from the oscairn fork)
 - Regions whose sample file holds no frames are dropped at load time instead
   of playing a sample whose end frame wrapped to 4294967295, and embedded
   sample data that cannot be read no longer dereferences missing file

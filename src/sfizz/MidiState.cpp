@@ -7,9 +7,12 @@
 #include "MidiState.h"
 #include "utility/Macros.h"
 #include "utility/Debug.h"
+#include "MathHelpers.h"
+#include <iterator>
 
 sfz::MidiState::MidiState()
 {
+    setSamplesPerBlock(samplesPerBlock);
     resetEventStates();
     resetNoteStates();
 }
@@ -164,7 +167,8 @@ void sfz::MidiState::setSamplesPerBlock(int samplesPerBlock) noexcept
 {
     auto updateEventBufferSize = [=] (EventVector& events) {
         events.shrink_to_fit();
-        events.reserve(samplesPerBlock);
+        // One event per frame, and the end point of a CC ramp past the block
+        events.reserve(static_cast<size_t>(samplesPerBlock) + 2);
     };
     this->samplesPerBlock = samplesPerBlock;
     for (auto& events: ccEvents)
@@ -204,11 +208,31 @@ float sfz::MidiState::getVelocityOverride() const noexcept
     return velocityOverride;
 }
 
+int sfz::MidiState::clampDelay(int delay) const noexcept
+{
+    // Events are kept for the current block: a delay past it, which a host
+    // should not send, takes effect on the block's last frame
+    return clamp(delay, 0, max(samplesPerBlock - 1, 0));
+}
+
 void sfz::MidiState::insertEventInVector(EventVector& events, int delay, float value)
 {
+    delay = clampDelay(delay);
     const auto insertionPoint = absl::c_lower_bound(events, delay, MidiEventDelayComparator {});
-    if (insertionPoint == events.end() || insertionPoint->delay != delay)
+    if (insertionPoint != events.end() && insertionPoint->delay == delay) {
+        insertionPoint->value = value;
+        return;
+    }
+
+    if (events.size() < events.capacity()) {
         events.insert(insertionPoint, { delay, value });
+        return;
+    }
+
+    // Full: inserting would allocate on the audio thread. Change the event in
+    // effect at this delay instead, losing its timing but not the value.
+    if (insertionPoint != events.begin())
+        std::prev(insertionPoint)->value = value;
     else
         insertionPoint->value = value;
 }
@@ -265,6 +289,7 @@ void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue, bool ramp) 
 
     // Hold the current value until the event, then ramp to the new value.
     // A ramp in progress is cut where the new one starts.
+    delay = clampDelay(delay);
     const float current = valueAt(events, delay);
     events.erase(absl::c_lower_bound(events, delay, MidiEventDelayComparator {}), events.end());
     events.push_back({ delay, current });

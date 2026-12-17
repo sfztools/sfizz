@@ -242,6 +242,11 @@ private:
      */
     void insertEventInVector(EventVector& events, int delay, float value);
 
+    /**
+     * @brief Clamp an event's delay to the current block.
+     */
+    int clampDelay(int delay) const noexcept;
+
     int activeNotes { 0 };
 
     /**
