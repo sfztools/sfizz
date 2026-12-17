@@ -312,13 +312,21 @@ absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const Fil
     if (existingInformation)
         return existingInformation;
 
+    const auto read = readFileInformation.find(fileId);
+    if (read != readFileInformation.end())
+        return read->second;
+
     const fs::path file { samplePath(fileId.filename()) };
 
     if (!fs::exists(file))
         return {};
 
     AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
-    return getReaderInformation(reader.get());
+    auto information = getReaderInformation(reader.get());
+    if (information)
+        readFileInformation.insert_or_assign(fileId, *information);
+
+    return information;
 }
 
 bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexcept
@@ -581,6 +589,7 @@ void sfz::FilePool::clear()
     lastUsedFiles.clear();
     preloadedFiles.clear();
     loadedFiles.clear();
+    readFileInformation.clear();
 }
 
 uint32_t sfz::FilePool::getPreloadSize() const noexcept
