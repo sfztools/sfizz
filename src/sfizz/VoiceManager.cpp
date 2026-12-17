@@ -8,11 +8,21 @@
 #include "SisterVoiceRing.h"
 #include "RegionSet.h"
 #include <absl/algorithm/container.h>
+#include <absl/numeric/bits.h>
 
 namespace sfz {
 
 void VoiceManager::onVoiceStateChanging(NumericId<Voice> id, Voice::State state)
 {
+    // A voice is free exactly when idle; it may go to cleanMeUp without playing
+    const auto slot = static_cast<size_t>(id.number());
+    ASSERT(slot < config::maxVoices);
+    const uint64_t slotBit = uint64_t { 1 } << (slot % 64);
+    if (state == Voice::State::idle)
+        activeSlots_[slot / 64] &= ~slotBit;
+    else
+        activeSlots_[slot / 64] |= slotBit;
+
     if (state == Voice::State::idle) {
         Voice* voice = getVoiceById(id);
         const Region* region = voice->getRegion();
@@ -77,10 +87,12 @@ bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
         );
     };
 
-    if (absl::c_find_if(list_, compatibleVoice) == list_.end())
-        return false;
-    else
-        return true;
+    for (int k = nextActiveSlot(-1); k >= 0; k = nextActiveSlot(k)) {
+        if (compatibleVoice(list_[static_cast<size_t>(k)]))
+            return true;
+    }
+
+    return false;
 }
 
 void VoiceManager::ensureNumPolyphonyGroups(int groupIdx) noexcept
@@ -104,6 +116,20 @@ const PolyphonyGroup* VoiceManager::getPolyphonyGroupView(int idx) noexcept
     return &polyphonyGroups_[idx];
 }
 
+int VoiceManager::nextActiveSlot(int slot) const noexcept
+{
+    const int size = static_cast<int>(list_.size());
+    for (int i = slot + 1; i < size; i = (i / 64 + 1) * 64) {
+        const uint64_t bits = activeSlots_[static_cast<size_t>(i / 64)] >> (i % 64);
+        if (bits != 0) {
+            const int next = i + absl::countr_zero(bits);
+            return next < size ? next : -1;
+        }
+    }
+
+    return -1;
+}
+
 std::vector<const Voice*> VoiceManager::getActiveVoices() const noexcept
 {
     std::vector<const Voice*> returned;
@@ -118,6 +144,7 @@ void VoiceManager::clear()
         pg.second.removeAllVoices();
     list_.clear();
     activeVoices_.clear();
+    activeSlots_.fill(0);
 }
 
 void VoiceManager::setStealingAlgorithm(StealingAlgorithm algorithm)

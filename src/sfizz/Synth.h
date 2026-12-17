@@ -289,6 +289,21 @@ public:
      */
     const Voice* getVoiceView(int idx) const noexcept;
     /**
+     * @brief Get the number of voice slots, which includes the overflow
+     * voices fading out past the polyphony. This is mostly used for testing.
+     */
+    int getNumVoiceSlots() const noexcept;
+    /**
+     * @brief Get a raw view into a voice slot, including the overflow ones.
+     * This is mostly used for testing.
+     */
+    const Voice* getVoiceSlotView(int slot) const noexcept;
+    /**
+     * @brief Get the first voice slot after `slot` whose voice is not free,
+     * or -1. This is mostly used for testing.
+     */
+    int nextActiveVoiceSlot(int slot) const noexcept;
+    /**
      * @brief Get a raw view into a specific effect bus. This is mostly used
      * for testing.
      * You'll need to include "Effects.h" to resolve the forward declaration.
