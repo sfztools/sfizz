@@ -640,7 +640,10 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
         impl.setupOscillatorUnison();
     } else {
         FilePool& filePool = resources.getFilePool();
-        impl.currentPromise_ = filePool.getFilePromise(region.sampleId);
+        // When freewheeling, load the file before playing it, so the render
+        // does not depend on the background loaders
+        const bool loadNow = resources.getSynthConfig().freeWheeling;
+        impl.currentPromise_ = filePool.getFilePromise(region.sampleId, loadNow);
         if (!impl.currentPromise_) {
             impl.switchState(State::cleanMeUp);
             return false;

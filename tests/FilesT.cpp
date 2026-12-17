@@ -942,6 +942,59 @@ TEST_CASE("[Files] Waiting for background loading includes files not yet dispatc
     }
 }
 
+TEST_CASE("[Files] A file promise can load the file before returning")
+{
+    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    REQUIRE(pool.preloadFile(*fileId, 0));
+    auto promise = pool.getFilePromise(fileId, true);
+    REQUIRE(promise);
+    const auto numFrames = static_cast<size_t>(promise->information.end) + 1;
+    REQUIRE(promise->preloadedData.getNumFrames() < numFrames);
+    REQUIRE(promise->status == FileData::Status::Done);
+    REQUIRE(promise->getData().getNumFrames() == numFrames);
+}
+
+TEST_CASE("[Files] Files loaded when freewheeling are collected once live again")
+{
+    sfz::Synth synth;
+    synth.setPreloadSize(1024);
+    REQUIRE(synth.loadSfzString(testFile("freewheel_collection.sfz"),
+        "<region> sample=looped_flute.wav loop_mode=no_loop"));
+    FilePool& pool = synth.getResources().getFilePool();
+    const auto fileId = synth.getRegionView(0)->sampleId;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    // Starting the voice loads the whole file, with nothing to wait for
+    synth.enableFreeWheeling();
+    synth.noteOn(0, 60, 100);
+    FileData* data = nullptr;
+    {
+        auto promise = pool.getFilePromise(fileId);
+        data = &*promise;
+    }
+    REQUIRE(data->status == FileData::Status::Done);
+    REQUIRE(data->availableFrames == static_cast<size_t>(data->information.end) + 1);
+
+    synth.allSoundOff();
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+
+    // Make the file look idle for long enough to be collected
+    data->lastViewerLeftAt = highResNow() - std::chrono::seconds(10 * config::fileClearingPeriod);
+
+    // The synth collects nothing while freewheeling...
+    synth.renderBlock(buffer);
+    REQUIRE(data->status == FileData::Status::Done);
+
+    // ...and collects the idle files once running live again
+    synth.disableFreeWheeling();
+    synth.renderBlock(buffer);
+    REQUIRE(data->status == FileData::Status::Preloaded);
+    REQUIRE(data->availableFrames == 0);
+}
+
 TEST_CASE("[Files] Regions of sample files without frames are dropped")
 {
     TempDir tempDir { "sfizz_empty_sample" };
