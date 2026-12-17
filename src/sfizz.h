@@ -82,6 +82,23 @@ typedef enum {
 } sfizz_process_mode_t;
 
 /**
+ * @brief How sfizz_save_file() lays out the headers of the saved file.
+ * @since 1.3.0
+ */
+typedef enum {
+    //! Only <region> headers, each with all of its opcodes. The polyphony
+    //! limits of <global>, <master> and <group> headers are lost.
+    SFIZZ_EXPORT_FLAT,
+    //! A <group> for each loaded group, holding the opcodes all of its
+    //! regions share. <global> and <master> are only written to keep their
+    //! polyphony limits.
+    SFIZZ_EXPORT_GROUPS_ONLY,
+    //! The loaded <global>, <master> and <group> headers, each holding the
+    //! opcodes that all of the regions below it share.
+    SFIZZ_EXPORT_ORIGINAL_STRUCTURE,
+} sfizz_export_mode_t;
+
+/**
  * @brief Creates a sfizz synth.
  *
  * This object has to be freed by the caller using sfizz_free().
@@ -146,6 +163,52 @@ SFIZZ_EXPORTED_API bool sfizz_load_file(sfizz_synth_t* synth, const char* path);
  * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text);
+
+/**
+ * @brief Saves the loaded instrument to an SFZ file.
+ *
+ * The file is written from the regions as they are now, including the changes
+ * made after loading. It is a single file without #define or #include, and
+ * opcodes left at their default value are not written. Sample and image
+ * paths are written relative to the saved file. Loading the saved file gives
+ * back the same instrument.
+ * @since 1.3.0
+ *
+ * @param synth  The synth.
+ * @param path   A null-terminated string representing the path of the file to write.
+ * @param mode   How the <global>, <master> and <group> headers are laid out.
+ *               SFIZZ_EXPORT_GROUPS_ONLY is a good default.
+ *
+ * @return @true when the file was written,
+ *         @false if it could not be written.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ */
+SFIZZ_EXPORTED_API bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode);
+
+/**
+ * @brief Writes the loaded instrument as SFZ text, like sfizz_save_file(),
+ *        for callers that store the text themselves.
+ * @since 1.3.0
+ *
+ * @param synth  The synth.
+ * @param path   A null-terminated string representing the path the text will
+ *               be saved to, which does not need to exist. Sample and image
+ *               paths are written relative to its directory, as
+ *               sfizz_load_string() reads them.
+ * @param mode   How the <global>, <master> and <group> headers are laid out.
+ *               SFIZZ_EXPORT_GROUPS_ONLY is a good default.
+ *
+ * @return A newly allocated string, which must be freed after use using
+ *         sfizz_free_memory(), or NULL if an argument is invalid.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ */
+SFIZZ_EXPORTED_API char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode);
 
 /**
  * @brief Sets the tuning from a Scala file loaded from the file system.

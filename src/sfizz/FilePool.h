@@ -210,7 +210,11 @@ public:
      *
      * @param directory
      */
-    void setRootDirectory(const fs::path& directory) { rootDirectory = extendedLengthPath(directory); }
+    void setRootDirectory(const fs::path& directory)
+    {
+        rootDirectory = extendedLengthPath(directory);
+        readFileInformation.clear();
+    }
     /**
      * @brief Get the number of preloaded sample files
      *
@@ -221,10 +225,18 @@ public:
     /**
      * @brief Get metadata information about a file.
      *
+     * A file's header is read once until forgetReadFileInformation() or clear(),
+     * so that the regions of a load which share a file read it once.
+     *
      * @param fileId
      * @return absl::optional<FileInformation>
      */
     absl::optional<FileInformation> getFileInformation(const FileId& fileId) noexcept;
+
+    /**
+     * @brief Forget the file headers read by getFileInformation(), at the end of a load.
+     */
+    void forgetReadFileInformation() { readFileInformation.clear(); }
 
     /**
      * @brief Preload a file with the proper offset bounds
@@ -294,9 +306,15 @@ public:
      * @brief Get a handle on a file, which triggers background loading
      *
      * @param fileId the file to preload
+     * @param canLoadNow when the loading queue is full, load the file on the
+     *                   calling thread instead of playing only its preloaded
+     *                   part. Freewheeling renders use this, so that with
+     *                   `waitForBackgroundLoading` a voice always plays the
+     *                   whole file. It may read the disk: never set it on a
+     *                   real-time thread.
      * @return FileDataHolder a file data handle
      */
-    FileDataHolder getFilePromise(const std::shared_ptr<FileId>& fileId) noexcept;
+    FileDataHolder getFilePromise(const std::shared_ptr<FileId>& fileId, bool canLoadNow = false) noexcept;
     /**
      * @brief Change the preloading size. This will trigger a full
      * reload of all samples, so don't call it on the audio thread.
@@ -338,6 +356,10 @@ public:
      * @param loadInRam
      */
     void setRamLoading(bool loadInRam) noexcept;
+    /**
+     * @brief Whether all samples are loaded in ram.
+     */
+    bool getRamLoading() const noexcept { return loadInRam; }
     /**
      * @brief Prepares unused data to be freed on a background thread.
      * This should be called regularly by the Synth, otherwise memory
@@ -382,6 +404,11 @@ private:
     bool dispatchQueuedFile() noexcept;
     void garbageJob() noexcept;
     void loadingJob(const QueuedFileData& data) noexcept;
+    /**
+     * @brief Load the rest of a preloaded file into its file data, unless
+     * another job loads it or has loaded it already.
+     */
+    void streamFile(const FileId& id, FileData& data) noexcept;
     std::mutex loadingJobsMutex;
     std::vector<std::future<void>> loadingJobs;
     // Started at the end of the constructor, once every member they use exists
@@ -397,6 +424,8 @@ private:
     // Preloaded data
     absl::flat_hash_map<FileId, FileData> preloadedFiles;
     absl::flat_hash_map<FileId, FileData> loadedFiles;
+    // The headers read by getFileInformation() during a load
+    absl::flat_hash_map<FileId, FileInformation> readFileInformation;
     LEAK_DETECTOR(FilePool);
 };
 }

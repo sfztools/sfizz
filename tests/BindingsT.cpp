@@ -37,3 +37,49 @@ TEST_CASE("[Bindings] Midnam C")
     sfizz_free_memory(midnamChar);
     sfizz_free(synth);
 }
+
+TEST_CASE("[Bindings] Save C++")
+{
+    sfz::Sfizz synth;
+    synth.loadSfzFile(testFile("labels.sfz").string());
+    const fs::path saved = fs::temp_directory_path() / "sfizz_bindings_save_cpp.sfz";
+    REQUIRE(synth.saveSfzFile(saved.string(), sfz::Sfizz::ExportMode::OriginalStructure));
+
+    sfz::Sfizz reloaded;
+    REQUIRE(reloaded.loadSfzFile(saved.string()));
+    REQUIRE(reloaded.getNumRegions() == synth.getNumRegions());
+    REQUIRE(reloaded.exportMidnam("") == synth.exportMidnam(""));
+    fs::remove(saved);
+
+    const std::string text = synth.exportSfzString(saved.string(), sfz::Sfizz::ExportMode::OriginalStructure);
+    sfz::Sfizz fromString;
+    REQUIRE(fromString.loadSfzString(saved.string(), text));
+    REQUIRE(fromString.getNumRegions() == synth.getNumRegions());
+    REQUIRE(fromString.exportMidnam("") == synth.exportMidnam(""));
+}
+
+TEST_CASE("[Bindings] Save C")
+{
+    sfizz_synth_t* synth = sfizz_create_synth();
+    const auto strPath = testFile("labels.sfz").string();
+    sfizz_load_file(synth, strPath.c_str());
+    const std::string saved = (fs::temp_directory_path() / "sfizz_bindings_save_c.sfz").string();
+    REQUIRE(sfizz_save_file(synth, saved.c_str(), SFIZZ_EXPORT_GROUPS_ONLY));
+
+    sfizz_synth_t* reloaded = sfizz_create_synth();
+    REQUIRE(sfizz_load_file(reloaded, saved.c_str()));
+    REQUIRE(sfizz_get_num_regions(reloaded) == sfizz_get_num_regions(synth));
+    REQUIRE_FALSE(sfizz_save_file(synth, nullptr, SFIZZ_EXPORT_FLAT));
+
+    char* text = sfizz_export_string(synth, saved.c_str(), SFIZZ_EXPORT_GROUPS_ONLY);
+    REQUIRE(text != nullptr);
+    sfizz_synth_t* fromString = sfizz_create_synth();
+    REQUIRE(sfizz_load_string(fromString, saved.c_str(), text));
+    REQUIRE(sfizz_get_num_regions(fromString) == sfizz_get_num_regions(synth));
+    sfizz_free_memory(text);
+    sfizz_free(fromString);
+    REQUIRE(sfizz_export_string(synth, nullptr, SFIZZ_EXPORT_FLAT) == nullptr);
+    fs::remove(saved);
+    sfizz_free(reloaded);
+    sfizz_free(synth);
+}

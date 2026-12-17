@@ -141,9 +141,11 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         resources_.getCurves().addCurveFromHeader(members);
         break;
     case hash("effect"):
+        effectHeaders_.push_back(members);
         handleEffectOpcodes(members);
         break;
     case hash("sample"):
+        sampleHeaders_.push_back(members);
         handleSampleOpcodes(members);
         break;
     default:
@@ -348,6 +350,8 @@ void Synth::Impl::clear()
     globalOpcodesLogged_ = false;
     masterOpcodesLogged_ = false;
     groupOpcodesLogged_ = false;
+    effectHeaders_.clear();
+    sampleHeaders_.clear();
     unknownOpcodes_.clear();
     sfzWatch_.clear();
     playheadMoved_ = false;
@@ -991,6 +995,8 @@ void Synth::Impl::finalizeSfzLoad()
     for (const auto& toLoad: filesToLoad)
         filePool.preloadFile(toLoad.first, toLoad.second);
 
+    filePool.forgetReadFileInformation();
+
     // Remove preloaded data with no linked regions
     if (reloading)
         filePool.removeUnusedPreloadedData();
@@ -1241,16 +1247,19 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     FilePool& filePool = impl.resources_.getFilePool();
     BufferPool& bufferPool = impl.resources_.getBufferPool();
 
-    if (synthConfig.freeWheeling)
+    if (synthConfig.freeWheeling) {
+        // The files stay loaded until the synth runs live again, then the
+        // garbage collection frees the idle ones.
         filePool.waitForBackgroundLoading();
+    } else {
+        const auto now = highResNow();
+        const auto timeSinceLastCollection =
+            std::chrono::duration_cast<std::chrono::seconds>(now - impl.lastGarbageCollection_);
 
-    const auto now = highResNow();
-    const auto timeSinceLastCollection =
-        std::chrono::duration_cast<std::chrono::seconds>(now - impl.lastGarbageCollection_);
-
-    if (timeSinceLastCollection.count() > config::fileClearingPeriod) {
-        impl.lastGarbageCollection_ = now;
-        filePool.triggerGarbageCollection();
+        if (timeSinceLastCollection.count() > config::fileClearingPeriod) {
+            impl.lastGarbageCollection_ = now;
+            filePool.triggerGarbageCollection();
+        }
     }
 
     auto tempSpan = bufferPool.getStereoBuffer(numFrames);

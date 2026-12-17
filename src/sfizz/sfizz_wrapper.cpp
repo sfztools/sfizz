@@ -11,7 +11,26 @@
 #include "utility/U8Strings.h"
 #include "sfizz.h"
 #include "sfizz_private.hpp"
+#include <absl/types/optional.h>
 #include <limits>
+
+namespace {
+
+absl::optional<sfz::SfzExportMode> synthExportMode(sfizz_export_mode_t mode)
+{
+    switch (mode) {
+    case SFIZZ_EXPORT_FLAT:
+        return sfz::SfzExportMode::Flat;
+    case SFIZZ_EXPORT_GROUPS_ONLY:
+        return sfz::SfzExportMode::GroupsOnly;
+    case SFIZZ_EXPORT_ORIGINAL_STRUCTURE:
+        return sfz::SfzExportMode::OriginalStructure;
+    }
+
+    return absl::nullopt;
+}
+
+} // namespace
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,6 +55,24 @@ bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text)
         return false;
 
     return synth->synth.loadSfzString(u8Path(path), text);
+}
+
+bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
+{
+    const absl::optional<sfz::SfzExportMode> synthMode = synthExportMode(mode);
+    if (synth == nullptr || path == nullptr || !synthMode)
+        return false;
+
+    return synth->synth.saveSfzFile(u8Path(path), *synthMode);
+}
+
+char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
+{
+    const absl::optional<sfz::SfzExportMode> synthMode = synthExportMode(mode);
+    if (synth == nullptr || path == nullptr || !synthMode)
+        return nullptr;
+
+    return strdup(synth->synth.exportSfzString(u8Path(path), *synthMode).c_str());
 }
 
 bool sfizz_load_scala_file(sfizz_synth_t* synth, const char* path)
