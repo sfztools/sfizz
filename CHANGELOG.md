@@ -93,6 +93,10 @@ This project tries to adhere to [Semantic Versioning][2].
   were constructed (from the oscairn fork)
 - Outside x86, the windowed-sinc table lookups read 4-byte aligned float
   pairs through 64-bit pointers (from the oscairn fork)
+- Regions whose sample file holds no frames are dropped at load time instead
+  of playing a sample whose end frame wrapped to 4294967295, and embedded
+  sample data that cannot be read no longer dereferences missing file
+  information
 
 ## [1.2.3] - 2024-01-15
 
