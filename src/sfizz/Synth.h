@@ -289,6 +289,11 @@ public:
      */
     const Voice* getVoiceView(int idx) const noexcept;
     /**
+     * @brief Whether the voices started by a note-off, then the released
+     * notes, give way first at the polyphony (hint_release_voices_yield).
+     */
+    bool getReleaseVoicesYield() const noexcept;
+    /**
      * @brief Get the number of voice slots, which includes the overflow
      * voices fading out past the polyphony. This is mostly used for testing.
      */

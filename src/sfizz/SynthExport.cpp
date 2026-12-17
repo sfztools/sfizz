@@ -236,6 +236,10 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         break;
     }
 
+    const bool releaseVoicesYield = voiceManager_.getReleaseVoicesYield();
+    if (releaseVoicesYield != Default::releaseVoicesYield)
+        control.emplace_back("hint_release_voices_yield", Default::releaseVoicesYield.toString(releaseVoicesYield));
+
     const bool sustainCancelsRelease = resources_.getSynthConfig().sustainCancelsRelease;
     if (sustainCancelsRelease != Default::sustainCancelsRelease)
         control.emplace_back("hint_sustain_cancels_release", Default::sustainCancelsRelease.toString(sustainCancelsRelease));

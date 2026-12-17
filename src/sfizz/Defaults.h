@@ -376,6 +376,7 @@ namespace Default
     extern const OpcodeSpec<FilterType> filter;
     extern const OpcodeSpec<EqType> eq;
     extern const OpcodeSpec<bool> sustainCancelsRelease;
+    extern const OpcodeSpec<bool> releaseVoicesYield;
     extern const OpcodeSpec<float> loTimer;
     extern const OpcodeSpec<float> hiTimer;
     extern const OpcodeSpec<bool> ramBased;

@@ -212,6 +212,13 @@ public:
      * @return false
      */
     bool released() const noexcept;
+
+    /**
+     * @brief Is the voice released, or will it be on its next render? A
+     * note-off schedules the release, which the envelope only enters when
+     * the voice renders.
+     */
+    bool releasing() const noexcept;
     /**
      * @brief Can the voice be reused (i.e. is it releasing after being killed or free)
      *

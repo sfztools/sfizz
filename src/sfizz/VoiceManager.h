@@ -115,7 +115,14 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      * @param delay
      * @param triggerEvent
      */
-    void checkPolyphony(const Region* region, int delay, const TriggerEvent& triggerEvent) noexcept;
+    bool checkPolyphony(const Region* region, int delay, const TriggerEvent& triggerEvent) noexcept;
+
+    /**
+     * @brief Make the voices started by a note-off, then the released notes,
+     * give way first at the engine polyphony (hint_release_voices_yield).
+     */
+    void setReleaseVoicesYield(bool yield) noexcept { releaseVoicesYield_ = yield; }
+    bool getReleaseVoicesYield() const noexcept { return releaseVoicesYield_; }
 
     /**
      * @brief Get the number of active voices
@@ -179,6 +186,7 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
 
 private:
     int numRequiredVoices_ { config::numVoices };
+    bool releaseVoicesYield_ { Default::releaseVoicesYield };
     std::vector<Voice> list_;
     std::vector<Voice*> activeVoices_;
     // A bit for each slot of list_ whose voice is not free
@@ -227,7 +235,23 @@ private:
      *
      * @param delay
      */
-    void checkEnginePolyphony(int delay) noexcept;
+    bool checkEnginePolyphony(int delay, const TriggerEvent& triggerEvent) noexcept;
+
+    /**
+     * @brief The voice to steal at the engine polyphony, and whether the new
+     * voice may start
+     */
+    struct EngineCandidate {
+        Voice* voice;
+        bool voiceMayStart;
+    };
+
+    /**
+     * @brief The engine candidate when release voices yield: the oldest voice
+     * started by a note-off, then the oldest released note, then a held note
+     * by the stealing algorithm, which a voice started by a note-off never takes.
+     */
+    EngineCandidate releaseVoicesYieldCandidate(const TriggerEvent& triggerEvent) noexcept;
 
     void stealVoice(Voice* candidate, int delay, bool fast = false) noexcept;
 

@@ -512,6 +512,9 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 resources_.getLogger().log(LogMessage::Warning, "Unsupported value for hint_stealing: %s", member.value.c_str());
             }
             break;
+        case hash("hint_release_voices_yield"):
+            voiceManager_.setReleaseVoicesYield(readBool(member, Default::releaseVoicesYield));
+            break;
         case hash("hint_sustain_cancels_release"):
         {
             SynthConfig& config = resources_.getSynthConfig();
@@ -1432,7 +1435,9 @@ void Synth::Impl::startVoice(Layer* layer, int delay, const TriggerEvent& trigge
 {
     const Region& region = layer->getRegion();
 
-    voiceManager_.checkPolyphony(&region, delay, triggerEvent);
+    if (!voiceManager_.checkPolyphony(&region, delay, triggerEvent))
+        return;
+
     Voice* selectedVoice = voiceManager_.findFreeVoice();
     if (selectedVoice == nullptr)
         return;
@@ -2002,6 +2007,12 @@ const Voice* Synth::getVoiceView(int idx) const noexcept
 {
     Impl& impl = *impl_;
     return idx < impl.numVoices_ ? &impl.voiceManager_[idx] : nullptr;
+}
+
+bool Synth::getReleaseVoicesYield() const noexcept
+{
+    const Impl& impl = *impl_;
+    return impl.voiceManager_.getReleaseVoicesYield();
 }
 
 int Synth::getNumVoiceSlots() const noexcept
