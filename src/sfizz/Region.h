@@ -148,18 +148,14 @@ struct Region {
     bool processGenericCc(const Opcode& opcode, OpcodeSpec<float> spec, const ModKey& target);
 
     /**
-     * @brief Generate all opcodes that define this region
+     * @brief Generate the opcodes that set up this region as it is now.
      *
-     * @param retOpcodes vector that will be filled with opcodes
-     * @param forceAll when false, only the opcodes that are different than their default values are included,
-     *        when true all opcodes are included (not recommended!)
-     * @return true if the opcode was properly read and stored.
-     * @return false
+     * Opcodes left at their default value are skipped. Parsing the
+     * opcodes into a new region gives back the same region.
+     *
+     * @param opcodes vector that receives the opcodes
      */
-    bool generateOpcodes(std::vector<Opcode> & retOpcodes, bool forceAll = false) const;
-    bool generateEGOpcodes(std::vector<Opcode> & retOpcodes, const EGDescription& eg, const std::string & prefix, bool forceAll) const;
-    bool generateLFOOpcodes(std::vector<Opcode> & retOpcodes, const LFODescription& lfo, const std::string & prefix, bool forceAll) const;
-    bool generateConnections(std::vector<Opcode> & retOpcodes, bool forceAll) const;
+    void generateOpcodes(std::vector<Opcode>& opcodes) const;
 
     void offsetAllKeys(int offset, bool transposeKeyswitches) noexcept;
 
