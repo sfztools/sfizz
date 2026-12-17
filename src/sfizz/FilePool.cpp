@@ -461,12 +461,20 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
     }
 
     auto& fileData = preloaded->second;
-    if (!fileData.fullyLoaded) {
+    // Queue the file only if no loading job has taken it yet: a job for a file
+    // already streaming or loaded returns at once, so queuing it again only
+    // fills the queue.
+    const auto status = fileData.status.load();
+    const bool needsLoading = status == FileData::Status::Preloaded
+        || status == FileData::Status::GarbageCollecting;
+    if (!fileData.fullyLoaded && needsLoading) {
         QueuedFileData queuedData { fileId, &fileData };
         if (!filesToLoad->try_push(queuedData)) {
+            // Play from the preloaded data rather than refusing the voice: the
+            // file is most likely queued already, by an earlier promise.
             log(LogMessage::Warning, "Could not enqueue the file to load for %s (queue capacity %d)",
                 fileId->filename().c_str(), static_cast<int>(filesToLoad->capacity()));
-            return {};
+            return { &fileData };
         }
 
         std::error_code ec;
