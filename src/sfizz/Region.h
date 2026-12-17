@@ -207,7 +207,8 @@ struct Region {
     int64_t offsetRandom { Default::offsetRandom }; // offset_random
     CCMap<int64_t> offsetCC { Default::offsetMod };
     int64_t sampleEnd { Default::sampleEnd }; // end
-    int64_t fileSampleEnd { Default::sampleEnd }; // end
+    int64_t fileSampleEnd { Default::sampleEnd }; // end of the sample file, set on load
+    absl::optional<UncheckedRange<int64_t>> fileLoopRange {}; // loop of the sample file, set on load
     CCMap<int64_t> endCC { Default::sampleEndMod };
     absl::optional<uint32_t> sampleCount {}; // count
     absl::optional<LoopMode> loopMode {}; // loopmode
