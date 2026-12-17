@@ -14,14 +14,14 @@
 #include "sfizz/parser/Parser.h"
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
-#include <catch2/generators/catch_generators.hpp>
-#include <algorithm>
-#include <limits>
 #include "sfizz/utility/bit_array/BitArray.h"
 #include "sfizz/utility/U8Strings.h"
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
 #include <absl/strings/str_cat.h>
+#include <catch2/generators/catch_generators.hpp>
+#include <algorithm>
+#include <limits>
 #if defined(__APPLE__)
 #include <unistd.h> // pathconf
 #endif
@@ -941,6 +941,61 @@ TEST_CASE("[Files] Waiting for background loading includes files not yet dispatc
         REQUIRE(promise->getData().getNumFrames() == numFrames);
     }
 }
+
+namespace {
+// A mono 16-bit WAV file holding no frames
+const unsigned char emptyWav[] = {
+    'R', 'I', 'F', 'F', 36, 0, 0, 0, 'W', 'A', 'V', 'E',
+    'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0, 0x44, 0xac, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0,
+    'd', 'a', 't', 'a', 0, 0, 0, 0,
+};
+}
+
+TEST_CASE("[Files] Regions of sample files without frames are dropped")
+{
+    const fs::path dir = fs::temp_directory_path()
+        / ("sfizz_empty_sample_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(dir);
+    {
+        fs::ofstream stream(dir / "empty.wav", std::ios::binary);
+        stream.write(reinterpret_cast<const char*>(emptyWav), sizeof(emptyWav));
+    }
+
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    SECTION("File on disk")
+    {
+        REQUIRE(synth.loadSfzString(dir / "empty.sfz", R"(
+            <region> key=60 sample=*sine
+            <region> key=60 sample=empty.wav
+            <region> key=60 sample=empty.wav loop_mode=loop_continuous
+        )"));
+    }
+
+    SECTION("Embedded sample data")
+    {
+        REQUIRE(synth.loadSfzString(dir / "empty.sfz", R"(
+            <region> key=60 sample=*sine
+            <region> key=60 sample=empty_embedded.wav
+            <region> key=60 sample=garbage_embedded.wav
+            <sample> name=empty_embedded.wav base64data=UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=
+            <sample> name=garbage_embedded.wav base64data=AAAAAAAAAAAA
+        )"));
+    }
+
+    REQUIRE(synth.getNumRegions() == 1);
+    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "*sine");
+
+    synth.noteOn(0, 60, 100);
+    for (int i = 0; i < 4; ++i)
+        synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 
 TEST_CASE("[Files] A voice reads only the frames streamed so far")
 {
