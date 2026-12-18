@@ -22,7 +22,11 @@ set(SFIZZ_TEST_SOURCES
     SIMDHelpersT.cpp
     ScopedFTZT.cpp
     FilesT.cpp
+    FilterEqT.cpp
     MidiStateT.cpp
+    ModConstantT.cpp
+    SegmentWalkerT.cpp
+    VoiceGainStageT.cpp
     InterpolatorsT.cpp
     LoopSeamT.cpp
     VoiceStartT.cpp
