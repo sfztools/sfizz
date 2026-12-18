@@ -53,7 +53,6 @@ if(SFIZZ_UNRANDOMIZE)
     add_executable(sfizz_unrandomize sfizz_unrandomize.cpp)
     target_link_libraries(sfizz_unrandomize PRIVATE
         cxxopts::cxxopts
-        sfizz::internal
         sfizz_compile_options
     )
     sfizz_enable_lto_if_needed(sfizz_unrandomize)

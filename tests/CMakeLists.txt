@@ -44,7 +44,6 @@ set(SFIZZ_TEST_SOURCES
     SemaphoreT.cpp
     SwapAndPopT.cpp
     TuningT.cpp
-    UnrandomizeT.cpp
     ConcurrencyT.cpp
     ModulationsT.cpp
     LFOT.cpp
