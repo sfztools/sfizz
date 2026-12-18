@@ -228,8 +228,8 @@ public:
      *
      * The region never triggers again, including release triggers, but the
      * voices it already started play on. It keeps its index, so the other
-     * regions keep theirs, until the next full load. This only sets a flag
-     * and is real-time safe.
+     * regions keep theirs, until the next full load. This only sets an
+     * atomic flag on the layer and is safe to call from any thread.
      *
      * @param index the 0-based region index, as in "/region<N>"
      * @return true if the region existed and was not removed yet

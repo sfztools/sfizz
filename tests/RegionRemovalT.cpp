@@ -180,6 +180,8 @@ TEST_CASE("[Region removal] Key and keyswitch slots follow the removed regions")
     REQUIRE(receiver.slots == std::vector<std::vector<int>> { { 60, 61 }, { 36, 37 } });
 
     REQUIRE(synth.removeRegion(1));
+
+    // OSC slots are computed on-demand, skipping removed layers
     receiver.slots.clear();
     synth.dispatchMessage(receiver.client, 0, "/key/slots", "", nullptr);
     synth.dispatchMessage(receiver.client, 0, "/sw/last/slots", "", nullptr);

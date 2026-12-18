@@ -45,14 +45,41 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/freewheeling_oscillator_quality", "") { m.reply(&SynthConfig::freeWheelingOscillatorQuality); } break;
         MATCH("/freewheeling_oscillator_quality", "i") { m.set(&SynthConfig::freeWheelingOscillatorQuality, Default::oscillatorQuality); } break;
         //----------------------------------------------------------------------
-        MATCH("/key/slots", "") { m.reply(impl.keySlots_); } break;
+        MATCH("/key/slots", "") {
+            BitArray<128> slots;
+            for (const auto& layerPtr : impl.layers_) {
+                if (layerPtr->isRemoved())
+                    continue;
+
+                const UncheckedRange<uint8_t> keyRange = layerPtr->getRegion().keyRange;
+                for (unsigned key = keyRange.getStart(); key <= keyRange.getEnd(); ++key)
+                    slots.set(key);
+            }
+            m.reply(slots);
+        } break;
         MATCH("/key&/label", "") { if (auto k = m.sindex(0)) m.reply(impl.getKeyLabel(*k)); } break;
         //----------------------------------------------------------------------
         MATCH("/root_path", "") { m.reply(impl.rootPath_); } break;
         MATCH("/image", "") { m.reply(impl.image_.c_str()); } break;
         MATCH("/image_controls", "") { m.reply(impl.image_controls_.c_str()); } break;
         //----------------------------------------------------------------------
-        MATCH("/sw/last/slots", "") { m.reply(impl.swLastSlots_); } break;
+        MATCH("/sw/last/slots", "") {
+            BitArray<128> slots;
+            for (const auto& layerPtr : impl.layers_) {
+                if (layerPtr->isRemoved())
+                    continue;
+
+                const Region& region = layerPtr->getRegion();
+                if (absl::optional<uint8_t> sw = region.lastKeyswitch) {
+                    slots.set(*sw);
+                }
+                else if (absl::optional<UncheckedRange<uint8_t>> swRange = region.lastKeyswitchRange) {
+                    for (unsigned key = swRange->getStart(); key <= swRange->getEnd(); ++key)
+                        slots.set(key);
+                }
+            }
+            m.reply(slots);
+        } break;
         MATCH("/sw/last/current", "") { m.reply(impl.currentSwitch_); } break;
         MATCH("/sw/last/&/label", "") { if (auto k = m.sindex(0)) m.reply(impl.getKeyswitchLabel(*k)); } break;
         //----------------------------------------------------------------------

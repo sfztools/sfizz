@@ -21,10 +21,12 @@ This project tries to adhere to [Semantic Versioning][2].
   string is loaded, and `/event/keyswitch` when a note changes the current
   `sw_last` keyswitch (`SFIZZ_PATH_EVENT_*` macros). These cover the broadcast
   use case of #503.
-- Real-time safe region removal while playing (`sfizz_remove_region`,
+- Runtime region removal while playing (`sfizz_remove_region`,
   `sfz::Sfizz::removeRegion`, OSC `/region<N>/removed`): the region never
-  triggers again but its playing voices go on, region indices stay the same
-  until the next load, and subscribers get `/event/region_removed`.
+  triggers again but its playing voices go on, region indices stay the
+  same until the next load, and subscribers get `/event/region_removed`.
+  Safe to call from any thread. OSC `/key/slots` and `/sw/last/slots`
+  replies are computed on-demand and reflect removals immediately.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - C++20 Support (#1235 by @KKQ-KKQ)

@@ -339,8 +339,6 @@ void Synth::Impl::clear()
     changedCCsThisCycle_.clear();
     changedCCsLastCycle_.clear();
     clearKeyLabels();
-    keySlots_.clear();
-    swLastSlots_.clear();
     clearKeyswitchLabels();
     globalOpcodes_.clear();
     masterOpcodes_.clear();
@@ -1049,39 +1047,6 @@ void Synth::Impl::finalizeSfzLoad()
 
     // cache the set of used CCs for future access
     currentUsedCCs_ = collectAllUsedCCs();
-
-    updateKeySlots();
-}
-
-void Synth::Impl::updateKeySlots() noexcept
-{
-    keySlots_.clear();
-    swLastSlots_.clear();
-
-    for (const LayerPtr& layerPtr : layers_) {
-        if (layerPtr->isRemoved())
-            continue;
-
-        const Region& region = layerPtr->getRegion();
-
-        // cache the set of keys assigned
-        UncheckedRange<uint8_t> keyRange = region.keyRange;
-        unsigned loKey = keyRange.getStart();
-        unsigned hiKey = keyRange.getEnd();
-        for (unsigned key = loKey; key <= hiKey; ++key)
-            keySlots_.set(key);
-
-        // cache the set of keyswitches assigned
-        if (absl::optional<uint8_t> sw = region.lastKeyswitch) {
-            swLastSlots_.set(*sw);
-        }
-        else if (absl::optional<UncheckedRange<uint8_t>> swRange = region.lastKeyswitchRange) {
-            unsigned loKey = swRange->getStart();
-            unsigned hiKey = swRange->getEnd();
-            for (unsigned key = loKey; key <= hiKey; ++key)
-                swLastSlots_.set(key);
-        }
-    }
 }
 
 bool Synth::Impl::removeLayer(int index, int delay) noexcept
@@ -1092,9 +1057,17 @@ bool Synth::Impl::removeLayer(int index, int delay) noexcept
     if (!layers_[index]->markRemoved())
         return false;
 
-    updateKeySlots();
     resources_.getLogger().send(delay, LogMessage::RegionRemoved, static_cast<int32_t>(index));
     return true;
+}
+
+bool Synth::Impl::hasActiveKeyswitch(int noteNumber) const noexcept
+{
+    for (const Layer* layer : lastKeyswitchLists_[noteNumber]) {
+        if (!layer->isRemoved())
+            return true;
+    }
+    return false;
 }
 
 void Synth::Impl::updateOversampling()
@@ -1407,7 +1380,7 @@ void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexce
     Impl& impl = *impl_;
     ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    if (!impl.swLastSlots_.test(noteNumber))
+    if (!impl.hasActiveKeyswitch(noteNumber))
         impl.resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
 
     impl.noteOnDispatch(delay, noteNumber, normalizedVelocity);
@@ -1431,7 +1404,7 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     // auto replacedVelocity = (velocity == 0 ? getNoteVelocity(noteNumber) : velocity);
     MidiState& midiState = impl.resources_.getMidiState();
 
-    if (!impl.swLastSlots_.test(noteNumber))
+    if (!impl.hasActiveKeyswitch(noteNumber))
         midiState.noteOffEvent(delay, noteNumber, normalizedVelocity);
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
@@ -1480,15 +1453,27 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
 
     constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
     for (int cc : noteOffExtendedCCs) {
-        for (Layer* layer : ccActivationLists_[cc])
+        for (Layer* layer : ccActivationLists_[cc]) {
+            if (layer->isRemoved())
+                continue;
+
             layer->updateCCState(cc, midiState.getCCValue(cc));
+        }
     }
 
-    for (Layer* layer : upKeyswitchLists_[noteNumber])
-        layer->keySwitched_ = true;
+    for (Layer* layer : upKeyswitchLists_[noteNumber]) {
+        if (layer->isRemoved())
+            continue;
 
-    for (Layer* layer : downKeyswitchLists_[noteNumber])
+        layer->keySwitched_ = true;
+    }
+
+    for (Layer* layer : downKeyswitchLists_[noteNumber]) {
+        if (layer->isRemoved())
+            continue;
+
         layer->keySwitched_ = false;
+    }
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
         for (Layer* layer : noteActivationLists_[noteNumber]) {
@@ -1516,30 +1501,50 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
 
-    if (swLastSlots_.test(noteNumber)) {
+    if (hasActiveKeyswitch(noteNumber)) {
         if (!currentSwitch_ || *currentSwitch_ != noteNumber) {
             if (currentSwitch_) {
-                for (Layer* layer : lastKeyswitchLists_[*currentSwitch_])
+                for (Layer* layer : lastKeyswitchLists_[*currentSwitch_]) {
+                    if (layer->isRemoved())
+                        continue;
+
                     layer->keySwitched_ = false;
+                }
             }
             currentSwitch_ = noteNumber;
             resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
         }
     }
 
-    for (Layer* layer : lastKeyswitchLists_[noteNumber])
-        layer->keySwitched_ = true;
+    for (Layer* layer : lastKeyswitchLists_[noteNumber]) {
+        if (layer->isRemoved())
+            continue;
 
-    for (Layer* layer : upKeyswitchLists_[noteNumber])
+        layer->keySwitched_ = true;
+    }
+
+    for (Layer* layer : upKeyswitchLists_[noteNumber]) {
+        if (layer->isRemoved())
+            continue;
+
         layer->keySwitched_ = false;
+    }
 
-    for (Layer* layer : downKeyswitchLists_[noteNumber])
+    for (Layer* layer : downKeyswitchLists_[noteNumber]) {
+        if (layer->isRemoved())
+            continue;
+
         layer->keySwitched_ = true;
+    }
 
     constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
     for (int cc : noteOnExtendedCCs) {
-        for (Layer* layer : ccActivationLists_[cc])
+        for (Layer* layer : ccActivationLists_[cc]) {
+            if (layer->isRemoved())
+                continue;
+
             layer->updateCCState(cc, midiState.getCCValue(cc));
+        }
     }
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
@@ -1560,6 +1565,9 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     }
 
     for (Layer* layer : previousKeyswitchLists_) {
+        if (layer->isRemoved())
+            continue;
+
         const Region& region = layer->getRegion();
         layer->previousKeySwitched_ = (region.previousKeyswitch == noteNumber);
     }
