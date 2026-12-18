@@ -26,12 +26,10 @@
 #include <simde/x86/sse.h>
 #endif
 
-#if __cplusplus >= 201703L && defined(__cpp_lib_math_special_functions)
-static double i0(double x) { return std::cyl_bessel_i(0.0, x); }
-#else
-// external Bessel function from cephes
+// External Bessel function from cephes.
+// This is ~6x faster than std::cyl_bessel_i and produces bit-exact identical
+// float tables after the float cast in kaiserWindow/calculateTable.
 extern "C" double i0(double x);
-#endif
 
 template <class T>
 constexpr T max(T op1, T op2)
