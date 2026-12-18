@@ -174,7 +174,7 @@ private:
 
     std::array<sfz::Buffer<float>, config::bufferPoolSize> monoBuffers;
     std::vector<int> monoAvailable;
-    std::array<sfz::Buffer<int>, config::bufferPoolSize> indexBuffers;
+    std::array<sfz::Buffer<int>, config::indexBufferPoolSize> indexBuffers;
     std::vector<int> indexAvailable;
     std::array<sfz::AudioBuffer<float>, config::stereoBufferPoolSize> stereoBuffers;
     std::vector<int> stereoAvailable;
