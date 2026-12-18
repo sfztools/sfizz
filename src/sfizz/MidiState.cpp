@@ -107,14 +107,28 @@ void sfz::MidiState::advanceTime(int numSamples) noexcept
     flushEvents(numSamples);
 }
 
+namespace {
+void flushEventVector(sfz::EventVector& events) noexcept
+{
+    ASSERT(!events.empty()); // event vectors are never empty
+    events.front().value = events.back().value;
+    events.front().delay = 0;
+    events.resize(1);
+}
+}
+
 void sfz::MidiState::flushEvents(int numSamples) noexcept
 {
-    for (auto& events : ccEvents) {
-        ASSERT(!events.empty());
-        if (events.back().delay <= numSamples) {
-            events.front().value = events.back().value;
-            events.front().delay = 0;
-            events.resize(1);
+    // A ramp still in progress marks its vector again, at an earlier position
+    // in the list than the one being read
+    const size_t count = numToFlush;
+    numToFlush = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const size_t index = toFlush[i];
+        markedForFlush.reset(index);
+        EventVector& events = eventVectorAt(index);
+        if (index >= polyAftertouchFlushIndex || events.back().delay <= numSamples) {
+            flushEventVector(events);
             continue;
         }
 
@@ -127,41 +141,43 @@ void sfz::MidiState::flushEvents(int numSamples) noexcept
         for (auto it = next; it != events.end(); ++it)
             *out++ = { it->delay - numSamples, it->value };
         events.erase(out, events.end());
+        markForFlush(index, events);
     }
-
-    auto flushEventVector = [] (EventVector& events) {
-        ASSERT(!events.empty());
-        events.front().value = events.back().value;
-        events.front().delay = 0;
-        events.resize(1);
-    };
-
-    for (auto& events: polyAftertouchEvents)
-        flushEventVector(events);
-
-    flushEventVector(pitchEvents);
-    flushEventVector(channelAftertouchEvents);
 }
 
 void sfz::MidiState::flushEvents() noexcept
 {
-    auto flushEventVector = [] (EventVector& events) {
-        ASSERT(!events.empty()); // CC event vectors should never be empty
-        events.front().value = events.back().value;
-        events.front().delay = 0;
-        events.resize(1);
-    };
+    for (size_t i = 0; i < numToFlush; ++i)
+        flushEventVector(eventVectorAt(toFlush[i]));
 
-    for (auto& events : ccEvents)
-        flushEventVector(events);
-
-    for (auto& events: polyAftertouchEvents)
-        flushEventVector(events);
-
-    flushEventVector(pitchEvents);
-    flushEventVector(channelAftertouchEvents);
+    numToFlush = 0;
+    markedForFlush.reset();
 }
 
+sfz::EventVector& sfz::MidiState::eventVectorAt(size_t flushIndex) noexcept
+{
+    ASSERT(flushIndex < numFlushIndices);
+    if (flushIndex < polyAftertouchFlushIndex)
+        return ccEvents[flushIndex];
+
+    if (flushIndex < pitchFlushIndex)
+        return polyAftertouchEvents[flushIndex - polyAftertouchFlushIndex];
+
+    if (flushIndex == pitchFlushIndex)
+        return pitchEvents;
+
+    ASSERT(flushIndex == channelAftertouchFlushIndex);
+    return channelAftertouchEvents;
+}
+
+void sfz::MidiState::markForFlush(size_t flushIndex, const EventVector& events) noexcept
+{
+    if (events.size() < 2 || markedForFlush.test(flushIndex))
+        return;
+
+    markedForFlush.set(flushIndex);
+    toFlush[numToFlush++] = static_cast<uint16_t>(flushIndex);
+}
 
 void sfz::MidiState::setSamplesPerBlock(int samplesPerBlock) noexcept
 {
@@ -241,6 +257,7 @@ void sfz::MidiState::pitchBendEvent(int delay, float pitchBendValue) noexcept
 {
     ASSERT(pitchBendValue >= -1.0f && pitchBendValue <= 1.0f);
     insertEventInVector(pitchEvents, delay, pitchBendValue);
+    markForFlush(pitchFlushIndex, pitchEvents);
 }
 
 float sfz::MidiState::getPitchBend() const noexcept
@@ -253,6 +270,7 @@ void sfz::MidiState::channelAftertouchEvent(int delay, float aftertouch) noexcep
 {
     ASSERT(aftertouch >= -1.0f && aftertouch <= 1.0f);
     insertEventInVector(channelAftertouchEvents, delay, aftertouch);
+    markForFlush(channelAftertouchFlushIndex, channelAftertouchEvents);
 }
 
 void sfz::MidiState::polyAftertouchEvent(int delay, int noteNumber, float aftertouch) noexcept
@@ -262,6 +280,7 @@ void sfz::MidiState::polyAftertouchEvent(int delay, int noteNumber, float aftert
         return;
 
     insertEventInVector(polyAftertouchEvents[noteNumber], delay, aftertouch);
+    markForFlush(polyAftertouchFlushIndex + static_cast<size_t>(noteNumber), polyAftertouchEvents[noteNumber]);
 }
 
 float sfz::MidiState::getChannelAftertouch() const noexcept
@@ -284,6 +303,7 @@ void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue, bool ramp) 
     auto& events = ccEvents[ccNumber];
     if (!ramp || ccNumber >= 128 || ccRampFrames <= 0) {
         insertEventInVector(events, delay, ccValue);
+        markForFlush(static_cast<size_t>(ccNumber), events);
         return;
     }
 
@@ -294,6 +314,7 @@ void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue, bool ramp) 
     events.erase(absl::c_lower_bound(events, delay, MidiEventDelayComparator {}), events.end());
     events.push_back({ delay, current });
     events.push_back({ delay + ccRampFrames, ccValue });
+    markForFlush(static_cast<size_t>(ccNumber), events);
 }
 
 float sfz::MidiState::getCCValue(int ccNumber) const noexcept
@@ -363,6 +384,8 @@ void sfz::MidiState::resetEventStates() noexcept
 
     clearEvents(pitchEvents);
     clearEvents(channelAftertouchEvents);
+    numToFlush = 0;
+    markedForFlush.reset();
 }
 
 const sfz::EventVector& sfz::MidiState::getCCEvents(int ccIdx) const noexcept

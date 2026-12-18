@@ -109,6 +109,59 @@ TEST_CASE("[MidiState] Flushing state")
     REQUIRE(state.getPitchBend() == 0.7f);
 }
 
+TEST_CASE("[MidiState] Flushing state after resetNoteStates")
+{
+    // resetNoteStates() resets some extended CC vectors to a single event,
+    // but they may still be on the dirty list. flushEvents() must handle
+    // both those stale entries and the vectors that still hold multiple events.
+    sfz::MidiState state;
+
+    // These extended CCs are reset by resetNoteStates()
+    state.ccEvent(10, sfz::ExtendedCCs::noteOnVelocity, 0.5f, false);
+    state.ccEvent(20, sfz::ExtendedCCs::noteOnVelocity, 0.8f, false);
+    state.ccEvent(10, sfz::ExtendedCCs::alternate, 0.3f, false);
+    state.ccEvent(20, sfz::ExtendedCCs::alternate, 0.7f, false);
+
+    // These are not reset by resetNoteStates()
+    state.ccEvent(10, 10, 0.2f, false);
+    state.ccEvent(20, 10, 0.9f, false);
+    state.pitchBendEvent(15, 0.6f);
+    state.channelAftertouchEvent(25, 0.4f);
+
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::noteOnVelocity).size() > 1);
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::alternate).size() > 1);
+    REQUIRE(state.getCCEvents(10).size() > 1);
+    REQUIRE(state.getPitchEvents().size() > 1);
+    REQUIRE(state.getChannelAftertouchEvents().size() > 1);
+
+    state.resetNoteStates();
+
+    // The extended CCs are back to a single event, but still on the dirty list
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::noteOnVelocity).size() == 1);
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::alternate).size() == 1);
+    // The others still hold multiple events
+    REQUIRE(state.getCCEvents(10).size() > 1);
+    REQUIRE(state.getPitchEvents().size() > 1);
+    REQUIRE(state.getChannelAftertouchEvents().size() > 1);
+
+    state.flushEvents();
+
+    // Everything is flushed to a single event
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::noteOnVelocity).size() == 1);
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::alternate).size() == 1);
+    REQUIRE(state.getCCEvents(10).size() == 1);
+    REQUIRE(state.getPitchEvents().size() == 1);
+    REQUIRE(state.getChannelAftertouchEvents().size() == 1);
+
+    // The dirty list is empty: a new event followed by flushEvents() works
+    state.ccEvent(5, 10, 0.1f, false);
+    state.ccEvent(15, 10, 0.3f, false);
+    REQUIRE(state.getCCEvents(10).size() > 1);
+    state.flushEvents();
+    REQUIRE(state.getCCEvents(10).size() == 1);
+    REQUIRE(state.getCCValue(10) == 0.3f);
+}
+
 TEST_CASE("[MidiState] CCs hold until the event, then ramp")
 {
     sfz::MidiState state;
@@ -156,6 +209,80 @@ TEST_CASE("[MidiState] CCs hold until the event, then ramp")
     state.ccEvent(10, sfz::ExtendedCCs::noteOnVelocity, 1.0f);
     REQUIRE(state.getCCEvents(20).back().delay == 10);
     REQUIRE(state.getCCEvents(sfz::ExtendedCCs::noteOnVelocity).back().delay == 10);
+}
+
+TEST_CASE("[MidiState] Flushing every event vector")
+{
+    // flushEvents() only flushes the vectors which got events; check that it
+    // still reaches all of them, carries ramps over, and survives resets
+    sfz::MidiState state;
+    state.setSampleRate(48000.0f);
+    state.setSamplesPerBlock(64);
+    const int ramp = static_cast<int>(sfz::config::ccRampTime * 48000.0f + 0.5f);
+    REQUIRE(ramp > 64);
+
+    auto requireFlushed = [&](const sfz::EventVector& events, float value) {
+        REQUIRE(events.size() == 1);
+        REQUIRE(events.front().delay == 0);
+        REQUIRE(events.front().value == value);
+    };
+
+    for (float offset : { 0.25f, 0.5f }) {
+        CAPTURE(offset);
+
+        // Events, then a reset of their vectors before the end of the block
+        state.ccEvent(5, 3, 0.1f);
+        state.pitchBendEvent(5, 0.1f);
+        state.resetEventStates();
+        state.noteOnEvent(5, 60, 0.5f);
+        state.resetNoteStates();
+        state.noteOnEvent(7, 62, 0.5f);
+
+        for (int cc = 0; cc < sfz::config::numCCs; ++cc) {
+            state.ccEvent(1 + cc % 7, cc, 0.9f, false);
+            state.ccEvent(10 + cc % 7, cc, offset + cc / 1024.0f, false);
+        }
+        for (int note = 0; note < 128; ++note)
+            state.polyAftertouchEvent(3, note, offset + note / 256.0f);
+        state.pitchBendEvent(4, offset);
+        state.channelAftertouchEvent(6, offset);
+
+        // A ramp which goes on in the next blocks
+        state.ccEvent(40, 3, 1.0f);
+
+        state.advanceTime(64);
+        for (int cc = 0; cc < sfz::config::numCCs; ++cc) {
+            CAPTURE(cc);
+            if (cc != 3)
+                requireFlushed(state.getCCEvents(cc), offset + cc / 1024.0f);
+        }
+        for (int note = 0; note < 128; ++note) {
+            CAPTURE(note);
+            requireFlushed(state.getPolyAftertouchEvents(note), offset + note / 256.0f);
+        }
+        requireFlushed(state.getPitchEvents(), offset);
+        requireFlushed(state.getChannelAftertouchEvents(), offset);
+
+        const sfz::EventVector& rampEvents = state.getCCEvents(3);
+        REQUIRE(rampEvents.size() == 2);
+        REQUIRE(rampEvents.front().delay == 0);
+        REQUIRE(rampEvents.back().delay == 40 + ramp - 64);
+        REQUIRE(rampEvents.back().value == 1.0f);
+
+        state.advanceTime(64);
+        if (40 + ramp > 128)
+            REQUIRE(rampEvents.size() == 2);
+
+        while (rampEvents.size() > 1)
+            state.advanceTime(64);
+
+        requireFlushed(rampEvents, 1.0f);
+
+        // A block without events leaves everything as it is
+        state.advanceTime(64);
+        requireFlushed(rampEvents, 1.0f);
+        requireFlushed(state.getPitchEvents(), offset);
+    }
 }
 
 TEST_CASE("[MidiState] Set and get note velocities")

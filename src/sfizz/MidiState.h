@@ -7,6 +7,7 @@
 #pragma once
 #include <array>
 #include <bitset>
+#include <limits>
 #include "CCMap.h"
 #include "Range.h"
 
@@ -243,6 +244,24 @@ private:
     void insertEventInVector(EventVector& events, int delay, float value);
 
     /**
+     * @brief Index of each event vector in the list of vectors to flush.
+     */
+    static constexpr size_t polyAftertouchFlushIndex = config::numCCs;
+    static constexpr size_t pitchFlushIndex = polyAftertouchFlushIndex + 128;
+    static constexpr size_t channelAftertouchFlushIndex = pitchFlushIndex + 1;
+    static constexpr size_t numFlushIndices = channelAftertouchFlushIndex + 1;
+    static_assert(numFlushIndices <= std::numeric_limits<uint16_t>::max(),
+        "Flush indices must fit in the uint16_t entries of toFlush");
+
+    EventVector& eventVectorAt(size_t flushIndex) noexcept;
+
+    /**
+     * @brief Note that an event vector must be flushed at the end of the
+     * block, if it holds more than its current value.
+     */
+    void markForFlush(size_t flushIndex, const EventVector& events) noexcept;
+
+    /**
      * @brief Clamp an event's delay to the current block.
      */
     int clampDelay(int delay) const noexcept;
@@ -311,6 +330,15 @@ private:
      * @brief Polyphonic aftertouch status.
      */
     std::array<EventVector, 128> polyAftertouchEvents;
+
+    /**
+     * @brief The event vectors which hold more than their current value, the
+     * only ones which flushEvents() has to change. The others hold one event,
+     * at delay 0.
+     */
+    std::array<uint16_t, numFlushIndices> toFlush;
+    size_t numToFlush { 0 };
+    std::bitset<numFlushIndices> markedForFlush;
 
     /**
      * @brief Current midi program
