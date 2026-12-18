@@ -16,6 +16,7 @@
 #include "Catch.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -3330,6 +3331,66 @@ static int blocksUntilSilent(float minimumNoteDuration)
             return i;
     }
     return -1;
+}
+
+static int64_t firstAudibleSample(const std::string& sfz, bool playing, int beatsPerBar = 4)
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(480);
+    synth.loadSfzString(testFilesDir(), sfz);
+    synth.bpmTempo(0, 120); // 0.5 s per beat, 24000 samples per beat
+    synth.timeSignature(0, beatsPerBar, 4);
+    synth.timePosition(0, 0, 2.0); // host position at beat 2
+    synth.playbackState(0, playing ? 1 : 0);
+    sfz::AudioBuffer<float> buffer { 2, 480 };
+    synth.renderBlock(buffer); // let the beat clock reach beat 2
+    synth.noteOn(0, 60, 100);
+    for (int i = 0; i < 500; ++i) {
+        synth.renderBlock(buffer);
+        for (unsigned j = 0; j < buffer.getNumFrames(); ++j) {
+            if (std::abs(buffer.getSample(0, j)) > 1e-4f)
+                return int64_t(i) * 480 + j;
+        }
+    }
+    return -1;
+}
+
+TEST_CASE("[Synth] sync_beats and sync_offset postpone playback to the beat grid")
+{
+    // note-on lands at beat 2 + 480/24000; at 120 bpm one beat is 24000 samples
+    constexpr int64_t beat = 24000;
+    constexpr int64_t posOffset = 480;
+
+    SECTION("No sync starts immediately")
+    {
+        const int64_t first = firstAudibleSample("<region> sample=*sine", true);
+        REQUIRE(first >= 0);
+        REQUIRE(first < 2 * 480);
+    }
+
+    SECTION("sync_beats=4 from beat ~2 waits until beat 4")
+    {
+        const int64_t first = firstAudibleSample("<region> sample=*sine sync_beats=4", true);
+        const int64_t expected = (4 * beat) - (2 * beat + posOffset);
+        REQUIRE(first >= expected - 480);
+        REQUIRE(first <= expected + 480);
+    }
+
+    SECTION("sync_offset shifts the grid target")
+    {
+        const int64_t first = firstAudibleSample("<region> sample=*sine sync_beats=4 sync_offset=1", true);
+        const int64_t expected = (5 * beat) - (2 * beat + posOffset);
+        REQUIRE(first >= expected - 480);
+        REQUIRE(first <= expected + 480);
+    }
+
+    SECTION("No sync when the transport is stopped")
+    {
+        const int64_t first = firstAudibleSample("<region> sample=*sine sync_beats=4", false);
+        REQUIRE(first >= 0);
+        REQUIRE(first < 2 * 480);
+    }
 }
 
 TEST_CASE("[Synth] Minimum note duration")

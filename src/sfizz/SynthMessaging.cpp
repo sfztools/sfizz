@@ -116,6 +116,10 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/offset_random", "h") { m.set(&Region::offsetRandom, Default::offsetRandom); } break;
         MATCH("/region&/offset_cc&", "") { m.reply(&Region::offsetCC); } break;
         MATCH("/region&/offset_cc&", "h") { m.set(&Region::offsetCC, Default::offsetMod); } break;
+        MATCH("/region&/sync_beats", "") { m.reply(&Region::syncBeats); } break;
+        MATCH("/region&/sync_beats", "f") { m.set(&Region::syncBeats, Default::syncBeats); } break;
+        MATCH("/region&/sync_offset", "") { m.reply(&Region::syncOffset); } break;
+        MATCH("/region&/sync_offset", "f") { m.set(&Region::syncOffset, Default::syncOffset); } break;
         MATCH("/region&/end", "") { m.reply(&Region::sampleEnd); } break;
         MATCH("/region&/end", "h") { m.set(&Region::sampleEnd, Default::sampleEnd); } break;
         MATCH("/region&/end_cc&", "") { m.reply(&Region::endCC); } break;

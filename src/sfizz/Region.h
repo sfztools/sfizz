@@ -202,6 +202,8 @@ struct Region {
     int64_t offset { Default::offset }; // offset
     int64_t offsetRandom { Default::offsetRandom }; // offset_random
     CCMap<int64_t> offsetCC { Default::offsetMod };
+    float syncBeats { Default::syncBeats }; // sync_beats
+    float syncOffset { Default::syncOffset }; // sync_offset
     int64_t sampleEnd { Default::sampleEnd }; // end
     int64_t fileSampleEnd { Default::sampleEnd }; // end of the sample file, set on load
     absl::optional<UncheckedRange<int64_t>> fileLoopRange {}; // loop of the sample file, set on load

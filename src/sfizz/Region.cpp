@@ -147,6 +147,12 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
 
         offsetCC[opcode.parameters.back()] = opcode.read(Default::offsetMod);
         break;
+    case hash("sync_beats"):
+        syncBeats = opcode.read(Default::syncBeats);
+        break;
+    case hash("sync_offset"):
+        syncOffset = opcode.read(Default::syncOffset);
+        break;
     case hash("end"):
         sampleEnd = opcode.read(Default::sampleEnd);
         break;
@@ -2429,6 +2435,8 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     w.changed("offset", Default::offset, offset);
     w.changed("offset_random", Default::offsetRandom, offsetRandom);
     w.ccMap("offset_oncc", "", Default::offsetMod, offsetCC, static_cast<int64_t>(Default::offsetMod));
+    w.changed("sync_beats", Default::syncBeats, syncBeats);
+    w.changed("sync_offset", Default::syncOffset, syncOffset);
     if (sampleEnd < fileSampleEnd && sampleEnd != ref.sampleEnd)
         w.value("end", Default::sampleEnd, sampleEnd);
     w.ccMap("end_oncc", "", Default::sampleEndMod, endCC, static_cast<int64_t>(Default::sampleEndMod));

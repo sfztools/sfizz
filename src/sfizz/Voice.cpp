@@ -8,6 +8,8 @@
 #include "Layer.h"
 #include "AudioBuffer.h"
 #include <algorithm>
+#include <cmath>
+#include "BeatClock.h"
 #include "Config.h"
 #include "Defaults.h"
 #include "EQPool.h"
@@ -598,6 +600,17 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
     impl.triggerDelay_ = delay;
     impl.firstFill_ = true;
     impl.initialDelay_ = delay + static_cast<int>(regionDelay(region, midiState) * impl.sampleRate_);
+    if (region.syncBeats > 0.0f) {
+        const BeatClock& beatClock = resources.getBeatClock();
+        if (beatClock.isPlaying()) {
+            const double beatsPerFrame = beatClock.getBeatsPerFrame();
+            const double rawPosition = beatClock.getLastBeatPosition() + delay * beatsPerFrame;
+            const double noteBeatPosition = std::round(rawPosition * 65536.0) / 65536.0;
+            const double targetBeat = std::ceil(noteBeatPosition / region.syncBeats) * region.syncBeats + region.syncOffset;
+            const double waitBeats = std::max(0.0, targetBeat - noteBeatPosition);
+            impl.initialDelay_ += static_cast<int>(waitBeats / beatsPerFrame);
+        }
+    }
     impl.startTimestamp_ = midiState.getInternalClock() + impl.initialDelay_; // need to set this before switchState
 
     impl.switchState(State::playing);
