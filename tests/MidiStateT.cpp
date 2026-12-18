@@ -109,6 +109,59 @@ TEST_CASE("[MidiState] Flushing state")
     REQUIRE(state.getPitchBend() == 0.7f);
 }
 
+TEST_CASE("[MidiState] Flushing state after resetNoteStates")
+{
+    // resetNoteStates() resets some extended CC vectors to a single event,
+    // but they may still be on the dirty list. flushEvents() must handle
+    // both those stale entries and the vectors that still hold multiple events.
+    sfz::MidiState state;
+
+    // These extended CCs are reset by resetNoteStates()
+    state.ccEvent(10, sfz::ExtendedCCs::noteOnVelocity, 0.5f, false);
+    state.ccEvent(20, sfz::ExtendedCCs::noteOnVelocity, 0.8f, false);
+    state.ccEvent(10, sfz::ExtendedCCs::alternate, 0.3f, false);
+    state.ccEvent(20, sfz::ExtendedCCs::alternate, 0.7f, false);
+
+    // These are not reset by resetNoteStates()
+    state.ccEvent(10, 10, 0.2f, false);
+    state.ccEvent(20, 10, 0.9f, false);
+    state.pitchBendEvent(15, 0.6f);
+    state.channelAftertouchEvent(25, 0.4f);
+
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::noteOnVelocity).size() > 1);
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::alternate).size() > 1);
+    REQUIRE(state.getCCEvents(10).size() > 1);
+    REQUIRE(state.getPitchEvents().size() > 1);
+    REQUIRE(state.getChannelAftertouchEvents().size() > 1);
+
+    state.resetNoteStates();
+
+    // The extended CCs are back to a single event, but still on the dirty list
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::noteOnVelocity).size() == 1);
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::alternate).size() == 1);
+    // The others still hold multiple events
+    REQUIRE(state.getCCEvents(10).size() > 1);
+    REQUIRE(state.getPitchEvents().size() > 1);
+    REQUIRE(state.getChannelAftertouchEvents().size() > 1);
+
+    state.flushEvents();
+
+    // Everything is flushed to a single event
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::noteOnVelocity).size() == 1);
+    REQUIRE(state.getCCEvents(sfz::ExtendedCCs::alternate).size() == 1);
+    REQUIRE(state.getCCEvents(10).size() == 1);
+    REQUIRE(state.getPitchEvents().size() == 1);
+    REQUIRE(state.getChannelAftertouchEvents().size() == 1);
+
+    // The dirty list is empty: a new event followed by flushEvents() works
+    state.ccEvent(5, 10, 0.1f, false);
+    state.ccEvent(15, 10, 0.3f, false);
+    REQUIRE(state.getCCEvents(10).size() > 1);
+    state.flushEvents();
+    REQUIRE(state.getCCEvents(10).size() == 1);
+    REQUIRE(state.getCCValue(10) == 0.3f);
+}
+
 TEST_CASE("[MidiState] CCs hold until the event, then ramp")
 {
     sfz::MidiState state;

@@ -166,6 +166,7 @@ sfz::EventVector& sfz::MidiState::eventVectorAt(size_t flushIndex) noexcept
     if (flushIndex == pitchFlushIndex)
         return pitchEvents;
 
+    ASSERT(flushIndex == channelAftertouchFlushIndex);
     return channelAftertouchEvents;
 }
 

@@ -7,6 +7,7 @@
 #pragma once
 #include <array>
 #include <bitset>
+#include <limits>
 #include "CCMap.h"
 #include "Range.h"
 
@@ -249,6 +250,8 @@ private:
     static constexpr size_t pitchFlushIndex = polyAftertouchFlushIndex + 128;
     static constexpr size_t channelAftertouchFlushIndex = pitchFlushIndex + 1;
     static constexpr size_t numFlushIndices = channelAftertouchFlushIndex + 1;
+    static_assert(numFlushIndices <= std::numeric_limits<uint16_t>::max(),
+        "Flush indices must fit in the uint16_t entries of toFlush");
 
     EventVector& eventVectorAt(size_t flushIndex) noexcept;
 
