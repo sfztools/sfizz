@@ -574,6 +574,10 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/eq&/bandwidth", "f") { m.set(&EQDescription::bandwidth, Default::eqBandwidth); } break;
         MATCH("/region&/eq&/frequency", "") { m.reply(&EQDescription::frequency); } break;
         MATCH("/region&/eq&/frequency", "f") { m.set(&EQDescription::frequency, Default::eqFrequency); } break;
+        MATCH("/region&/eq&/keycenter", "") { m.reply(&EQDescription::keycenter); } break;
+        MATCH("/region&/eq&/keycenter", "i") { m.set(&EQDescription::keycenter, Default::key); } break;
+        MATCH("/region&/eq&/keytrack", "") { m.reply(&EQDescription::keytrack); } break;
+        MATCH("/region&/eq&/keytrack", "f") { m.set(&EQDescription::keytrack, Default::eqKeytrack); } break;
         MATCH("/region&/eq&/vel&freq", "") { m.reply(&EQDescription::vel2frequency); } break;
         MATCH("/region&/eq&/vel&freq", "f") { m.set(&EQDescription::vel2frequency, Default::eqVel2Frequency); } break;
         MATCH("/region&/eq&/vel&gain", "") { m.reply(&EQDescription::vel2gain); } break;

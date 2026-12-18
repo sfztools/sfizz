@@ -18,11 +18,12 @@ public:
     /**
      * @brief Setup a new EQ from a region and an index
      *
-     * @param description   the region from which we take the EQ
+     * @param region        the region from which we take the EQ
      * @param eqId          the EQ index in the region
-     * @param description   the triggering velocity/value
+     * @param noteNumber    the triggering note number
+     * @param velocity      the triggering velocity/value
      */
-    void setup(const Region& region, unsigned eqId, float velocity);
+    void setup(const Region& region, unsigned eqId, int noteNumber, float velocity);
     /**
      * @brief Process a block of stereo inputs
      *
