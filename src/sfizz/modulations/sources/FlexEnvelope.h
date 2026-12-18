@@ -11,6 +11,8 @@
 namespace sfz {
 class Synth;
 
+class FlexEnvelope;
+
 class FlexEnvelopeSource : public ModGenerator {
 public:
     explicit FlexEnvelopeSource(VoiceManager& manager);
@@ -18,8 +20,14 @@ public:
     void release(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned delay) override;
     void cancelRelease(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned delay) override;
     bool generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer) override;
+    // Moves the envelope on without computing its points where it can
+    // (FlexEnvelope::advance). The buffer is filled only where the envelope
+    // was processed after all.
+    Discarded generateDiscarded(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer) override;
 
 private:
+    FlexEnvelope* find(const ModKey& sourceKey, NumericId<Voice> voiceId) const;
+
     VoiceManager& voiceManager_;
 };
 

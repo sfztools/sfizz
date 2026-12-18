@@ -55,6 +55,7 @@ struct FlexEnvelope::Impl {
 
     //
     void process(absl::Span<float> out);
+    bool advance(size_t numFrames);
     bool advanceToStage(unsigned stageNumber);
     bool advanceToNextStage();
     void updateCurrentTimeAndLevel(int delay = 0);
@@ -169,6 +170,15 @@ void FlexEnvelope::process(absl::Span<float> out)
     }
 }
 
+bool FlexEnvelope::advance(size_t numFrames)
+{
+    Impl& impl = *impl_;
+    if (impl.desc_->dynamic)
+        return false;
+
+    return impl.advance(numFrames);
+}
+
 void FlexEnvelope::Impl::process(absl::Span<float> out)
 {
     const FlexEGDescription& desc = *desc_;
@@ -255,6 +265,85 @@ void FlexEnvelope::Impl::process(absl::Span<float> out)
 
         currentTime_ = time;
     }
+}
+
+bool FlexEnvelope::Impl::advance(size_t numFrames)
+{
+    const FlexEGDescription& desc = *desc_;
+    const float samplePeriod = samplePeriod_;
+
+    // Skip the initial delay, for frame-accurate trigger
+    size_t skipFrames = std::min(numFrames, delayFramesLeft_);
+    if (skipFrames > 0) {
+        delayFramesLeft_ -= skipFrames;
+        numFrames -= skipFrames;
+    }
+
+    // Envelope finished?
+    if (currentStageNumber_ >= desc.points.size())
+        return true;
+
+    size_t frameIndex = 0;
+
+    while (frameIndex < numFrames) {
+        // Check for release
+        if (currentFramesUntilRelease_ && *currentFramesUntilRelease_ == 0) {
+            isReleased_ = true;
+            currentFramesUntilRelease_ = absl::nullopt;
+        }
+
+        // Perform stage transitions
+        if (isReleased_) {
+            // on release, fast forward past the sustain stage
+            const unsigned sustainStage = desc.sustain;
+            while (currentStageNumber_ <= sustainStage) {
+                if (!advanceToNextStage())
+                    return true;
+            }
+        }
+        while ((!stageSustained_ || freeRunning_) && currentTime_ >= stageTime_) {
+            // advance through completed timed stages
+            ASSERT(isReleased_ || !stageSustained_ || freeRunning_);
+            if (stageTime_ == 0) {
+                // if stage is of zero duration, immediate transition to level
+                currentLevel_ = stageTargetLevel_;
+            }
+            if (!advanceToNextStage())
+                return true;
+        }
+
+        // Process without going past the release point, if there is one
+        size_t maxFrameIndex = numFrames;
+        if (currentFramesUntilRelease_)
+            maxFrameIndex = std::min(maxFrameIndex, frameIndex + *currentFramesUntilRelease_);
+
+        // Advance the stage time frame by frame, as process() accumulates
+        // it; only the final frame's level is computed, which is all that
+        // carries over, the curve points in between being discarded.
+        float time = currentTime_;
+        const float stageEndTime = stageTime_;
+        const bool sustained = stageSustained_;
+        size_t framesDone = 0;
+        while ((time < stageEndTime || sustained) && frameIndex < maxFrameIndex) {
+            time += samplePeriod;
+            ++frameIndex;
+            ++framesDone;
+        }
+
+        if (framesDone > 0) {
+            const float x = time * (1.0f / stageEndTime);
+            const float c = stageCurve_->evalNormalized(x);
+            currentLevel_ = stageSourceLevel_ + c * (stageTargetLevel_ - stageSourceLevel_);
+        }
+
+        // Update the counter to release
+        if (currentFramesUntilRelease_)
+            *currentFramesUntilRelease_ -= framesDone;
+
+        currentTime_ = time;
+    }
+
+    return true;
 }
 
 bool FlexEnvelope::Impl::advanceToStage(unsigned stageNumber)

@@ -73,6 +73,22 @@ public:
      */
     void process(absl::Span<float> out);
 
+    /**
+       Move the envelope on by a number of frames as process() would: its
+       delay, its stage transitions, time and level, without evaluating the
+       segment curves per frame, whose output nobody reads.
+
+       The state left behind matches what process() would produce bit for
+       bit: the stage time accumulates frame by frame as process() does, and
+       only the final frame's level is computed, which is all that carries
+       over to the next cycle.
+
+       Exact only for a non-dynamic envelope: a dynamic one re-reads its
+       parameters from the MIDI state within the block. Returns false, having
+       changed nothing, and the caller processes the cycle in full.
+     */
+    bool advance(size_t numFrames);
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
