@@ -87,25 +87,47 @@ void FlexEnvelopeSource::cancelRelease(const ModKey& sourceKey, NumericId<Voice>
     eg->cancelRelease(delay);
 }
 
-bool FlexEnvelopeSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
+FlexEnvelope* FlexEnvelopeSource::find(const ModKey& sourceKey, NumericId<Voice> voiceId) const
 {
     unsigned egIndex = sourceKey.parameters().N;
 
     Voice* voice = voiceManager_.getVoiceById(voiceId);
     if (!voice) {
         ASSERTFALSE;
-        return false;
+        return nullptr;
     }
 
     const Region* region = voice->getRegion();
     if (egIndex >= region->flexEGs.size()) {
         ASSERTFALSE;
-        return false;
+        return nullptr;
     }
 
-    FlexEnvelope* eg = voice->getFlexEG(egIndex);
+    return voice->getFlexEG(egIndex);
+}
+
+bool FlexEnvelopeSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
+{
+    FlexEnvelope* eg = find(sourceKey, voiceId);
+    if (!eg)
+        return false;
+
     eg->process(buffer);
     return false;
+}
+
+ModGenerator::Discarded FlexEnvelopeSource::generateDiscarded(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
+{
+    FlexEnvelope* eg = find(sourceKey, voiceId);
+    if (!eg)
+        return { false, false };
+
+    if (!eg->advance(buffer.size())) {
+        eg->process(buffer);
+        return { true, false };
+    }
+
+    return { false, false };
 }
 
 } // namespace sfz
