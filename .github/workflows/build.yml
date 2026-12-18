@@ -55,7 +55,7 @@ jobs:
   test_with_asan:
     name: ASAN (${{ matrix.build_type }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       matrix:
         build_type: [Debug, RelWithDebInfo]
@@ -93,7 +93,7 @@ jobs:
         run: |
           ctest \
             --build-config ${{ matrix.build_type }} \
-            --parallel 2 \
+            --parallel 4 \
             --output-on-failure \
             --test-dir build/linux-test
 
