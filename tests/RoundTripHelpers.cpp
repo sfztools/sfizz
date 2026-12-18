@@ -15,6 +15,17 @@
 #include <regex>
 #include <sstream>
 
+// NOTE: This file reads source code (SynthMessaging.cpp) and other test files
+// at test time via regex to discover getter templates and SFZ snippets.
+// This approach is fragile:
+// - Reformatting SynthMessaging.cpp can break the getter regex
+// - Adding raw strings to any test .cpp file changes collectTestSnippets() results
+// - The regex-based CC collection can match non-CC numbers
+//
+// A more robust approach would expose the getter list from the Synth API
+// and maintain explicit test fixture files. The collectCCs() function has
+// been fixed to only match actual CC references (_ccN, onccN, ccN=).
+
 using namespace sfz;
 
 std::string readTextFile(const fs::path& path)
@@ -95,15 +106,17 @@ std::vector<std::string> queryRegions(Synth& synth, const std::set<int>& ccs)
     return messages;
 }
 
-// All CC numbers that appear in the text, plus a few usual ones
+// All CC numbers referenced in the text (e.g. _cc20, oncc42, cc7=), plus a few usual ones.
+// Only matches actual CC references, not arbitrary numbers like cutoff=1200.
 std::set<int> collectCCs(absl::string_view sfz)
 {
     std::set<int> ccs { 0, 1, 7, 10, 11, 64, 127, 128, 129, 130, 131, 133, 135, 137, 140 };
     const std::string text(sfz);
-    const std::regex number(R"re(\d+)re");
-    for (std::sregex_iterator it(text.begin(), text.end(), number), end; it != end; ++it) {
+    // Match CC references: _ccN, onccN, ccN= (but not bare numbers)
+    const std::regex ccRef(R"re((?:_cc|oncc|cc)(\d+))re");
+    for (std::sregex_iterator it(text.begin(), text.end(), ccRef), end; it != end; ++it) {
         int value;
-        if (absl::SimpleAtoi(it->str(), &value) && value < config::numCCs)
+        if (absl::SimpleAtoi((*it)[1].str(), &value) && value < config::numCCs)
             ccs.insert(value);
     }
     return ccs;
