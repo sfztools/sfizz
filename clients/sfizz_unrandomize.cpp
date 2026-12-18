@@ -1,88 +1,104 @@
 
+#include "sfizz/parser/Parser.h"
+#include "sfizz/parser/ParserListener.h"
+#include "sfizz/Opcode.h"
+#include "sfizz/Filesystem.h"
 #define CXXOPTS_NO_REGEX
 #include <cxxopts.hpp>
-#include <filesystem>
 #include <iostream>
 #include <fstream>
 #include <regex>
 #include <string>
+#include <vector>
 
 #define LOG_ERROR(ostream) std::cerr  << ostream << '\n'
 #define ERROR_IF(check, ostream) if ((check)) { LOG_ERROR(ostream); std::exit(-1); }
 
-namespace fs = std::filesystem;
-
 namespace {
 
-// Strip a // comment from a line, returning the code part.
-std::string stripComment(const std::string& line)
+// Check if an opcode name matches a random-inducing pattern whose default
+// value is already deterministic. These opcodes can be safely removed.
+bool isRemovableRandomOpcode(const std::string& name)
 {
-    const auto pos = line.find("//");
-    return pos == std::string::npos ? line : line.substr(0, pos);
+    static const std::regex pattern(
+        R"(^(delay_random|offset_random|amp_random|gain_random|pitch_random|lorand|hirand|fil\d*_random|cutoff\d*_random)$)");
+    return std::regex_match(name, pattern);
 }
 
-// Process a single line of SFZ text, neutralizing random-inducing opcodes.
-std::string processLine(const std::string& line)
+// Check if an opcode is an LFO wave set to RandomSH (12).
+// Returns the replacement value (0 = Triangle) or empty if not matching.
+bool isRandomLFOWave(const std::string& name, const std::string& value, std::string& newValue)
 {
-    const std::string code = stripComment(line);
-    const std::string comment = line.substr(code.size());
+    static const std::regex namePattern(
+        R"(^(lfo\d+_wave\d*|amplfo_wave|pitchlfo_wave|fillfo_wave)$)");
+    if (!std::regex_match(name, namePattern))
+        return false;
 
-    std::string result = code;
+    // Match value "12", "12.0", "12.00" etc. but not "120" or "12.5"
+    static const std::regex valuePattern(R"(^12(?:\.0+)?$)");
+    if (!std::regex_match(value, valuePattern))
+        return false;
 
-    // Opcodes whose default value is already deterministic: remove them.
-    // Matches: delay_random, offset_random, amp_random, gain_random,
-    // pitch_random, lorand, hirand, filN_random, fil_random,
-    // cutoffN_random, cutoff_random
-    static const std::regex removable(
-        R"(\b(delay_random|offset_random|amp_random|gain_random|pitch_random|lorand|hirand|fil\d*_random|cutoff\d*_random)\s*=\s*[^\s]+)");
-    result = std::regex_replace(result, removable, "");
+    newValue = "0";
+    return true;
+}
 
-    // oscillator_phase with a negative value means random: remove it.
-    // The default (0) is deterministic.
-    static const std::regex oscillatorPhase(
-        R"(\boscillator_phase\s*=\s*-\d+(\.\d+)?)");
-    result = std::regex_replace(result, oscillatorPhase, "");
+// Check if oscillator_phase has a negative value (random phase).
+bool isRandomOscillatorPhase(const std::string& name, const std::string& value)
+{
+    if (name != "oscillator_phase")
+        return false;
 
-    // LFO wave = 12 (RandomSH): remap to 0 (Triangle).
-    // Matches: lfoN_wave, lfoN_waveX, amplfo_wave, pitchlfo_wave, fillfo_wave
-    // Handles 12, 12.0, 12.00 etc. but not 120 or 12.5.
-    static const std::regex lfoWave(
-        R"(\b((?:lfo\d+_wave\d*|amplfo_wave|pitchlfo_wave|fillfo_wave)\s*=\s*)12(?:\.0+)?(?![\d.]))");
+    static const std::regex negativePattern(R"(^-\d+(\.\d+)?$)");
+    return std::regex_match(value, negativePattern);
+}
+
+class UnrandomizeListener : public sfz::ParserListener {
+public:
+    explicit UnrandomizeListener(std::ostream& out) : out_(out) {}
+
+    void onParseFullBlock(const std::string& header, const std::vector<sfz::Opcode>& opcodes) override
     {
-        std::string replaced;
-        auto begin = std::sregex_iterator(result.begin(), result.end(), lfoWave);
-        auto end = std::sregex_iterator();
-        auto last = result.cbegin();
-        for (auto it = begin; it != end; ++it) {
-            replaced.append(last, (*it)[0].first);
-            replaced += (*it)[1].str();
-            replaced += '0';
-            last = (*it)[0].second;
+        out_ << '<' << header << '>';
+
+        for (const auto& opcode : opcodes) {
+            std::string newValue;
+
+            if (isRemovableRandomOpcode(opcode.name))
+                continue;
+
+            if (isRandomOscillatorPhase(opcode.name, opcode.value))
+                continue;
+
+            if (isRandomLFOWave(opcode.name, opcode.value, newValue)) {
+                out_ << ' ' << opcode.name << '=' << newValue;
+                continue;
+            }
+
+            out_ << ' ' << opcode.name << '=' << opcode.value;
         }
-        replaced.append(last, result.cend());
-        result = std::move(replaced);
+
+        out_ << '\n';
     }
 
-    // Collapse runs of whitespace left behind by removed opcodes
-    static const std::regex multiSpace(R"([ \t]{2,})");
-    result = std::regex_replace(result, multiSpace, " ");
+    void onParseError(const sfz::SourceRange& /*range*/, const std::string& message) override
+    {
+        std::cerr << "Parse error: " << message << '\n';
+        hasErrors_ = true;
+    }
 
-    // Trim trailing whitespace
-    static const std::regex trailingSpace(R"([ \t]+$)");
-    result = std::regex_replace(result, trailingSpace, "");
+    bool hasErrors() const { return hasErrors_; }
 
-    // Add back one space before a trailing comment if the line has content
-    if (!comment.empty() && !result.empty())
-        result += ' ';
-
-    return result + comment;
-}
+private:
+    std::ostream& out_;
+    bool hasErrors_ = false;
+};
 
 } // namespace
 
 int main(int argc, char** argv)
 {
-    cxxopts::Options options("sfizz-unrandomize", "Convert an SFZ file to a deterministic form by removing randomness-inducing opcodes.");
+    cxxopts::Options options("sfizz-unrandomize", "Convert an SFZ file to a deterministic form by removing randomness-inducing opcodes. Includes and defines are expanded inline.");
 
     bool help { false };
     std::string inputPath;
@@ -116,15 +132,15 @@ int main(int argc, char** argv)
     ERROR_IF(!fs::exists(input) || !fs::is_regular_file(input),
         "Input SFZ file " << input.string() << " does not exist or is not a regular file");
 
-    std::ifstream in(input);
-    ERROR_IF(!in, "Failed to open input file " << input.string());
-
     std::ofstream out(output, std::ios::trunc);
     ERROR_IF(!out, "Failed to open output file " << output.string());
 
-    std::string line;
-    while (std::getline(in, line))
-        out << processLine(line) << '\n';
+    UnrandomizeListener listener(out);
+    sfz::Parser parser;
+    parser.setListener(&listener);
+    parser.parseFile(input);
+
+    ERROR_IF(listener.hasErrors(), "Failed to parse input file " << input.string());
 
     return 0;
 }
