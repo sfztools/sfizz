@@ -1264,8 +1264,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
     auto tempSpan = bufferPool.getStereoBuffer(numFrames);
     auto tempMixSpan = bufferPool.getStereoBuffer(numFrames);
-    auto rampSpan = bufferPool.getBuffer(numFrames);
-    if (!tempSpan || !tempMixSpan || !rampSpan) {
+    if (!tempSpan || !tempMixSpan) {
         impl.resources_.getLogger().log(LogMessage::Warning, "Could not get a temporary buffer; exiting callback");
         return;
     }
