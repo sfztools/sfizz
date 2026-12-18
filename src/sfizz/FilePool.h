@@ -228,15 +228,24 @@ public:
      * A file's header is read once until forgetReadFileInformation() or clear(),
      * so that the regions of a load which share a file read it once.
      *
+     * Unless @p readPreloadData is false, the initial preload chunk is read
+     * during the same file open and stored in the preloaded files, so that a
+     * later preloadFile() call does not need to re-open the file.
+     *
      * @param fileId
+     * @param readPreloadData whether to also read the initial preload chunk
      * @return absl::optional<FileInformation>
      */
-    absl::optional<FileInformation> getFileInformation(const FileId& fileId) noexcept;
+    absl::optional<FileInformation> getFileInformation(const FileId& fileId, bool readPreloadData = true) noexcept;
 
     /**
      * @brief Forget the file headers read by getFileInformation(), at the end of a load.
      */
-    void forgetReadFileInformation() { readFileInformation.clear(); }
+    void forgetReadFileInformation()
+    {
+        readFileInformation.clear();
+        readPreloadBuffers.clear();
+    }
 
     /**
      * @brief Preload a file with the proper offset bounds
@@ -426,6 +435,9 @@ private:
     absl::flat_hash_map<FileId, FileData> loadedFiles;
     // The headers read by getFileInformation() during a load
     absl::flat_hash_map<FileId, FileInformation> readFileInformation;
+    // Preload chunks read by getFileInformation() during the same file open,
+    // moved into preloadedFiles by preloadFile(). Cleared with the headers.
+    absl::flat_hash_map<FileId, FileAudioBuffer> readPreloadBuffers;
     LEAK_DETECTOR(FilePool);
 };
 }
