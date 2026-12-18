@@ -79,6 +79,20 @@ public:
      */
     void process(absl::Span<float> out);
 
+    /**
+       Move the oscillator on by a number of frames as process() would: its
+       delay, its fade-in and the phase of each subwaveform, without computing
+       a wave which nobody reads.
+
+       Exact only where the phase is a function of the frames alone: no varying
+       rate or phase modulation, no playing beat clock, and no sample-and-hold,
+       whose held value changes as the phase passes through a cycle. A rate
+       offset which is constant over the block, a static CC for instance, folds
+       into the base frequency, as generatePhase() does. Otherwise it returns
+       false, having changed nothing, and the caller processes the cycle.
+     */
+    bool advance(size_t numFrames);
+
 private:
     /**
        Evaluate the wave at a given phase.

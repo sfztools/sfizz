@@ -71,6 +71,15 @@ public:
     virtual bool generate(const ModKey& sourceKey, NumericId<Voice> voiceNum, absl::Span<float> buffer) = 0;
 
     /**
+     * @brief Result of a discarded generation: whether the buffer holds the
+     * cycle's data, and whether every value of it is the same.
+     */
+    struct Discarded {
+        bool filled;
+        bool constant;
+    };
+
+    /**
      * @brief Advance the generator by a number of frames
      * This is called instead of `generate` in case the output is discarded.
      * It can be overriden with a faster implementation if wanted.
@@ -78,10 +87,14 @@ public:
      * @param sourceKey source key
      * @param voiceNum voice number if the generator is per-voice, otherwise undefined
      * @param buffer writable spare buffer, contents will be discarded
+     * @return a source whose buffer is filled must not be generated a second
+     *         time in the same cycle: a discarded LFO further in the loop
+     *         reads its modulation targets, which this source may feed.
      */
-    virtual void generateDiscarded(const ModKey& sourceKey, NumericId<Voice> voiceNum, absl::Span<float> buffer)
+    virtual Discarded generateDiscarded(const ModKey& sourceKey, NumericId<Voice> voiceNum, absl::Span<float> buffer)
     {
-        generate(sourceKey, voiceNum, buffer);
+        const bool constant = generate(sourceKey, voiceNum, buffer);
+        return { true, constant };
     }
 };
 
