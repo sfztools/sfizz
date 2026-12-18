@@ -25,6 +25,7 @@ set(SFIZZ_TEST_SOURCES
     FilterEqT.cpp
     MidiStateT.cpp
     ModConstantT.cpp
+    SegmentWalkerT.cpp
     VoiceGainStageT.cpp
     InterpolatorsT.cpp
     LoopSeamT.cpp
