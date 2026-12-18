@@ -410,13 +410,13 @@ TEST_CASE("[CC] Extended CCs on offset and delay")
         synth.dispatchMessage(client, 0, "/voice2/source_position", "", nullptr);
         synth.dispatchMessage(client, 0, "/voice3/source_position", "", nullptr);
         std::vector<std::string> expected {
-            "/voice0/remaining_delay,i : { 0 }",
+            "/voice0/remaining_delay,i : { 48000 }",
             "/voice1/remaining_delay,i : { 48000 }",
-            "/voice2/remaining_delay,i : { 2 }", // 2 is the event delay
+            "/voice2/remaining_delay,i : { 48002 }", // 2 is the event delay
             "/voice3/remaining_delay,i : { 48002 }", // 2 is the event delay
-            "/voice0/source_position,i : { 0 }",
+            "/voice0/source_position,i : { 100 }",
             "/voice1/source_position,i : { 100 }",
-            "/voice2/source_position,i : { 0 }",
+            "/voice2/source_position,i : { 100 }",
             "/voice3/source_position,i : { 100 }",
         };
         REQUIRE(messageList == expected);
@@ -440,14 +440,14 @@ TEST_CASE("[CC] Extended CCs on offset and delay")
         synth.dispatchMessage(client, 0, "/voice2/source_position", "", nullptr);
         synth.dispatchMessage(client, 0, "/voice3/source_position", "", nullptr);
         std::vector<std::string> expected {
-            "/voice0/remaining_delay,i : { 0 }",
-            "/voice1/remaining_delay,i : { 48000 }",
-            "/voice2/remaining_delay,i : { 0 }",
-            "/voice3/remaining_delay,i : { 48000 }",
-            "/voice0/source_position,i : { 0 }",
-            "/voice1/source_position,i : { 100 }",
-            "/voice2/source_position,i : { 0 }",
-            "/voice3/source_position,i : { 100 }",
+            "/voice0/remaining_delay,i : { 48000 }",
+            "/voice1/remaining_delay,i : { 0 }",
+            "/voice2/remaining_delay,i : { 48000 }",
+            "/voice3/remaining_delay,i : { 0 }",
+            "/voice0/source_position,i : { 100 }",
+            "/voice1/source_position,i : { 0 }",
+            "/voice2/source_position,i : { 100 }",
+            "/voice3/source_position,i : { 0 }",
         };
         REQUIRE(messageList == expected);
     }

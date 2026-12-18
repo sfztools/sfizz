@@ -187,7 +187,7 @@ bool ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceI
     case ExtendedCCs::pitchBend: // fallthrough
     case ExtendedCCs::channelAftertouch: {
             const EventVector& events = ms.getCCEvents(p.cc);
-            linearEnvelope(events, buffer, [](float x) { return x; }, p.step);
+            linearEnvelope(events, buffer, transformValue, p.step);
             canShortcut = events.size() == 1;
             break;
         }
