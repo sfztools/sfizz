@@ -694,7 +694,7 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
     }
 
     for (unsigned i = 0; i < region.equalizers.size(); ++i) {
-        impl.equalizers_[i].setup(region, i, impl.triggerEvent_.value);
+        impl.equalizers_[i].setup(region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     impl.baseFrequency_ = tuning.getFrequencyOfKey(impl.triggerEvent_.number);

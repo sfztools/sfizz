@@ -17,6 +17,8 @@ struct EQDescription
     float bandwidth { Default::eqBandwidth };
     float frequency { Default::eqFrequency };
     float gain { Default::eqGain };
+    float keytrack { Default::eqKeytrack };
+    uint8_t keycenter { Default::key };
     float vel2frequency { Default::eqVel2Frequency };
     float vel2gain { Default::eqVel2Gain };
     EqType type { EqType::kEqPeak };

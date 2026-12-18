@@ -2205,6 +2205,26 @@ SECTION("Amp Veltrack")
         REQUIRE( d.read<float>("/region0/eq0/bandwidth") == -5.0f);
     }
 
+    SECTION("EQ keytrack and keycenter")
+    {
+        d.load(R"(
+            <region> sample=kick.wav eq1_keytrack=100
+            <region> sample=kick.wav eq1_keycenter=40
+            <region> sample=kick.wav eq1_keycenter=c3
+            <region> sample=kick.wav eq1_keytrack=100 eq1_keycenter=48
+            <region> sample=kick.wav eq2_keytrack=200 eq3_keycenter=60
+        )");
+        REQUIRE( d.read<float>("/region0/eq0/keytrack") == 100.0f);
+        REQUIRE( d.read<int32_t>("/region0/eq0/keycenter") == 60);
+        REQUIRE( d.read<float>("/region1/eq0/keytrack") == 0.0f);
+        REQUIRE( d.read<int32_t>("/region1/eq0/keycenter") == 40);
+        REQUIRE( d.read<int32_t>("/region2/eq0/keycenter") == 48);
+        REQUIRE( d.read<float>("/region3/eq0/keytrack") == 100.0f);
+        REQUIRE( d.read<int32_t>("/region3/eq0/keycenter") == 48);
+        REQUIRE( d.read<float>("/region4/eq1/keytrack") == 200.0f);
+        REQUIRE( d.read<int32_t>("/region4/eq2/keycenter") == 60);
+    }
+
     SECTION("Flex EGs")
     {
         d.load(R"(

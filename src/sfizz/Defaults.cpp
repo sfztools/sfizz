@@ -116,6 +116,7 @@ FloatSpec eqFrequency { 0.0f, {0.0f, 20000.0f}, kPermissiveBounds };
 FloatSpec eqFrequencyMod { 0.0f, {-20000.0f, 20000.0f}, kPermissiveBounds };
 FloatSpec eqGain { 0.0f, {-96.0f, 96.0f}, kPermissiveBounds };
 FloatSpec eqGainMod { 0.0f, {-96.0f, 96.0f}, kPermissiveBounds };
+FloatSpec eqKeytrack { 0, {0, 1200}, kPermissiveBounds };
 FloatSpec eqVel2Frequency { 0.0f, {-30000.0f, 30000.0f}, kPermissiveBounds };
 FloatSpec eqVel2Gain { 0.0f, {-96.0f, 96.0f}, kPermissiveBounds };
 FloatSpec pitchKeytrack { 100, {-1200, 1200}, kPermissiveBounds };

@@ -20,7 +20,7 @@ void sfz::EQHolder::reset()
     prepared = false;
 }
 
-void sfz::EQHolder::setup(const Region& region, unsigned eqId, float velocity)
+void sfz::EQHolder::setup(const Region& region, unsigned eqId, int noteNumber, float velocity)
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
     ASSERT(eqId < region.equalizers.size());
@@ -31,6 +31,8 @@ void sfz::EQHolder::setup(const Region& region, unsigned eqId, float velocity)
 
     // Setup the base values
     baseFrequency = description->frequency + velocity * description->vel2frequency;
+    const auto keytrack = description->keytrack * float(noteNumber - description->keycenter);
+    baseFrequency *= centsFactor(keytrack);
     baseBandwidth = description->bandwidth;
     baseGain = description->gain + velocity * description->vel2gain;
 

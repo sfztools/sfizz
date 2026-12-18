@@ -285,6 +285,7 @@ namespace Default
     extern const OpcodeSpec<float> eqFrequencyMod;
     extern const OpcodeSpec<float> eqGain;
     extern const OpcodeSpec<float> eqGainMod;
+    extern const OpcodeSpec<float> eqKeytrack;
     extern const OpcodeSpec<float> eqVel2Frequency;
     extern const OpcodeSpec<float> eqVel2Gain;
     extern const OpcodeSpec<float> pitchKeytrack;

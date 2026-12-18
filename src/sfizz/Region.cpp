@@ -813,6 +813,22 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             processGenericCc(opcode, Default::eqFrequencyMod, ModKey::createNXYZ(ModId::EqFrequency, id, eqIndex));
         }
         break;
+    case hash("eq&_keytrack"):
+        {
+            const auto eqIndex = opcode.parameters.front() - 1;
+            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
+                return ParseResult::UnknownOpcode;
+            equalizers[eqIndex].keytrack = opcode.read(Default::eqKeytrack);
+        }
+        break;
+    case hash("eq&_keycenter"):
+        {
+            const auto eqIndex = opcode.parameters.front() - 1;
+            if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
+                return ParseResult::UnknownOpcode;
+            equalizers[eqIndex].keycenter = opcode.read(Default::key);
+        }
+        break;
     case hash("eq&_veltofreq"): // also eq&_vel2freq
         {
             const auto eqIndex = opcode.parameters.front() - 1;
@@ -2644,6 +2660,8 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.changed(absl::StrCat("eq", n, "_bw"), Default::eqBandwidth, eq.bandwidth);
         w.changed(absl::StrCat("eq", n, "_freq"), Default::eqFrequency, eq.frequency);
         w.changed(absl::StrCat("eq", n, "_gain"), Default::eqGain, eq.gain);
+        w.changed(absl::StrCat("eq", n, "_keytrack"), Default::eqKeytrack, eq.keytrack);
+        w.changed(absl::StrCat("eq", n, "_keycenter"), Default::key, eq.keycenter);
         w.changed(absl::StrCat("eq", n, "_veltofreq"), Default::eqVel2Frequency, eq.vel2frequency);
         w.changed(absl::StrCat("eq", n, "_veltogain"), Default::eqVel2Gain, eq.vel2gain);
     }
