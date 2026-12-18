@@ -58,7 +58,9 @@ sfzBpf4p = sfzBpf2p : sfzBpf2p;
 sfzBpf6p = sfzBpf2p : sfzBpf2p : sfzBpf2p;
 
 // the SFZ allpass 1-pole filter
-sfzApf1p = fm.ap1Smooth(smoothCoefs,cutoff);
+//   Note: the 1-pole allpass coefficient a = -1 + 2*PI*f/SR requires |a| < 1
+//         for stability, i.e. f < SR/PI (~0.318*SR). Clamp to 0.3*SR for margin.
+sfzApf1p = fm.ap1Smooth(smoothCoefs, cutoff : min(ma.SR * 0.3));
 
 // the SFZ notch 1-pole filter
 //   Note: this thing is my invention, may not be correct.
@@ -72,13 +74,15 @@ sfzBrf2p = fm.rbjNotchSmooth(smoothCoefs,cutoff,0.,Q);
 sfzPink = no.pink_filter;
 
 // the SFZ 2-pole state-variable lowpass filter
-sfzLpf2pSv = sk.sallenKey2ndOrderLPF(smoothCoefs,cutoff,Q);
+//   Note: the Sallen-Key topology uses tan(PI*f/SR) which diverges near
+//         Nyquist. Clamp to 0.45*SR to keep the coefficient bounded.
+sfzLpf2pSv = sk.sallenKey2ndOrderLPF(smoothCoefs, cutoff : min(ma.SR * 0.45), Q);
 
 // the SFZ 2-pole state-variable highpass filter
-sfzHpf2pSv = sk.sallenKey2ndOrderHPF(smoothCoefs,cutoff,Q);
+sfzHpf2pSv = sk.sallenKey2ndOrderHPF(smoothCoefs, cutoff : min(ma.SR * 0.45), Q);
 
 // the SFZ 2-pole state-variable bandpass filter
-sfzBpf2pSv = sk.sallenKey2ndOrderBPF(smoothCoefs,cutoff,Q);
+sfzBpf2pSv = sk.sallenKey2ndOrderBPF(smoothCoefs, cutoff : min(ma.SR * 0.45), Q);
 
 // the SFZ 2-pole state-variable notch filter
 sfzBrf2pSv = _ <: (sfzLpf2pSv, sfzHpf2pSv) :> +;

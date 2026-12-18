@@ -2047,8 +2047,8 @@ SECTION("Amp Veltrack")
         REQUIRE( d.read<std::string>("/region4/filter0/type") == "bpf_2p" );
         REQUIRE( d.read<std::string>("/region5/filter0/type") == "brf_2p" );
         REQUIRE( d.read<std::string>("/region6/filter0/type") == "bpf_1p" );
-        REQUIRE( d.read<std::string>("/region7/filter0/type") == "brf_2p" ); // If we have a 1-pole brf at one point, change it back
-        REQUIRE( d.read<std::string>("/region8/filter0/type") == "none" ); // If the apf 1-pole works, change it back
+        REQUIRE( d.read<std::string>("/region7/filter0/type") == "brf_2p" ); // Sforzando maps brf_1p to brf_2p
+        REQUIRE( d.read<std::string>("/region8/filter0/type") == "apf_1p" );
         REQUIRE( d.read<std::string>("/region9/filter0/type") == "lpf_2p_sv" );
         REQUIRE( d.read<std::string>("/region10/filter0/type") == "hpf_2p_sv" );
         REQUIRE( d.read<std::string>("/region11/filter0/type") == "bpf_2p_sv" );

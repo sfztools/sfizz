@@ -60,6 +60,8 @@ hp1Smooth(s,f) = fi.iir((0.5*(1.+p),-0.5*(1+p)),(0.-p)) with {
 // 1-pole all-pass filter
 //     s : a smoothing function applied to each coefficient
 //     f : cutoff frequency
+//     Note: the coefficient a = -1 + 2*PI*f/SR is stable only when |a| < 1,
+//     i.e. f < SR/PI (~0.318*SR). Callers must clamp f accordingly.
 //-------------------------------------------------------------------------
 ap1Smooth(s,f) = fi.iir((a,1.),(a)) with {
   a = (-1.+2.*ma.PI*f/ma.SR) : s;
