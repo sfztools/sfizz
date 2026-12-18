@@ -147,6 +147,12 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
 
         offsetCC[opcode.parameters.back()] = opcode.read(Default::offsetMod);
         break;
+    case hash("sync_beats"):
+        syncBeats = opcode.read(Default::syncBeats);
+        break;
+    case hash("sync_offset"):
+        syncOffset = opcode.read(Default::syncOffset);
+        break;
     case hash("end"):
         sampleEnd = opcode.read(Default::sampleEnd);
         break;

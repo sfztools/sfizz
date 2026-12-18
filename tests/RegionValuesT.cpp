@@ -120,6 +120,24 @@ TEST_CASE("Read values", "[parsing][OSC]")
         REQUIRE(d.read<int64_t>("/region3/offset_cc12") == -12);
     }
 
+    SECTION("Sync beats and offset")
+    {
+        d.load(R"(
+            <region> sample=*sine
+            <region> sample=*sine sync_beats=4
+            <region> sample=*sine sync_offset=1
+            <region> sample=*sine sync_beats=2 sync_offset=0.5
+        )");
+        REQUIRE(d.read<float>("/region0/sync_beats") == 0);
+        REQUIRE(d.read<float>("/region0/sync_offset") == 0);
+        REQUIRE(d.read<float>("/region1/sync_beats") == 4);
+        REQUIRE(d.read<float>("/region1/sync_offset") == 0);
+        REQUIRE(d.read<float>("/region2/sync_beats") == 0);
+        REQUIRE(d.read<float>("/region2/sync_offset") == 1);
+        REQUIRE(d.read<float>("/region3/sync_beats") == 2);
+        REQUIRE(d.read<float>("/region3/sync_offset") == 0.5);
+    }
+
     SECTION("Sample end basic")
     {
         d.load(R"(
