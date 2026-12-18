@@ -42,6 +42,7 @@ enum class LogMessage {
     VoiceParams,
     Loaded,
     Keyswitch,
+    RegionRemoved,
     Sentinel,
 };
 
@@ -213,6 +214,7 @@ public:
         case LogMessage::VoiceParams: return SFIZZ_PATH_TRACE_VOICE_PARAMS;
         case LogMessage::Loaded: return SFIZZ_PATH_EVENT_LOADED;
         case LogMessage::Keyswitch: return SFIZZ_PATH_EVENT_KEYSWITCH;
+        case LogMessage::RegionRemoved: return SFIZZ_PATH_EVENT_REGION_REMOVED;
         case LogMessage::Sentinel: break;
         }
         return "";

@@ -283,6 +283,23 @@ struct Synth::Impl final: public Parser::Listener {
     void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false);
 
     /**
+     * @brief Mark a layer as removed and notify the subscribers.
+     * Only sets an atomic flag on the layer; does not touch shared state
+     * read by the real-time thread. Safe to call from any thread.
+     *
+     * @param index
+     * @param delay
+     * @return true if the layer existed and was not removed yet
+     */
+    bool removeLayer(int index, int delay) noexcept;
+
+    /**
+     * @brief Whether any non-removed layer uses this note as a sw_last
+     * keyswitch. Real-time safe; reads the atomic removed flag on each layer.
+     */
+    bool hasActiveKeyswitch(int noteNumber) const noexcept;
+
+    /**
      * @brief Resets the callback duration breakdown to 0
      */
     void resetCallbackBreakdown();
@@ -309,8 +326,6 @@ struct Synth::Impl final: public Parser::Listener {
     std::map<int, size_t> ccLabelsMap_;
     std::vector<NoteNamePair> keyLabels_;
     std::map<int, size_t> keyLabelsMap_;
-    BitArray<128> keySlots_;
-    BitArray<128> swLastSlots_;
     BitArray<128> sustainOrSostenuto_;
     std::vector<NoteNamePair> keyswitchLabels_;
     std::map<int, size_t> keyswitchLabelsMap_;

@@ -265,6 +265,24 @@ public:
      */
     const Region* getRegionById(NumericId<Region> id) const noexcept;
     /**
+     * @brief Remove a region while the instrument is playing.
+     *
+     * The region never triggers again, including release triggers, but the
+     * voices it already started play on. It keeps its index, so the other
+     * regions keep theirs, until the next full load. This only sets an
+     * atomic flag on the layer and is safe to call from any thread.
+     *
+     * @param index the 0-based region index, as in "/region<N>"
+     * @return true if the region existed and was not removed yet
+     */
+    bool removeRegion(int index) noexcept;
+    /**
+     * @brief Whether the region at this index was removed with removeRegion().
+     *
+     * @param index the 0-based region index
+     */
+    bool isRegionRemoved(int index) const noexcept;
+    /**
      * @brief Get a raw view into a specific layer. This is mostly used
      * for testing.
      *
