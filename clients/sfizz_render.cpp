@@ -9,8 +9,10 @@
 #define CXXOPTS_NO_REGEX
 #include <cxxopts.hpp>
 #include <fmidi/fmidi.h>
+#include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <memory>
@@ -71,6 +73,14 @@ void finishedCallback(void * cbdata)
 {
     auto data = reinterpret_cast<CallbackData*>(cbdata);
     data->finished = true;
+}
+
+void floatToS16(int16_t* output, const float* input, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const float clamped = std::clamp(input[i], -1.0f, 1.0f);
+        output[i] = static_cast<int16_t>(std::clamp(lrintf(clamped * 32768.0f), -32768L, 32767L));
+    }
 }
 
 int main(int argc, char** argv)
@@ -339,7 +349,7 @@ int main(int argc, char** argv)
             fmidi_player_tick(midiPlayer.get(), increment);
         renderMixedBlock();
         sfz::writeInterleaved(audioBuffer.getConstSpan(0), audioBuffer.getConstSpan(1), absl::MakeSpan(interleavedBuffer));
-        drwav_f32_to_s16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
+        floatToS16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
         numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, interleavedPcm.data());
         writeLogLine();
     }
@@ -349,7 +359,7 @@ int main(int argc, char** argv)
         while (averagePower > 1e-12f) {
             renderMixedBlock();
             sfz::writeInterleaved(audioBuffer.getConstSpan(0), audioBuffer.getConstSpan(1), absl::MakeSpan(interleavedBuffer));
-            drwav_f32_to_s16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
+            floatToS16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
             numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, interleavedPcm.data());
             writeLogLine();
             averagePower = sfz::meanSquared<float>(interleavedBuffer);
