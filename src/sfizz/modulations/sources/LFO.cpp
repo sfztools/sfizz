@@ -108,14 +108,18 @@ bool LFOSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl
     return false;
 }
 
-void LFOSource::generateDiscarded(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
+ModGenerator::Discarded LFOSource::generateDiscarded(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
 {
     LFO* lfo = find(sourceKey, voiceId);
     if (!lfo)
-        return;
+        return { false, false };
 
-    if (!lfo->advance(buffer.size()))
+    if (!lfo->advance(buffer.size())) {
         lfo->process(buffer);
+        return { true, false };
+    }
+
+    return { false, false };
 }
 
 } // namespace sfz

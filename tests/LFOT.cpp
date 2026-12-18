@@ -9,7 +9,12 @@
 #include "sfizz/Synth.h"
 #include "sfizz/LFO.h"
 #include "sfizz/Region.h"
+#include "sfizz/MidiState.h"
+#include "sfizz/SfzHelpers.h"
+#include "sfizz/modulations/ModMatrix.h"
 #include "Catch.h"
+
+using namespace sfz::literals;
 
 static bool computeLFO(DataPoints& dp, const fs::path& sfzPath, double sampleRate, size_t numFrames)
 {
@@ -177,6 +182,82 @@ TEST_CASE("[LFO] Advancing an LFO leaves it where processing it would")
             advanced.process(absl::MakeSpan(actual));
             if (!sampleAndHold)
                 REQUIRE(actual == expected);
+        }
+    }
+}
+
+TEST_CASE("[LFO] Advancing an LFO with constant rate and phase modulation")
+{
+    // A static CC offset on the rate or phase, set_cc for instance, is
+    // constant over the block: advance() moves the LFO on, folding the rate
+    // offset into the base frequency as generatePhase() does. A CC which
+    // moves during the block is varying: advance() declines and the cycle is
+    // processed in full.
+    const double sampleRate = 1000.0;
+    const size_t blockSize = 64;
+    const size_t numBlocks = 40;
+    const size_t numSkipped = 13;
+    const size_t movingBlock = 5;
+
+    sfz::Synth synth;
+    sfz::Resources& resources = synth.getResources();
+    REQUIRE(synth.loadSfzString(fs::current_path() / "tests/TestFiles/lfo_advance_modulated.sfz", R"(
+        <control> set_cc112=25
+        <region> sample=*sine
+        lfo1_freq=3.3 lfo1_wave=1 lfo1_delay=0.1 lfo1_fade=0.5 lfo1_freq_oncc112=7
+        lfo2_freq=1.7 lfo2_wave=3 lfo2_phase_oncc112=1
+        lfo3_freq=2.9 lfo3_wave=5 lfo3_freq_oncc112=7
+    )"));
+    REQUIRE(synth.getNumRegions() == 1);
+
+    sfz::MidiState& midiState = resources.getMidiState();
+    REQUIRE(midiState.getCCValue(112) == 25_norm);
+
+    const std::vector<sfz::LFODescription>& desc = synth.getRegionView(0)->lfos;
+    REQUIRE(desc.size() == 3);
+
+    sfz::ModMatrix& modMatrix = resources.getModMatrix();
+    const NumericId<sfz::Region> regionId = synth.getRegionView(0)->getId();
+    const NumericId<sfz::Voice> voiceId(0);
+
+    for (size_t l = 0; l < desc.size(); ++l) {
+        CAPTURE(l);
+        sfz::LFO processed(resources);
+        sfz::LFO advanced(resources);
+        for (sfz::LFO* lfo : { &processed, &advanced }) {
+            lfo->setSampleRate(sampleRate);
+            lfo->configure(&desc[l]);
+            lfo->start(0);
+        }
+
+        std::vector<float> expected(blockSize), actual(blockSize);
+        for (size_t b = 0; b < numBlocks; ++b) {
+            CAPTURE(b);
+            // The CC moves in the middle of this block for the last LFO:
+            // its rate modulation is varying, and advance() must decline
+            const bool movingCc = (l == 2 && b == movingBlock);
+            if (movingCc)
+                midiState.ccEvent(blockSize / 2, 112, 100_norm, false);
+
+            modMatrix.beginCycle(blockSize);
+            modMatrix.beginVoice(voiceId, regionId, 1.0f);
+
+            processed.process(absl::MakeSpan(expected));
+
+            bool moved = false;
+            if (b < numSkipped) {
+                moved = advanced.advance(blockSize);
+                REQUIRE(moved == !movingCc);
+            }
+
+            if (b >= numSkipped || !moved) {
+                advanced.process(absl::MakeSpan(actual));
+                REQUIRE(actual == expected);
+            }
+
+            modMatrix.endVoice();
+            modMatrix.endCycle();
+            midiState.advanceTime(blockSize);
         }
     }
 }

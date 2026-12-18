@@ -307,9 +307,7 @@ bool LFO::advance(size_t numFrames)
 {
     Impl& impl = *impl_;
     const LFODescription& desc = *impl.desc_;
-
-    if (impl.beatsKeyId || impl.freqKeyId || impl.phaseKeyId)
-        return false;
+    ModMatrix& modMatrix = impl.resources_.getModMatrix();
 
     if (impl.resources_.getBeatClock().isPlaying() && desc.beats > 0)
         return false;
@@ -318,6 +316,26 @@ bool LFO::advance(size_t numFrames)
         if (sub.wave == LFOWave::RandomSH)
             return false;
     }
+
+    // A rate or phase modulation which is constant over the block, a static
+    // CC offset for instance, leaves the phase on the course process() would
+    // take: the rate offset folds into the base frequency, as generatePhase()
+    // does, and a phase offset does not move the state at all. A varying one,
+    // a moving CC or an envelope, does, and the block is processed in full.
+    // The beats modulation matters only with a playing beat clock, declined
+    // above.
+    float baseFreq = desc.freq;
+    const Modulation freqMod = modMatrix.getModulation(impl.freqKeyId);
+    if (freqMod) {
+        if (!freqMod.constant)
+            return false;
+
+        baseFreq += freqMod[0];
+    }
+
+    const Modulation phaseMod = modMatrix.getModulation(impl.phaseKeyId);
+    if (phaseMod && !phaseMod.constant)
+        return false;
 
     const size_t skipFrames = std::min(numFrames, impl.delayFramesLeft_);
     impl.delayFramesLeft_ -= skipFrames;
@@ -329,7 +347,7 @@ bool LFO::advance(size_t numFrames)
     // subwaveform, including the first one which the step sequencer reads
     const float samplePeriod = 1.0f / impl.sampleRate_;
     for (size_t nth = 0; nth < desc.sub.size(); ++nth) {
-        const float incr = desc.sub[nth].ratio * samplePeriod * desc.freq;
+        const float incr = desc.sub[nth].ratio * samplePeriod * baseFreq;
         impl.subPhases_[nth] = wrapPhase(impl.subPhases_[nth] + static_cast<float>(numFrames) * incr);
     }
 
@@ -376,7 +394,7 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
     const LFODescription& desc = *impl.desc_;
     const LFODescription::Sub& sub = desc.sub[nth];
     const float samplePeriod = 1.0f / impl.sampleRate_;
-    const float baseFreq = desc.freq;
+    float baseFreq = desc.freq;
     const float beats = desc.beats;
     const float phaseOffset = desc.phase0;
     const float ratio = sub.ratio;
@@ -386,14 +404,11 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
     // TODO(jpc) lfoN_count: number of repetitions
 
     // modulations
-    const float* beatsMod = nullptr;
-    const float* freqMod = nullptr;
-    const float* phaseMod = nullptr;
     // Note(jpc) we might switch between beats and frequency, if host
     //           switches play state on and off; continually generate both.
-    beatsMod = modMatrix.getModulation(impl.beatsKeyId).data;
-    freqMod = modMatrix.getModulation(impl.freqKeyId).data;
-    phaseMod = modMatrix.getModulation(impl.phaseKeyId).data;
+    const Modulation beatsMod = modMatrix.getModulation(impl.beatsKeyId);
+    const Modulation freqMod = modMatrix.getModulation(impl.freqKeyId);
+    const Modulation phaseMod = modMatrix.getModulation(impl.phaseKeyId);
 
     if (beatClock.isPlaying() && beats > 0) {
         // generate using the beat clock
@@ -409,7 +424,7 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
             }
             else {
                 fill(*temp, beats);
-                add(absl::MakeConstSpan(beatsMod, numFrames), *temp);
+                add(absl::MakeConstSpan(beatsMod.data, numFrames), *temp);
                 applyGain1(beatRatio, *temp);
                 beatClock.calculatePhaseModulated(temp->data(), phases.data());
             }
@@ -417,7 +432,14 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
     }
     else {
         // generate using the frequency
-        if (!freqMod) {
+        // A rate offset which is constant over the block, a static CC for
+        // instance, folds into the base frequency: the phase is then a
+        // function of the frames alone, as without modulation, and advance()
+        // steps it at that rate. Only a varying offset keeps the accumulation.
+        if (freqMod && freqMod.constant)
+            baseFreq += freqMod[0];
+
+        if (!freqMod || freqMod.constant) {
             // Each frame's phase from the block's first, not from the frame
             // before it, so that the loop has no dependency between frames
             // and vectorizes. The phases are wrapped below, with the offset.

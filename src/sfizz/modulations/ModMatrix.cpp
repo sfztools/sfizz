@@ -333,7 +333,9 @@ void ModMatrix::endCycle()
         Impl::Source& source = impl.sources_[idx];
         if (!source.bufferReady) {
             absl::Span<float> buffer(source.buffer.data(), numFrames);
-            source.gen->generateDiscarded(source.key, {}, buffer);
+            const ModGenerator::Discarded discarded = source.gen->generateDiscarded(source.key, {}, buffer);
+            source.bufferReady = discarded.filled;
+            source.constant = discarded.constant;
         }
     }
 
@@ -376,10 +378,15 @@ void ModMatrix::endVoice()
     const auto idNumber = static_cast<size_t>(regionId.number());
 
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
-        const Impl::Source& source = impl.sources_[idx];
+        Impl::Source& source = impl.sources_[idx];
         if (!source.bufferReady) {
             absl::Span<float> buffer(source.buffer.data(), numFrames);
-            source.gen->generateDiscarded(source.key, voiceId, buffer);
+            // A discarded source which filled its buffer must not be generated
+            // a second time: a discarded LFO further in the loop reads its
+            // rate and phase targets, which this source may feed.
+            const ModGenerator::Discarded discarded = source.gen->generateDiscarded(source.key, voiceId, buffer);
+            source.bufferReady = discarded.filled;
+            source.constant = discarded.constant;
         }
     }
 
