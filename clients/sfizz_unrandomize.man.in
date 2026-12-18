@@ -1,0 +1,34 @@
+.TH sfizz_unrandomize 1 "@MAN_TODAY@" "@CMAKE_PROJECT_VERSION@" "sfizz"
+.SH NAME
+sfizz_unrandomize \- convert an SFZ file to a deterministic form by removing randomness-inducing opcodes
+.SH SYNOPSIS
+.B sfizz_unrandomize
+.B --input
+.I FILE
+.B --output
+.I FILE
+[\fIOPTIONS\fR...]\n.SH DESCRIPTION
+sfizz_unrandomize loads an SFZ file, removes or remaps all randomness-inducing opcodes to make the instrument deterministic, and writes the result to a new SFZ file. This is useful for comparing outputs across different SFZ engines.
+.PP
+The following opcodes are affected:
+.IP \(bu 2
+Random modulation depths (delay_random, offset_random, amp_random, pitch_random, filN_random) are set to zero.
+.IP \(bu 2
+Random ranges (lorand, hirand) are widened to always match.
+.IP \(bu 2
+Random oscillator phases (oscillator_phase=-1) are fixed to zero.
+.IP \(bu 2
+Random LFO waveforms (lfoN_wave=12, amplfo_wave=12, etc.) are replaced with a sine wave.
+.SH OPTIONS
+.IP "\fB-i\fR, \fB--input\fR \fIFILE\fP"
+Input SFZ file
+.IP "\fB-o\fR, \fB--output\fR \fIFILE\fP"
+Output SFZ file
+.IP "\fB-h\fR, \fB--help\fR"
+Show help
+.SH SEE ALSO
+sfizz_render(1), sfizz_jack(1)
+.SH BUGS
+See the main repository at @PROJECT_REPOSITORY@.
+.SH AUTHOR
+Contributors can be seen on the main repository at @PROJECT_REPOSITORY@.
