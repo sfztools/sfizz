@@ -517,7 +517,7 @@ absl::optional<FilterType> Opcode::readOptional(OpcodeSpec<FilterType>, absl::st
     case hash("brf_2p"): return kFilterBrf2p;
     case hash("bpf_1p"): return kFilterBpf1p;
     case hash("brf_1p"): return kFilterBrf2p; // Sforzando does this
-    // case hash("apf_1p"): return kFilterApf1p; // TODO: replace with the delay-less version later
+    case hash("apf_1p"): return kFilterApf1p;
     case hash("lpf_2p_sv"): return kFilterLpf2pSv;
     case hash("hpf_2p_sv"): return kFilterHpf2pSv;
     case hash("bpf_2p_sv"): return kFilterBpf2pSv;
