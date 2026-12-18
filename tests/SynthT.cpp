@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <string>
+#include <vector>
 using namespace Catch::literals;
 using namespace sfz::literals;
 
@@ -3348,4 +3350,32 @@ TEST_CASE("[Synth] Minimum note duration")
     REQUIRE( postponed - baseline <= 11 );
     // A note longer than the minimum is not affected
     REQUIRE( blocksUntilSilent(0.0001f) == baseline );
+}
+
+TEST_CASE("[Synth] The buffer pool does not run dry with crossfades and an amplitude LFO")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    synth.loadSfzString(testFile("buffer_pool.sfz"), R"(
+        <region> sample=*noise
+        xfin_locc1=0 xfin_hicc1=64 xfout_locc1=64 xfout_hicc1=127
+        amplfo_freq=5 amplfo_depth=3 gain_cc1=24
+    )");
+
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.noteOn(0, 60, 100);
+    for (int i = 0; i < 10; ++i) {
+        synth.cc(0, 1, 16 + 8 * i);
+        synth.renderBlock(buffer);
+    }
+    REQUIRE( synth.getNumActiveVoices() == 1 );
+
+    std::vector<std::string> warnings;
+    const auto sink = [](void* data, const sfizz_log_record_t* record) {
+        if (record->level == SFIZZ_LOG_WARNING)
+            static_cast<std::vector<std::string>*>(data)->emplace_back(record->text, record->length);
+    };
+    synth.pumpLog(sink, &warnings);
+    for (const auto& warning : warnings)
+        REQUIRE( warning.find("No free buffers") == std::string::npos );
 }
