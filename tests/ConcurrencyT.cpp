@@ -75,7 +75,7 @@ TEST_CASE("[Concurrency] Multiple synths render concurrently without interferenc
     std::vector<std::thread> threads;
 
     for (int t = 0; t < numThreads; ++t) {
-        threads.emplace_back([&failures, t]() {
+        threads.emplace_back([&failures, t, numBlocks]() {
             sfz::Synth synth;
             synth.loadSfzString(testFile("concurrent.sfz"), R"(
                 <region> sample=*saw key=60
@@ -120,7 +120,7 @@ TEST_CASE("[Concurrency] Synths constructed and destroyed concurrently")
     std::vector<std::thread> threads;
 
     for (int t = 0; t < numThreads; ++t) {
-        threads.emplace_back([&failures]() {
+        threads.emplace_back([&failures, numIterations]() {
             for (int i = 0; i < numIterations; ++i) {
                 sfz::Synth synth;
                 synth.loadSfzString(testFile("concurrent_init.sfz"), R"(
