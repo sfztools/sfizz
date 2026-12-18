@@ -178,6 +178,27 @@ TEST_CASE("[sfizz_render] renders program change and notes on several channels",
     }
 }
 
+TEST_CASE("[sfizz_render] writes digital silence as zero samples", "[sfizz_render]")
+{
+    TempDir dir("sfizz_render_e2e");
+    writeSfzFile(dir.path / "main.sfz",
+        "<region> sample=*sine loprog=5 hiprog=5 lokey=0 hikey=127 lovel=0 hivel=127\n");
+    writeMidiFile(dir.path / "in.mid", {
+        { 0, { 0xC0, 2 } },
+        { 0, { 0x90, 60, 100 } },
+        { 240, { 0x80, 60, 0 } },
+        { 0, { 0xFF, 0x2F, 0 } },
+    });
+    const auto wav = dir.path / "silence.wav";
+    const int rc = runRender("--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid")
+        + " --wav " + quote(wav) + " -s 8000");
+    REQUIRE(rc == 0);
+    const auto info = inspectWav(wav);
+    REQUIRE(info.valid);
+    REQUIRE(info.frames > 0);
+    REQUIRE(info.peak == 0);
+}
+
 TEST_CASE("[sfizz_render] routes a channel to its own SFZ file", "[sfizz_render]")
 {
     TempDir dir("sfizz_render_e2e");
