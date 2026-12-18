@@ -26,7 +26,7 @@ if(SFIZZ_USE_SYSTEM_GHC_FS)
 endif()
 
 set(_sfizz_need_cli_deps FALSE)
-if(SFIZZ_RENDER OR SFIZZ_DEMOS OR SFIZZ_DEVTOOLS)
+if(SFIZZ_RENDER OR SFIZZ_UNRANDOMIZE OR SFIZZ_DEMOS OR SFIZZ_DEVTOOLS)
     set(_sfizz_need_cli_deps TRUE)
 endif()
 

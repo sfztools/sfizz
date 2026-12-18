@@ -161,6 +161,17 @@ public:
     std::string exportSfzString(const fs::path& path, SfzExportMode mode = SfzExportMode::GroupsOnly) const;
 
     /**
+     * @brief Remove randomness from all loaded regions, making the instrument
+     * deterministic.
+     *
+     * This sets all random modulation depths to zero, widens the random
+     * ranges to always match, fixes random oscillator phases, and replaces
+     * random LFO waveforms with a sine wave. The regions are modified in
+     * place; saveSfzFile() or exportSfzString() can then write the result.
+     */
+    void unrandomizeRegions() noexcept;
+
+    /**
      * @brief Sets the tuning from a Scala file loaded from the file system.
      *
      * @param  path   The path to the file in Scala format.

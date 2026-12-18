@@ -757,6 +757,47 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
     return true;
 }
 
+void Synth::unrandomizeRegions() noexcept
+{
+    Impl& impl = *impl_;
+    for (auto& layer : impl.layers_) {
+        Region& region = layer->getRegion();
+
+        region.delayRandom = 0.0f;
+        region.offsetRandom = 0;
+        region.ampRandom = 0.0f;
+        region.pitchRandom = 0.0f;
+
+        for (auto& filter : region.filters)
+            filter.random = 0.0f;
+
+        region.randRange.setStart(0.0f);
+        region.randRange.setEnd(1.0f);
+
+        if (region.oscillatorPhase < 0.0f)
+            region.oscillatorPhase = 0.0f;
+
+        const auto unrandomizeLFO = [](LFODescription& lfo) {
+            for (auto& sub : lfo.sub) {
+                if (sub.wave == LFOWave::RandomSH)
+                    sub.wave = LFOWave::Sine;
+            }
+        };
+
+        for (auto& lfo : region.lfos)
+            unrandomizeLFO(lfo);
+
+        if (region.amplitudeLFO)
+            unrandomizeLFO(*region.amplitudeLFO);
+
+        if (region.pitchLFO)
+            unrandomizeLFO(*region.pitchLFO);
+
+        if (region.filterLFO)
+            unrandomizeLFO(*region.filterLFO);
+    }
+}
+
 void Synth::Impl::sendLoadedEvent(const fs::path& path)
 {
     Logger& logger = resources_.getLogger();

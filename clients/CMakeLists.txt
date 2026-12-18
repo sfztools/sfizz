@@ -49,6 +49,28 @@ if(SFIZZ_RENDER)
     endif()
 endif()
 
+if(SFIZZ_UNRANDOMIZE)
+    add_executable(sfizz_unrandomize sfizz_unrandomize.cpp)
+    target_link_libraries(sfizz_unrandomize PRIVATE
+        cxxopts::cxxopts
+        sfizz::internal
+        sfizz_compile_options
+    )
+    sfizz_enable_lto_if_needed(sfizz_unrandomize)
+    configure_file(sfizz_unrandomize.man.in sfizz_unrandomize.man @ONLY)
+    if(SFIZZ_INSTALL)
+        install(TARGETS sfizz_unrandomize
+            DESTINATION ${CMAKE_INSTALL_BINDIR}
+            COMPONENT "unrandomize" OPTIONAL
+        )
+        install(FILES ${PROJECT_BINARY_DIR}/clients/sfizz_unrandomize.man
+            RENAME sfizz_unrandomize.1
+            DESTINATION ${CMAKE_INSTALL_MANDIR}/man1
+            COMPONENT "unrandomize" OPTIONAL
+        )
+    endif()
+endif()
+
 if(SFIZZ_DEBUG_UI)
     add_subdirectory(ui)
 endif()
