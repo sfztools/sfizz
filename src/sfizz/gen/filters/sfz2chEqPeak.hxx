@@ -174,7 +174,7 @@ class faust2chEqPeak : public sfzFilterDsp {
 		double fSlow2 = (fConst2 * std::max<double>(0.0, fSlow1));
 		double fSlow3 = std::sin(fSlow2);
 		double fSlow4 = std::pow(10.0, (0.025000000000000001 * std::min<double>(60.0, std::max<double>(-120.0, double(fVslider0)))));
-		double fSlow5 = std::max<double>(0.001, (0.5 / double(sinh(double((fConst3 * ((fSlow1 * std::min<double>(12.0, std::max<double>(0.01, double(fVslider1)))) / std::sin((fConst2 * fSlow1)))))))));
+		double fSlow5 = std::max<double>(0.001, (0.5 / double(sinh(double((fConst3 * ((fSlow1 * std::min<double>(12.0, std::max<double>(0.01, double(fVslider1)))) / fSlow3)))))));
 		double fSlow6 = (0.5 * (fSlow3 / (fSlow4 * fSlow5)));
 		double fSlow7 = (fSlow6 + 1.0);
 		double fSlow8 = (1.0 - fSlow0);

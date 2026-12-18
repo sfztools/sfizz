@@ -124,6 +124,8 @@ void Filter::processModulated(const float *const in[], float *const out[], const
     }
 
     unsigned frame = 0;
+    float lastCutoff = 0.0f, lastQ = 0.0f, lastPksh = 0.0f;
+    bool first = true;
     while (frame < nframes) {
         unsigned current = nframes - frame;
 
@@ -138,7 +140,17 @@ void Filter::processModulated(const float *const in[], float *const out[], const
             current_out[c] = out[c] + frame;
         }
 
-        dsp->configureStandard(cutoff[frame], q[frame], pksh[frame]);
+        const float cutoffValue = cutoff[frame];
+        const float qValue = q[frame];
+        const float pkshValue = pksh[frame];
+        if (first || cutoffValue != lastCutoff || qValue != lastQ || pkshValue != lastPksh) {
+            dsp->configureStandard(cutoffValue, qValue, pkshValue);
+            lastCutoff = cutoffValue;
+            lastQ = qValue;
+            lastPksh = pkshValue;
+            first = false;
+        }
+
         dsp->compute(current, const_cast<float **>(current_in), const_cast<float **>(current_out));
 
         frame += current;
@@ -322,6 +334,8 @@ void FilterEq::processModulated(const float *const in[], float *const out[], con
     }
 
     unsigned frame = 0;
+    float lastCutoff = 0.0f, lastBw = 0.0f, lastPksh = 0.0f;
+    bool first = true;
     while (frame < nframes) {
         unsigned current = nframes - frame;
 
@@ -336,7 +350,17 @@ void FilterEq::processModulated(const float *const in[], float *const out[], con
             current_out[c] = out[c] + frame;
         }
 
-        dsp->configureEq(cutoff[frame], bw[frame], pksh[frame]);
+        const float cutoffValue = cutoff[frame];
+        const float bwValue = bw[frame];
+        const float pkshValue = pksh[frame];
+        if (first || cutoffValue != lastCutoff || bwValue != lastBw || pkshValue != lastPksh) {
+            dsp->configureEq(cutoffValue, bwValue, pkshValue);
+            lastCutoff = cutoffValue;
+            lastBw = bwValue;
+            lastPksh = pkshValue;
+            first = false;
+        }
+
         dsp->compute(current, const_cast<float **>(current_in), const_cast<float **>(current_out));
 
         frame += current;
