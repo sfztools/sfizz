@@ -306,7 +306,7 @@ absl::optional<sfz::FileInformation> sfz::FilePool::checkExistingFileInformation
     return {};
 }
 
-absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const FileId& fileId) noexcept
+absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const FileId& fileId, bool readPreloadData) noexcept
 {
     auto existingInformation = checkExistingFileInformation(fileId);
     if (existingInformation)
@@ -323,8 +323,18 @@ absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const Fil
 
     AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
     auto information = getReaderInformation(reader.get());
-    if (information)
+    if (information) {
         readFileInformation.insert_or_assign(fileId, *information);
+
+        // Read the initial preload chunk during the same file open, so that
+        // preloadFile() can use it without re-opening the file.
+        if (readPreloadData && readPreloadBuffers.find(fileId) == readPreloadBuffers.end()) {
+            const auto frames = static_cast<uint32_t>(reader->frames());
+            const auto framesToLoad = min(frames, preloadSize);
+            if (framesToLoad > 0)
+                readPreloadBuffers.insert_or_assign(fileId, readFromFile(*reader, framesToLoad));
+        }
+    }
 
     return information;
 }
@@ -342,10 +352,10 @@ bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexce
         return false;
 
     fileInformation->maxOffset = maxOffset;
-    const fs::path file { samplePath(fileId.filename()) };
-    AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
 
-    const auto frames = static_cast<uint32_t>(reader->frames());
+    // Use the cached metadata for the frame count instead of re-opening the
+    // file just to query it.
+    const auto frames = static_cast<uint32_t>(fileInformation->end + 1);
     const auto framesToLoad = [&]() {
         if (loadInRam)
             return frames;
@@ -353,16 +363,39 @@ bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexce
             return min(frames, maxOffset + preloadSize);
     }();
 
+    // Check if getFileInformation() already read a preload chunk during the
+    // same file open. If it covers what we need, move it into preloadedFiles.
+    const auto readBuffer = readPreloadBuffers.find(fileId);
+    if (readBuffer != readPreloadBuffers.end()
+        && readBuffer->second.getNumFrames() >= framesToLoad
+        && preloadedFiles.find(fileId) == preloadedFiles.end()) {
+        auto buffer = std::move(readBuffer->second);
+        readPreloadBuffers.erase(readBuffer);
+        auto insertedPair = preloadedFiles.insert_or_assign(fileId, {
+            std::move(buffer),
+            *fileInformation
+        });
+        insertedPair.first->second.preloadCallCount++;
+        insertedPair.first->second.status = FileData::Status::Preloaded;
+        insertedPair.first->second.fullyLoaded = framesToLoad == frames;
+        return true;
+    }
+
     const auto existingFile = preloadedFiles.find(fileId);
     if (existingFile != preloadedFiles.end()) {
         auto& fileData = existingFile->second;
         if (framesToLoad > fileData.preloadedData.getNumFrames()) {
+            // The cached preload chunk is too small: re-open and read more.
+            const fs::path file { samplePath(fileId.filename()) };
+            AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
             fileData.information.maxOffset = maxOffset;
             fileData.preloadedData = readFromFile(*reader, framesToLoad);
             fileData.fullyLoaded = frames == framesToLoad;
         }
         fileData.preloadCallCount++;
     } else {
+        const fs::path file { samplePath(fileId.filename()) };
+        AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
         fileInformation->sampleRate = static_cast<double>(reader->sampleRate());
         auto insertedPair = preloadedFiles.insert_or_assign(fileId, {
             readFromFile(*reader, framesToLoad),
@@ -407,7 +440,8 @@ void sfz::FilePool::removeUnusedPreloadedData() noexcept
 
 sfz::FileDataHolder sfz::FilePool::loadFile(const FileId& fileId) noexcept
 {
-    auto fileInformation = getFileInformation(fileId);
+    // This reads the entire file: don't read a partial preload chunk first.
+    auto fileInformation = getFileInformation(fileId, false);
     if (!fileInformation)
         return {};
 
