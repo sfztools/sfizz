@@ -95,7 +95,7 @@ namespace config {
        Minimum interval in frames between recomputations of coefficients of the
        modulated filter. The lower, the more CPU resources are consumed.
     */
-    constexpr int filterControlInterval { 16 };
+    constexpr int filterControlInterval { 32 };
     /**
        Amplitude below which an exponential releasing envelope is considered as
        finished.

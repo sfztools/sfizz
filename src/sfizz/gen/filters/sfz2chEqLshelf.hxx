@@ -180,7 +180,8 @@ class faust2chEqLshelf : public sfzFilterDsp {
 		double fSlow4 = std::cos(fSlow3);
 		double fSlow5 = ((fSlow1 + 1.0) * fSlow4);
 		double fSlow6 = ((fSlow1 + -1.0) * fSlow4);
-		double fSlow7 = ((std::sqrt(fSlow1) * std::sin(fSlow3)) / std::max<double>(0.001, (0.5 / double(sinh(double((fConst3 * ((fSlow2 * std::min<double>(12.0, std::max<double>(0.01, double(fVslider1)))) / std::sin((fConst2 * fSlow2))))))))));
+		double fSin3 = std::sin(fSlow3);
+		double fSlow7 = ((std::sqrt(fSlow1) * fSin3) / std::max<double>(0.001, (0.5 / double(sinh(double((fConst3 * ((fSlow2 * std::min<double>(12.0, std::max<double>(0.01, double(fVslider1)))) / fSin3))))))));
 		double fSlow8 = (fSlow6 + fSlow7);
 		double fSlow9 = ((fSlow1 + fSlow8) + 1.0);
 		double fSlow10 = (1.0 - fSlow0);

@@ -93,23 +93,59 @@ sfzHsh = fm.rbjHighShelfSmooth(smoothCoefs,cutoff,pkShGain,Q);
 sfzPeq = fm.rbjPeakingEqSmooth(smoothCoefs,cutoff,pkShGain,Q);
 
 // the SFZ equalizer band
-sfzEqPeak = fm.rbjPeakingEqSmooth(smoothCoefs,cutoff,pkShGain,Q) with {
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sin(w0)));
+// Coefficients are inlined (instead of using fm.rbjPeakingEqSmooth) so that
+// sin(w0) and cos(w0) are each computed once and shared between the
+// bandwidth-to-Q conversion and the RBJ coefficient formulas. The faust
+// compiler does not perform common subexpression elimination across the
+// library function boundary, which would otherwise duplicate the sin(w0)
+// call in the generated code.
+sfzEqPeak = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
   w0 = 2*ma.PI*cutoff/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
+  alpha = sinW0/(2*max(0.001,Q));
+  A = 10^(pkShGain/40);
+  denom = 1 + alpha/A;
+  b0 = (1 + alpha*A)/denom;
+  b1 = -2*cosW0/denom;
+  b2 = (1 - alpha*A)/denom;
+  a1 = -2*cosW0/denom;
+  a2 = (1 - alpha/A)/denom;
 };
 
 // the SFZ low-shelf with EQ controls
-sfzEqLshelf = fm.rbjLowShelfSmooth(smoothCoefs,cutoff,pkShGain,Q) with {
-//  Q = sfzGetQFromSlope(slope);
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sin(w0)));
+sfzEqLshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
   w0 = 2*ma.PI*cutoff/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
+  alpha = sinW0/(2*max(0.001,Q));
+  A = 10^(pkShGain/40);
+  sqrtA = sqrt(A);
+  a0 = (A+1) + (A-1)*cosW0 + 2*sqrtA*alpha;
+  b0 = A*((A+1) - (A-1)*cosW0 + 2*sqrtA*alpha) / a0;
+  b1 = 2*A*((A-1) - (A+1)*cosW0) / a0;
+  b2 = A*((A+1) - (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+  a1 = -2*((A-1) + (A+1)*cosW0) / a0;
+  a2 = ((A+1) + (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
 };
 
 // the SFZ high-shelf with EQ controls
-sfzEqHshelf = fm.rbjHighShelfSmooth(smoothCoefs,cutoff,pkShGain,Q) with {
-//  Q = sfzGetQFromSlope(slope);
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sin(w0)));
+sfzEqHshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
   w0 = 2*ma.PI*cutoff/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
+  alpha = sinW0/(2*max(0.001,Q));
+  A = 10^(pkShGain/40);
+  sqrtA = sqrt(A);
+  a0 = (A+1) - (A-1)*cosW0 + 2*sqrtA*alpha;
+  b0 = A*((A+1) + (A-1)*cosW0 + 2*sqrtA*alpha) / a0;
+  b1 = -2*A*((A-1) + (A+1)*cosW0) / a0;
+  b2 = A*((A+1) + (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+  a1 = 2*((A-1) - (A+1)*cosW0) / a0;
+  a2 = ((A+1) - (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
 };
 
 //==============================================================================
