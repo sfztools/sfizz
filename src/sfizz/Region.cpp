@@ -2435,6 +2435,8 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     w.changed("offset", Default::offset, offset);
     w.changed("offset_random", Default::offsetRandom, offsetRandom);
     w.ccMap("offset_oncc", "", Default::offsetMod, offsetCC, static_cast<int64_t>(Default::offsetMod));
+    w.changed("sync_beats", Default::syncBeats, syncBeats);
+    w.changed("sync_offset", Default::syncOffset, syncOffset);
     if (sampleEnd < fileSampleEnd && sampleEnd != ref.sampleEnd)
         w.value("end", Default::sampleEnd, sampleEnd);
     w.ccMap("end_oncc", "", Default::sampleEndMod, endCC, static_cast<int64_t>(Default::sampleEndMod));
