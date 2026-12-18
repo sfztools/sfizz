@@ -8,22 +8,30 @@ sfizz_unrandomize \- convert an SFZ file to a deterministic form by removing ran
 .B --output
 .I FILE
 [\fIOPTIONS\fR...]\n.SH DESCRIPTION
-sfizz_unrandomize loads an SFZ file, removes or remaps all randomness-inducing opcodes to make the instrument deterministic, and writes the result to a new SFZ file. This is useful for comparing outputs across different SFZ engines.
+sfizz_unrandomize loads an SFZ file, removes or remaps all randomness-inducing opcodes to make the instrument deterministic, and writes the result to a new SFZ file. \fB#include\fR files are inlined and \fB#define\fR macros expanded, producing a single combined output file. This is useful for comparing outputs across different SFZ engines.
+.PP
+The output keeps the input's relative sample paths, so write it to a directory with the same relative layout as the input (for example a sibling directory with a symlinked Samples folder).
 .PP
 The following opcodes are affected:
 .IP \(bu 2
-Random modulation depths (delay_random, offset_random, amp_random, pitch_random, filN_random) are set to zero.
+Random modulation depths (delay_random, offset_random, amp_random, gain_random, pitch_random, filN_random, cutoffN_random) are removed.
 .IP \(bu 2
-Random ranges (lorand, hirand) are widened to always match.
+Random oscillator phases (oscillator_phase with a negative value) are removed.
 .IP \(bu 2
-Random oscillator phases (oscillator_phase=-1) are fixed to zero.
+Random LFO waveforms (lfoN_wave=12, amplfo_wave=12, etc.) are replaced with the triangle wave (0).
 .IP \(bu 2
-Random LFO waveforms (lfoN_wave=12, amplfo_wave=12, etc.) are replaced with a sine wave.
+Random ranges (lorand, hirand) are handled according to \fB--rr-mode\fR.
+.IP \(bu 2
+Sequential round robins (seq_length, seq_position) are handled according to \fB--seq-mode\fR; they are deterministic per engine and kept by default.
 .SH OPTIONS
 .IP "\fB-i\fR, \fB--input\fR \fIFILE\fP"
 Input SFZ file
 .IP "\fB-o\fR, \fB--output\fR \fIFILE\fP"
 Output SFZ file
+.IP "\fB--rr-mode\fR \fIMODE\fP"
+Random round-robin (lorand/hirand) handling. \fBlayer\fR (default) removes the opcodes so that every RR region of a set plays at once; this is deterministic but layers the regions and can raise the level enough to clip 16-bit renders. \fBfirst\fR keeps only the first RR region of each set (regions with nonzero \fBlorand\fR are dropped) and removes the opcodes from the survivors, preserving realistic levels.
+.IP "\fB--seq-mode\fR \fIMODE\fP"
+Sequential round-robin (seq_length/seq_position) handling. \fBkeep\fR (default) leaves them untouched: they are deterministic given the same event history within one engine, and often intentional articulation. \fBlayer\fR removes them so every region plays at once. \fBfirst\fR keeps only the first region of each set (regions with \fBseq_position\fR >= 2 are dropped). Engines usually advance the sequence identically, but edge cases (overlapping notes, choke groups) may differ, so collapse them for strict cross-engine comparisons.
 .IP "\fB-h\fR, \fB--help\fR"
 Show help
 .SH SEE ALSO

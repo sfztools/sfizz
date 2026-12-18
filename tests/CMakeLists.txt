@@ -66,6 +66,13 @@ if(TARGET sfizz_render)
     target_link_libraries(sfizz_tests PRIVATE sfizz::fmidi)
     add_dependencies(sfizz_tests sfizz_render)
 endif()
+if(TARGET sfizz_unrandomize)
+    target_sources(sfizz_tests PRIVATE SfizzUnrandomizeT.cpp)
+    target_compile_definitions(sfizz_tests PRIVATE
+        "SFIZZ_UNRANDOMIZE_BIN=\"$<TARGET_FILE:sfizz_unrandomize>\""
+    )
+    add_dependencies(sfizz_tests sfizz_unrandomize)
+endif()
 target_compile_definitions(sfizz_tests PRIVATE
     "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
