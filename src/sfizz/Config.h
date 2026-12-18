@@ -28,7 +28,7 @@ namespace config {
     constexpr int defaultSamplesPerBlock { 1024 };
     constexpr int maxBlockSize { 8192 };
     constexpr int maxOversampling { 8 };
-    constexpr int bufferPoolSize { 6 };
+    constexpr int bufferPoolSize { 16 };
     constexpr int stereoBufferPoolSize { 4 };
     constexpr int indexBufferPoolSize { 4 };
     constexpr int preloadSize { 8192 };
