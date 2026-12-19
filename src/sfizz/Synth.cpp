@@ -33,6 +33,7 @@
 #include "Voice.h"
 #include "Interpolators.h"
 #include "parser/Parser.h"
+#include <thread>
 #include <absl/algorithm/container.h>
 #include <absl/memory/memory.h>
 #include <absl/strings/str_cat.h>
@@ -851,29 +852,49 @@ bool Synth::Impl::prepareAddition(absl::string_view text)
 {
     freeAdditions(false);
 
-    // The preparation reads the state the audio thread uses, which only
-    // changes when an addition is applied
     Logger& logger = resources_.getLogger();
-    if (additionPending_.load(std::memory_order_acquire)) {
-        logger.log(LogMessage::Error, "Regions can't be added before the previous addition is applied");
-        return false;
-    }
-
-    if (layers_.empty()) {
-        logger.log(LogMessage::Error, "Regions can only be added to a loaded instrument");
+    if (pendingAdditions_.was_size() >= maxPendingAdditions - 1) {
+        logger.log(LogMessage::Error, "Too many regions additions are waiting for the audio thread");
         return false;
     }
 
     std::unique_ptr<RegionAddition> addition { new RegionAddition };
-    addition->lists.reset(new ActivationLists(*lists_));
-    addition->firstIndex = static_cast<int>(layers_.size());
-
     FilePool& filePool = resources_.getFilePool();
     ModMatrix& mm = resources_.getModMatrix();
-    filePool.beginAddition(addition->files);
-    mm.beginAddition(addition->matrix);
-    genController_->beginAddition(addition->smoothers);
-    voiceManager_.beginAddition(addition->groups);
+    const LayerTable* baseTable = nullptr;
+
+    {
+        // Hold the additions while copying the state to start from: the live
+        // state, or the one of the last addition if it is not applied yet.
+        // The audio thread only changes that state when it applies one.
+        commitGate_.store(true, std::memory_order_seq_cst);
+        while (committing_.load(std::memory_order_seq_cst))
+            std::this_thread::yield();
+
+        struct GateRelease {
+            std::atomic<bool>& gate;
+            ~GateRelease() { gate.store(false, std::memory_order_release); }
+        } gateRelease { commitGate_ };
+
+        const RegionAddition* base = lastQueued_;
+        if (base != nullptr && base->applied.load(std::memory_order_acquire))
+            base = nullptr;
+
+        baseTable = base ? base->table.get() : layerTable_.load(std::memory_order_acquire);
+        if (baseTable == nullptr || baseTable->layers.empty()) {
+            logger.log(LogMessage::Error, "Regions can only be added to a loaded instrument");
+            return false;
+        }
+
+        addition->firstIndex = static_cast<int>(baseTable->layers.size());
+        addition->lists.reset(new ActivationLists(base ? *base->lists : *lists_));
+        addition->usedCCs = base ? base->usedCCs : currentUsedCCs_;
+        filePool.beginAddition(addition->files, base ? &base->files : nullptr);
+        mm.beginAddition(addition->matrix, base ? &base->matrix : nullptr);
+        genController_->beginAddition(addition->smoothers, base ? &base->smoothers : nullptr);
+        voiceManager_.beginAddition(addition->groups, base ? &base->groups : nullptr);
+    }
+
     adding_ = addition.get();
     additionRefused_ = false;
 
@@ -907,26 +928,37 @@ bool Synth::Impl::prepareAddition(absl::string_view text)
         return false;
     }
 
-    addition->layers.reserve(layers_.size() + addition->newLayers.size());
+    const size_t numLayers = baseTable->layers.size() + addition->newLayers.size();
+    addition->layers.reserve(numLayers);
     addition->table.reset(new LayerTable);
-    addition->table->layers.reserve(layers_.size() + addition->newLayers.size());
-    for (const LayerPtr& layer : layers_)
-        addition->table->layers.push_back(layer.get());
+    addition->table->layers.reserve(numLayers);
+    addition->table->layers = baseTable->layers;
     for (const LayerPtr& layer : addition->newLayers)
         addition->table->layers.push_back(layer.get());
-    additionPending_.store(true, std::memory_order_release);
+
     if (!pendingAdditions_.try_push(addition.get())) {
-        // Can't happen with one pending addition at most
-        additionPending_.store(false, std::memory_order_release);
+        // Can't happen: the size was checked, and only this thread pushes
+        ASSERTFALSE;
         return false;
     }
 
-    addition.release();
+    lastQueued_ = addition.release();
     return true;
 }
 
 void Synth::Impl::commitAdditions() noexcept
 {
+    if (pendingAdditions_.was_empty())
+        return;
+
+    // Leave the additions for the next block while the control thread copies
+    // the state that the next addition starts from
+    committing_.store(true, std::memory_order_seq_cst);
+    if (commitGate_.load(std::memory_order_seq_cst)) {
+        committing_.store(false, std::memory_order_release);
+        return;
+    }
+
     RegionAddition* addition = nullptr;
     while (pendingAdditions_.try_pop(addition)) {
         resources_.getFilePool().commitAddition(addition->files);
@@ -963,13 +995,15 @@ void Synth::Impl::commitAdditions() noexcept
         const auto count = static_cast<int32_t>(layers_.size()) - addition->firstIndex;
         resources_.getLogger().send(LogMessage::RegionsAdded, static_cast<int32_t>(addition->firstIndex), count);
 
-        additionPending_.store(false, std::memory_order_release);
+        addition->applied.store(true, std::memory_order_release);
         if (!appliedAdditions_.try_push(addition)) {
-            // Can't happen with one pending addition at most: leak rather
-            // than free on the audio thread
+            // Can't happen, as there are never more additions than pending
+            // ones: leak rather than free on the audio thread
             ASSERTFALSE;
         }
     }
+
+    committing_.store(false, std::memory_order_release);
 }
 
 void Synth::Impl::syncLayerWithMidiState(Layer& layer) noexcept
@@ -990,13 +1024,15 @@ void Synth::Impl::freeAdditions(bool all)
     while (appliedAdditions_.try_pop(addition)) {
         // The table was published: keep it for the threads that may read it
         layerTables_.push_back(std::move(addition->table));
+        if (addition == lastQueued_)
+            lastQueued_ = nullptr;
         delete addition;
     }
 
     if (all) {
         while (pendingAdditions_.try_pop(addition))
             delete addition;
-        additionPending_.store(false, std::memory_order_release);
+        lastQueued_ = nullptr;
     }
 }
 
@@ -1068,7 +1104,7 @@ bool Synth::Impl::finalizeLayers(RegionAddition* addition)
     // the side lists of the addition
     std::vector<LayerPtr>& layers = adding ? addition->newLayers : layers_;
     ActivationLists& lists = adding ? *addition->lists : *lists_;
-    const size_t firstIndex = adding ? layers_.size() : 0;
+    const size_t firstIndex = adding ? static_cast<size_t>(addition->firstIndex) : 0;
 
     size_t currentRegionIndex = 0;
     size_t currentRegionCount = layers.size();
@@ -1344,7 +1380,6 @@ bool Synth::Impl::finalizeLayers(RegionAddition* addition)
 
     if (adding) {
         setupModMatrix(layers);
-        addition->usedCCs = currentUsedCCs_;
         for (const LayerPtr& layerPtr : layers) {
             const Region& region = layerPtr->getRegion();
             collectUsedCCsFromRegion(addition->usedCCs, region);

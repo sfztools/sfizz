@@ -98,10 +98,10 @@ bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
 
 void VoiceManager::ensureNumPolyphonyGroups(int groupIdx) noexcept
 {
-    if (polyphonyGroups_.contains(groupIdx))
-        return;
-
     if (addition_ != nullptr) {
+        if (addition_->known.contains(groupIdx))
+            return;
+
         auto& newGroups = addition_->newGroups;
         const bool known = absl::c_any_of(newGroups,
             [groupIdx](const std::pair<int, PolyphonyGroup>& g) { return g.first == groupIdx; });
@@ -109,6 +109,9 @@ void VoiceManager::ensureNumPolyphonyGroups(int groupIdx) noexcept
             newGroups.emplace_back(groupIdx, PolyphonyGroup{});
         return;
     }
+
+    if (polyphonyGroups_.contains(groupIdx))
+        return;
 
     polyphonyGroups_.emplace(groupIdx, PolyphonyGroup{});
 }
@@ -124,9 +127,18 @@ void VoiceManager::setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept
     polyphonyGroups_[groupIdx].setPolyphonyLimit(polyphony);
 }
 
-void VoiceManager::beginAddition(Addition& addition) noexcept
+void VoiceManager::beginAddition(Addition& addition, const Addition* base)
 {
     ASSERT(addition_ == nullptr);
+    addition.known.clear();
+    if (base) {
+        addition.known = base->known;
+        for (const auto& group : base->newGroups)
+            addition.known.insert(group.first);
+    } else {
+        for (const auto& group : polyphonyGroups_)
+            addition.known.insert(group.first);
+    }
     addition.newGroups.clear();
     addition.limits.clear();
     addition.groups.clear();
@@ -139,7 +151,7 @@ void VoiceManager::endAddition()
     Addition& addition = *addition_;
     addition_ = nullptr;
     if (!addition.newGroups.empty())
-        addition.groups.reserve(polyphonyGroups_.size() + addition.newGroups.size());
+        addition.groups.reserve(addition.known.size() + addition.newGroups.size());
 }
 
 void VoiceManager::commitAddition(Addition& addition) noexcept

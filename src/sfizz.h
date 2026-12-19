@@ -176,10 +176,12 @@ SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path
  * The regions are prepared on the calling thread and start playing at the
  * next call to renderBlock(). Their indices follow the existing regions, and
  * subscribed clients get SFIZZ_PATH_EVENT_REGIONS_ADDED with the first index
- * and the count once they apply.
+ * and the count once they apply. Several additions can be made before
+ * the next block: each one builds on the previous ones, and they apply in
+ * order.
  *
  * The addition is refused, with an error in the log, when nothing is loaded,
- * when another addition has not been applied yet, when the block uses another
+ * when too many additions wait for the audio thread, when the block uses another
  * header, when its regions need more filters, equalizers, LFOs, envelopes or
  * outputs than the loaded instrument has, or when it holds no region.
  * Oscillator regions must use a wavetable that the loaded instrument already

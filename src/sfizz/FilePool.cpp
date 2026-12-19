@@ -472,11 +472,11 @@ void sfz::FilePool::freeUnreferencedFileData()
         fileStorage.end());
 }
 
-void sfz::FilePool::beginAddition(Addition& addition)
+void sfz::FilePool::beginAddition(Addition& addition, const Addition* base)
 {
     ASSERT(addition_ == nullptr);
-    addition.preloadedFiles = preloadedFiles;
-    addition.loadedFiles = loadedFiles;
+    addition.preloadedFiles = base ? base->preloadedFiles : preloadedFiles;
+    addition.loadedFiles = base ? base->loadedFiles : loadedFiles;
     addition.newData.clear();
     addition_ = &addition;
     preloadTarget_ = &addition.preloadedFiles;

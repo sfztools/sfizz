@@ -15,6 +15,7 @@
 #include "sfizz.h"
 #include "Catch.h"
 #include <absl/strings/str_cat.h>
+#include <algorithm>
 #include <atomic>
 #include <thread>
 using namespace sfz;
@@ -271,14 +272,14 @@ TEST_CASE("[Region addition] What an addition can't do")
         REQUIRE(!synth.addSfzString("<group> volume=-6"));
     }
 
-    SECTION("Before the previous addition is applied")
+    SECTION("Too many additions waiting for the audio thread")
     {
-        REQUIRE(synth.addSfzString("<region> key=61 sample=*saw"));
-        REQUIRE(!synth.addSfzString("<region> key=62 sample=*saw"));
+        int numAdded = 0;
+        while (synth.addSfzString("<region> key=61 sample=*saw"))
+            ++numAdded;
+        REQUIRE(numAdded > 1);
         synth.renderBlock(buffer);
-        REQUIRE(synth.addSfzString("<region> key=62 sample=*saw"));
-        synth.renderBlock(buffer);
-        REQUIRE(synth.getNumRegions() == 3);
+        REQUIRE(synth.getNumRegions() == 1 + numAdded);
     }
 
     // What fits still goes in
@@ -289,6 +290,56 @@ TEST_CASE("[Region addition] What an addition can't do")
     REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
 }
 
+TEST_CASE("[Region addition] Additions stack up and apply in order")
+{
+    Synth synth;
+    AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    AddedEvents events;
+    synth.subscribe(SFIZZ_PATH_EVENT_REGIONS_ADDED, events.client);
+    synth.loadSfzString(testFile("addition.sfz"), R"(
+        <region> key=60 sample=kick.wav
+    )");
+
+    // Each addition builds on the ones before it, which are not applied yet
+    REQUIRE(synth.addSfzString(R"(
+        <group> group=5 polyphony=1
+        <region> key=61 sample=snare.wav amplitude_oncc20=100
+    )"));
+    REQUIRE(synth.addSfzString(R"(
+        <group> group=5 polyphony=3
+        <region> key=62 sample=snare.wav offset=100 amplitude_oncc20=100
+        <region> key=63 sample=*saw pan_oncc21=100
+    )"));
+    REQUIRE(synth.addSfzString(R"(
+        <region> key=64 sample=*sine pan_oncc21=100
+    )"));
+    REQUIRE(synth.getNumRegions() == 1);
+
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumRegions() == 5);
+    REQUIRE(events.ranges == std::vector<std::pair<int, int>> { { 1, 1 }, { 2, 2 }, { 4, 1 } });
+    for (int i = 0; i < 5; ++i) {
+        REQUIRE(synth.getLayerView(i)->getIndex() == i);
+        REQUIRE(synth.getRegionView(i)->getId().number() == i);
+    }
+    REQUIRE(synth.getNumPolyphonyGroups() == 2);
+    REQUIRE(synth.getPolyphonyGroupView(5)->getPolyphonyLimit() == 3);
+
+    const std::string graph = synth.getResources().getModMatrix().toDotGraph();
+    REQUIRE(graph.find("\"Controller 20 {curve=0, smooth=0, step=0}\" -> \"Amplitude {1}\"") != std::string::npos);
+    REQUIRE(graph.find("\"Controller 20 {curve=0, smooth=0, step=0}\" -> \"Amplitude {2}\"") != std::string::npos);
+    REQUIRE(graph.find("\"Controller 21 {curve=0, smooth=0, step=0}\" -> \"Pan {3}\"") != std::string::npos);
+    REQUIRE(graph.find("\"Controller 21 {curve=0, smooth=0, step=0}\" -> \"Pan {4}\"") != std::string::npos);
+
+    for (int key = 60; key <= 64; ++key)
+        synth.noteOn(0, key, 100);
+    synth.renderBlock(buffer);
+    std::vector<std::string> playing = playingSamples(synth);
+    std::sort(playing.begin(), playing.end());
+    REQUIRE(playing == std::vector<std::string> { "*saw", "*sine", "kick.wav", "snare.wav", "snare.wav" });
+    synth.allSoundOff();
+}
+
 TEST_CASE("[Region addition] A load drops an addition that was not applied")
 {
     Synth synth;
@@ -297,6 +348,7 @@ TEST_CASE("[Region addition] A load drops an addition that was not applied")
         <region> key=60 sample=*sine
     )");
     REQUIRE(synth.addSfzString("<region> key=61 sample=*saw"));
+    REQUIRE(synth.addSfzString("<region> key=62 sample=*saw"));
     synth.loadSfzString(testFile("addition.sfz"), R"(
         <region> key=60 sample=*triangle
     )");

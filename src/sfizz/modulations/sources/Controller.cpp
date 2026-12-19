@@ -52,14 +52,15 @@ float ControllerSource::Impl::getLastTransformedValue(uint16_t cc, uint8_t curve
     return curve.evalNormalized(lastCCValue);
 }
 
-void ControllerSource::beginAddition(Addition& addition)
+void ControllerSource::beginAddition(Addition& addition, const Addition* base)
 {
     // The audio thread may be running the smoothers: only their keys are
     // copied now, and their state when the addition is committed.
     auto& smoothers = addition.map_->smoothers;
     smoothers.clear();
-    smoothers.reserve(impl_->smoother_.size());
-    for (const auto& item : impl_->smoother_)
+    const auto& from = base ? base->map_->smoothers : impl_->smoother_;
+    smoothers.reserve(from.size());
+    for (const auto& item : from)
         smoothers.emplace(item.first, Smoother {});
     impl_->initTarget_ = &addition.map_->smoothers;
 }

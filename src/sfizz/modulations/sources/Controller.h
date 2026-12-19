@@ -45,7 +45,9 @@ public:
         struct Map;
         std::unique_ptr<Map> map_;
     };
-    void beginAddition(Addition& addition);
+    //! With a base, start from the smoothers of an addition that is not
+    //! committed yet, which must be committed first.
+    void beginAddition(Addition& addition, const Addition* base = nullptr);
     void endAddition();
     void commitAddition(Addition& addition) noexcept;
 private:

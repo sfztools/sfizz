@@ -216,8 +216,11 @@ public:
     /**
      * @brief Start preparing an addition. Not on the audio thread, which may
      * run concurrently. No load or other addition may run concurrently.
+     *
+     * @param base an addition that is not committed yet, to start from its
+     *             maps instead of the live ones; it must be committed first.
      */
-    void beginAddition(Addition& addition);
+    void beginAddition(Addition& addition, const Addition* base = nullptr);
     /**
      * @brief Stop preparing an addition.
      *

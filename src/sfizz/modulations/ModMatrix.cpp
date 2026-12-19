@@ -73,7 +73,7 @@ struct ModMatrix::Impl {
 };
 
 ModMatrix::ModMatrix()
-    : impl_(new Impl), build_(impl_.get())
+    : impl_(new Impl)
 {
     setSampleRate(config::defaultSampleRate);
     setSamplesPerBlock(config::defaultSamplesPerBlock);
@@ -86,10 +86,10 @@ ModMatrix::~ModMatrix()
 ModMatrix::Addition::Addition() = default;
 ModMatrix::Addition::~Addition() = default;
 
-void ModMatrix::beginAddition(Addition& addition)
+void ModMatrix::beginAddition(Addition& addition, const Addition* base)
 {
     ASSERT(!adding_);
-    const Impl& live = *impl_;
+    const Impl& live = base ? *base->impl : *impl_;
     addition.impl.reset(new Impl);
     Impl& copy = *addition.impl;
 
@@ -115,14 +115,14 @@ void ModMatrix::beginAddition(Addition& addition)
     }
 
     firstNewSource_ = static_cast<uint32_t>(copy.sources_.size());
-    build_ = &copy;
+    additionImpl_ = &copy;
     adding_ = true;
 }
 
 void ModMatrix::endAddition()
 {
     ASSERT(adding_);
-    build_ = impl_.get();
+    additionImpl_ = nullptr;
     adding_ = false;
     firstNewSource_ = 0;
 }
@@ -138,7 +138,6 @@ void ModMatrix::commitAddition(Addition& addition) noexcept
     next.currentVoiceTriggerValue_ = live.currentVoiceTriggerValue_;
     // The previous matrix goes into the addition, to be freed later
     impl_.swap(addition.impl);
-    build_ = impl_.get();
 }
 
 void ModMatrix::clear()
@@ -188,7 +187,7 @@ void ModMatrix::setSamplesPerBlock(unsigned samplesPerBlock)
 
 ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& gen)
 {
-    Impl& impl = *build_;
+    Impl& impl = additionImpl_ ? *additionImpl_ : *impl_;
 
     auto it = impl.sourceIndex_.find(key);
     if (it != impl.sourceIndex_.end()) {
@@ -221,7 +220,7 @@ ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& g
 
 ModMatrix::TargetId ModMatrix::registerTarget(const ModKey& key)
 {
-    Impl& impl = *build_;
+    Impl& impl = additionImpl_ ? *additionImpl_ : *impl_;
 
     auto it = impl.targetIndex_.find(key);
     if (it != impl.targetIndex_.end())
@@ -266,7 +265,7 @@ ModMatrix::TargetId ModMatrix::findTarget(const ModKey& key) const
 
 bool ModMatrix::connect(SourceId sourceId, TargetId targetId, float sourceDepth, const ModKey& sourceDepthMod, float velToDepth)
 {
-    Impl& impl = *build_;
+    Impl& impl = additionImpl_ ? *additionImpl_ : *impl_;
     unsigned sourceIndex = sourceId.number();
     unsigned targetIndex = targetId.number();
 
@@ -295,7 +294,7 @@ bool ModMatrix::connect(SourceId sourceId, TargetId targetId, float sourceDepth,
 
 void ModMatrix::init()
 {
-    Impl& impl = *build_;
+    Impl& impl = additionImpl_ ? *additionImpl_ : *impl_;
 
     if (impl.maxRegionIdx_ >= 0) {
         const size_t numRegions = impl.maxRegionIdx_ + 1;

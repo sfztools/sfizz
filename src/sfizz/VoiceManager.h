@@ -7,6 +7,7 @@
 #pragma once
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "Config.h"
 #include "LoggerMixin.h"
 #include "PolyphonyGroup.h"
@@ -83,13 +84,18 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      * applies it on the audio thread without allocating: the live groups are
      * moved into a map reserved beforehand, which is then swapped in. The
      * addition then holds the previous map, to be freed later.
+     *
+     * An addition can start from another one that is not committed yet,
+     * which must then be committed first.
      */
     struct Addition {
+        // The groups that exist when the addition applies, without the new ones
+        absl::flat_hash_set<int> known;
         std::vector<std::pair<int, PolyphonyGroup>> newGroups;
         std::vector<std::pair<int, unsigned>> limits;
         absl::flat_hash_map<int, PolyphonyGroup> groups;
     };
-    void beginAddition(Addition& addition) noexcept;
+    void beginAddition(Addition& addition, const Addition* base = nullptr);
     void endAddition();
     void commitAddition(Addition& addition) noexcept;
 

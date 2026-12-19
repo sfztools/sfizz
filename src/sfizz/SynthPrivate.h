@@ -456,13 +456,22 @@ struct Synth::Impl final: public Parser::Listener {
         // The layer table to publish, with the previous layers and the new ones
         std::unique_ptr<LayerTable> table;
         int firstIndex { 0 };
+        // Set by the audio thread when it applies the addition
+        std::atomic<bool> applied { false };
     };
-    using AdditionQueue = atomic_queue::AtomicQueue2<RegionAddition*, 4>;
-    // Prepared, to apply on the audio thread
+    static constexpr unsigned maxPendingAdditions = 16;
+    using AdditionQueue = atomic_queue::AtomicQueue2<RegionAddition*, maxPendingAdditions>;
+    // Prepared, to apply on the audio thread in order
     AdditionQueue pendingAdditions_;
     // Applied, to free outside of the audio thread
     AdditionQueue appliedAdditions_;
-    std::atomic<bool> additionPending_ { false };
+    // The last addition queued, which the next one starts from if it is not
+    // applied yet
+    RegionAddition* lastQueued_ { nullptr };
+    // While the gate is set, the audio thread does not apply additions, so
+    // that the state an addition starts from can be copied
+    std::atomic<bool> commitGate_ { false };
+    std::atomic<bool> committing_ { false };
     // The addition being prepared, if any
     RegionAddition* adding_ { nullptr };
     // Set when the text to add has something an addition can't handle

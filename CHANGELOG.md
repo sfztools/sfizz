@@ -32,7 +32,8 @@ This project tries to adhere to [Semantic Versioning][2].
   and `<region>` headers is prepared on the control thread while the audio
   thread renders, and its regions start playing at the next `renderBlock()`
   after the existing ones, without touching playing voices. Subscribers get
-  `/event/regions_added` with the first index and the count. Additions that
+  `/event/regions_added` with the first index and the count. Several
+  additions can be queued before the next block and apply in order. Additions that
   need more per-voice filters, EQs, LFOs or envelopes, or more outputs, than
   the loaded instrument are refused.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.

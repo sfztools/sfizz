@@ -262,8 +262,11 @@ public:
     /**
      * @brief Start preparing an addition. Not on the audio thread, which may
      * run concurrently. Nothing else may register or connect concurrently.
+     *
+     * @param base an addition that is not committed yet, to start from its
+     *             matrix instead of the live one; it must be committed first.
      */
-    void beginAddition(Addition& addition);
+    void beginAddition(Addition& addition, const Addition* base = nullptr);
     /**
      * @brief Stop preparing an addition
      */
@@ -275,8 +278,9 @@ public:
 
 private:
     std::unique_ptr<Impl> impl_;
-    // The matrix that the registrations go to: the live one, or a copy
-    Impl* build_ { nullptr };
+    // The copy that the registrations go to while adding, otherwise they
+    // go to the live matrix. The audio thread never touches it.
+    Impl* additionImpl_ { nullptr };
     bool adding_ { false };
     uint32_t firstNewSource_ { 0 };
 };
