@@ -32,10 +32,11 @@ public:
         clear();
     }
 
-    // Derived coefficients (filterFreq taps and del1/del2 delay lengths) are
-    // computed at a fixed 44100 Hz for reference-engine compatibility, so the
-    // host sample rate does not reconfigure them.
-    void setSampleRate(float) {}
+    void setSampleRate(float sampleRate)
+    {
+        _sampleRate = sampleRate;
+        updateDerived();
+    }
 
     void clear()
     {
@@ -188,7 +189,7 @@ private:
     {
         const float r = 0.999f;
         const float j = r * r - 1.0f;
-        const float k = 2.0f - 2.0f * r * r * std::cos(0.647f * hz / kDerivedRate);
+        const float k = 2.0f - 2.0f * r * r * std::cos(0.647f * hz / _sampleRate);
         return (std::sqrt(k * k - 4.0f * j * j) - k) / (2.0f * j);
     }
 
@@ -211,34 +212,34 @@ private:
         case 2: // radio
             _trim = 1.10f; _lpf = filterFreq(1685.0f);
             _mix1 = -1.70f; _mix2 = 0.82f;
-            _del1 = static_cast<int>(kDerivedRate / 6546.0f);
-            _del2 = static_cast<int>(kDerivedRate / 4315.0f);
+            _del1 = static_cast<int>(_sampleRate / 6546.0f);
+            _del2 = static_cast<int>(_sampleRate / 4315.0f);
             break;
         case 3: // mesa boogie 1"
             _trim = 0.98f; _lpf = filterFreq(1385.0f);
             _mix1 = -0.53f; _mix2 = 0.21f;
-            _del1 = static_cast<int>(kDerivedRate / 7345.0f);
-            _del2 = static_cast<int>(kDerivedRate / 1193.0f);
+            _del1 = static_cast<int>(_sampleRate / 7345.0f);
+            _del2 = static_cast<int>(_sampleRate / 1193.0f);
             break;
         case 4: // mesa boogie 8"
             _trim = 0.96f; _lpf = filterFreq(1685.0f);
             _mix1 = -0.85f; _mix2 = 0.41f;
-            _del1 = static_cast<int>(kDerivedRate / 6546.0f);
-            _del2 = static_cast<int>(kDerivedRate / 3315.0f);
+            _del1 = static_cast<int>(_sampleRate / 6546.0f);
+            _del2 = static_cast<int>(_sampleRate / 3315.0f);
             break;
         case 5: // Marshall 4x12" celestion
             _trim = 0.59f; _lpf = filterFreq(2795.0f);
             _mix1 = -0.29f; _mix2 = 0.38f;
-            _del1 = static_cast<int>(kDerivedRate / 982.0f);
-            _del2 = static_cast<int>(kDerivedRate / 2402.0f);
+            _del1 = static_cast<int>(_sampleRate / 982.0f);
+            _del2 = static_cast<int>(_sampleRate / 2402.0f);
             _hpf = filterFreq(459.0f);
             break;
         case 6: // scooped-out metal
         default:
             _trim = 0.30f; _lpf = filterFreq(1744.0f);
             _mix1 = -0.96f; _mix2 = 1.6f;
-            _del1 = static_cast<int>(kDerivedRate / 356.0f);
-            _del2 = static_cast<int>(kDerivedRate / 1263.0f);
+            _del1 = static_cast<int>(_sampleRate / 356.0f);
+            _del2 = static_cast<int>(_sampleRate / 1263.0f);
             _hpf = filterFreq(382.0f);
             break;
         }
@@ -270,7 +271,7 @@ private:
             _drive = _drive * (1.0f + 0.1f * _drive);
     }
 
-    static constexpr float kDerivedRate = 44100.0f;
+    float _sampleRate { 44100.0f };
     float _param[7] {};
     float _clip { 0.0f }, _drive { 1.0f }, _trim { 1.0f }, _lpf { 0.0f }, _hpf { 0.0f }, _mix1 { 0.0f }, _mix2 { 0.0f };
     float _ff1 { 0.0f }, _ff2 { 0.0f }, _ff3 { 0.0f }, _ff4 { 0.0f }, _ff5 { 0.0f }, _bias { 0.0f };

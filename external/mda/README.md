@@ -99,13 +99,6 @@ hosts and adapted to a standalone interface.
   the internal VST order swaps Attack/Release (indices 2 and 3). The wrapper
   maps external to internal indices on the write path (`setCC`), so load-time
   initialization and live CC agree; `getParameter` keeps the internal order.
-- **Fixed 44100 Hz derived rate**: `RezFilter` (LFO/sample-and-hold rate),
-  `Combo` (`filterFreq` coefficients and `del1`/`del2` tap lengths), and
-  `Degrade` (post-filter coefficient) compute their rate-dependent derived
-  state at a fixed 44100 Hz regardless of the host sample rate, matching the
-  reference engine. Their `setSampleRate()` therefore does not reconfigure
-  derived coefficients. `DubDelay` is the exception: it keeps the actual host
-  rate for its tone/LFO coefficients.
 - **Degrade mono-sum path**: a single quantizer/filter state processes the mono
   sum (`left + right`) and the result is duplicated to both outputs (the older
   mono behavior), instead of two independent per-channel states.

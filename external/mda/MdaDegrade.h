@@ -30,10 +30,11 @@ public:
         clear();
     }
 
-    // The post-filter coefficient is computed at a fixed 44100 Hz for
-    // reference-engine compatibility, so the host sample rate does not
-    // reconfigure it.
-    void setSampleRate(float) {}
+    void setSampleRate(float sampleRate)
+    {
+        _sampleRate = sampleRate;
+        updateDerived();
+    }
 
     void clear()
     {
@@ -169,10 +170,10 @@ private:
 
     void updateDerived()
     {
-        _deg.update(_param, kDerivedRate);
+        _deg.update(_param, _sampleRate);
     }
 
-    static constexpr float kDerivedRate = 44100.0f;
+    float _sampleRate { 44100.0f };
     float _param[6] {};
     Degrader _deg;
 };
