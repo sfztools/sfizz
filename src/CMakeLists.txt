@@ -63,6 +63,7 @@ set(SFIZZ_HEADERS
     sfizz/effects/Gate.h
     sfizz/effects/Limiter.h
     sfizz/effects/Lofi.h
+    sfizz/effects/MdaEffect.h
     sfizz/effects/Nothing.h
     sfizz/effects/Rectify.h
     sfizz/effects/Strings.h
@@ -270,6 +271,7 @@ target_include_directories(sfizz_core_includes INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/sfizz"
     "${CMAKE_CURRENT_SOURCE_DIR}/sfizz/utility/spin_mutex"
+    "${PROJECT_SOURCE_DIR}/external"
 )
 target_link_libraries(sfizz_core_includes INTERFACE
     absl::memory
@@ -499,6 +501,7 @@ target_include_directories(sfizz_internal INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/sfizz"
     "${CMAKE_CURRENT_SOURCE_DIR}/sfizz/utility/spin_mutex"
+    "${PROJECT_SOURCE_DIR}/external"
 )
 target_link_libraries(sfizz_internal INTERFACE
     sfizz_static

@@ -341,6 +341,7 @@ void Synth::Impl::clear()
     sustainOrSostenuto_.clear();
     changedCCsThisCycle_.clear();
     changedCCsLastCycle_.clear();
+    ccDefinedInFile_.clear();
     clearKeyLabels();
     clearKeyswitchLabels();
     globalOpcodes_.clear();
@@ -451,18 +452,22 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             if (Default::ccNumber.bounds.containsWithEnd(member.parameters.back())) {
                 const auto ccNumber = member.parameters.back();
                 const auto value = member.read(Default::loCC);
-                setDefaultHdcc(ccNumber, value);
-                if (!reloading)
+                defineFileCC(ccNumber, value);
+                if (!reloading) {
                     resources_.getMidiState().ccEvent(0, ccNumber, value, false);
+                    notifyEffectBusesCC(ccNumber, value);
+                }
             }
             break;
         case hash("set_hdcc&"):
             if (Default::ccNumber.bounds.containsWithEnd(member.parameters.back())) {
                 const auto ccNumber = member.parameters.back();
                 const auto value = member.read(Default::loNormalized);
-                setDefaultHdcc(ccNumber, value);
-                if (!reloading)
+                defineFileCC(ccNumber, value);
+                if (!reloading) {
                     resources_.getMidiState().ccEvent(0, ccNumber, value, false);
+                    notifyEffectBusesCC(ccNumber, value);
+                }
             }
             break;
         case hash("label_cc&"):
@@ -624,6 +629,23 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
     auto fx = effectFactory_.makeEffect(members);
     fx->setSampleRate(sampleRate_);
     fx->setSamplesPerBlock(samplesPerBlock_);
+
+    // Apply initial CC values for ARIA-style effects with param_offset.
+    // Only CCs explicitly present (via set_ccN/set_hdccN in the file, or a
+    // prior host CC event) are applied; omitted CCs keep the processor's
+    // constructor defaults. An explicit zero is applied as zero.
+    const int paramOffset = fx->paramOffset();
+    const int numParams = fx->numParams();
+    if (paramOffset >= 0 && numParams > 0) {
+        MidiState& midiState = resources_.getMidiState();
+        for (int i = 0; i < numParams; ++i) {
+            const int ccNumber = paramOffset + i;
+            if (ccNumber >= 0 && ccNumber < config::numCCs
+                && (ccDefinedInFile_.test(ccNumber) || ccChangedByHost_.test(ccNumber)))
+                fx->setCC(ccNumber, midiState.getCCValue(ccNumber));
+        }
+    }
+
     getOrCreateBus(busIndex).addEffect(std::move(fx));
 }
 
@@ -1681,6 +1703,16 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
     }
 }
 
+void Synth::Impl::notifyEffectBusesCC(int ccNumber, float value) noexcept
+{
+    for (auto& outputBuses : effectBuses_) {
+        for (auto& bus : outputBuses) {
+            if (bus)
+                bus->setCC(ccNumber, value);
+        }
+    }
+}
+
 void Synth::hdcc(int delay, int ccNumber, float normValue) noexcept
 {
     Impl& impl = *impl_;
@@ -1701,6 +1733,7 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
     ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     changedCCsThisCycle_.set(ccNumber);
+    ccChangedByHost_.set(ccNumber);
 
     MidiState& midiState = resources_.getMidiState();
 
@@ -1723,6 +1756,9 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
     });
 
     ccDispatch(delay, ccNumber, normValue, extendedArg);
+
+    notifyEffectBusesCC(ccNumber, normValue);
+
     midiState.ccEvent(delay, ccNumber, normValue);
 }
 
@@ -1731,6 +1767,12 @@ void Synth::Impl::setDefaultHdcc(int ccNumber, float value)
     ASSERT(ccNumber >= 0);
     ASSERT(ccNumber < config::numCCs);
     defaultCCValues_[ccNumber] = value;
+}
+
+void Synth::Impl::defineFileCC(int ccNumber, float value)
+{
+    setDefaultHdcc(ccNumber, value);
+    ccDefinedInFile_.set(ccNumber);
 }
 
 float Synth::getHdcc(int ccNumber)
@@ -2421,6 +2463,9 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
         for (int cc = 0; cc < config::numCCs; ++cc)
             layer.updateCCState(cc, defaultCCValues_[cc]);
     }
+
+    for (int cc = 0; cc < config::numCCs; ++cc)
+        notifyEffectBusesCC(cc, defaultCCValues_[cc]);
 }
 
 bool Synth::shouldReloadFile()
