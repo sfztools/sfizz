@@ -37,7 +37,7 @@ Float ADSREnvelope::secondsToExpRate(Float timeInSeconds) const noexcept
         return Float(0.0);
 
     timeInSeconds = std::max(Float(Default::offTime), timeInSeconds);
-    return std::exp(Float(-9.0) / (timeInSeconds * sampleRate));
+    return std::exp(Float(-10.3616) / (timeInSeconds * sampleRate));
 };
 
 void ADSREnvelope::configureSegment(SegmentShape& segment, bool enabled, Float shape, Float timeInSeconds) noexcept
