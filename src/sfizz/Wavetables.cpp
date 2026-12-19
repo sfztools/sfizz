@@ -517,8 +517,9 @@ const WavetableMulti* WavetablePool::getWaveSquare()
 
 const WavetableMulti* WavetablePool::getFileWave(const std::string& filename)
 {
-    auto it = _fileWaves.find(filename);
-    if (it == _fileWaves.end())
+    const FileWaves& waves = *_target;
+    auto it = waves.find(filename);
+    if (it == waves.end())
         return nullptr;
 
     return it->second.get();
@@ -529,9 +530,27 @@ void WavetablePool::clearFileWaves()
     _fileWaves.clear();
 }
 
+void WavetablePool::beginAddition(Addition& addition, const Addition* base)
+{
+    ASSERT(_target == &_fileWaves);
+    addition.fileWaves = base ? base->fileWaves : _fileWaves;
+    _target = &addition.fileWaves;
+}
+
+void WavetablePool::endAddition()
+{
+    _target = &_fileWaves;
+}
+
+void WavetablePool::commitAddition(Addition& addition) noexcept
+{
+    _fileWaves.swap(addition.fileWaves);
+}
+
 bool WavetablePool::createFileWave(FilePool& filePool, const std::string& filename)
 {
-    if (_fileWaves.contains(filename))
+    FileWaves& waves = *_target;
+    if (waves.contains(filename))
         return true;
 
     auto fileHandle = filePool.loadFile(FileId(filename));
@@ -574,7 +593,7 @@ bool WavetablePool::createFileWave(FilePool& filePool, const std::string& filena
     auto wave = std::make_shared<WavetableMulti>(
         WavetableMulti::createForHarmonicProfile(hp, 1.0));
 
-    _fileWaves[filename] = wave;
+    waves[filename] = wave;
     return true;
 }
 

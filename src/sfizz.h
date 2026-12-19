@@ -184,8 +184,7 @@ SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path
  * when too many additions wait for the audio thread, when the block uses another
  * header, when its regions need more filters, equalizers, LFOs, envelopes or
  * outputs than the loaded instrument has, or when it holds no region.
- * Oscillator regions must use a wavetable that the loaded instrument already
- * uses. Keyswitch labels and sw_default in the block are ignored.
+ * Keyswitch labels and sw_default in the block are ignored.
  * @since 1.3.0
  *
  * @param synth  The synth.

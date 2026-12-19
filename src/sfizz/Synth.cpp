@@ -861,6 +861,7 @@ bool Synth::Impl::prepareAddition(absl::string_view text)
     std::unique_ptr<RegionAddition> addition { new RegionAddition };
     FilePool& filePool = resources_.getFilePool();
     ModMatrix& mm = resources_.getModMatrix();
+    WavetablePool& wavePool = resources_.getWavePool();
     const LayerTable* baseTable = nullptr;
 
     {
@@ -893,6 +894,7 @@ bool Synth::Impl::prepareAddition(absl::string_view text)
         mm.beginAddition(addition->matrix, base ? &base->matrix : nullptr);
         genController_->beginAddition(addition->smoothers, base ? &base->smoothers : nullptr);
         voiceManager_.beginAddition(addition->groups, base ? &base->groups : nullptr);
+        wavePool.beginAddition(addition->waves, base ? &base->waves : nullptr);
     }
 
     adding_ = addition.get();
@@ -918,6 +920,7 @@ bool Synth::Impl::prepareAddition(absl::string_view text)
     success = success && !addition->newLayers.empty();
 
     adding_ = nullptr;
+    wavePool.endAddition();
     voiceManager_.endAddition();
     genController_->endAddition();
     mm.endAddition();
@@ -965,6 +968,7 @@ void Synth::Impl::commitAdditions() noexcept
         resources_.getModMatrix().commitAddition(addition->matrix);
         genController_->commitAddition(addition->smoothers);
         voiceManager_.commitAddition(addition->groups);
+        resources_.getWavePool().commitAddition(addition->waves);
         lists_.swap(addition->lists);
 
         // The vector was reserved for all the layers
@@ -1216,15 +1220,7 @@ bool Synth::Impl::finalizeLayers(RegionAddition* addition)
         }
         else if (!region.isGenerator()) {
             const std::string filename { region.sampleId->filename() };
-            if (adding) {
-                // The wave pool is read on the audio thread
-                if (wavePool.getFileWave(filename) == nullptr) {
-                    logger.log(LogMessage::Warning, "Added regions can only use the oscillator samples of the instrument, not %s", filename.c_str());
-                    removeCurrentRegion();
-                    continue;
-                }
-            }
-            else if (!wavePool.createFileWave(filePool, filename)) {
+            if (!wavePool.createFileWave(filePool, filename)) {
                 removeCurrentRegion();
                 continue;
             }

@@ -10,6 +10,7 @@
 #include "sfizz/Region.h"
 #include "sfizz/Voice.h"
 #include "sfizz/Resources.h"
+#include "sfizz/Wavetables.h"
 #include "sfizz/PolyphonyGroup.h"
 #include "sfizz/modulations/ModMatrix.h"
 #include "sfizz.h"
@@ -116,6 +117,34 @@ TEST_CASE("[Region addition] Added regions can use new and existing sample files
     synth.renderBlock(buffer);
     REQUIRE(playingSamples(synth) == std::vector<std::string> { "kick.wav", "kick.wav", "snare.wav" });
     synth.allSoundOff();
+}
+
+TEST_CASE("[Region addition] Added oscillator regions can use new wavetables")
+{
+    Synth synth;
+    AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(testFile("addition.sfz"), R"(
+        <region> key=60 sample=*sine
+    )");
+    REQUIRE(synth.addSfzString(R"(
+        <region> key=61 sample=kick.wav oscillator=on
+    )"));
+    REQUIRE(synth.addSfzString(R"(
+        <region> key=62 sample=kick.wav oscillator=on
+        <region> key=63 sample=snare.wav oscillator=on
+    )"));
+    WavetablePool& wavePool = synth.getResources().getWavePool();
+    REQUIRE(wavePool.getFileWave("kick.wav") == nullptr);
+
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumRegions() == 4);
+    REQUIRE(wavePool.getFileWave("kick.wav") != nullptr);
+    REQUIRE(wavePool.getFileWave("snare.wav") != nullptr);
+
+    synth.noteOn(0, 61, 100);
+    synth.noteOn(0, 63, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { "kick.wav", "snare.wav" });
 }
 
 TEST_CASE("[Region addition] Added regions get their modulations")

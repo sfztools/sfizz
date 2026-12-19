@@ -18,6 +18,7 @@
 #include "utility/FileWatch.h"
 #include "FilePool.h"
 #include "modulations/ModMatrix.h"
+#include "Wavetables.h"
 #include <atomic_queue/atomic_queue.h>
 #include <atomic>
 
@@ -451,6 +452,7 @@ struct Synth::Impl final: public Parser::Listener {
         ModMatrix::Addition matrix;
         ControllerSource::Addition smoothers;
         VoiceManager::Addition groups;
+        WavetablePool::Addition waves;
         BitArray<config::numCCs> usedCCs;
         BitArray<config::numCCs> sustainOrSostenuto;
         // The layer table to publish, with the previous layers and the new ones

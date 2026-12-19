@@ -276,13 +276,42 @@ struct WavetablePool : LoggerMixin {
      */
     void clearFileWaves();
 
+    /**
+     * @brief File waves for regions added while the audio thread runs.
+     *
+     * Between beginAddition() and endAddition(), createFileWave() and
+     * getFileWave() work on a copy of the file waves, which commitAddition()
+     * swaps in on the audio thread without allocating. The addition then
+     * holds the previous map, to be freed later. The waves themselves are
+     * shared, so the ones that play are never freed by an addition.
+     */
+    struct Addition {
+        absl::flat_hash_map<std::string, std::shared_ptr<WavetableMulti>> fileWaves;
+    };
+    /**
+     * @brief Start preparing an addition. Not on the audio thread.
+     *
+     * @param base an addition that is not committed yet, to start from its
+     *             waves instead of the live ones; it must be committed first.
+     */
+    void beginAddition(Addition& addition, const Addition* base = nullptr);
+    void endAddition();
+    /**
+     * @brief Swap the prepared waves in. Audio thread, wait-free.
+     */
+    void commitAddition(Addition& addition) noexcept;
+
     static const WavetableMulti* getWaveSin();
     static const WavetableMulti* getWaveTriangle();
     static const WavetableMulti* getWaveSaw();
     static const WavetableMulti* getWaveSquare();
 
 private:
-    absl::flat_hash_map<std::string, std::shared_ptr<WavetableMulti>> _fileWaves;
+    using FileWaves = absl::flat_hash_map<std::string, std::shared_ptr<WavetableMulti>>;
+    FileWaves _fileWaves;
+    // The file waves that createFileWave() fills: the live ones, or the
+    // copy of an addition
+    FileWaves* _target { &_fileWaves };
 };
 
 } // namespace sfz
