@@ -91,13 +91,13 @@ hosts and adapted to a standalone interface.
   (Leslie, RePsycho) are preserved, since ARIA maps CCs to VST parameter
   indices.
 - **Detune defaults**: the constructor uses `0.40, 0.40, 0.50, 0.50`, which is
-  the reference engine's *unset-SFZ* parameter target (confirmed by render
-  comparison), not a universal MDA default. The published MDA programs use
+  ARIA's *unset-SFZ* parameter target (confirmed by render comparison against
+  ARIA), not a universal MDA default. The published MDA programs use
   `0.20/0.90`, `0.20/0.90`, and `0.80/0.70` — none uses `0.40/0.40` — so this
-  reflects how the reference initializes an unset effect rather than a
+  reflects how ARIA initializes an unset effect rather than a
   correction to the MDA program defaults. Specific to Detune; not generalized
   to other effects.
-- **Reference-compatible parameter order (Limiter)**: the reference engine
+- **ARIA parameter order (Limiter)**: ARIA
   exposes the external CC order `Thresh, Output, Attack, Release, Knee`, while
   the internal VST order swaps Attack/Release (indices 2 and 3). The wrapper
   maps external to internal indices on the write path (`setCC`), so load-time
