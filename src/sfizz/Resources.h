@@ -44,6 +44,11 @@ public:
      *
      */
     void clearState();
+    /**
+     * @brief Point the modulation matrix and the curves to those of the
+     * current instrument.
+     */
+    void setInstrumentState(ModMatrix& modMatrix, CurveSet& curves) noexcept;
 
     #define ACCESSOR_RW(Accessor, RetTy) \
         RetTy const& Accessor() const noexcept; \

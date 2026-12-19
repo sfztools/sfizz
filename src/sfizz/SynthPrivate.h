@@ -357,6 +357,11 @@ struct Synth::Impl final: public Parser::Listener {
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
     const std::vector<EffectBusPtr>& getEffectBusesForOutput(uint16_t numOutput) { return instrument_->effectBuses[numOutput]; }
     void initEffectBuses();
+    /**
+     * @brief Make the voices and modulation sources use the matrix and curves
+     * of an instrument, set to the current sample rate and block size.
+     */
+    void useInstrument(Instrument& instrument);
     void addEffectBusesIfNecessary(uint16_t output);
 
     int samplesPerBlock_ { config::defaultSamplesPerBlock };
