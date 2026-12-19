@@ -66,6 +66,20 @@ public:
 
     int getNumParameters() const { return 5; }
 
+    // External CC index -> internal DSP index. The reference engine exposes
+    // Attack at external index 2 and Release at external index 3, while the
+    // internal VST order has them reversed (index 2 = release, 3 = attack).
+    // Only the write path (setParameter via the wrapper) uses this mapping;
+    // getParameter keeps reporting the internal VST order.
+    int externalToDspIndex(int index) const
+    {
+        switch (index) {
+        case 2: return 3; // external Attack -> DSP attack (index 3)
+        case 3: return 2; // external Release -> DSP release (index 2)
+        default: return index;
+        }
+    }
+
     void processReplacing(const float* in1, const float* in2, float* out1, float* out2, int sampleFrames)
     {
         const float th = _thresh;

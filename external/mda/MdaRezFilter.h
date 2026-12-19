@@ -46,11 +46,10 @@ public:
         clear();
     }
 
-    void setSampleRate(float sampleRate)
-    {
-        _sampleRate = sampleRate;
-        updateDerived();
-    }
+    // Derived coefficients (LFO/S&H rate) are computed at a fixed 44100 Hz
+    // for reference-engine compatibility, so the host sample rate does not
+    // reconfigure them.
+    void setSampleRate(float) {}
 
     void clear()
     {
@@ -205,7 +204,7 @@ private:
 
         _lfomode = 0;
         _flfo = 2.0f * (_param[6] - 0.5f) * (_param[6] - 0.5f);
-        _dphi = 6.2832f * std::pow(10.0f, 3.0f * _param[7] - 1.5f) / _sampleRate;
+        _dphi = 6.2832f * std::pow(10.0f, 3.0f * _param[7] - 1.5f) / kDerivedRate;
         if (_param[6] < 0.5f) { // S&H
             _lfomode = 1;
             _dphi *= 0.15915f;
@@ -215,7 +214,7 @@ private:
         _tthr = (_param[8] < 0.1f) ? 0.0f : 3.0f * _param[8] * _param[8];
     }
 
-    float _sampleRate { 44100.0f };
+    static constexpr float kDerivedRate = 44100.0f;
     float _param[10] {};
     float _fff { 0.0f }, _fq { 0.0f }, _fg { 0.0f }, _fmax { 1.0f };
     float _env { 0.0f }, _fenv { 0.0f }, _att { 0.0f }, _rel { 1.0f };

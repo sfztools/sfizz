@@ -848,14 +848,20 @@ static void runInitMatrix(const char* typeName, const std::vector<float>& defaul
     }
 }
 
-// Mapping regression: CC 300+i changes only index i; CCs outside the
+// Mapping regression: external CC 300+i changes only the internal DSP index
+// given by extToDsp[i] (identity when extToDsp is empty); CCs outside the
 // effect's parameter range have no effect.
 template <typename Dsp>
-static void runMappingRegression(const char* typeName, const std::vector<float>& defaults)
+static void runMappingRegression(const char* typeName, const std::vector<float>& defaults,
+    const std::vector<int>& extToDsp = {})
 {
     const int n = static_cast<int>(defaults.size());
     const std::string base = mdaRegionEffect(typeName);
     const auto path = testFile("Effects/base.sfz");
+
+    int map[16];
+    for (int i = 0; i < n; ++i)
+        map[i] = extToDsp.empty() ? i : extToDsp[static_cast<size_t>(i)];
 
     for (int i = 0; i < n; ++i) {
         CAPTURE(typeName);
@@ -869,7 +875,7 @@ static void runMappingRegression(const char* typeName, const std::vector<float>&
         synth.hdcc(0, 300 + i, 0.123f);
         for (int j = 0; j < n; ++j) {
             CAPTURE(j);
-            if (j == i)
+            if (j == map[i])
                 REQUIRE(dsp->getParameter(j) == Approx(0.123f).margin(1e-4));
             else
                 REQUIRE(dsp->getParameter(j) == Approx(before[j]).margin(1e-4));
@@ -965,7 +971,9 @@ TEST_CASE("[MDA init] Leslie initialization matrix")
 
 TEST_CASE("[MDA init] Mapping regression across effects")
 {
-    runMappingRegression<mda::Limiter>("com.mda.Limiter", { 0.60f, 0.60f, 0.50f, 0.15f, 0.40f });
+    // Limiter external order is Thresh, Output, Attack, Release, Knee; the
+    // internal DSP order swaps Attack/Release (indices 2 and 3).
+    runMappingRegression<mda::Limiter>("com.mda.Limiter", { 0.60f, 0.60f, 0.50f, 0.15f, 0.40f }, { 0, 1, 3, 2, 4 });
     runMappingRegression<mda::Overdrive>("com.mda.Overdrive", { 0.00f, 0.00f, 0.50f });
     runMappingRegression<mda::Detune>("com.mda.Detune", { 0.40f, 0.40f, 0.50f, 0.50f });
     runMappingRegression<mda::Delay>("com.mda.Delay", { 0.50f, 0.27f, 0.70f, 0.50f, 0.33f, 0.50f });
@@ -998,4 +1006,202 @@ TEST_CASE("[MDA init] Real-bank Limiter pattern (param_offset=400, set_cc400/401
     REQUIRE(dsp->getParameter(2) == Approx(0.50f).margin(1e-4)); // Release (default)
     REQUIRE(dsp->getParameter(3) == Approx(0.15f).margin(1e-4)); // Attack (default)
     REQUIRE(dsp->getParameter(4) == Approx(0.40f).margin(1e-4)); // Knee (default)
+}
+
+// ---------------------------------------------------------------------------
+// DSP follow-up: measured reference-compatible behavior.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("[MDA DSP] Limiter external Attack/Release index swap")
+{
+    const auto path = testFile("Effects/base.sfz");
+    const std::string base = mdaRegionEffect("com.mda.Limiter");
+
+    // Unset load: internal DSP order is [Thresh, Output, Release, Attack, Knee]
+    // = [0.60, 0.60, 0.50, 0.15, 0.40]; the external order
+    // [Thresh, Output, Attack, Release, Knee] reads [0.60, 0.60, 0.15, 0.50, 0.40].
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, base);
+        const mda::Limiter* dsp = effectDsp<mda::Limiter>(synth);
+        REQUIRE(dsp->getParameter(0) == Approx(0.60f).margin(1e-4)); // Thresh
+        REQUIRE(dsp->getParameter(1) == Approx(0.60f).margin(1e-4)); // Output
+        REQUIRE(dsp->getParameter(2) == Approx(0.50f).margin(1e-4)); // Release (internal 2)
+        REQUIRE(dsp->getParameter(3) == Approx(0.15f).margin(1e-4)); // Attack (internal 3)
+        REQUIRE(dsp->getParameter(4) == Approx(0.40f).margin(1e-4)); // Knee
+    }
+
+    // SFZ initialization: external CC302 (Attack) -> DSP index 3,
+    // external CC303 (Release) -> DSP index 2.
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, "<control> set_hdcc302=0.11 set_hdcc303=0.22\n" + base);
+        const mda::Limiter* dsp = effectDsp<mda::Limiter>(synth);
+        REQUIRE(dsp->getParameter(3) == Approx(0.11f).margin(1e-4)); // Attack
+        REQUIRE(dsp->getParameter(2) == Approx(0.22f).margin(1e-4)); // Release
+        REQUIRE(dsp->getParameter(0) == Approx(0.60f).margin(1e-4)); // Thresh untouched
+        REQUIRE(dsp->getParameter(1) == Approx(0.60f).margin(1e-4)); // Output untouched
+        REQUIRE(dsp->getParameter(4) == Approx(0.40f).margin(1e-4)); // Knee untouched
+    }
+
+    // Live hdcc: CC302 -> DSP index 3 (Attack), CC303 -> DSP index 2 (Release).
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, base);
+        const mda::Limiter* dsp = effectDsp<mda::Limiter>(synth);
+        synth.hdcc(0, 302, 0.33f);
+        REQUIRE(dsp->getParameter(3) == Approx(0.33f).margin(1e-4)); // Attack
+        REQUIRE(dsp->getParameter(2) == Approx(0.50f).margin(1e-4)); // Release untouched
+        synth.hdcc(0, 303, 0.44f);
+        REQUIRE(dsp->getParameter(2) == Approx(0.44f).margin(1e-4)); // Release
+        REQUIRE(dsp->getParameter(3) == Approx(0.33f).margin(1e-4)); // Attack untouched
+    }
+}
+
+// Fixed-rate compatibility: a wrapper running at a high host rate must produce
+// output identical to an explicitly constructed 44100 Hz model, sample for
+// sample, because derived coefficients are pinned to 44100 Hz.
+template <typename Dsp>
+static void checkFixedRate(const std::vector<float>& params)
+{
+    constexpr int n = 512;
+    std::vector<float> inL(n), inR(n);
+    for (int i = 0; i < n; ++i) {
+        inL[i] = 0.6f * std::sin(0.13f * static_cast<float>(i))
+            + 0.2f * std::sin(0.017f * static_cast<float>(i));
+        inR[i] = 0.6f * std::cos(0.11f * static_cast<float>(i))
+            + 0.2f * std::cos(0.019f * static_cast<float>(i));
+    }
+
+    for (float hostRate : { 48000.0f, 96000.0f }) {
+        CAPTURE(hostRate);
+        sfz::fx::MdaEffect<Dsp> wrapper;
+        wrapper.setSampleRate(hostRate);
+        for (size_t i = 0; i < params.size(); ++i)
+            wrapper.setCC(static_cast<int>(i), params[i]);
+        std::vector<float> wOutL(n), wOutR(n);
+        const float* wIn[2] = { inL.data(), inR.data() };
+        float* wOut[2] = { wOutL.data(), wOutR.data() };
+        wrapper.process(wIn, wOut, n);
+
+        Dsp model;
+        model.setSampleRate(44100.0f);
+        for (size_t i = 0; i < params.size(); ++i)
+            model.setParameter(static_cast<int>(i), params[i]);
+        std::vector<float> mOutL(n), mOutR(n);
+        model.processReplacing(inL.data(), inR.data(), mOutL.data(), mOutR.data(), n);
+
+        for (int i = 0; i < n; ++i) {
+            CAPTURE(i);
+            REQUIRE(wOutL[i] == Approx(mOutL[i]).margin(1e-6));
+            REQUIRE(wOutR[i] == Approx(mOutR[i]).margin(1e-6));
+        }
+    }
+}
+
+TEST_CASE("[MDA DSP] RezFilter fixed 44100 Hz derived rate")
+{
+    // Strong LFO so the rate-dependent _dphi is clearly exercised.
+    checkFixedRate<mda::RezFilter>({ 0.33f, 0.70f, 0.50f, 0.85f, 0.00f, 0.50f, 0.90f, 0.50f, 0.00f, 0.75f });
+}
+
+TEST_CASE("[MDA DSP] Combo fixed 44100 Hz derived rate")
+{
+    // param0 = 0.5 selects a voicing with non-zero del1/del2 taps and active
+    // filterFreq coefficients, exercising both rate-dependent paths.
+    checkFixedRate<mda::Combo>({ 0.50f, 0.50f, 0.50f, 0.50f, 0.40f, 0.00f, 0.50f });
+}
+
+TEST_CASE("[MDA DSP] Degrade fixed 44100 Hz post-filter")
+{
+    checkFixedRate<mda::Degrade>({ 0.80f, 0.50f, 0.65f, 0.90f, 0.58f, 0.50f });
+}
+
+TEST_CASE("[MDA DSP] Degrade mono-sum routing")
+{
+    constexpr int n = 256;
+    std::vector<float> L(n), R(n), zero(n, 0.0f), LpR(n);
+    for (int i = 0; i < n; ++i) {
+        L[i] = 0.7f * std::sin(0.09f * static_cast<float>(i));
+        R[i] = 0.5f * std::cos(0.05f * static_cast<float>(i));
+        LpR[i] = L[i] + R[i];
+    }
+
+    mda::Degrade lr, rl, lpr0, l0pr;
+    std::vector<float> lrL(n), lrR(n), rlL(n), rlR(n), cL(n), cR(n), dL(n), dR(n);
+    lr.processReplacing(L.data(), R.data(), lrL.data(), lrR.data(), n);
+    rl.processReplacing(R.data(), L.data(), rlL.data(), rlR.data(), n);
+    lpr0.processReplacing(LpR.data(), zero.data(), cL.data(), cR.data(), n);
+    l0pr.processReplacing(zero.data(), LpR.data(), dL.data(), dR.data(), n);
+
+    for (int i = 0; i < n; ++i) {
+        CAPTURE(i);
+        // Both output channels carry the same mono-sum result.
+        REQUIRE(lrL[i] == Approx(lrR[i]).margin(1e-6));
+        // Swapping left/right leaves the output unchanged.
+        REQUIRE(lrL[i] == Approx(rlL[i]).margin(1e-6));
+        // process(L,R) == process(L+R,0) == process(0,L+R) (no doubling).
+        REQUIRE(lrL[i] == Approx(cL[i]).margin(1e-6));
+        REQUIRE(lrL[i] == Approx(dL[i]).margin(1e-6));
+    }
+}
+
+// Measures the lag (in samples) of the output peak for a wet-only impulse
+// through DubDelay at the given rate and delay parameter, after letting the
+// smoothed delay length settle.
+static int measureDubDelayLag(float rate, float delayParam)
+{
+    mda::DubDelay dsp;
+    dsp.setSampleRate(rate);
+    dsp.setParameter(0, delayParam); // delay
+    dsp.setParameter(1, 0.5f);       // feedback -> fbk = |2.2*0.5 - 1.1| = 0
+    dsp.setParameter(3, 0.0f);       // lfo depth = 0
+    dsp.setParameter(5, 1.0f);       // wet mix = 1 -> dry = 0 (wet-only)
+    dsp.setParameter(6, 1.0f);       // output = 1
+
+    const int expectedSize = static_cast<int>(32766.0 * static_cast<double>(rate) / 44100.0);
+
+    // Settle the smoothed delay length toward the target using silence.
+    const int settle = 150000;
+    std::vector<float> zero(settle, 0.0f);
+    std::vector<float> sinkL(settle), sinkR(settle);
+    dsp.processReplacing(zero.data(), zero.data(), sinkL.data(), sinkR.data(), settle);
+
+    // Fire an impulse and find the output peak lag.
+    const int measure = expectedSize + 512;
+    std::vector<float> inL(measure, 0.0f), inR(measure, 0.0f);
+    inL[0] = 1.0f;
+    std::vector<float> outL(measure), outR(measure);
+    dsp.processReplacing(inL.data(), inR.data(), outL.data(), outR.data(), measure);
+
+    int peakLag = -1;
+    float peakVal = 0.0f;
+    for (int i = 0; i < measure; ++i) {
+        const float v = std::fabs(outL[i]);
+        if (v > peakVal) {
+            peakVal = v;
+            peakLag = i;
+        }
+    }
+    REQUIRE(peakVal > 1e-4f);
+    return peakLag;
+}
+
+TEST_CASE("[MDA DSP] DubDelay buffer size scales with host rate")
+{
+    for (float rate : { 44100.0f, 48000.0f, 96000.0f }) {
+        CAPTURE(rate);
+        const int expectedSize = static_cast<int>(32766.0 * static_cast<double>(rate) / 44100.0);
+
+        // Max delay (param0 = 1): lag ~ full buffer size.
+        const int maxLag = measureDubDelayLag(rate, 1.0f);
+        CAPTURE(maxLag, expectedSize);
+        REQUIRE(std::abs(maxLag - expectedSize) <= 32);
+
+        // Mid-scale delay (param0 = 0.5): quadratic curve -> lag ~ 0.25 * size.
+        const int midLag = measureDubDelayLag(rate, 0.5f);
+        const int expectedMid = static_cast<int>(0.25f * static_cast<float>(expectedSize));
+        CAPTURE(midLag, expectedMid);
+        REQUIRE(std::abs(midLag - expectedMid) <= 32);
+    }
 }
