@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -94,15 +95,34 @@ double rmsEnergy(const std::vector<float>& data, size_t offset, size_t count)
 }
 
 // Create a synth configured for rendering suite files in tests.
-// The large preload size avoids disk streaming which cannot keep up
-// when rendering faster than real-time.
 std::unique_ptr<sfz::Synth> makeSuiteSynth(int sampleRate = 44100, int blockSize = 256)
 {
     auto synth = std::make_unique<sfz::Synth>();
     synth->setSampleRate(sampleRate);
     synth->setSamplesPerBlock(blockSize);
-    synth->setPreloadSize(1 << 20); // 1M frames — covers all suite samples
     return synth;
+}
+
+// Load a suite .sfz file with hint_ram_based=1 injected into a <control> header.
+// This fully loads samples into RAM, avoiding disk streaming which cannot keep
+// up when rendering faster than real-time in tests. The original file path is
+// preserved so relative sample references resolve correctly.
+bool loadSuiteFile(sfz::Synth& synth, const fs::path& path)
+{
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    if (ec)
+        return false;
+
+    fs::ifstream stream(path, std::ios::binary);
+    if (!stream)
+        return false;
+
+    std::string content(size, '\0');
+    stream.read(content.data(), size);
+
+    const std::string withRamLoading = "<control> hint_ram_based=1\n" + content;
+    return synth.loadSfzString(path, withRamLoading);
 }
 
 } // namespace
@@ -199,7 +219,7 @@ TEST_CASE("[sfz_test_suite] amp eg delay silences the first second", "[sfz_test_
     //   ampeg_delay=1 ampeg_attack=0.02, sample=440.wav (looped)
     constexpr int sampleRate = 44100;
     auto synth = makeSuiteSynth(sampleRate);
-    REQUIRE(synth->loadSfzFile(sfzSuiteFile("sfz2 basic tests/13 - amplifier eg (main)/00 - amp eg delay.sfz")));
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/13 - amplifier eg (main)/00 - amp eg delay.sfz")));
 
     synth->noteOn(0, 60, 127);
     const auto output = renderLeftChannel(*synth, 2 * sampleRate);
@@ -222,7 +242,7 @@ TEST_CASE("[sfz_test_suite] amp eg attack ramps up over one second", "[sfz_test_
     //   ampeg_attack=1 ampeg_sustain=100, sample=440.wav (looped)
     constexpr int sampleRate = 44100;
     auto synth = makeSuiteSynth(sampleRate);
-    REQUIRE(synth->loadSfzFile(sfzSuiteFile("sfz2 basic tests/13 - amplifier eg (main)/01 - amp eg attack.sfz")));
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/13 - amplifier eg (main)/01 - amp eg attack.sfz")));
 
     synth->noteOn(0, 60, 127);
     const auto output = renderLeftChannel(*synth, 2 * sampleRate);
@@ -244,7 +264,7 @@ TEST_CASE("[sfz_test_suite] amp eg release fades out over one second", "[sfz_tes
     //   ampeg_release=1, sample=440.wav (looped)
     constexpr int sampleRate = 44100;
     auto synth = makeSuiteSynth(sampleRate);
-    REQUIRE(synth->loadSfzFile(sfzSuiteFile("sfz2 basic tests/13 - amplifier eg (main)/04 - amp eg release.sfz")));
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/13 - amplifier eg (main)/04 - amp eg release.sfz")));
 
     synth->noteOn(0, 60, 127);
     // Let the note sound for half a second
@@ -271,7 +291,7 @@ TEST_CASE("[sfz_test_suite] polyphony group limits concurrent voices", "[sfz_tes
     // Original test: group 1 (below c4) has polyphony=7, group 2 (c4 and above) has polyphony=1.
     // File: sfz2 basic tests/04 - voice groups/01 - polyphony.sfz
     auto synth = makeSuiteSynth();
-    REQUIRE(synth->loadSfzFile(sfzSuiteFile("sfz2 basic tests/04 - voice groups/01 - polyphony.sfz")));
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/04 - voice groups/01 - polyphony.sfz")));
 
     sfz::AudioBuffer<float> buffer{2, static_cast<unsigned>(synth->getSamplesPerBlock())};
 
@@ -309,7 +329,7 @@ TEST_CASE("[sfz_test_suite] one shot mode ignores note off", "[sfz_test_suite][b
     //   loop_mode=one_shot, sample=sweep.wav (3s)
     constexpr int sampleRate = 44100;
     auto synth = makeSuiteSynth(sampleRate);
-    REQUIRE(synth->loadSfzFile(sfzSuiteFile("sfz2 basic tests/16 - loops/12 - one shot.sfz")));
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/16 - loops/12 - one shot.sfz")));
 
     synth->noteOn(0, 60, 127);
     synth->noteOff(0, 60, 0); // release immediately
@@ -335,7 +355,7 @@ TEST_CASE("[sfz_test_suite] loop continuous sustains past sample end", "[sfz_tes
     //   sample="mono looped 1k.wav" (0.5s with embedded loop points)
     constexpr int sampleRate = 44100;
     auto synth = makeSuiteSynth(sampleRate);
-    REQUIRE(synth->loadSfzFile(sfzSuiteFile("sfz2 basic tests/16 - loops/00 - loop points from mono wav.sfz")));
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/16 - loops/00 - loop points from mono wav.sfz")));
 
     synth->noteOn(0, 60, 127);
     // Render 2 seconds — 4x the sample duration (0.5s)
