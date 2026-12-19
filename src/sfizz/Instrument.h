@@ -7,12 +7,14 @@
 #pragma once
 
 #include "Config.h"
+#include "Curve.h"
 #include "Defaults.h"
 #include "Effects.h"
 #include "Layer.h"
 #include "RegionSet.h"
 #include "Synth.h"
 #include "BitArray.h"
+#include "modulations/ModMatrix.h"
 #include "parser/Parser.h"
 #include <array>
 #include <map>
@@ -35,6 +37,11 @@ struct Instrument {
     using RegionSetPtr = std::unique_ptr<RegionSet>;
     using LayerViewVector = std::vector<Layer*>;
     using EffectBusPtr = std::unique_ptr<EffectBus>;
+
+    // Modulations of the regions, and the curves they use. Voices reach them
+    // through Resources, which points to the ones of the current instrument.
+    ModMatrix modMatrix;
+    CurveSet curves { CurveSet::createPredefined() };
 
     // Regions and their hierarchy
     std::vector<LayerPtr> layers;

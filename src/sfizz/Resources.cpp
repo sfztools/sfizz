@@ -14,6 +14,7 @@
 #include "Tuning.h"
 #include "BeatClock.h"
 #include "Metronome.h"
+#include "utility/Debug.h"
 #include "Logger.h"
 #include "modulations/ModMatrix.h"
 
@@ -24,12 +25,13 @@ struct Resources::Impl {
     SynthConfig synthConfig;
     BufferPool bufferPool;
     MidiState midiState;
-    CurveSet curves;
+    // Those of the current instrument
+    CurveSet* curves { nullptr };
     FilePool filePool;
     WavetablePool wavePool;
     Tuning tuning;
     absl::optional<StretchTuning> stretch;
-    ModMatrix modMatrix;
+    ModMatrix* modMatrix { nullptr };
     BeatClock beatClock;
     Metronome metronome;
 };
@@ -51,7 +53,9 @@ void Resources::setSampleRate(float samplerate)
 {
     Impl& impl = *impl_;
     impl.midiState.setSampleRate(samplerate);
-    impl.modMatrix.setSampleRate(samplerate);
+    if (impl.modMatrix)
+        impl.modMatrix->setSampleRate(samplerate);
+
     impl.beatClock.setSampleRate(samplerate);
     impl.metronome.init(samplerate);
 }
@@ -61,17 +65,17 @@ void Resources::setSamplesPerBlock(int samplesPerBlock)
     Impl& impl = *impl_;
     impl.bufferPool.setBufferSize(samplesPerBlock * impl.synthConfig.oversampling);
     impl.midiState.setSamplesPerBlock(samplesPerBlock);
-    impl.modMatrix.setSamplesPerBlock(samplesPerBlock);
+    if (impl.modMatrix)
+        impl.modMatrix->setSamplesPerBlock(samplesPerBlock);
+
     impl.beatClock.setSamplesPerBlock(samplesPerBlock);
 }
 
 void Resources::clearNonState()
 {
     Impl& impl = *impl_;
-    impl.curves = CurveSet::createPredefined();
     impl.filePool.clear();
     impl.wavePool.clearFileWaves();
-    impl.modMatrix.clear();
     impl.metronome.clear();
 }
 
@@ -101,7 +105,8 @@ const MidiState& Resources::getMidiState() const noexcept
 
 const CurveSet& Resources::getCurves() const noexcept
 {
-    return impl_->curves;
+    ASSERT(impl_->curves);
+    return *impl_->curves;
 }
 
 const FilePool& Resources::getFilePool() const noexcept
@@ -126,7 +131,14 @@ const absl::optional<StretchTuning>& Resources::getStretch() const noexcept
 
 const ModMatrix& Resources::getModMatrix() const noexcept
 {
-    return impl_->modMatrix;
+    ASSERT(impl_->modMatrix);
+    return *impl_->modMatrix;
+}
+
+void Resources::setInstrumentState(ModMatrix& modMatrix, CurveSet& curves) noexcept
+{
+    impl_->modMatrix = &modMatrix;
+    impl_->curves = &curves;
 }
 
 const BeatClock& Resources::getBeatClock() const noexcept

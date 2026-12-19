@@ -501,12 +501,13 @@ TEST_CASE("[Synth] Effect on the second output, with two outputs")
 TEST_CASE("[Synth] Basic curves")
 {
     sfz::Synth synth;
-    const sfz::CurveSet& curves = synth.getResources().getCurves();
     synth.loadSfzString(testFile("curves.sfz"), R"(
         <region> sample=*sine
         <curve>curve_index=18 v000=0 v095=0.5 v127=1
         <curve>curve_index=17 v000=0 v095=0.5 v100=1
     )");
+    // The curves belong to the loaded instrument
+    const sfz::CurveSet& curves = synth.getResources().getCurves();
     REQUIRE( synth.getNumCurves() == 19 );
     REQUIRE( curves.getCurve(18).evalCC7(127) == 1.0f );
     REQUIRE( curves.getCurve(18).evalCC7(95) == 0.5f );

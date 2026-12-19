@@ -63,6 +63,7 @@ Synth::~Synth()
 
 Synth::Impl::Impl()
 {
+    useInstrument(*instrument_);
     initializeSIMDDispatchers();
     initializeInterpolators();
 
@@ -290,6 +291,14 @@ void Synth::Impl::addEffectBusesIfNecessary(uint16_t output)
     }
 }
 
+void Synth::Impl::useInstrument(Instrument& instrument)
+{
+    ModMatrix& modMatrix = instrument.modMatrix;
+    modMatrix.setSampleRate(sampleRate_);
+    modMatrix.setSamplesPerBlock(samplesPerBlock_);
+    resources_.setInstrumentState(modMatrix, instrument.curves);
+}
+
 void Synth::Impl::initEffectBuses()
 {
     instrument_->effectBuses.clear();
@@ -311,6 +320,7 @@ void Synth::Impl::clear()
     const auto defaultCCValues = instrument_->defaultCCValues;
     instrument_.reset(new Instrument);
     instrument_->defaultCCValues = defaultCCValues;
+    useInstrument(*instrument_);
     currentSet_ = nullptr;
     resources_.clearNonState();
     resources_.getSynthConfig().selfChokeMode = SelfChokeMode::Aria;
