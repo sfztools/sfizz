@@ -98,9 +98,10 @@ namespace config {
     constexpr int filterControlInterval { 32 };
     /**
        Amplitude below which an exponential releasing envelope is considered as
-       finished.
+       finished. This is -90 dB, matching the reference engine's default
+       release curve target.
      */
-    constexpr float egReleaseThreshold = 1e-4;
+    constexpr float egReleaseThreshold = 3.16227766e-5f;
     /**
        Duration of a linear transition user to smooth cases of otherwise
        immediate level transitions. (eg. decay->sustain or release->off)

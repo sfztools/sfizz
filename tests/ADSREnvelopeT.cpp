@@ -142,7 +142,7 @@ TEST_CASE("[ADSREnvelope] Release")
     envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(2);
     std::array<float, 8> output;
-    std::array<float, 8> expected { 0.5f, 1.0f, 0.105399f, 0.011109f, 0.00117088f, 0.00012341f, 9.87278e-05f, 7.40459e-05f };
+    std::array<float, 8> expected { 0.5f, 1.0f, 0.074990f, 0.0056235f, 0.00042171f, 3.1624e-05f, 2.5299e-05f, 1.8974e-05f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
@@ -165,7 +165,7 @@ TEST_CASE("[ADSREnvelope] Delay")
     std::array<float, 10> output;
     envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(4);
-    std::array<float, 10> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.105399f, 0.011109f, 0.00117088f, 0.00012341f, 9.87278e-05f, 7.40459e-05f };
+    std::array<float, 10> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.074990f, 0.0056235f, 0.00042171f, 3.1624e-05f, 2.5299e-05f, 1.8974e-05f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
 
@@ -212,7 +212,7 @@ TEST_CASE("[ADSREnvelope] Decay")
     std::array<float, 10> output;
     envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     std::array<float, 10> expected {
-        0.0f, 0.0f, 0.5f, 0.798516f, 0.637628f, 0.509156f, 0.5f, 0.5f, 0.5f, 0.5f
+        0.0f, 0.0f, 0.5f, 0.771792f, 0.595663f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f
     };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
@@ -262,7 +262,7 @@ TEST_CASE("[ADSREnvelope] Hold with release")
     envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(8);
     std::array<float, 15> output;
-    std::array<float, 15> expected { 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 0.5f, 0.5f, 0.5f, 0.0526996f, 0.0055545f, 0.00058544f, 0.000468352f, 0.000351264f, 0.000234176f, 0.000117088f };
+    std::array<float, 15> expected { 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 0.5f, 0.5f, 0.5f, 0.037495f, 0.0028118f, 0.00021085f, 0.00016868f, 0.00012651f, 8.4341e-05f, 4.2171e-05f };
     envelope.getBlock(absl::MakeSpan(output));
 
     REQUIRE(approxEqual<float>(output, expected));
@@ -288,7 +288,7 @@ TEST_CASE("[ADSREnvelope] Hold with release 2")
     envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
     envelope.startRelease(4);
     std::array<float, 15> output;
-    std::array<float, 15> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.105399f, 0.011109f, 0.00117088f, 0.00012341f, 9.87278e-05f, 7.40459e-05f, 4.93639e-05f, 2.4682e-05f, 0.0f, 0.0f, 0.0f };
+    std::array<float, 15> expected { 0.0f, 0.0f, 0.5f, 1.0f, 0.074990f, 0.0056235f, 0.00042171f, 3.1624e-05f, 2.5299e-05f, 1.8974e-05f, 1.2649e-05f, 6.3247e-06f, 0.0f, 0.0f, 0.0f };
     envelope.getBlock(absl::MakeSpan(output));
     REQUIRE(approxEqual<float>(output, expected));
     envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
