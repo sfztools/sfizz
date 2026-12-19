@@ -76,37 +76,33 @@ void EffectFactory::registerStandardEffectTypes()
     registerEffectType("gain", fx::Gain::makeInstance);
     registerEffectType("width", fx::Width::makeInstance);
 
-    // ARIA interop: MDA effect family (com.mda.<Name>)
-    // The 14 effects bundled in the ARIA engine, per sfzformat.com/opcodes/type/
+    // MDA effect family (com.mda.<Name>)
     registerEffectType("com.mda.Ambience", fx::MdaEffect<mda::Ambience>::makeInstance);
     registerEffectType("com.mda.Bandisto", fx::MdaEffect<mda::Bandisto>::makeInstance);
+    registerEffectType("com.mda.BeatBox", fx::MdaEffect<mda::BeatBox>::makeInstance);
     registerEffectType("com.mda.Combo", fx::MdaEffect<mda::Combo>::makeInstance);
     registerEffectType("com.mda.Degrade", fx::MdaEffect<mda::Degrade>::makeInstance);
     registerEffectType("com.mda.Delay", fx::MdaEffect<mda::Delay>::makeInstance);
+    registerEffectType("com.mda.DeEss", fx::MdaEffect<mda::DeEss>::makeInstance);
     registerEffectType("com.mda.Detune", fx::MdaEffect<mda::Detune>::makeInstance);
     registerEffectType("com.mda.Dither", fx::MdaEffect<mda::Dither>::makeInstance);
     registerEffectType("com.mda.DubDelay", fx::MdaEffect<mda::DubDelay>::makeInstance);
-    registerEffectType("com.mda.Leslie", fx::MdaEffect<mda::Leslie>::makeInstance);
-    registerEffectType("com.mda.Limiter", fx::MdaEffect<mda::Limiter>::makeInstance);
-    registerEffectType("com.mda.Overdrive", fx::MdaEffect<mda::Overdrive>::makeInstance);
-    registerEffectType("com.mda.RezFilter", fx::MdaEffect<mda::RezFilter>::makeInstance);
-    registerEffectType("com.mda.RingMod", fx::MdaEffect<mda::RingMod>::makeInstance);
-    registerEffectType("com.mda.SubSynth", fx::MdaEffect<mda::SubSynth>::makeInstance);
-
-    // Additional MDA effects not bundled in ARIA (no reference class ID);
-    // registered under com.mda.* names for forward compatibility.
-    registerEffectType("com.mda.BeatBox", fx::MdaEffect<mda::BeatBox>::makeInstance);
-    registerEffectType("com.mda.DeEss", fx::MdaEffect<mda::DeEss>::makeInstance);
     registerEffectType("com.mda.Dynamics", fx::MdaEffect<mda::Dynamics>::makeInstance);
     registerEffectType("com.mda.Envelope", fx::MdaEffect<mda::Envelope>::makeInstance);
     registerEffectType("com.mda.Image", fx::MdaEffect<mda::Image>::makeInstance);
+    registerEffectType("com.mda.Leslie", fx::MdaEffect<mda::Leslie>::makeInstance);
+    registerEffectType("com.mda.Limiter", fx::MdaEffect<mda::Limiter>::makeInstance);
     registerEffectType("com.mda.Loudness", fx::MdaEffect<mda::Loudness>::makeInstance);
     registerEffectType("com.mda.MultiBand", fx::MdaEffect<mda::MultiBand>::makeInstance);
+    registerEffectType("com.mda.Overdrive", fx::MdaEffect<mda::Overdrive>::makeInstance);
     registerEffectType("com.mda.RePsycho", fx::MdaEffect<mda::RePsycho>::makeInstance);
+    registerEffectType("com.mda.RezFilter", fx::MdaEffect<mda::RezFilter>::makeInstance);
+    registerEffectType("com.mda.RingMod", fx::MdaEffect<mda::RingMod>::makeInstance);
     registerEffectType("com.mda.RoundPan", fx::MdaEffect<mda::RoundPan>::makeInstance);
     registerEffectType("com.mda.Shepard", fx::MdaEffect<mda::Shepard>::makeInstance);
     registerEffectType("com.mda.Splitter", fx::MdaEffect<mda::Splitter>::makeInstance);
     registerEffectType("com.mda.Stereo", fx::MdaEffect<mda::Stereo>::makeInstance);
+    registerEffectType("com.mda.SubSynth", fx::MdaEffect<mda::SubSynth>::makeInstance);
     registerEffectType("com.mda.ThruZero", fx::MdaEffect<mda::ThruZero>::makeInstance);
     registerEffectType("com.mda.Tracker", fx::MdaEffect<mda::Tracker>::makeInstance);
     registerEffectType("com.mda.Transient", fx::MdaEffect<mda::Transient>::makeInstance);

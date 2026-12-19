@@ -658,58 +658,52 @@ static void sweepParameters(const char* name)
     }
 }
 
-TEST_CASE("[MDA sweep] ARIA-bundled effects")
+TEST_CASE("[MDA sweep] All effects")
 {
     sweepParameters<mda::Ambience>("Ambience");
     sweepParameters<mda::Bandisto>("Bandisto");
+    sweepParameters<mda::BeatBox>("BeatBox");
     sweepParameters<mda::Combo>("Combo");
     sweepParameters<mda::Degrade>("Degrade");
     sweepParameters<mda::Delay>("Delay");
+    sweepParameters<mda::DeEss>("DeEss");
     sweepParameters<mda::Detune>("Detune");
     sweepParameters<mda::Dither>("Dither");
     sweepParameters<mda::DubDelay>("DubDelay");
-    sweepParameters<mda::Leslie>("Leslie");
-    sweepParameters<mda::Limiter>("Limiter");
-    sweepParameters<mda::Overdrive>("Overdrive");
-    sweepParameters<mda::RezFilter>("RezFilter");
-    sweepParameters<mda::RingMod>("RingMod");
-    sweepParameters<mda::SubSynth>("SubSynth");
-}
-
-TEST_CASE("[MDA sweep] Additional (non-ARIA) effects")
-{
-    sweepParameters<mda::BeatBox>("BeatBox");
-    sweepParameters<mda::DeEss>("DeEss");
     sweepParameters<mda::Dynamics>("Dynamics");
     sweepParameters<mda::Envelope>("Envelope");
     sweepParameters<mda::Image>("Image");
+    sweepParameters<mda::Leslie>("Leslie");
+    sweepParameters<mda::Limiter>("Limiter");
     sweepParameters<mda::Loudness>("Loudness");
     sweepParameters<mda::MultiBand>("MultiBand");
+    sweepParameters<mda::Overdrive>("Overdrive");
     sweepParameters<mda::RePsycho>("RePsycho");
+    sweepParameters<mda::RezFilter>("RezFilter");
+    sweepParameters<mda::RingMod>("RingMod");
     sweepParameters<mda::RoundPan>("RoundPan");
     sweepParameters<mda::Shepard>("Shepard");
     sweepParameters<mda::Splitter>("Splitter");
     sweepParameters<mda::Stereo>("Stereo");
+    sweepParameters<mda::SubSynth>("SubSynth");
     sweepParameters<mda::ThruZero>("ThruZero");
     sweepParameters<mda::Tracker>("Tracker");
     sweepParameters<mda::Transient>("Transient");
 }
 
-TEST_CASE("[Synth] All 29 com.mda effect types load and render")
+TEST_CASE("[Synth] All com.mda effect types load and render")
 {
     const char* types[] = {
-        // ARIA-bundled 14
-        "com.mda.Ambience", "com.mda.Bandisto", "com.mda.Combo",
-        "com.mda.Degrade", "com.mda.Delay", "com.mda.Detune",
-        "com.mda.Dither", "com.mda.DubDelay", "com.mda.Leslie",
-        "com.mda.Limiter", "com.mda.Overdrive", "com.mda.RezFilter",
-        "com.mda.RingMod", "com.mda.SubSynth",
-        // Additional 15
-        "com.mda.BeatBox", "com.mda.DeEss", "com.mda.Dynamics",
-        "com.mda.Envelope", "com.mda.Image", "com.mda.Loudness",
-        "com.mda.MultiBand", "com.mda.RePsycho", "com.mda.RoundPan",
-        "com.mda.Shepard", "com.mda.Splitter", "com.mda.Stereo",
-        "com.mda.ThruZero", "com.mda.Tracker", "com.mda.Transient",
+        "com.mda.Ambience", "com.mda.Bandisto", "com.mda.BeatBox",
+        "com.mda.Combo", "com.mda.Degrade", "com.mda.Delay",
+        "com.mda.DeEss", "com.mda.Detune", "com.mda.Dither",
+        "com.mda.DubDelay", "com.mda.Dynamics", "com.mda.Envelope",
+        "com.mda.Image", "com.mda.Leslie", "com.mda.Limiter",
+        "com.mda.Loudness", "com.mda.MultiBand", "com.mda.Overdrive",
+        "com.mda.RePsycho", "com.mda.RezFilter", "com.mda.RingMod",
+        "com.mda.RoundPan", "com.mda.Shepard", "com.mda.Splitter",
+        "com.mda.Stereo", "com.mda.SubSynth", "com.mda.ThruZero",
+        "com.mda.Tracker", "com.mda.Transient",
     };
 
     for (const char* type : types) {
