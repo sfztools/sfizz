@@ -23,6 +23,10 @@
 #include "effects/Rectify.h"
 #include "effects/Gain.h"
 #include "effects/Width.h"
+#include "effects/MdaEffect.h"
+#include "mda/MdaLimiter.h"
+#include "mda/MdaOverdrive.h"
+#include "mda/MdaDetune.h"
 #include <algorithm>
 
 namespace sfz {
@@ -45,6 +49,11 @@ void EffectFactory::registerStandardEffectTypes()
     registerEffectType("rectify", fx::Rectify::makeInstance);
     registerEffectType("gain", fx::Gain::makeInstance);
     registerEffectType("width", fx::Width::makeInstance);
+
+    // ARIA interop: MDA effect family (com.mda.<Name>)
+    registerEffectType("com.mda.Limiter", fx::MdaEffect<mda::Limiter>::makeInstance);
+    registerEffectType("com.mda.Overdrive", fx::MdaEffect<mda::Overdrive>::makeInstance);
+    registerEffectType("com.mda.Detune", fx::MdaEffect<mda::Detune>::makeInstance);
 }
 
 void EffectFactory::registerEffectType(absl::string_view name, Effect::MakeInstance& make)
@@ -189,6 +198,20 @@ void EffectBus::setSamplesPerBlock(int samplesPerBlock) noexcept
 
     for (const auto& effectPtr : _effects)
         effectPtr->setSamplesPerBlock(samplesPerBlock);
+}
+
+void EffectBus::setCC(int ccNumber, float normValue)
+{
+    for (const auto& effectPtr : _effects)
+        effectPtr->setCC(ccNumber, normValue);
+}
+
+int EffectBus::getLatency() const
+{
+    int latency = 0;
+    for (const auto& effectPtr : _effects)
+        latency += effectPtr->getLatency();
+    return latency;
 }
 
 } // namespace sfz
