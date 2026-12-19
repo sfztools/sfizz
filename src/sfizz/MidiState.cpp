@@ -350,7 +350,7 @@ void sfz::MidiState::resetNoteStates() noexcept
     activeNotes = 0;
     internalClock = 0;
     lastNotePlayed = -1;
-    alternate = 0.0f;
+    alternate = 1.0f;
 
     auto setEvents = [] (EventVector& events, float value) {
         events.clear();
