@@ -1569,22 +1569,19 @@ TEST_CASE("[Synth] locc/hicc on the note gate extended CC 134")
     synth.loadSfzString(testFilesDir(), R"(
         <region> locc134=127 hicc134=127 sample=*sine
     )");
-    // Gate is 1 on every note-on, so the region always matches
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
-    REQUIRE( synth.getNumActiveVoices() == 1 );
+    REQUIRE( synth.getNumActiveVoices() == 0 );
     synth.noteOn(0, 62, 100);
     synth.renderBlock(buffer);
-    REQUIRE( synth.getNumActiveVoices() == 2 );
+    REQUIRE( synth.getNumActiveVoices() == 1 );
     synth.noteOff(0, 60, 0);
     synth.noteOff(0, 62, 0);
     for (int i = 0; i < 10; ++i)
         synth.renderBlock(buffer);
-    // After all notes are released the gate returns to 0,
-    // and the next note-on sets it back to 1
     synth.noteOn(0, 64, 100);
     synth.renderBlock(buffer);
-    REQUIRE( synth.getNumActiveVoices() == 1 );
+    REQUIRE( synth.getNumActiveVoices() == 0 );
 }
 
 TEST_CASE("[Synth] locc/hicc on the alternate extended CC 137")

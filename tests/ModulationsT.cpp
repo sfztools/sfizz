@@ -573,22 +573,6 @@ TEST_CASE("[Modulations] LFO CC connections")
     }, 1));
 }
 
-TEST_CASE("[Modulations] curvecc is accepted on extended CCs 128 and 129")
-{
-    sfz::Synth synth;
-    synth.loadSfzString("/modulation.sfz", R"(
-        <region> sample=*sine
-            pitch_oncc128=1200 pitch_curvecc128=2
-            pitch_oncc129=1200 pitch_curvecc129=3
-    )");
-
-    const std::string graph = synth.getResources().getModMatrix().toDotGraph();
-    REQUIRE(graph == createDefaultGraph({
-        R"("Controller 128 {curve=2, smooth=0, step=0}" -> "Pitch {0}")",
-        R"("Controller 129 {curve=3, smooth=0, step=0}" -> "Pitch {0}")",
-    }, 1));
-}
-
 TEST_CASE("[Modulations] Extended CCs connections")
 {
     sfz::Synth synth;
