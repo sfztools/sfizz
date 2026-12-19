@@ -7,6 +7,7 @@
 #include "VoiceManager.h"
 #include "Layer.h"
 #include "FilePool.h"
+#include "Instrument.h"
 #include "BitArray.h"
 #include "modulations/sources/ADSREnvelope.h"
 #include "modulations/sources/Controller.h"
@@ -255,13 +256,10 @@ struct Synth::Impl final: public Parser::Listener {
 
     const std::string* getKeyLabel(int keyNumber) const;
     void setKeyLabel(int keyNumber, std::string name);
-    void clearKeyLabels();
     const std::string* getCCLabel(int ccNumber) const;
     void setCCLabel(int ccNumber, std::string name);
-    void clearCCLabels();
     const std::string* getKeyswitchLabel(int swNumber) const;
     void setKeyswitchLabel(int swNumber, std::string name);
-    void clearKeyswitchLabels();
 
     /**
      * @brief Perform a CC event
@@ -324,10 +322,6 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void resetCallbackBreakdown();
 
-    int numGroups_ { 0 };
-    int numMasters_ { 0 };
-    int numOutputs_ { 1 };
-
     // Opcode memory; these are used to build regions, as a new region
     // will integrate opcodes from the group, master and global block
     std::vector<Opcode> globalOpcodes_;
@@ -337,22 +331,8 @@ struct Synth::Impl final: public Parser::Listener {
     bool masterOpcodesLogged_ { false };
     bool groupOpcodesLogged_ { false };
 
-    // The <effect> and <sample> headers as they were read, to save them back
-    std::vector<std::vector<Opcode>> effectHeaders_;
-    std::vector<std::vector<Opcode>> sampleHeaders_;
-
-    // Names for the CC and notes as set by label_cc and label_key
-    std::vector<CCNamePair> ccLabels_;
-    std::map<int, size_t> ccLabelsMap_;
-    std::vector<NoteNamePair> keyLabels_;
-    std::map<int, size_t> keyLabelsMap_;
-    BitArray<128> sustainOrSostenuto_;
-    std::vector<NoteNamePair> keyswitchLabels_;
-    std::map<int, size_t> keyswitchLabelsMap_;
-
     // Set as sw_default if present in the file
     absl::optional<uint8_t> currentSwitch_;
-    std::vector<std::string> unknownOpcodes_;
     using RegionViewVector = std::vector<Region*>;
     using LayerViewVector = std::vector<Layer*>;
     using VoiceViewVector = std::vector<Voice*>;
@@ -362,25 +342,20 @@ struct Synth::Impl final: public Parser::Listener {
     // Singletons passed as references to the voices (declared before voiceManager_ and effectFactory_ so Logger outlives them)
     Resources resources_;
 
-    std::vector<LayerPtr> layers_;
     VoiceManager voiceManager_;
 
     // These are more general "groups" than sfz and encapsulates the full hierarchy
     RegionSet* currentSet_ { nullptr };
-    std::vector<RegionSetPtr> sets_;
-
-    std::array<LayerViewVector, 128> lastKeyswitchLists_;
-    std::array<LayerViewVector, 128> downKeyswitchLists_;
-    std::array<LayerViewVector, 128> upKeyswitchLists_;
-    LayerViewVector previousKeyswitchLists_;
-    std::array<LayerViewVector, 128> noteActivationLists_;
-    std::array<LayerViewVector, config::numCCs> ccActivationLists_;
 
     // Effect factory and buses
     EffectFactory effectFactory_;
+
+    // The loaded instrument (declared after the effect factory, which
+    // outlives its effect buses)
+    std::unique_ptr<Instrument> instrument_ { new Instrument };
+
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
-    std::vector<std::vector<EffectBusPtr>> effectBuses_; // first index is the output, then 0 is "main", 1-N are "fx1"-"fxN"
-    const std::vector<EffectBusPtr>& getEffectBusesForOutput(uint16_t numOutput) { return effectBuses_[numOutput]; }
+    const std::vector<EffectBusPtr>& getEffectBusesForOutput(uint16_t numOutput) { return instrument_->effectBuses[numOutput]; }
     void initEffectBuses();
     void addEffectBusesIfNecessary(uint16_t output);
 
@@ -392,18 +367,6 @@ struct Synth::Impl final: public Parser::Listener {
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
 
-    // Root path
-    std::string rootPath_;
-
-    // Control opcodes
-    std::string defaultPath_ { "" };
-    std::string image_ { "" };
-    std::string image_controls_ { "" };
-    int noteOffset_ { Default::noteOffset };
-    int octaveOffset_ { Default::octaveOffset };
-    bool transposeKeyswitches_ { Default::transposeKeyswitches };
-    float minSampleRate_ { Default::minSampleRate };
-
     // Modulation source generators
     std::unique_ptr<ControllerSource> genController_;
     std::unique_ptr<LFOSource> genLFO_;
@@ -411,19 +374,6 @@ struct Synth::Impl final: public Parser::Listener {
     std::unique_ptr<ADSREnvelopeSource> genADSREnvelope_;
     std::unique_ptr<ChannelAftertouchSource> genChannelAftertouch_;
     std::unique_ptr<PolyAftertouchSource> genPolyAftertouch_;
-
-    // Settings per voice
-    struct {
-        size_t maxFilters { 0 };
-        size_t maxEQs { 0 };
-        size_t maxLFOs { 0 };
-        size_t maxFlexEGs { 0 };
-        bool havePitchEG { false };
-        bool haveFilterEG { false };
-        bool haveAmplitudeLFO { false };
-        bool havePitchLFO { false };
-        bool haveFilterLFO { false };
-    } settingsPerVoice_;
 
     CallbackBreakdown callbackBreakdown_;
     double dispatchDuration_ { 0 };
@@ -434,18 +384,11 @@ struct Synth::Impl final: public Parser::Listener {
     bool reloading { false };
 
     uint32_t preloadSize_ { config::preloadSize };
-    bool ramBased_ { config::loadInRam };
-    size_t numPreloadedSamples_ { 0 };
-    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
 
-    std::array<float, config::numCCs> defaultCCValues_ { };
-    BitArray<config::numCCs> currentUsedCCs_;
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;
-    // Effect-parameter CC presence, so omitted CCs keep processor defaults.
-    // ccDefinedInFile_ is set by set_ccN/set_hdccN and cleared on each load;
-    // ccChangedByHost_ is set by host CC events and persists across loads.
-    BitArray<config::numCCs> ccDefinedInFile_;
+    // Set by host CC events, persists across loads, so that the effect CCs
+    // that the file does not set keep the processor defaults
     BitArray<config::numCCs> ccChangedByHost_;
 
     bool playheadMoved_ { false };
