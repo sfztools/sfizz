@@ -107,11 +107,6 @@ namespace config {
      */
     constexpr float egTransitionTime = 50e-3;
     /**
-       Default metadata for MIDIName documents
-     */
-    const absl::string_view midnamManufacturer { "The Sfizz authors" };
-    const absl::string_view midnamModel { "Sfizz" };
-    /**
        Limit of how many "fxN" buses are accepted (in SFZv2, maximum is 4)
      */
     constexpr int maxEffectBuses { 256 };

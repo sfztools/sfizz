@@ -1297,16 +1297,6 @@ public:
     const std::vector<std::pair<uint16_t, std::string>>& getCCLabels() const noexcept;
 
     /**
-     * @brief Export a MIDI Name document describing the currently loaded SFZ file.
-     * @since 1.0.0
-     *
-     * @param model  The model name used if a non-empty string, otherwise generated.
-     *
-     * @return A XML string.
-     */
-    std::string exportMidnam(const std::string& model) const;
-
-    /**
      * @addtogroup Messaging
      * @{
      */

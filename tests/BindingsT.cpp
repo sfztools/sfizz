@@ -10,34 +10,6 @@
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
 
-TEST_CASE("[Bindings] Midnam C++")
-{
-    sfz::Sfizz synth;
-    const auto path = testFile("labels.sfz");
-    synth.loadSfzFile(path.string());
-    const std::string xmlMidnam = synth.exportMidnam("");
-    REQUIRE(xmlMidnam.find("<Note Number=\"12\" Name=\"Cymbals\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Note Number=\"65\" Name=\"Crash\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Control Type=\"7bit\" Number=\"54\" Name=\"Gain\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Control Type=\"7bit\" Number=\"2\" Name=\"Other\" />") != xmlMidnam.npos);
-}
-
-TEST_CASE("[Bindings] Midnam C")
-{
-    sfizz_synth_t* synth = sfizz_create_synth();
-    const auto path = testFile("labels.sfz");
-    const auto strPath = path.string();
-    sfizz_load_file(synth, strPath.c_str());
-    char* midnamChar = sfizz_export_midnam(synth, "");
-    const std::string xmlMidnam = std::string(midnamChar);
-    REQUIRE(xmlMidnam.find("<Note Number=\"12\" Name=\"Cymbals\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Note Number=\"65\" Name=\"Crash\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Control Type=\"7bit\" Number=\"54\" Name=\"Gain\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Control Type=\"7bit\" Number=\"2\" Name=\"Other\" />") != xmlMidnam.npos);
-    sfizz_free_memory(midnamChar);
-    sfizz_free(synth);
-}
-
 TEST_CASE("[Bindings] Save C++")
 {
     sfz::Sfizz synth;
@@ -48,14 +20,16 @@ TEST_CASE("[Bindings] Save C++")
     sfz::Sfizz reloaded;
     REQUIRE(reloaded.loadSfzFile(saved.string()));
     REQUIRE(reloaded.getNumRegions() == synth.getNumRegions());
-    REQUIRE(reloaded.exportMidnam("") == synth.exportMidnam(""));
+    REQUIRE(reloaded.getKeyLabels() == synth.getKeyLabels());
+    REQUIRE(reloaded.getCCLabels() == synth.getCCLabels());
     fs::remove(saved);
 
     const std::string text = synth.exportSfzString(saved.string(), sfz::Sfizz::ExportMode::OriginalStructure);
     sfz::Sfizz fromString;
     REQUIRE(fromString.loadSfzString(saved.string(), text));
     REQUIRE(fromString.getNumRegions() == synth.getNumRegions());
-    REQUIRE(fromString.exportMidnam("") == synth.exportMidnam(""));
+    REQUIRE(fromString.getKeyLabels() == synth.getKeyLabels());
+    REQUIRE(fromString.getCCLabels() == synth.getCCLabels());
 }
 
 TEST_CASE("[Bindings] Save C")

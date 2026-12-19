@@ -449,11 +449,6 @@ void sfz::Sfizz::clearExternalDefinitions()
     synth->synth.clearExternalDefinitions();
 }
 
-std::string sfz::Sfizz::exportMidnam(const std::string& model) const
-{
-    return synth->synth.exportMidnam(model);
-}
-
 const std::vector<std::pair<uint8_t, std::string>>& sfz::Sfizz::getKeyLabels() const noexcept
 {
     return synth->synth.getKeyLabels();
