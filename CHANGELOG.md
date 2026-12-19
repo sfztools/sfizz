@@ -49,6 +49,14 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Changed
 
+- Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
+  the playing voice, matching ARIA: banks that use self-choke groups to keep
+  retriggers from accumulating (e.g. drum libraries) no longer stack tails.
+  The previous behavior, which exempts a same-note retrigger while the
+  region's CC switch conditions hold (Cakewalk/RGC, sfizz behavior since
+  863a08c4), stays available per file with the new `<control>` opcode
+  `hint_self_choke=cakewalk`; `hint_self_choke=aria` is the default and is
+  not written back on export.
 - Default levels: the library's default master volume is now 0 dB instead of
   -7.35 dB, the pan stage no longer adds make-up gain at center (a centered
   region is -3 dB, a hard-panned one is unity), `width` mixes the channels

@@ -1806,6 +1806,26 @@ TEST_CASE("[Synth] Off by alone and repeated")
     REQUIRE( numPlayingVoices(synth) == 1 );
     synth.noteOn(0, 60, 85);
     synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+    synth.noteOn(0, 60, 85);
+    synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+}
+
+TEST_CASE("[Synth] Off by alone and repeated with hint_self_choke=cakewalk")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    synth.loadSfzString(testFilesDir(), R"(
+        <control> hint_self_choke=cakewalk
+        <region> group=1 off_by=1 sample=*sine key=60
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+    synth.noteOn(0, 60, 85);
+    synth.renderBlock(buffer);
     REQUIRE( numPlayingVoices(synth) == 2 );
     synth.noteOn(0, 60, 85);
     synth.renderBlock(buffer);
@@ -1839,6 +1859,22 @@ TEST_CASE("[Synth] Off by same note and group")
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
 
     synth.loadSfzString(testFilesDir(), R"(
+        <region> group=1 off_by=1 sample=*saw transpose=12 key=60
+        <region> group=1 off_by=1 sample=*triangle key=60
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+    REQUIRE( playingSamples(synth) == std::vector<std::string> { "*triangle" } );
+}
+
+TEST_CASE("[Synth] Off by same note and group with hint_self_choke=cakewalk")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    synth.loadSfzString(testFilesDir(), R"(
+        <control> hint_self_choke=cakewalk
         <region> group=1 off_by=1 sample=*saw transpose=12 key=60
         <region> group=1 off_by=1 sample=*triangle key=60
     )");

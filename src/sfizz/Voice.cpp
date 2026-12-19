@@ -2201,10 +2201,12 @@ bool Voice::checkOffGroup(const Region* other, int delay, int noteNumber) noexce
     if (impl.offed_)
         return false;
 
+    const bool cakewalkSelfChoke = impl.resources_.getSynthConfig().selfChokeMode == SelfChokeMode::Cakewalk;
     if ((impl.triggerEvent_.type == TriggerEventType::NoteOn
             ||  impl.triggerEvent_.type == TriggerEventType::CC)
         && region->offBy && *region->offBy == other->group
-        && (region->group != other->group || !layer->ccSwitched_.all() || noteNumber != impl.triggerEvent_.number)) {
+        && (!cakewalkSelfChoke
+            || region->group != other->group || !layer->ccSwitched_.all() || noteNumber != impl.triggerEvent_.number)) {
         off(delay);
         return true;
     }

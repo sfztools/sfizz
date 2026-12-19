@@ -329,6 +329,7 @@ void Synth::Impl::clear()
     octaveOffset_ = 0;
     transposeKeyswitches_ = Default::transposeKeyswitches;
     minSampleRate_ = Default::minSampleRate;
+    resources_.getSynthConfig().selfChokeMode = SelfChokeMode::Aria;
     currentSwitch_ = absl::nullopt;
     defaultPath_ = "";
     image_ = "";
@@ -517,6 +518,21 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
         {
             SynthConfig& config = resources_.getSynthConfig();
             config.sustainCancelsRelease = readBool(member, Default::sustainCancelsRelease);
+        }
+            break;
+        case hash("hint_self_choke"):
+        {
+            SynthConfig& config = resources_.getSynthConfig();
+            switch(hash(member.value)) {
+            case hash("aria"):
+                config.selfChokeMode = SelfChokeMode::Aria;
+                break;
+            case hash("cakewalk"):
+                config.selfChokeMode = SelfChokeMode::Cakewalk;
+                break;
+            default:
+                resources_.getLogger().log(LogMessage::Warning, "Unsupported value for hint_self_choke: %s", member.value.c_str());
+            }
         }
             break;
         case hash("hint_transpose_keyswitches"):
