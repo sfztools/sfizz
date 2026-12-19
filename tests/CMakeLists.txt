@@ -83,6 +83,7 @@ if(SFIZZ_TEST_SFZ_SUITE AND sfz_tests_SOURCE_DIR)
     target_compile_definitions(sfizz_tests PRIVATE
         "SFIZZ_SFZ_TEST_SUITE_DIR=\"${sfz_tests_SOURCE_DIR}\""
     )
+    target_include_directories(sfizz_tests PRIVATE "${PROJECT_SOURCE_DIR}/external/kiss_fft")
 endif()
 target_compile_definitions(sfizz_tests PRIVATE
     "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""

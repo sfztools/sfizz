@@ -20,6 +20,10 @@
 #include <string>
 #include <vector>
 
+extern "C" {
+#include "kiss_fftr.h"
+}
+
 #ifndef SFIZZ_SFZ_TEST_SUITE_DIR
 #define SFIZZ_SFZ_TEST_SUITE_DIR ""
 #endif
@@ -135,6 +139,49 @@ bool hasActiveSampleContaining(const sfz::Synth& synth, const std::string& subst
             return true;
     }
     return false;
+}
+
+// Estimate the dominant frequency of an audio buffer using KissFFT.
+// Returns the frequency in Hz of the strongest spectral peak.
+double estimateDominantFrequency(const std::vector<float>& data, int sampleRate)
+{
+    if (data.size() < 2)
+        return 0.0;
+
+    // Use next power of 2 up to 8192 samples for the FFT
+    int nfft = 1;
+    while (nfft * 2 <= static_cast<int>(data.size()) && nfft < 8192)
+        nfft *= 2;
+
+    kiss_fftr_cfg cfg = kiss_fftr_alloc(nfft, 0, nullptr, nullptr);
+    if (!cfg)
+        return 0.0;
+
+    std::vector<kiss_fft_scalar> timedata(nfft, 0.0f);
+    std::vector<kiss_fft_cpx> freqdata(nfft / 2 + 1);
+
+    // Copy samples, applying a simple Hann window to reduce spectral leakage
+    for (int i = 0; i < nfft; ++i) {
+        const float window = 0.5f * (1.0f - std::cos(2.0f * M_PI * i / (nfft - 1)));
+        timedata[i] = data[i] * window;
+    }
+
+    kiss_fftr(cfg, timedata.data(), freqdata.data());
+
+    // Find the peak magnitude bin (skip DC bin 0)
+    int peakBin = 1;
+    float peakMag = 0.0f;
+    for (int i = 1; i <= nfft / 2; ++i) {
+        const float mag = freqdata[i].r * freqdata[i].r + freqdata[i].i * freqdata[i].i;
+        if (mag > peakMag) {
+            peakMag = mag;
+            peakBin = i;
+        }
+    }
+
+    kiss_fftr_free(cfg);
+
+    return static_cast<double>(peakBin) * sampleRate / nfft;
 }
 
 } // namespace
@@ -604,5 +651,235 @@ TEST_CASE("[sfz_test_suite] crossfade fade out on cc1", "[sfz_test_suite][behavi
         REQUIRE(rmsMin > 0.01);
         // Fade out should reduce volume to less than 10% of full
         CHECK(rmsMax < rmsMin * 0.1);
+    }
+}
+
+TEST_CASE("[sfz_test_suite] pitch keycenter plays sample at native pitch", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "Play c4, verify it's tuned with other instruments in the set."
+    // File: sfz2 basic tests/05 - pitch, pitch bend/00 - pitch keycenter.sfz
+    //   pitch_keycenter=a3, sample=440.wav (440Hz sine)
+    // Playing a3 (note 57) should produce ~440Hz (native pitch).
+    // Playing c4 (note 60) should produce ~440 * 2^(3/12) ≈ 523.25Hz.
+    constexpr int sampleRate = 44100;
+    const auto filePath = sfzSuiteFile("sfz2 basic tests/05 - pitch, pitch bend/00 - pitch keycenter.sfz");
+
+    SECTION("playing a3 (keycenter) produces ~440Hz")
+    {
+        auto synth = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synth, filePath));
+        synth->noteOn(0, 57, 127); // a3 = pitch_keycenter
+        // Skip the attack transient, analyze the sustain
+        auto output = renderLeftChannel(*synth, sampleRate / 2);
+        const double freq = estimateDominantFrequency(
+            std::vector<float>(output.begin() + sampleRate / 4, output.end()), sampleRate);
+        INFO("Estimated frequency at a3: " << freq << " Hz (expected ~440)");
+        CHECK(freq > 420.0);
+        CHECK(freq < 460.0);
+    }
+
+    SECTION("playing c4 (3 semitones above keycenter) produces ~523Hz")
+    {
+        auto synth = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synth, filePath));
+        synth->noteOn(0, 60, 127); // c4 = 3 semitones above a3
+        auto output = renderLeftChannel(*synth, sampleRate / 2);
+        const double freq = estimateDominantFrequency(
+            std::vector<float>(output.begin() + sampleRate / 4, output.end()), sampleRate);
+        // 440 * 2^(3/12) ≈ 523.25 Hz
+        INFO("Estimated frequency at c4: " << freq << " Hz (expected ~523)");
+        CHECK(freq > 500.0);
+        CHECK(freq < 550.0);
+    }
+}
+
+TEST_CASE("[sfz_test_suite] amp velocity tracking scales volume with velocity", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "Play any note below c4, verify there's no change with different
+    // velocities. Notes above c4 will play with a volume proportional to velocity."
+    // File: sfz2 basic tests/12 - amplifier/03 - amp velo tracking.sfz
+    //   Region 1: hikey=b3 amp_veltrack=0    (no velocity sensitivity)
+    //   Region 2: lokey=c4 amp_veltrack=100  (full velocity sensitivity)
+    constexpr int sampleRate = 44100;
+    const auto filePath = sfzSuiteFile("sfz2 basic tests/12 - amplifier/03 - amp velo tracking.sfz");
+
+    SECTION("below c4: velocity does not affect volume (amp_veltrack=0)")
+    {
+        auto synthLow = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthLow, filePath));
+        synthLow->noteOn(0, 48, 30); // c3, low velocity
+        const auto outputLow = renderLeftChannel(*synthLow, sampleRate / 4);
+        const double rmsLowVel = rmsEnergy(outputLow, 0, outputLow.size());
+
+        auto synthHigh = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthHigh, filePath));
+        synthHigh->noteOn(0, 48, 120); // c3, high velocity
+        const auto outputHigh = renderLeftChannel(*synthHigh, sampleRate / 4);
+        const double rmsHighVel = rmsEnergy(outputHigh, 0, outputHigh.size());
+
+        INFO("RMS at vel=30: " << rmsLowVel << ", RMS at vel=120: " << rmsHighVel);
+        REQUIRE(rmsLowVel > 0.001);
+        // amp_veltrack=0: volumes should be approximately equal
+        CHECK(std::abs(rmsLowVel - rmsHighVel) < rmsLowVel * 0.2);
+    }
+
+    SECTION("above c4: higher velocity produces higher volume (amp_veltrack=100)")
+    {
+        auto synthLow = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthLow, filePath));
+        synthLow->noteOn(0, 60, 30); // c4, low velocity
+        const auto outputLow = renderLeftChannel(*synthLow, sampleRate / 4);
+        const double rmsLowVel = rmsEnergy(outputLow, 0, outputLow.size());
+
+        auto synthHigh = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthHigh, filePath));
+        synthHigh->noteOn(0, 60, 120); // c4, high velocity
+        const auto outputHigh = renderLeftChannel(*synthHigh, sampleRate / 4);
+        const double rmsHighVel = rmsEnergy(outputHigh, 0, outputHigh.size());
+
+        INFO("RMS at vel=30: " << rmsLowVel << ", RMS at vel=120: " << rmsHighVel);
+        REQUIRE(rmsLowVel > 0.0001);
+        // amp_veltrack=100: higher velocity should be significantly louder
+        CHECK(rmsHighVel > rmsLowVel * 2.0);
+    }
+}
+
+TEST_CASE("[sfz_test_suite] amp key tracking increases volume with key number", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "Play an ascending scale starting on c4, verify that each
+    // new note is louder. Play a descending scale, verify each note being softer."
+    // File: sfz2 basic tests/12 - amplifier/05 - amp key tracking.sfz
+    //   amp_keycenter=c4 amp_keytrack=1 volume=-10
+    constexpr int sampleRate = 44100;
+    const auto filePath = sfzSuiteFile("sfz2 basic tests/12 - amplifier/05 - amp key tracking.sfz");
+
+    auto renderNoteAtKey = [&](int key) {
+        auto synth = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synth, filePath));
+        synth->noteOn(0, key, 127);
+        const auto output = renderLeftChannel(*synth, sampleRate / 4);
+        return rmsEnergy(output, 0, output.size());
+    };
+
+    const double rmsC4 = renderNoteAtKey(60); // c4 = keycenter
+    const double rmsC5 = renderNoteAtKey(72); // c5 = 1 octave above
+
+    INFO("RMS at c4: " << rmsC4 << ", RMS at c5: " << rmsC5);
+    REQUIRE(rmsC4 > 0.0001);
+    // amp_keytrack=1: higher notes should be louder
+    CHECK(rmsC5 > rmsC4);
+}
+
+TEST_CASE("[sfz_test_suite] exclusive groups cut each other off", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "Notes below middle C will cut notes above middle C
+    // -and viceversa-. The most common example are open/closed hi-hat."
+    // File: sfz2 basic tests/04 - voice groups/04 - exclusive regions bi.sfz
+    //   Region 1: hikey=b3 group=1 off_by=2  (below c4, cuts group 2)
+    //   Region 2: lokey=c4 group=2 off_by=1  (above c4, cuts group 1)
+    auto synth = makeSuiteSynth();
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/04 - voice groups/04 - exclusive regions bi.sfz")));
+
+    sfz::AudioBuffer<float> buffer{2, static_cast<unsigned>(synth->getSamplesPerBlock())};
+
+    // Count voices that are playing and not offed/freed
+    auto countPlayingVoices = [&]() {
+        int count = 0;
+        for (const auto* voice : synth->getActiveVoices()) {
+            if (!voice->offedOrFree())
+                ++count;
+        }
+        return count;
+    };
+
+    SECTION("playing below c4 then above c4 cuts the first voice")
+    {
+        synth->noteOn(0, 48, 100); // c3 — group 1
+        synth->renderBlock(buffer);
+        REQUIRE(countPlayingVoices() == 1);
+        REQUIRE(hasActiveSampleContaining(*synth, "110"));
+
+        synth->noteOn(0, 60, 100); // c4 — group 2, off_by=1 cuts group 1
+        // Render several blocks to allow the off to take effect
+        for (int i = 0; i < 10; ++i)
+            synth->renderBlock(buffer);
+
+        // Group 1 voice should have been cut by group 2's off_by=1
+        CHECK(countPlayingVoices() == 1);
+        CHECK(hasActiveSampleContaining(*synth, "440"));
+    }
+
+    SECTION("playing above c4 then below c4 cuts the first voice")
+    {
+        synth->noteOn(0, 60, 100); // c4 — group 2
+        synth->renderBlock(buffer);
+        REQUIRE(countPlayingVoices() == 1);
+        REQUIRE(hasActiveSampleContaining(*synth, "440"));
+
+        synth->noteOn(0, 48, 100); // c3 — group 1, off_by=2 cuts group 2
+        for (int i = 0; i < 10; ++i)
+            synth->renderBlock(buffer);
+
+        // Group 2 voice should have been cut by group 1's off_by=2
+        CHECK(countPlayingVoices() == 1);
+        CHECK(hasActiveSampleContaining(*synth, "110"));
+    }
+}
+
+TEST_CASE("[sfz_test_suite] filter cutoff responds to cc1", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "Play any key, move mod wheel (cc1), verify the filter
+    // cutoff increases."
+    // Files: sfz2 basic tests/08 - filters/20 - filter lpf_1p noise mono.sfz
+    //        sfz2 basic tests/08 - filters/22 - filter hpf_1p noise mono.sfz
+    //   Both: cutoff=1000 cutoff_oncc1=8000, sample=noise mono.wav
+    constexpr int sampleRate = 44100;
+
+    SECTION("lowpass: higher cutoff (cc1) lets more high frequencies through")
+    {
+        const auto filePath = sfzSuiteFile("sfz2 basic tests/08 - filters/20 - filter lpf_1p noise mono.sfz");
+
+        auto synthLow = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthLow, filePath));
+        synthLow->hdcc(0, 1, 0.0f); // cc1=0 → cutoff=1000Hz
+        synthLow->noteOn(0, 60, 127);
+        const auto outputLow = renderLeftChannel(*synthLow, sampleRate / 2);
+        const double rmsLowCutoff = rmsEnergy(outputLow, sampleRate / 4, sampleRate / 4);
+
+        auto synthHigh = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthHigh, filePath));
+        synthHigh->hdcc(0, 1, 1.0f); // cc1=127 → cutoff=9000Hz
+        synthHigh->noteOn(0, 60, 127);
+        const auto outputHigh = renderLeftChannel(*synthHigh, sampleRate / 2);
+        const double rmsHighCutoff = rmsEnergy(outputHigh, sampleRate / 4, sampleRate / 4);
+
+        INFO("LPF RMS at cutoff=1000: " << rmsLowCutoff << ", at cutoff=9000: " << rmsHighCutoff);
+        REQUIRE(rmsLowCutoff > 0.0001);
+        // Higher cutoff → more noise passes through → higher RMS
+        CHECK(rmsHighCutoff > rmsLowCutoff);
+    }
+
+    SECTION("highpass: higher cutoff (cc1) blocks more low frequencies")
+    {
+        const auto filePath = sfzSuiteFile("sfz2 basic tests/08 - filters/22 - filter hpf_1p noise mono.sfz");
+
+        auto synthLow = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthLow, filePath));
+        synthLow->hdcc(0, 1, 0.0f); // cc1=0 → cutoff=1000Hz
+        synthLow->noteOn(0, 60, 127);
+        const auto outputLow = renderLeftChannel(*synthLow, sampleRate / 2);
+        const double rmsLowCutoff = rmsEnergy(outputLow, sampleRate / 4, sampleRate / 4);
+
+        auto synthHigh = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthHigh, filePath));
+        synthHigh->hdcc(0, 1, 1.0f); // cc1=127 → cutoff=9000Hz
+        synthHigh->noteOn(0, 60, 127);
+        const auto outputHigh = renderLeftChannel(*synthHigh, sampleRate / 2);
+        const double rmsHighCutoff = rmsEnergy(outputHigh, sampleRate / 4, sampleRate / 4);
+
+        INFO("HPF RMS at cutoff=1000: " << rmsLowCutoff << ", at cutoff=9000: " << rmsHighCutoff);
+        REQUIRE(rmsLowCutoff > 0.0001);
+        // Higher cutoff → more low frequencies blocked → lower RMS
+        CHECK(rmsHighCutoff < rmsLowCutoff);
     }
 }
