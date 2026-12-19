@@ -57,7 +57,7 @@ namespace fx {
         {
             const int paramIndex = ccNumber - _paramOffset;
             if (paramIndex >= 0 && paramIndex < _dsp->getNumParameters())
-                _dsp->setParameter(paramIndex, normValue);
+                _dsp->setParameter(externalToDspIndexImpl(_dsp.get(), paramIndex, 0), normValue);
         }
 
         int getLatency() const override
@@ -104,6 +104,18 @@ namespace fx {
         static int getLatencyImpl(const T*, long)
         {
             return 0;
+        }
+
+        template <class T>
+        static auto externalToDspIndexImpl(const T* dsp, int index, int) -> decltype(dsp->externalToDspIndex(index))
+        {
+            return dsp->externalToDspIndex(index);
+        }
+
+        template <class T>
+        static int externalToDspIndexImpl(const T*, int index, long)
+        {
+            return index;
         }
 
         std::unique_ptr<Dsp> _dsp;

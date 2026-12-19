@@ -282,6 +282,16 @@ struct Synth::Impl final: public Parser::Listener {
     void setDefaultHdcc(int ccNumber, float value);
 
     /**
+     * @brief Define a CC in the loaded file (set_ccN/set_hdccN): set its
+     *      default value and mark it as file-defined so effect parameters
+     *      mapped to it are initialized from it.
+     *
+     * @param ccNumber
+     * @param value
+     */
+    void defineFileCC(int ccNumber, float value);
+
+    /**
      * @brief Check if we have to kill any voice when starting a new one
      *      on the specified region with the specified note/cc number
      *
@@ -428,6 +438,11 @@ struct Synth::Impl final: public Parser::Listener {
     BitArray<config::numCCs> currentUsedCCs_;
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;
+    // Effect-parameter CC presence, so omitted CCs keep processor defaults.
+    // ccDefinedInFile_ is set by set_ccN/set_hdccN and cleared on each load;
+    // ccChangedByHost_ is set by host CC events and persists across loads.
+    BitArray<config::numCCs> ccDefinedInFile_;
+    BitArray<config::numCCs> ccChangedByHost_;
 
     bool playheadMoved_ { false };
 };

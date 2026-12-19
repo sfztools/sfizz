@@ -84,11 +84,24 @@ hosts and adapted to a standalone interface.
   coefficient to reach 1.3, but the integrator topology goes unstable above
   ~1.05 at high resonance (producing inf/NaN). This port caps the coefficient
   at 1.0, leaving the entire stable operating range bit-identical.
-- **Programs**: `Leslie`, `Loudness`, `Splitter`, and `ThruZero` have multiple
-  programs in the original. SFZ has no effect-program selection opcode, so
-  only each effect's default program parameter values are used. The permuted
-  VST parameter index mappings (Leslie, RePsycho) are preserved, since ARIA
-  maps CCs to VST parameter indices.
+- **Programs**: `Leslie`, `Loudness`, `Splitter`, `ThruZero`, and `Detune`
+  have multiple programs in the original (Detune has 3). SFZ has no
+  effect-program selection opcode, so only each effect's default program
+  parameter values are used. The permuted VST parameter index mappings
+  (Leslie, RePsycho) are preserved, since ARIA maps CCs to VST parameter
+  indices.
+- **Detune defaults**: the constructor uses `0.40, 0.40, 0.50, 0.50`, which is
+  the reference engine's *unset-SFZ* parameter target (confirmed by render
+  comparison), not a universal MDA default. The published MDA programs use
+  `0.20/0.90`, `0.20/0.90`, and `0.80/0.70` — none uses `0.40/0.40` — so this
+  reflects how the reference initializes an unset effect rather than a
+  correction to the MDA program defaults. Specific to Detune; not generalized
+  to other effects.
+- **Reference-compatible parameter order (Limiter)**: the reference engine
+  exposes the external CC order `Thresh, Output, Attack, Release, Knee`, while
+  the internal VST order swaps Attack/Release (indices 2 and 3). The wrapper
+  maps external to internal indices on the write path (`setCC`), so load-time
+  initialization and live CC agree; `getParameter` keeps the internal order.
 - **Buffer allocation**: all delay/buffer memory is allocated at construction
   or in `setSampleRate()` (load time), never in the processing loop,
   preserving real-time safety. Large buffers use `std::vector`; small fixed

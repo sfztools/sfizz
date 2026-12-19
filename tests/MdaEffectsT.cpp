@@ -174,8 +174,8 @@ TEST_CASE("[MDA DSP] Detune default parameters")
 {
     mda::Detune detune;
     REQUIRE(detune.getNumParameters() == 4);
-    REQUIRE(detune.getParameter(0) == Approx(0.20f)); // fine
-    REQUIRE(detune.getParameter(1) == Approx(0.90f)); // mix
+    REQUIRE(detune.getParameter(0) == Approx(0.40f)); // fine
+    REQUIRE(detune.getParameter(1) == Approx(0.40f)); // mix
     REQUIRE(detune.getParameter(2) == Approx(0.50f)); // output
     REQUIRE(detune.getParameter(3) == Approx(0.50f)); // chunksize
 }
@@ -730,5 +730,330 @@ TEST_CASE("[Synth] All com.mda effect types load and render")
                     REQUIRE(std::isfinite(v));
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Initialization: explicit-CC presence tracking.
+//
+// Omitted CCs must keep the processor's constructor defaults; only CCs
+// explicitly set via set_ccN/set_hdccN (or a prior host CC event) are applied
+// at effect creation. An explicit zero is applied as zero, not treated as
+// omission. Presence is per-load for SFZ-explicit CCs and persistent for
+// host events.
+// ---------------------------------------------------------------------------
+
+template <typename Dsp>
+static const Dsp* effectDsp(sfz::Synth& synth)
+{
+    auto bus = synth.getEffectBusView(0);
+    REQUIRE(bus != nullptr);
+    auto* effect = dynamic_cast<const sfz::fx::MdaEffect<Dsp>*>(bus->effectView(0));
+    REQUIRE(effect != nullptr);
+    return effect->dsp();
+}
+
+template <typename Dsp>
+static void expectParams(sfz::Synth& synth, const std::vector<float>& expected, const char* ctx)
+{
+    const Dsp* dsp = effectDsp<Dsp>(synth);
+    CAPTURE(ctx);
+    REQUIRE(dsp->getNumParameters() == static_cast<int>(expected.size()));
+    for (size_t i = 0; i < expected.size(); ++i) {
+        CAPTURE(i);
+        REQUIRE(dsp->getParameter(static_cast<int>(i)) == Approx(expected[i]).margin(1e-4));
+    }
+}
+
+static std::string mdaRegionEffect(const char* typeName)
+{
+    return std::string("<region> lokey=0 hikey=127 sample=*sine\n")
+        + "<effect> param_offset=300 type=" + typeName + "\n";
+}
+
+// Runs the full initialization matrix for one effect type.
+template <typename Dsp>
+static void runInitMatrix(const char* typeName, const std::vector<float>& defaults)
+{
+    const int n = static_cast<int>(defaults.size());
+    const std::string base = mdaRegionEffect(typeName);
+    const auto path = testFile("Effects/base.sfz");
+
+    // Unset: no set_ccN -> every parameter keeps its constructor default.
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, base);
+        expectParams<Dsp>(synth, defaults, "unset");
+    }
+
+    // Explicit zero: set every parameter CC to 0 -> every parameter is 0.
+    {
+        std::string control = "<control>\n";
+        for (int i = 0; i < n; ++i)
+            control += "set_cc" + std::to_string(300 + i) + "=0\n";
+        sfz::Synth synth;
+        synth.loadSfzString(path, control + base);
+        expectParams<Dsp>(synth, std::vector<float>(n, 0.0f), "explicit zero");
+    }
+
+    // Partial HD: set only index 0 -> index 0 changes, others keep defaults.
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, "<control> set_hdcc300=0.25\n" + base);
+        std::vector<float> expected = defaults;
+        expected[0] = 0.25f;
+        expectParams<Dsp>(synth, expected, "partial HD");
+    }
+
+    // Partial 7-bit: set only index 1 -> index 1 is 64/127, others default.
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, "<control> set_cc301=64\n" + base);
+        std::vector<float> expected = defaults;
+        expected[1] = 64.0f / 127.0f;
+        expectParams<Dsp>(synth, expected, "partial 7-bit");
+    }
+
+    // Live CC: load unset, then a host CC changes only the intended index.
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, base);
+        synth.hdcc(0, 301, 0.75f);
+        std::vector<float> expected = defaults;
+        expected[1] = 0.75f;
+        expectParams<Dsp>(synth, expected, "live CC");
+    }
+
+    // Reload: explicit CC on first load must not leak into a second load that
+    // omits it (same path -> reload path).
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, "<control> set_hdcc300=0.9\n" + base);
+        std::vector<float> firstExpected = defaults;
+        firstExpected[0] = 0.9f;
+        expectParams<Dsp>(synth, firstExpected, "reload first load");
+        synth.loadSfzString(path, base);
+        expectParams<Dsp>(synth, defaults, "reload second load (no leak)");
+    }
+
+    // Host event delivered before effect creation is preserved; a CC with no
+    // event keeps its default.
+    {
+        sfz::Synth synth;
+        synth.hdcc(0, 301, 0.75f);
+        synth.loadSfzString(path, base);
+        std::vector<float> expected = defaults;
+        expected[1] = 0.75f;
+        expectParams<Dsp>(synth, expected, "host event before creation");
+    }
+}
+
+// Mapping regression: external CC 300+i changes only the internal DSP index
+// given by extToDsp[i] (identity when extToDsp is empty); CCs outside the
+// effect's parameter range have no effect.
+template <typename Dsp>
+static void runMappingRegression(const char* typeName, const std::vector<float>& defaults,
+    const std::vector<int>& extToDsp = {})
+{
+    const int n = static_cast<int>(defaults.size());
+    const std::string base = mdaRegionEffect(typeName);
+    const auto path = testFile("Effects/base.sfz");
+
+    int map[16];
+    for (int i = 0; i < n; ++i)
+        map[i] = extToDsp.empty() ? i : extToDsp[static_cast<size_t>(i)];
+
+    for (int i = 0; i < n; ++i) {
+        CAPTURE(typeName);
+        CAPTURE(i);
+        sfz::Synth synth;
+        synth.loadSfzString(path, base);
+        const Dsp* dsp = effectDsp<Dsp>(synth);
+        std::vector<float> before(n);
+        for (int j = 0; j < n; ++j)
+            before[j] = dsp->getParameter(j);
+        synth.hdcc(0, 300 + i, 0.123f);
+        for (int j = 0; j < n; ++j) {
+            CAPTURE(j);
+            if (j == map[i])
+                REQUIRE(dsp->getParameter(j) == Approx(0.123f).margin(1e-4));
+            else
+                REQUIRE(dsp->getParameter(j) == Approx(before[j]).margin(1e-4));
+        }
+    }
+
+    // CCs outside [300, 300+n-1] have no effect.
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, base);
+        const Dsp* dsp = effectDsp<Dsp>(synth);
+        std::vector<float> before(n);
+        for (int j = 0; j < n; ++j)
+            before[j] = dsp->getParameter(j);
+        synth.hdcc(0, 299, 0.5f);
+        synth.hdcc(0, 300 + n + 5, 0.5f);
+        for (int j = 0; j < n; ++j) {
+            CAPTURE(j);
+            REQUIRE(dsp->getParameter(j) == Approx(before[j]).margin(1e-4));
+        }
+    }
+}
+
+TEST_CASE("[MDA init] Limiter initialization matrix")
+{
+    runInitMatrix<mda::Limiter>("com.mda.Limiter", { 0.60f, 0.60f, 0.50f, 0.15f, 0.40f });
+}
+
+TEST_CASE("[MDA init] Overdrive initialization matrix")
+{
+    runInitMatrix<mda::Overdrive>("com.mda.Overdrive", { 0.00f, 0.00f, 0.50f });
+}
+
+TEST_CASE("[MDA init] Detune initialization matrix")
+{
+    runInitMatrix<mda::Detune>("com.mda.Detune", { 0.40f, 0.40f, 0.50f, 0.50f });
+}
+
+TEST_CASE("[MDA init] Delay initialization matrix")
+{
+    runInitMatrix<mda::Delay>("com.mda.Delay", { 0.50f, 0.27f, 0.70f, 0.50f, 0.33f, 0.50f });
+}
+
+TEST_CASE("[MDA init] DubDelay initialization matrix")
+{
+    runInitMatrix<mda::DubDelay>("com.mda.DubDelay", { 0.30f, 0.70f, 0.40f, 0.00f, 0.50f, 0.33f, 0.50f });
+}
+
+TEST_CASE("[MDA init] RezFilter initialization matrix")
+{
+    runInitMatrix<mda::RezFilter>("com.mda.RezFilter", { 0.33f, 0.70f, 0.50f, 0.85f, 0.00f, 0.50f, 0.70f, 0.40f, 0.00f, 0.75f });
+}
+
+TEST_CASE("[MDA init] RingMod initialization matrix")
+{
+    runInitMatrix<mda::RingMod>("com.mda.RingMod", { 0.0625f, 0.00f, 0.00f });
+}
+
+TEST_CASE("[MDA init] Bandisto initialization matrix")
+{
+    runInitMatrix<mda::Bandisto>("com.mda.Bandisto", { 1.00f, 0.40f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.50f, 0.40f });
+}
+
+TEST_CASE("[MDA init] Ambience initialization matrix")
+{
+    runInitMatrix<mda::Ambience>("com.mda.Ambience", { 0.70f, 0.70f, 0.90f, 0.50f });
+}
+
+TEST_CASE("[MDA init] Dither initialization matrix")
+{
+    runInitMatrix<mda::Dither>("com.mda.Dither", { 0.50f, 0.88f, 0.50f, 0.50f, 0.00f });
+}
+
+TEST_CASE("[MDA init] Combo initialization matrix")
+{
+    runInitMatrix<mda::Combo>("com.mda.Combo", { 1.00f, 0.50f, 0.50f, 0.50f, 0.40f, 0.00f, 0.50f });
+}
+
+TEST_CASE("[MDA init] Degrade initialization matrix")
+{
+    runInitMatrix<mda::Degrade>("com.mda.Degrade", { 0.80f, 0.50f, 0.65f, 0.90f, 0.58f, 0.50f });
+}
+
+TEST_CASE("[MDA init] SubSynth initialization matrix")
+{
+    runInitMatrix<mda::SubSynth>("com.mda.SubSynth", { 0.00f, 0.30f, 0.60f, 1.00f, 0.60f, 0.65f });
+}
+
+TEST_CASE("[MDA init] Leslie initialization matrix")
+{
+    runInitMatrix<mda::Leslie>("com.mda.Leslie", { 0.66f, 0.50f, 0.60f, 0.70f, 0.60f, 0.70f, 0.48f, 0.50f, 0.50f });
+}
+
+TEST_CASE("[MDA init] Mapping regression across effects")
+{
+    // Limiter external order is Thresh, Output, Attack, Release, Knee; the
+    // internal DSP order swaps Attack/Release (indices 2 and 3).
+    runMappingRegression<mda::Limiter>("com.mda.Limiter", { 0.60f, 0.60f, 0.50f, 0.15f, 0.40f }, { 0, 1, 3, 2, 4 });
+    runMappingRegression<mda::Overdrive>("com.mda.Overdrive", { 0.00f, 0.00f, 0.50f });
+    runMappingRegression<mda::Detune>("com.mda.Detune", { 0.40f, 0.40f, 0.50f, 0.50f });
+    runMappingRegression<mda::Delay>("com.mda.Delay", { 0.50f, 0.27f, 0.70f, 0.50f, 0.33f, 0.50f });
+    runMappingRegression<mda::RezFilter>("com.mda.RezFilter", { 0.33f, 0.70f, 0.50f, 0.85f, 0.00f, 0.50f, 0.70f, 0.40f, 0.00f, 0.75f });
+    runMappingRegression<mda::Leslie>("com.mda.Leslie", { 0.66f, 0.50f, 0.60f, 0.70f, 0.60f, 0.70f, 0.48f, 0.50f, 0.50f });
+}
+
+TEST_CASE("[MDA init] Detune constructor defaults are 0.40/0.40/0.50/0.50")
+{
+    mda::Detune detune;
+    REQUIRE(detune.getParameter(0) == Approx(0.40f));
+    REQUIRE(detune.getParameter(1) == Approx(0.40f));
+    REQUIRE(detune.getParameter(2) == Approx(0.50f));
+    REQUIRE(detune.getParameter(3) == Approx(0.50f));
+}
+
+TEST_CASE("[MDA init] Real-bank Limiter pattern (param_offset=400, set_cc400/401=63)")
+{
+    sfz::Synth synth;
+    synth.loadSfzString(testFile("Effects/base.sfz"), R"(
+        <control> set_cc400=63 set_cc401=63
+        <region> lokey=0 hikey=127 sample=*sine
+        <effect> param_offset=400 type=com.mda.Limiter
+    )");
+    const mda::Limiter* dsp = effectDsp<mda::Limiter>(synth);
+    const float v = 63.0f / 127.0f;
+    // CC400/401 (indices 0/1) are applied; the rest keep constructor defaults.
+    REQUIRE(dsp->getParameter(0) == Approx(v).margin(1e-4));  // Thresh
+    REQUIRE(dsp->getParameter(1) == Approx(v).margin(1e-4));  // Output
+    REQUIRE(dsp->getParameter(2) == Approx(0.50f).margin(1e-4)); // Release (default)
+    REQUIRE(dsp->getParameter(3) == Approx(0.15f).margin(1e-4)); // Attack (default)
+    REQUIRE(dsp->getParameter(4) == Approx(0.40f).margin(1e-4)); // Knee (default)
+}
+
+// ---------------------------------------------------------------------------
+// DSP follow-up: measured reference-compatible behavior.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("[MDA DSP] Limiter external Attack/Release index swap")
+{
+    const auto path = testFile("Effects/base.sfz");
+    const std::string base = mdaRegionEffect("com.mda.Limiter");
+
+    // Unset load: internal DSP order is [Thresh, Output, Release, Attack, Knee]
+    // = [0.60, 0.60, 0.50, 0.15, 0.40]; the external order
+    // [Thresh, Output, Attack, Release, Knee] reads [0.60, 0.60, 0.15, 0.50, 0.40].
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, base);
+        const mda::Limiter* dsp = effectDsp<mda::Limiter>(synth);
+        REQUIRE(dsp->getParameter(0) == Approx(0.60f).margin(1e-4)); // Thresh
+        REQUIRE(dsp->getParameter(1) == Approx(0.60f).margin(1e-4)); // Output
+        REQUIRE(dsp->getParameter(2) == Approx(0.50f).margin(1e-4)); // Release (internal 2)
+        REQUIRE(dsp->getParameter(3) == Approx(0.15f).margin(1e-4)); // Attack (internal 3)
+        REQUIRE(dsp->getParameter(4) == Approx(0.40f).margin(1e-4)); // Knee
+    }
+
+    // SFZ initialization: external CC302 (Attack) -> DSP index 3,
+    // external CC303 (Release) -> DSP index 2.
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, "<control> set_hdcc302=0.11 set_hdcc303=0.22\n" + base);
+        const mda::Limiter* dsp = effectDsp<mda::Limiter>(synth);
+        REQUIRE(dsp->getParameter(3) == Approx(0.11f).margin(1e-4)); // Attack
+        REQUIRE(dsp->getParameter(2) == Approx(0.22f).margin(1e-4)); // Release
+        REQUIRE(dsp->getParameter(0) == Approx(0.60f).margin(1e-4)); // Thresh untouched
+        REQUIRE(dsp->getParameter(1) == Approx(0.60f).margin(1e-4)); // Output untouched
+        REQUIRE(dsp->getParameter(4) == Approx(0.40f).margin(1e-4)); // Knee untouched
+    }
+
+    // Live hdcc: CC302 -> DSP index 3 (Attack), CC303 -> DSP index 2 (Release).
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, base);
+        const mda::Limiter* dsp = effectDsp<mda::Limiter>(synth);
+        synth.hdcc(0, 302, 0.33f);
+        REQUIRE(dsp->getParameter(3) == Approx(0.33f).margin(1e-4)); // Attack
+        REQUIRE(dsp->getParameter(2) == Approx(0.50f).margin(1e-4)); // Release untouched
+        synth.hdcc(0, 303, 0.44f);
+        REQUIRE(dsp->getParameter(2) == Approx(0.44f).margin(1e-4)); // Release
+        REQUIRE(dsp->getParameter(3) == Approx(0.33f).margin(1e-4)); // Attack untouched
     }
 }
