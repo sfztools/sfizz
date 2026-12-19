@@ -49,6 +49,7 @@ option_ex(SFIZZ_RENDER                     "Enable renderer of SMF files" _sfizz
 option_ex(SFIZZ_UNRANDOMIZE                "Enable the SFZ unrandomize tool" _sfizz_default_render)
 option_ex(SFIZZ_BENCHMARKS                 "Enable benchmarks build" OFF)
 option_ex(SFIZZ_TESTS                      "Enable tests build" OFF)
+option_ex(SFIZZ_TEST_SFZ_SUITE             "Download and run the sfz/tests regression suite (requires SFIZZ_TESTS)" OFF)
 option_ex(SFIZZ_DEMOS                      "Enable feature demos build" OFF)
 option_ex(SFIZZ_DEVTOOLS                   "Enable developer tools build" OFF)
 option_ex(SFIZZ_DEBUG_UI                   "Enable the ImGui-based debug UI client" OFF)

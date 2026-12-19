@@ -78,6 +78,13 @@ if(TARGET sfizz_unrandomize)
     )
     add_dependencies(sfizz_tests sfizz_unrandomize)
 endif()
+if(SFIZZ_TEST_SFZ_SUITE AND sfz_tests_SOURCE_DIR)
+    target_sources(sfizz_tests PRIVATE SfzTestSuiteT.cpp)
+    target_compile_definitions(sfizz_tests PRIVATE
+        "SFIZZ_SFZ_TEST_SUITE_DIR=\"${sfz_tests_SOURCE_DIR}\""
+    )
+    target_include_directories(sfizz_tests PRIVATE "${PROJECT_SOURCE_DIR}/external/kiss_fft")
+endif()
 target_compile_definitions(sfizz_tests PRIVATE
     "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""

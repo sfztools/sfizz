@@ -184,6 +184,17 @@ if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY OR SFIZZ_TESTS)
     endif()
 endif()
 
+# 5b. sfz/tests regression suite (only needed when tests + suite are enabled)
+if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY OR (SFIZZ_TESTS AND SFIZZ_TEST_SFZ_SUITE))
+    CPMAddPackage(
+        NAME sfz_tests
+        VERSION ""
+        GITHUB_REPOSITORY sfz/tests
+        GIT_TAG master
+        DOWNLOAD_ONLY YES
+    )
+endif()
+
 # 6. Google Benchmark (only needed when benchmarks are enabled)
 if(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY OR SFIZZ_BENCHMARKS)
     CPMAddPackage(
