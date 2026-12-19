@@ -428,6 +428,11 @@ struct Synth::Impl final: public Parser::Listener {
     BitArray<config::numCCs> currentUsedCCs_;
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;
+    // Effect-parameter CC presence, so omitted CCs keep processor defaults.
+    // sfzExplicitCCs_ is set by set_ccN/set_hdccN and cleared on each load;
+    // hostEventCCs_ is set by host CC events and persists across loads.
+    BitArray<config::numCCs> sfzExplicitCCs_;
+    BitArray<config::numCCs> hostEventCCs_;
 
     bool playheadMoved_ { false };
 };

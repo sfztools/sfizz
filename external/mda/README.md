@@ -84,11 +84,16 @@ hosts and adapted to a standalone interface.
   coefficient to reach 1.3, but the integrator topology goes unstable above
   ~1.05 at high resonance (producing inf/NaN). This port caps the coefficient
   at 1.0, leaving the entire stable operating range bit-identical.
-- **Programs**: `Leslie`, `Loudness`, `Splitter`, and `ThruZero` have multiple
-  programs in the original. SFZ has no effect-program selection opcode, so
-  only each effect's default program parameter values are used. The permuted
-  VST parameter index mappings (Leslie, RePsycho) are preserved, since ARIA
-  maps CCs to VST parameter indices.
+- **Programs**: `Leslie`, `Loudness`, `Splitter`, `ThruZero`, and `Detune`
+  have multiple programs in the original (Detune has 3). SFZ has no
+  effect-program selection opcode, so only each effect's default program
+  parameter values are used. The permuted VST parameter index mappings
+  (Leslie, RePsycho) are preserved, since ARIA maps CCs to VST parameter
+  indices.
+- **Detune defaults**: the constructor uses the reference-engine's measured
+  defaults `0.40, 0.40, 0.50, 0.50`, which differ from the original VST
+  program-0 values (`0.20, 0.90, 0.50, 0.50`). These are specific to Detune
+  and are not generalized to other effects.
 - **Buffer allocation**: all delay/buffer memory is allocated at construction
   or in `setSampleRate()` (load time), never in the processing loop,
   preserving real-time safety. Large buffers use `std::vector`; small fixed
