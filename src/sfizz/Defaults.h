@@ -320,6 +320,7 @@ namespace Default
     extern const OpcodeSpec<float> lfoScale;
     extern const OpcodeSpec<float> egTime;
     extern const OpcodeSpec<float> egRelease;
+    extern const OpcodeSpec<float> egShape;
     extern const OpcodeSpec<float> egTimeMod;
     extern const OpcodeSpec<float> egSustain;
     extern const OpcodeSpec<float> egPercent;
