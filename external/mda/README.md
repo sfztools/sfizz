@@ -102,13 +102,6 @@ hosts and adapted to a standalone interface.
   the internal VST order swaps Attack/Release (indices 2 and 3). The wrapper
   maps external to internal indices on the write path (`setCC`), so load-time
   initialization and live CC agree; `getParameter` keeps the internal order.
-- **Degrade mono-sum path**: a single quantizer/filter state processes the mono
-  sum (`left + right`) and the result is duplicated to both outputs (the older
-  mono behavior), instead of two independent per-channel states.
-- **DubDelay buffer scaling**: the delay buffer size is
-  `floor(32766 * hostRate / 44100)` (32766 at 44.1 kHz, 35663 at 48 kHz,
-  71327 at 96 kHz), matching the reference engine, instead of the original
-  fixed `323766`. The delay length stays quadratic in the delay parameter.
 - **Buffer allocation**: all delay/buffer memory is allocated at construction
   or in `setSampleRate()` (load time), never in the processing loop,
   preserving real-time safety. Large buffers use `std::vector`; small fixed

@@ -20,7 +20,10 @@ namespace mda {
 
 class DubDelay {
 public:
+    static constexpr int kSize = 323766; // max delay time at max sample rate
+
     DubDelay()
+        : _buffer(kSize + 2, 0.0f)
     {
         _param[0] = 0.30f; // delay
         _param[1] = 0.70f; // feedback
@@ -29,22 +32,13 @@ public:
         _param[4] = 0.50f; // lfo speed
         _param[5] = 0.33f; // wet mix
         _param[6] = 0.50f; // output
-        setSampleRate(44100.0f);
+        updateDerived();
         clear();
     }
 
     void setSampleRate(float sampleRate)
     {
         _sampleRate = sampleRate;
-        // Reference-engine buffer scaling: floor(32766 * rate / 44100), so the
-        // maximum delay time tracks the host rate. Resized only here (init or
-        // sample-rate change), never in the audio callback.
-        const int newSize = sizeForRate(sampleRate);
-        if (newSize != _size) {
-            _size = newSize;
-            _buffer.assign(static_cast<size_t>(_size) + 2, 0.0f);
-            _ipos = 0;
-        }
         updateDerived();
     }
 
@@ -86,7 +80,7 @@ public:
         const float twopi = 6.2831853f;
         float phi = _phi;
         int i = _ipos;
-        const int s = _size;
+        const int s = kSize;
         int k = 0;
 
         for (int n = 0; n < sampleFrames; ++n) {
@@ -147,18 +141,13 @@ public:
     }
 
 private:
-    static int sizeForRate(float sampleRate)
-    {
-        return static_cast<int>(32766.0 * static_cast<double>(sampleRate) / 44100.0);
-    }
-
     void updateDerived()
     {
         float fs = _sampleRate;
         if (fs < 8000.0f)
             fs = 44100.0f;
 
-        _del = _param[0] * _param[0] * static_cast<float>(_size);
+        _del = _param[0] * _param[0] * static_cast<float>(kSize);
         _mod = 0.049f * _param[3] * _del;
 
         float fil = _param[2];
@@ -185,7 +174,6 @@ private:
     float _sampleRate { 44100.0f };
     float _param[7] {};
     std::vector<float> _buffer;
-    int _size { 0 };
     int _ipos { 0 };
     float _wet { 0.0f }, _dry { 1.0f }, _fbk { 0.0f };
     float _lmix { 1.0f }, _hmix { 0.0f }, _fil { 0.0f }, _fil0 { 0.0f };

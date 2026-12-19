@@ -38,7 +38,8 @@ public:
 
     void clear()
     {
-        _deg.init();
+        _left.init();
+        _right.init();
     }
 
     void setParameter(int index, float value)
@@ -58,13 +59,10 @@ public:
 
     int getNumParameters() const { return 6; }
 
-    // Older mono-sum path: a single quantizer/filter state processes the mono
-    // sum (left + right) and the same result is duplicated to both outputs.
     void processReplacing(const float* in1, const float* in2, float* out1, float* out2, int sampleFrames)
     {
-        _deg.process(in1, in2, out1, sampleFrames);
-        for (int i = 0; i < sampleFrames; ++i)
-            out2[i] = out1[i];
+        _left.process(in1, out1, sampleFrames);
+        _right.process(in2, out2, sampleFrames);
     }
 
 private:
@@ -120,7 +118,7 @@ private:
             }
         }
 
-        void process(const float* in1, const float* in2, float* out, int sampleFrames)
+        void process(const float* in, float* out, int sampleFrames)
         {
             float b0 = buf0, l = lin, l2 = lin2;
             const float cl = clp, i2 = fi2, o2 = fo2;
@@ -131,7 +129,7 @@ private:
             int t = tcount;
 
             for (int i = 0; i < sampleFrames; ++i) {
-                b0 = (in1[i] + in2[i]) + m * b0;
+                b0 = in[i] + m * b0;
 
                 if (t == n) {
                     t = 0;
@@ -170,12 +168,14 @@ private:
 
     void updateDerived()
     {
-        _deg.update(_param, _sampleRate);
+        _left.update(_param, _sampleRate);
+        _right.update(_param, _sampleRate);
     }
 
     float _sampleRate { 44100.0f };
     float _param[6] {};
-    Degrader _deg;
+    Degrader _left;
+    Degrader _right;
 };
 
 } // namespace mda
