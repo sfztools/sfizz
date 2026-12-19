@@ -87,6 +87,7 @@ Synth::Impl::Impl()
 
 Synth::Impl::~Impl()
 {
+    freeAdditions(true);
     resources_.getLogger().unsubscribeAll();
     voiceManager_.reset();
     resources_.getFilePool().emptyFileLoadingQueues();
@@ -102,6 +103,22 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         sets_.emplace_back(new RegionSet(parent, level));
         currentSet_ = sets_.back().get();
     };
+
+    if (adding_ != nullptr) {
+        switch (hash(header)) {
+        case hash("global"):
+        case hash("master"):
+        case hash("group"):
+        case hash("region"):
+            break;
+        default:
+            resources_.getLogger().log(LogMessage::Error,
+                "Regions can't be added with a <%s> header, only with <global>, <master>, <group> and <region>",
+                header.c_str());
+            additionRefused_ = true;
+            return;
+        }
+    }
 
     switch (hash(header)) {
     case hash("global"):
@@ -169,10 +186,13 @@ void Synth::Impl::onParseWarning(const SourceRange& range, const std::string& me
 
 void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
 {
-    int regionNumber = static_cast<int>(layers_.size());
+    const int regionNumber = nextRegionId_++;
     MidiState& midiState = resources_.getMidiState();
     Layer* lastLayer = new Layer(regionNumber, defaultPath_, midiState);
-    layers_.emplace_back(lastLayer);
+    if (adding_ != nullptr)
+        adding_->newLayers.emplace_back(lastLayer);
+    else
+        layers_.emplace_back(lastLayer);
     Region* lastRegion = &lastLayer->getRegion();
 
     //
@@ -229,7 +249,8 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     if (octaveOffset_ != 0 || noteOffset_ != 0)
         lastRegion->offsetAllKeys(octaveOffset_ * 12 + noteOffset_, transposeKeyswitches_);
 
-    if (lastRegion->defaultSwitch)
+    // The audio thread owns the current switch once the instrument plays
+    if (lastRegion->defaultSwitch && adding_ == nullptr)
         setCurrentSwitch(*lastRegion->defaultSwitch);
 
     // There was a combination of group= and polyphony= on a region, so set the group polyphony
@@ -336,6 +357,9 @@ void Synth::Impl::clear()
 
     // Clear the background queues before removing everyone
     filePool.waitForBackgroundLoading();
+    freeAdditions(true);
+    layerTable_.store(nullptr, std::memory_order_release);
+    layerTables_.clear();
 
     voiceManager_.reset();
     lists_->clear();
@@ -348,7 +372,7 @@ void Synth::Impl::clear()
     numGroups_ = 0;
     numMasters_ = 0;
     numOutputs_ = 1;
-    nextRegionNumber_ = 0;
+    nextRegionId_ = 0;
     noteOffset_ = 0;
     octaveOffset_ = 0;
     transposeKeyswitches_ = Default::transposeKeyswitches;
@@ -820,32 +844,181 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
 bool Synth::addSfzString(absl::string_view text)
 {
     Impl& impl = *impl_;
+    return impl.prepareAddition(text);
+}
 
-    impl.reloading = true;
-    size_t startIdx = getNumRegions();
+bool Synth::Impl::prepareAddition(absl::string_view text)
+{
+    freeAdditions(false);
 
-    // clear global opcodes too?
-    impl.masterOpcodes_.clear();
-    impl.groupOpcodes_.clear();
-
-    bool success = true;
-    Parser& parser = impl.parser_;
-    parser.parseString(impl.lastPath_, text);
-
-    // permissive parsing for compatibility
-    if (!loaderParsesPermissively)
-        success = parser.getErrorCount() == 0;
-
-    success = success && !impl.layers_.empty();
-
-    if (!success) {
-        DBG("[sfizz] Adding SFZ string failed");
-        parser.clear();
+    // The preparation reads the state the audio thread uses, which only
+    // changes when an addition is applied
+    Logger& logger = resources_.getLogger();
+    if (additionPending_.load(std::memory_order_acquire)) {
+        logger.log(LogMessage::Error, "Regions can't be added before the previous addition is applied");
         return false;
     }
 
-    impl.finalizeSfzLoad(startIdx);
+    if (layers_.empty()) {
+        logger.log(LogMessage::Error, "Regions can only be added to a loaded instrument");
+        return false;
+    }
+
+    std::unique_ptr<RegionAddition> addition { new RegionAddition };
+    addition->lists.reset(new ActivationLists(*lists_));
+    addition->firstIndex = static_cast<int>(layers_.size());
+
+    FilePool& filePool = resources_.getFilePool();
+    ModMatrix& mm = resources_.getModMatrix();
+    filePool.beginAddition(addition->files);
+    mm.beginAddition(addition->matrix);
+    genController_->beginAddition(addition->smoothers);
+    voiceManager_.beginAddition(addition->groups);
+    adding_ = addition.get();
+    additionRefused_ = false;
+
+    // The added regions start from the <global> and <control> state, in a
+    // hierarchy of their own under the <global> set
+    masterOpcodes_.clear();
+    masterOpcodesLogged_ = false;
+    groupOpcodes_.clear();
+    groupOpcodesLogged_ = false;
+    while (currentSet_ != nullptr && currentSet_->getLevel() != OpcodeScope::kOpcodeScopeGlobal)
+        currentSet_ = currentSet_->getParent();
+
+    Parser& parser = parser_;
+    parser.parseString(lastPath_, text);
+
+    bool success = !additionRefused_;
+    if (!loaderParsesPermissively)
+        success = success && parser.getErrorCount() == 0;
+
+    success = success && finalizeLayers(addition.get());
+    success = success && !addition->newLayers.empty();
+
+    adding_ = nullptr;
+    voiceManager_.endAddition();
+    genController_->endAddition();
+    mm.endAddition();
+    filePool.endAddition(success);
+
+    if (!success) {
+        logger.log(LogMessage::Error, "Adding regions failed");
+        return false;
+    }
+
+    addition->layers.reserve(layers_.size() + addition->newLayers.size());
+    addition->table.reset(new LayerTable);
+    addition->table->layers.reserve(layers_.size() + addition->newLayers.size());
+    for (const LayerPtr& layer : layers_)
+        addition->table->layers.push_back(layer.get());
+    for (const LayerPtr& layer : addition->newLayers)
+        addition->table->layers.push_back(layer.get());
+    additionPending_.store(true, std::memory_order_release);
+    if (!pendingAdditions_.try_push(addition.get())) {
+        // Can't happen with one pending addition at most
+        additionPending_.store(false, std::memory_order_release);
+        return false;
+    }
+
+    addition.release();
     return true;
+}
+
+void Synth::Impl::commitAdditions() noexcept
+{
+    RegionAddition* addition = nullptr;
+    while (pendingAdditions_.try_pop(addition)) {
+        resources_.getFilePool().commitAddition(addition->files);
+        resources_.getModMatrix().commitAddition(addition->matrix);
+        genController_->commitAddition(addition->smoothers);
+        voiceManager_.commitAddition(addition->groups);
+        lists_.swap(addition->lists);
+
+        // The vector was reserved for all the layers
+        std::vector<LayerPtr>& layers = addition->layers;
+        for (LayerPtr& layer : layers_)
+            layers.push_back(std::move(layer));
+        for (LayerPtr& layer : addition->newLayers) {
+            Layer& newLayer = *layer;
+            const Region& region = newLayer.getRegion();
+            syncLayerWithMidiState(newLayer);
+            if (currentSwitch_) {
+                if (region.lastKeyswitch)
+                    newLayer.keySwitched_ = (*currentSwitch_ == *region.lastKeyswitch);
+                else if (region.lastKeyswitchRange)
+                    newLayer.keySwitched_ = region.lastKeyswitchRange->containsWithEnd(*currentSwitch_);
+            }
+            layers.push_back(std::move(layer));
+        }
+        layers_.swap(layers);
+        layerTable_.store(addition->table.get(), std::memory_order_release);
+
+        currentUsedCCs_ = addition->usedCCs;
+        for (int cc = 0; cc < config::numCCs; ++cc) {
+            if (addition->sustainOrSostenuto.test(cc))
+                sustainOrSostenuto_.set(cc);
+        }
+
+        const auto count = static_cast<int32_t>(layers_.size()) - addition->firstIndex;
+        resources_.getLogger().send(LogMessage::RegionsAdded, static_cast<int32_t>(addition->firstIndex), count);
+
+        additionPending_.store(false, std::memory_order_release);
+        if (!appliedAdditions_.try_push(addition)) {
+            // Can't happen with one pending addition at most: leak rather
+            // than free on the audio thread
+            ASSERTFALSE;
+        }
+    }
+}
+
+void Synth::Impl::syncLayerWithMidiState(Layer& layer) noexcept
+{
+    const MidiState& midiState = resources_.getMidiState();
+    for (int cc = 0; cc < config::numCCs; cc++)
+        layer.updateCCState(cc, midiState.getCCValue(cc));
+
+    layer.registerPitchWheel(midiState.getPitchBend());
+    layer.registerAftertouch(midiState.getChannelAftertouch());
+    layer.registerTempo(static_cast<float>(resources_.getBeatClock().getBeatsPerSecond()));
+    layer.registerProgramChange(midiState.getProgram());
+}
+
+void Synth::Impl::freeAdditions(bool all)
+{
+    RegionAddition* addition = nullptr;
+    while (appliedAdditions_.try_pop(addition)) {
+        // The table was published: keep it for the threads that may read it
+        layerTables_.push_back(std::move(addition->table));
+        delete addition;
+    }
+
+    if (all) {
+        while (pendingAdditions_.try_pop(addition))
+            delete addition;
+        additionPending_.store(false, std::memory_order_release);
+    }
+}
+
+void Synth::Impl::publishLayerTable(std::unique_ptr<LayerTable> table)
+{
+    layerTable_.store(table.get(), std::memory_order_release);
+    layerTables_.push_back(std::move(table));
+}
+
+Layer* Synth::Impl::getLayerFromAnyThread(int index) const noexcept
+{
+    const LayerTable* table = layerTable_.load(std::memory_order_acquire);
+    if (!table || index < 0 || static_cast<size_t>(index) >= table->layers.size())
+        return nullptr;
+
+    return table->layers[index];
+}
+
+size_t Synth::Impl::getNumLayersFromAnyThread() const noexcept
+{
+    const LayerTable* table = layerTable_.load(std::memory_order_acquire);
+    return table ? table->layers.size() : 0;
 }
 
 void Synth::Impl::sendLoadedEvent(const fs::path& path)
@@ -866,24 +1039,44 @@ void Synth::Impl::setCurrentSwitch(uint8_t noteValue)
         currentSwitch_ = noteValue;
 }
 
-void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
+void Synth::Impl::finalizeSfzLoad()
 {
-    FilePool& filePool = resources_.getFilePool();
-    WavetablePool& wavePool = resources_.getWavePool();
-
     const fs::path& rootDirectory = parser_.originalDirectory();
-    filePool.setRootDirectory(rootDirectory);
+    resources_.getFilePool().setRootDirectory(rootDirectory);
 
     // a string representation used for OSC purposes
     rootPath_ = u8EncodedString(rootDirectory);
 
-    size_t currentRegionIndex = startRegionIdx;
-    size_t currentRegionCount = layers_.size();
+    FlexEGs::clearUnusedCurves();
+    finalizeLayers(nullptr);
+
+    std::unique_ptr<LayerTable> table { new LayerTable };
+    table->layers.reserve(layers_.size());
+    for (const LayerPtr& layer : layers_)
+        table->layers.push_back(layer.get());
+    publishLayerTable(std::move(table));
+    sfzWatch_.watchAll(parser_.getIncludedFiles());
+}
+
+bool Synth::Impl::finalizeLayers(RegionAddition* addition)
+{
+    FilePool& filePool = resources_.getFilePool();
+    WavetablePool& wavePool = resources_.getWavePool();
+    Logger& logger = resources_.getLogger();
+    const bool adding = addition != nullptr;
+    // When adding, only the new layers are finalized here, and they go to
+    // the side lists of the addition
+    std::vector<LayerPtr>& layers = adding ? addition->newLayers : layers_;
+    ActivationLists& lists = adding ? *addition->lists : *lists_;
+    const size_t firstIndex = adding ? layers_.size() : 0;
+
+    size_t currentRegionIndex = 0;
+    size_t currentRegionCount = layers.size();
 
     absl::flat_hash_map<sfz::FileId, int64_t> filesToLoad;
 
-    auto removeCurrentRegion = [this, &currentRegionIndex, &currentRegionCount]() {
-        Layer* layer = layers_[currentRegionIndex].get();
+    auto removeCurrentRegion = [this, &layers, &currentRegionIndex, &currentRegionCount]() {
+        Layer* layer = layers[currentRegionIndex].get();
         const Region& region = layer->getRegion();
         resources_.getLogger().log(LogMessage::Debug, "Removing the region with sample %s", region.sampleId->filename().c_str());
 
@@ -891,7 +1084,7 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
         if (region.parent != nullptr)
             region.parent->removeRegion(&region);
 
-        layers_.erase(layers_.begin() + currentRegionIndex);
+        layers.erase(layers.begin() + currentRegionIndex);
         --currentRegionCount;
     };
 
@@ -904,11 +1097,10 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
     bool haveAmplitudeLFO { false };
     bool havePitchLFO { false };
     bool haveFilterLFO { false };
-
-    FlexEGs::clearUnusedCurves();
+    int numOutputs = numOutputs_;
 
     while (currentRegionIndex < currentRegionCount) {
-        Layer& layer = *layers_[currentRegionIndex];
+        Layer& layer = *layers[currentRegionIndex];
         Region& region = layer.getRegion();
 
         absl::optional<FileInformation> fileInformation;
@@ -987,13 +1179,24 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
             toLoad = max(toLoad, maxOffset);
         }
         else if (!region.isGenerator()) {
-            if (!wavePool.createFileWave(filePool, std::string(region.sampleId->filename()))) {
+            const std::string filename { region.sampleId->filename() };
+            if (adding) {
+                // The wave pool is read on the audio thread
+                if (wavePool.getFileWave(filename) == nullptr) {
+                    logger.log(LogMessage::Warning, "Added regions can only use the oscillator samples of the instrument, not %s", filename.c_str());
+                    removeCurrentRegion();
+                    continue;
+                }
+            }
+            else if (!wavePool.createFileWave(filePool, filename)) {
                 removeCurrentRegion();
                 continue;
             }
         }
 
-        if (region.lastKeyswitch) {
+        // Added layers get their switch state when they are applied, and
+        // the labels are read on the audio thread
+        if (region.lastKeyswitch && !adding) {
             if (currentSwitch_)
                 layer.keySwitched_ = (*currentSwitch_ == *region.lastKeyswitch);
 
@@ -1001,7 +1204,7 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
                 setKeyswitchLabel(*region.lastKeyswitch, *region.keyswitchLabel);
         }
 
-        if (region.lastKeyswitchRange) {
+        if (region.lastKeyswitchRange && !adding) {
             auto& range = *region.lastKeyswitchRange;
             if (currentSwitch_)
                 layer.keySwitched_ = range.containsWithEnd(*currentSwitch_);
@@ -1012,13 +1215,12 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
             }
         }
 
-        registerActivations(*lists_, layer);
+        registerActivations(lists, layer);
 
-        // Defaults
-        MidiState& midiState = resources_.getMidiState();
-        for (int cc = 0; cc < config::numCCs; cc++) {
-            layer.updateCCState(cc, midiState.getCCValue(cc));
-        }
+        // Defaults. The audio thread may be changing the MIDI state while
+        // regions are added: their layers are synced when they are applied.
+        if (!adding)
+            syncLayerWithMidiState(layer);
 
 
         // Set the default frequencies on equalizers if needed
@@ -1039,10 +1241,6 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
             region.velCurve = Curve::buildFromVelcurvePoints(
                 region.velocityPoints, Curve::Interpolator::Linear);
 
-        layer.registerPitchWheel(midiState.getPitchBend());
-        layer.registerAftertouch(midiState.getChannelAftertouch());
-        layer.registerTempo(static_cast<float>(resources_.getBeatClock().getBeatsPerSecond()));
-        layer.registerProgramChange(midiState.getProgram());
         maxFilters = max(maxFilters, region.filters.size());
         maxEQs = max(maxEQs, region.equalizers.size());
         maxLFOs = max(maxLFOs, region.lfos.size());
@@ -1052,14 +1250,38 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
         haveAmplitudeLFO = haveAmplitudeLFO || region.amplitudeLFO != absl::nullopt;
         havePitchLFO = havePitchLFO || region.pitchLFO != absl::nullopt;
         haveFilterLFO = haveFilterLFO || region.filterLFO != absl::nullopt;
-        numOutputs_ = max(region.output + 1, numOutputs_);
+        numOutputs = max(region.output + 1, numOutputs);
 
         ++currentRegionIndex;
     }
 
+    if (adding) {
+        // The voices and effect buses can't grow while the audio thread runs
+        const auto& current = settingsPerVoice_;
+        const bool fits = maxFilters <= current.maxFilters
+            && maxEQs <= current.maxEQs
+            && maxLFOs <= current.maxLFOs
+            && maxFlexEGs <= current.maxFlexEGs
+            && (!havePitchEG || current.havePitchEG)
+            && (!haveFilterEG || current.haveFilterEG)
+            && (!haveAmplitudeLFO || current.haveAmplitudeLFO)
+            && (!havePitchLFO || current.havePitchLFO)
+            && (!haveFilterLFO || current.haveFilterLFO);
+        if (!fits) {
+            logger.log(LogMessage::Error, "The added regions need more filters, equalizers, LFOs or envelopes per voice than the instrument: load it again instead");
+            return false;
+        }
+        if (numOutputs > numOutputs_) {
+            logger.log(LogMessage::Error, "The added regions use more outputs than the instrument: load it again instead");
+            return false;
+        }
+    } else {
+        numOutputs_ = numOutputs;
+    }
+
     // Reset the preload call count to check for unused preloaded samples
-    // when reloading, but only when it's a full reload
-    if (reloading && startRegionIdx == 0)
+    // when reloading
+    if (reloading && !adding)
         filePool.resetPreloadCallCounts();
 
     for (const auto& toLoad: filesToLoad)
@@ -1068,31 +1290,32 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
     filePool.forgetReadFileInformation();
 
     // Remove preloaded data with no linked regions
-    if (reloading && startRegionIdx == 0)
+    if (reloading && !adding)
         filePool.removeUnusedPreloadedData();
 
     // Remove bad regions with unknown files
-    if (currentRegionCount < layers_.size()) {
-        resources_.getLogger().log(LogMessage::Debug, "Removing %zu out of %zu regions",
-            layers_.size() - currentRegionCount, layers_.size());
+    if (currentRegionCount < layers.size()) {
+        logger.log(LogMessage::Debug, "Removing %zu out of %zu regions",
+            layers.size() - currentRegionCount, layers.size());
     }
-    layers_.resize(currentRegionCount);
-    for (size_t i = 0; i < layers_.size(); ++i)
-        layers_[i]->setIndex(static_cast<int>(i));
+    layers.resize(currentRegionCount);
+    for (size_t i = 0; i < layers.size(); ++i)
+        layers[i]->setIndex(static_cast<int>(firstIndex + i));
 
     // collect all CCs used in regions, with matrix not yet connected
     BitArray<config::numCCs> usedCCs;
-    for (auto iter = layers_.cbegin()+startRegionIdx ; iter != layers_.cend(); ++iter) {
-        const Region& region = (*iter)->getRegion();
+    for (const LayerPtr& layerPtr : layers) {
+        const Region& region = layerPtr->getRegion();
         collectUsedCCsFromRegion(usedCCs, region);
         for (const Region::Connection& connection : region.connections) {
             if (connection.sourceDepthSet && connection.source.id() == ModId::Controller)
                 usedCCs.set(connection.source.parameters().cc);
         }
     }
-    // connect default controllers, except if these CC are already used
-    for (auto iter = layers_.cbegin()+startRegionIdx ; iter != layers_.cend(); ++iter) {
-        Region& region = (*iter)->getRegion();
+    // connect default controllers, except if these CC are already used.
+    // When adding, this only looks at the added regions.
+    for (const LayerPtr& layerPtr : layers) {
+        Region& region = layerPtr->getRegion();
         constexpr unsigned defaultSmoothness = 10;
         if (!usedCCs.test(7)) {
             region.getOrCreateConnection(
@@ -1111,7 +1334,21 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
         }
     }
 
-    sfzWatch_.watchAll(parser_.getIncludedFiles());
+    if (adding) {
+        setupModMatrix(layers);
+        addition->usedCCs = currentUsedCCs_;
+        for (const LayerPtr& layerPtr : layers) {
+            const Region& region = layerPtr->getRegion();
+            collectUsedCCsFromRegion(addition->usedCCs, region);
+            for (const Region::Connection& connection : region.connections) {
+                if (connection.sourceDepthSet && connection.source.id() == ModId::Controller)
+                    addition->usedCCs.set(connection.source.parameters().cc);
+            }
+            addition->sustainOrSostenuto.set(region.sustainCC);
+            addition->sustainOrSostenuto.set(region.sostenutoCC);
+        }
+        return true;
+    }
 
     settingsPerVoice_.maxFilters = maxFilters;
     settingsPerVoice_.maxEQs = maxEQs;
@@ -1126,18 +1363,17 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
     applySettingsPerVoice();
     updateOversampling();
     addEffectBusesIfNecessary(numOutputs_);
-    setupModMatrix();
+    setupModMatrix(layers_);
 
     // cache the set of used CCs for future access
     currentUsedCCs_ = collectAllUsedCCs();
+    return true;
 }
 
 bool Synth::Impl::removeLayer(int index, int delay) noexcept
 {
-    if (index < 0 || static_cast<size_t>(index) >= layers_.size())
-        return false;
-
-    if (!layers_[index]->markRemoved())
+    Layer* layer = getLayerFromAnyThread(index);
+    if (!layer || !layer->markRemoved())
         return false;
 
     resources_.getLogger().send(delay, LogMessage::RegionRemoved, static_cast<int32_t>(index));
@@ -1310,6 +1546,9 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
         CHECKFALSE;
         return;
     }
+
+    // Regions added since the last block can trigger from now on
+    impl.commitAdditions();
 
     const SynthConfig& synthConfig = impl.resources_.getSynthConfig();
     FilePool& filePool = impl.resources_.getFilePool();
@@ -1954,7 +2193,7 @@ void Synth::playbackState(int delay, int playbackState)
 int Synth::getNumRegions() const noexcept
 {
     Impl& impl = *impl_;
-    return static_cast<int>(impl.layers_.size());
+    return static_cast<int>(impl.getNumLayersFromAnyThread());
 }
 
 int Synth::getNumGroups() const noexcept
@@ -2143,8 +2382,8 @@ bool Synth::removeRegion(int index) noexcept
 bool Synth::isRegionRemoved(int index) const noexcept
 {
     Impl& impl = *impl_;
-    return index >= 0 && static_cast<size_t>(index) < impl.layers_.size()
-        && impl.layers_[index]->isRemoved();
+    const Layer* layer = impl.getLayerFromAnyThread(index);
+    return layer && layer->isRemoved();
 }
 
 const Voice* Synth::getVoiceView(int idx) const noexcept
@@ -2357,12 +2596,12 @@ void Synth::Impl::applySettingsPerVoice()
     }
 }
 
-void Synth::Impl::setupModMatrix(size_t startRegionIdx)
+void Synth::Impl::setupModMatrix(const std::vector<LayerPtr>& layers)
 {
     ModMatrix& mm = resources_.getModMatrix();
 
-    for (auto iter = layers_.cbegin()+startRegionIdx ; iter != layers_.cend(); ++iter) {
-        const Region& region = (*iter)->getRegion();
+    for (const LayerPtr& layerPtr : layers) {
+        const Region& region = layerPtr->getRegion();
 
         for (const Region::Connection& conn : region.connections) {
             // skip CC connections which only carry smoothcc/stepcc/curvecc

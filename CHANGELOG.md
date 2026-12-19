@@ -27,6 +27,14 @@ This project tries to adhere to [Semantic Versioning][2].
   same until the next load, and subscribers get `/event/region_removed`.
   Safe to call from any thread. OSC `/key/slots` and `/sw/last/slots`
   replies are computed on-demand and reflect removals immediately.
+- Runtime region addition while playing (`sfizz_add_string`,
+  `sfz::Sfizz::addSfzString`): a block of `<global>`, `<master>`, `<group>`
+  and `<region>` headers is prepared on the control thread while the audio
+  thread renders, and its regions start playing at the next `renderBlock()`
+  after the existing ones, without touching playing voices. Subscribers get
+  `/event/regions_added` with the first index and the count. Additions that
+  need more per-voice filters, EQs, LFOs or envelopes, or more outputs, than
+  the loaded instrument are refused.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - C++20 Support (#1235 by @KKQ-KKQ)

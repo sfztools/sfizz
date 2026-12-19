@@ -43,6 +43,7 @@ enum class LogMessage {
     Loaded,
     Keyswitch,
     RegionRemoved,
+    RegionsAdded,
     Sentinel,
 };
 
@@ -215,6 +216,7 @@ public:
         case LogMessage::Loaded: return SFIZZ_PATH_EVENT_LOADED;
         case LogMessage::Keyswitch: return SFIZZ_PATH_EVENT_KEYSWITCH;
         case LogMessage::RegionRemoved: return SFIZZ_PATH_EVENT_REGION_REMOVED;
+        case LogMessage::RegionsAdded: return SFIZZ_PATH_EVENT_REGIONS_ADDED;
         case LogMessage::Sentinel: break;
         }
         return "";

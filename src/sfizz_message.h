@@ -103,6 +103,9 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 /// - SFIZZ_PATH_EVENT_REGION_REMOVED: "i" (index of the removed region, as in
 ///   "/region<N>"), sent from the thread that removed the region, which is
 ///   the real-time thread when removing through "/region<N>/removed".
+/// - SFIZZ_PATH_EVENT_REGIONS_ADDED: "ii" (index of the first added region,
+///   number of added regions), sent from the real-time thread at the start of
+///   the block where regions added with sfizz_add_string() start playing.
 ///
 /// OSC wildcard subscriptions are supported:
 /// - A trailing "/*" matches direct children (OSC 1.0), e.g. "/log/*" for all
@@ -125,6 +128,7 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 #define SFIZZ_PATH_EVENT_LOADED                  "/event/loaded"
 #define SFIZZ_PATH_EVENT_KEYSWITCH               "/event/keyswitch"
 #define SFIZZ_PATH_EVENT_REGION_REMOVED          "/event/region_removed"
+#define SFIZZ_PATH_EVENT_REGIONS_ADDED           "/event/regions_added"
 
 /**
  * @brief Severity level of a text log record

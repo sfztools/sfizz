@@ -16,6 +16,10 @@
 #include "parser/Parser.h"
 #include "parser/ParserListener.h"
 #include "utility/FileWatch.h"
+#include "FilePool.h"
+#include "modulations/ModMatrix.h"
+#include <atomic_queue/atomic_queue.h>
+#include <atomic>
 
 namespace sfz {
 
@@ -118,7 +122,7 @@ struct Synth::Impl final: public Parser::Listener {
     /**
      * @brief Establish all connections of the modulation matrix.
      */
-    void setupModMatrix(size_t startRegionIdx=0);
+    void setupModMatrix(const std::vector<std::unique_ptr<Layer>>& layers);
 
     /**
      * @brief Check all regions and start voices for note on events
@@ -205,7 +209,37 @@ struct Synth::Impl final: public Parser::Listener {
      * parsing step. The behavior of this function is changed by the reloading
      * state.
      */
-    void finalizeSfzLoad(size_t startRegionIdx=0);
+    void finalizeSfzLoad();
+
+    struct RegionAddition;
+    /**
+     * @brief Finalize the layers of a load, or of an addition.
+     *
+     * @return false if the addition can't be done without a full load
+     */
+    bool finalizeLayers(RegionAddition* addition);
+
+    /**
+     * @brief Parse regions to add, and prepare everything the audio thread
+     * needs to start using them. Not on the audio thread, which may run
+     * concurrently.
+     */
+    bool prepareAddition(absl::string_view text);
+    /**
+     * @brief Apply the additions prepared so far. Audio thread, wait-free.
+     */
+    void commitAdditions() noexcept;
+    /**
+     * @brief Free the additions which were applied. With `all`, also drop the
+     * ones not applied yet, which is only possible while the audio thread is
+     * not running.
+     */
+    void freeAdditions(bool all);
+    /**
+     * @brief Set the CC, pitch bend, aftertouch, tempo and program state of
+     * a layer from the MIDI state.
+     */
+    void syncLayerWithMidiState(Layer& layer) noexcept;
 
     /**
      * @brief Set the oversampling factor of the voices from the sample rate
@@ -387,6 +421,49 @@ struct Synth::Impl final: public Parser::Listener {
      */
     static void registerActivations(ActivationLists& lists, Layer& layer);
 
+    // Regions added while the audio thread runs: everything the audio thread
+    // reads is prepared on the side, and swapped in by commitAdditions().
+    // After that, the addition holds what was replaced, until freeAdditions().
+    /**
+     * @brief Raw pointers to the layers, for the functions that can be called
+     * from any thread while the audio thread swaps layers_ on an addition.
+     * The published tables are kept until the next load.
+     */
+    struct LayerTable {
+        std::vector<Layer*> layers;
+    };
+    std::atomic<const LayerTable*> layerTable_ { nullptr };
+    std::vector<std::unique_ptr<LayerTable>> layerTables_;
+    void publishLayerTable(std::unique_ptr<LayerTable> table);
+    Layer* getLayerFromAnyThread(int index) const noexcept;
+    size_t getNumLayersFromAnyThread() const noexcept;
+
+    struct RegionAddition {
+        std::vector<LayerPtr> newLayers;
+        // Reserved for all the layers; holds the previous layer vector after the commit
+        std::vector<LayerPtr> layers;
+        std::unique_ptr<ActivationLists> lists;
+        FilePool::Addition files;
+        ModMatrix::Addition matrix;
+        ControllerSource::Addition smoothers;
+        VoiceManager::Addition groups;
+        BitArray<config::numCCs> usedCCs;
+        BitArray<config::numCCs> sustainOrSostenuto;
+        // The layer table to publish, with the previous layers and the new ones
+        std::unique_ptr<LayerTable> table;
+        int firstIndex { 0 };
+    };
+    using AdditionQueue = atomic_queue::AtomicQueue2<RegionAddition*, 4>;
+    // Prepared, to apply on the audio thread
+    AdditionQueue pendingAdditions_;
+    // Applied, to free outside of the audio thread
+    AdditionQueue appliedAdditions_;
+    std::atomic<bool> additionPending_ { false };
+    // The addition being prepared, if any
+    RegionAddition* adding_ { nullptr };
+    // Set when the text to add has something an addition can't handle
+    bool additionRefused_ { false };
+
     // Effect factory and buses
     EffectFactory effectFactory_;
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
@@ -399,7 +476,8 @@ struct Synth::Impl final: public Parser::Listener {
     float sampleRate_ { config::defaultSampleRate };
     float volume_ { Default::globalVolume };
     int numVoices_ { config::numVoices };
-    int nextRegionNumber_ { 0 };
+    // The id of the next region to build; never reused before a full load
+    int nextRegionId_ { 0 };
 
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };

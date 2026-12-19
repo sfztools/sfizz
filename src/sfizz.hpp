@@ -251,14 +251,34 @@ public:
     /**
      * @brief Adds the regions specified in a block of SFZ headers and opcodes.
      *
-     * This is similar to loadSfzString() in functionality, except it doesn't clear the existing
-     * regions. It uses the same path or virtual path of the previously loaded SFZ. The internal group and
-     * master header states are cleared before parsing this.
+     * The regions are added after the existing ones, which are not touched, and
+     * playing voices go on. Only <global>, <master>, <group> and <region> headers
+     * are allowed. The block is read with the path of the loaded instrument, so
+     * relative sample paths resolve the same way, and the <master> and <group>
+     * opcodes of the loaded instrument do not apply to it.
+     *
+     * The regions are prepared on the calling thread and start playing at the
+     * next call to renderBlock(). Their indices follow the existing regions, and
+     * subscribed clients get SFIZZ_PATH_EVENT_REGIONS_ADDED with the first index
+     * and the count once they apply.
+     *
+     * The addition is refused, with an error in the log, when nothing is loaded,
+     * when another addition has not been applied yet, when the block uses another
+     * header, when its regions need more filters, equalizers, LFOs, envelopes or
+     * outputs than the loaded instrument has, or when it holds no region.
+     * Oscillator regions must use a wavetable that the loaded instrument already
+     * uses. Keyswitch labels and sw_default in the block are ignored.
+     * @since 1.3.0
      *
      * @param text The contents of the portion of virtual SFZ file to add
      *
-     * @return @false if no regions were added,
-     *         @true otherwise.
+     * @return @false if the addition was refused,
+     *         @true when the regions will apply at the next renderBlock().
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     * - the function can be called while a thread is calling @b RT functions,
+     *   but not at the same time as a load or another addition
      */
     bool addSfzString(const std::string& text);
 
