@@ -144,6 +144,27 @@ TEST_CASE("[Region addition] Added regions get their modulations")
     REQUIRE(playingSamples(synth) == std::vector<std::string> { "*sine" });
 }
 
+TEST_CASE("[Region addition] Added regions follow the default CC connections of the load")
+{
+    Synth synth;
+    AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    // CC7 is used for something else: no default volume on CC7
+    synth.loadSfzString(testFile("addition.sfz"), R"(
+        <region> key=60 sample=*sine cutoff=100 fil_type=lpf_2p cutoff_oncc7=1200
+    )");
+    REQUIRE(synth.addSfzString(R"(
+        <region> key=62 sample=*sine
+    )"));
+    synth.renderBlock(buffer);
+
+    const std::string graph = synth.getResources().getModMatrix().toDotGraph();
+    REQUIRE(graph.find("-> \"Amplitude {0}\"") == std::string::npos);
+    REQUIRE(graph.find("-> \"Amplitude {1}\"") == std::string::npos);
+    // CC10 is free: the default pan goes to both regions
+    REQUIRE(graph.find("\"Controller 10 {curve=1, smooth=10, step=0}\" -> \"Pan {0}\"") != std::string::npos);
+    REQUIRE(graph.find("\"Controller 10 {curve=1, smooth=10, step=0}\" -> \"Pan {1}\"") != std::string::npos);
+}
+
 TEST_CASE("[Region addition] Added regions can use new polyphony groups")
 {
     Synth synth;

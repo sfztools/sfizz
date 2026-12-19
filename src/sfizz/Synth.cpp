@@ -1313,7 +1313,15 @@ bool Synth::Impl::finalizeLayers(RegionAddition* addition)
         }
     }
     // connect default controllers, except if these CC are already used.
-    // When adding, this only looks at the added regions.
+    // Added regions follow the choice of the load, whose regions are
+    // already connected.
+    for (int cc : { 7, 10, 11 }) {
+        if (adding)
+            usedCCs.set(cc, usedCCs.test(cc) || ccsUsedByLoadedRegions_.test(cc));
+        else
+            ccsUsedByLoadedRegions_.set(cc, usedCCs.test(cc));
+    }
+
     for (const LayerPtr& layerPtr : layers) {
         Region& region = layerPtr->getRegion();
         constexpr unsigned defaultSmoothness = 10;

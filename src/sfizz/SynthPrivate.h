@@ -438,6 +438,10 @@ struct Synth::Impl final: public Parser::Listener {
     Layer* getLayerFromAnyThread(int index) const noexcept;
     size_t getNumLayersFromAnyThread() const noexcept;
 
+    // The default CCs (7, 10, 11) that the regions of the last load use for
+    // something else: added regions don't get their default connections
+    BitArray<config::numCCs> ccsUsedByLoadedRegions_;
+
     struct RegionAddition {
         std::vector<LayerPtr> newLayers;
         // Reserved for all the layers; holds the previous layer vector after the commit
