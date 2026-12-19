@@ -125,6 +125,18 @@ bool loadSuiteFile(sfz::Synth& synth, const fs::path& path)
     return synth.loadSfzString(path, withRamLoading);
 }
 
+// Check if any active voice is playing a sample whose filename contains the given substring.
+bool hasActiveSampleContaining(const sfz::Synth& synth, const std::string& substring)
+{
+    for (const auto* voice : synth.getActiveVoices()) {
+        const auto* region = voice->getRegion();
+        if (region && region->sampleId
+            && region->sampleId->filename().find(substring) != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 TEST_CASE("[sfz_test_suite] suite directory is available", "[sfz_test_suite]")
@@ -373,4 +385,224 @@ TEST_CASE("[sfz_test_suite] loop continuous sustains past sample end", "[sfz_tes
     // Looping: energy continues past the sample end
     CHECK(rmsSecond > rmsFirst * 0.3);
     CHECK(rmsLater > rmsFirst * 0.3);
+}
+
+TEST_CASE("[sfz_test_suite] region select on keyboard range", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "440.wav will play if incoming notes are in the c3~c4 range.
+    // 110.wav will play in the c5~c6 range."
+    // File: sfz2 basic tests/02 - input controls/00 - region select on keyboard.sfz
+    auto synth = makeSuiteSynth();
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/02 - input controls/00 - region select on keyboard.sfz")));
+
+    sfz::AudioBuffer<float> buffer{2, static_cast<unsigned>(synth->getSamplesPerBlock())};
+
+    SECTION("c3 (note 48) plays 440.wav")
+    {
+        synth->noteOn(0, 48, 100);
+        synth->renderBlock(buffer);
+        CHECK(hasActiveSampleContaining(*synth, "440"));
+        CHECK_FALSE(hasActiveSampleContaining(*synth, "110"));
+    }
+
+    SECTION("c5 (note 72) plays 110.wav")
+    {
+        synth->noteOn(0, 72, 100);
+        synth->renderBlock(buffer);
+        CHECK(hasActiveSampleContaining(*synth, "110"));
+        CHECK_FALSE(hasActiveSampleContaining(*synth, "440"));
+    }
+
+    SECTION("c4 (note 60) plays 440.wav — upper boundary of first region")
+    {
+        synth->noteOn(0, 60, 100);
+        synth->renderBlock(buffer);
+        CHECK(hasActiveSampleContaining(*synth, "440"));
+    }
+}
+
+TEST_CASE("[sfz_test_suite] region select on midi cc", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "440.wav will play if last cc73 message was in the range 64~90
+    // -AND- if last mod wheel message (cc1) was in the range 0~30"
+    // File: sfz2 basic tests/02 - input controls/02 - region select on midi cc.sfz
+    auto synth = makeSuiteSynth();
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/02 - input controls/02 - region select on midi cc.sfz")));
+
+    sfz::AudioBuffer<float> buffer{2, static_cast<unsigned>(synth->getSamplesPerBlock())};
+
+    SECTION("matching cc73 and cc1 trigger the region")
+    {
+        synth->hdcc(0, 73, 70.0f / 127.0f); // cc73=70, in range 64-90
+        synth->hdcc(0, 1, 15.0f / 127.0f);  // cc1=15, in range 0-30
+        synth->noteOn(0, 60, 100);
+        synth->renderBlock(buffer);
+        CHECK(synth->getNumActiveVoices() > 0);
+    }
+
+    SECTION("cc73 out of range prevents triggering")
+    {
+        synth->hdcc(0, 73, 100.0f / 127.0f); // cc73=100, out of range 64-90
+        synth->hdcc(0, 1, 15.0f / 127.0f);   // cc1=15, in range
+        synth->noteOn(0, 60, 100);
+        synth->renderBlock(buffer);
+        CHECK(synth->getNumActiveVoices() == 0);
+    }
+
+    SECTION("cc1 out of range prevents triggering")
+    {
+        synth->hdcc(0, 73, 70.0f / 127.0f);  // cc73=70, in range
+        synth->hdcc(0, 1, 50.0f / 127.0f);   // cc1=50, out of range 0-30
+        synth->noteOn(0, 60, 100);
+        synth->renderBlock(buffer);
+        CHECK(synth->getNumActiveVoices() == 0);
+    }
+}
+
+TEST_CASE("[sfz_test_suite] release trigger plays sample on note off", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "Play d4, nothing plays. Now play c4, verify the noise playing.
+    // Release d4, verify the hihat plays."
+    // File: sfz2 basic tests/03 - release triggers/07 - release trigger simple test.sfz
+    //   Region 1: key=c4 sample=noise.wav (normal trigger)
+    //   Region 2: key=d4 sample=hh.wav trigger=release_key rt_dead=on
+    constexpr int sampleRate = 44100;
+    auto synth = makeSuiteSynth(sampleRate);
+    REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/03 - release triggers/07 - release trigger simple test.sfz")));
+
+    sfz::AudioBuffer<float> buffer{2, static_cast<unsigned>(synth->getSamplesPerBlock())};
+
+    SECTION("note on d4 does not trigger the release sample")
+    {
+        synth->noteOn(0, 62, 100); // d4
+        synth->renderBlock(buffer);
+        // trigger=release_key means the region waits for note off
+        CHECK(synth->getNumActiveVoices() == 0);
+    }
+
+    SECTION("note off d4 triggers the hihat sample")
+    {
+        synth->noteOn(0, 62, 100); // d4
+        synth->renderBlock(buffer);
+        synth->noteOff(0, 62, 0);  // release d4
+        synth->renderBlock(buffer);
+        // Now the release trigger should have fired
+        CHECK(synth->getNumActiveVoices() > 0);
+        CHECK(hasActiveSampleContaining(*synth, "hh"));
+    }
+
+    SECTION("note on c4 plays the noise sample immediately")
+    {
+        synth->noteOn(0, 60, 100); // c4
+        synth->renderBlock(buffer);
+        CHECK(synth->getNumActiveVoices() > 0);
+        CHECK(hasActiveSampleContaining(*synth, "noise"));
+    }
+}
+
+TEST_CASE("[sfz_test_suite] crossfade fade in on cc1", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "Play any key, nothing will sound. Gradually move the mod
+    // wheel (cc1) and verify the fade-in operation on the sample."
+    // File: sfz2 basic tests/14 - crossfade/00 - fade in on cc1.sfz
+    //   xfin_locc1=0 xfin_hicc1=127
+    constexpr int sampleRate = 44100;
+
+    SECTION("cc1=0 produces silence (fade in at minimum)")
+    {
+        auto synth = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/14 - crossfade/00 - fade in on cc1.sfz")));
+        synth->hdcc(0, 1, 0.0f); // cc1 = 0
+        synth->noteOn(0, 60, 127);
+        const auto output = renderLeftChannel(*synth, sampleRate / 2);
+        const double rms = rmsEnergy(output, 0, output.size());
+        INFO("RMS with cc1=0: " << rms);
+        CHECK(rms < 0.001);
+    }
+
+    SECTION("cc1=127 produces full volume (fade in at maximum)")
+    {
+        auto synth = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/14 - crossfade/00 - fade in on cc1.sfz")));
+        synth->hdcc(0, 1, 1.0f); // cc1 = 127 (normalized)
+        synth->noteOn(0, 60, 127);
+        const auto output = renderLeftChannel(*synth, sampleRate / 2);
+        const double rms = rmsEnergy(output, 0, output.size());
+        INFO("RMS with cc1=127: " << rms);
+        CHECK(rms > 0.01);
+    }
+
+    SECTION("cc1=64 produces intermediate volume")
+    {
+        auto synth = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synth, sfzSuiteFile("sfz2 basic tests/14 - crossfade/00 - fade in on cc1.sfz")));
+        synth->hdcc(0, 1, 64.0f / 127.0f); // cc1 ≈ midpoint
+        synth->noteOn(0, 60, 127);
+        const auto output = renderLeftChannel(*synth, sampleRate / 2);
+        const double rmsMid = rmsEnergy(output, 0, output.size());
+        INFO("RMS with cc1=64: " << rmsMid);
+        // Midpoint should be louder than cc1=0 but quieter than cc1=127
+        CHECK(rmsMid > 0.001);
+        CHECK(rmsMid < 0.5);
+    }
+}
+
+TEST_CASE("[sfz_test_suite] crossfade fade out on cc1", "[sfz_test_suite][behavioral]")
+{
+    // Original test: "Play any key, the sample will play. Gradually move the mod
+    // wheel (cc1) and verify the fade-out operation on the sample."
+    // File: sfz2 basic tests/14 - crossfade/01 - fade out on cc1.sfz
+    //   xfout_locc1=0 xfout_hicc1=127
+    constexpr int sampleRate = 44100;
+    const auto filePath = sfzSuiteFile("sfz2 basic tests/14 - crossfade/01 - fade out on cc1.sfz");
+
+    double rmsAtMin = 0.0;
+    double rmsAtMax = 0.0;
+
+    SECTION("cc1=0 produces full volume (fade out at minimum)")
+    {
+        auto synth = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synth, filePath));
+        synth->hdcc(0, 1, 0.0f); // cc1 = 0
+        synth->noteOn(0, 60, 127);
+        const auto output = renderLeftChannel(*synth, sampleRate / 2);
+        rmsAtMin = rmsEnergy(output, 0, output.size());
+        INFO("RMS with cc1=0: " << rmsAtMin);
+        CHECK(rmsAtMin > 0.01);
+    }
+
+    SECTION("cc1=127 produces near-silence (fade out at maximum)")
+    {
+        auto synth = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synth, filePath));
+        synth->hdcc(0, 1, 1.0f); // cc1 = 127 (normalized)
+        synth->noteOn(0, 60, 127);
+        const auto output = renderLeftChannel(*synth, sampleRate / 2);
+        rmsAtMax = rmsEnergy(output, 0, output.size());
+        INFO("RMS with cc1=127: " << rmsAtMax);
+        CHECK(rmsAtMax < 0.01);
+    }
+
+    SECTION("fade out reduces volume significantly from min to max cc1")
+    {
+        // Render at both extremes and compare
+        auto synthMin = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthMin, filePath));
+        synthMin->hdcc(0, 1, 0.0f);
+        synthMin->noteOn(0, 60, 127);
+        const auto outputMin = renderLeftChannel(*synthMin, sampleRate / 2);
+        const double rmsMin = rmsEnergy(outputMin, 0, outputMin.size());
+
+        auto synthMax = makeSuiteSynth(sampleRate);
+        REQUIRE(loadSuiteFile(*synthMax, filePath));
+        synthMax->hdcc(0, 1, 1.0f);
+        synthMax->noteOn(0, 60, 127);
+        const auto outputMax = renderLeftChannel(*synthMax, sampleRate / 2);
+        const double rmsMax = rmsEnergy(outputMax, 0, outputMax.size());
+
+        INFO("RMS at cc1=0: " << rmsMin << ", RMS at cc1=127: " << rmsMax);
+        REQUIRE(rmsMin > 0.01);
+        // Fade out should reduce volume to less than 10% of full
+        CHECK(rmsMax < rmsMin * 0.1);
+    }
 }
