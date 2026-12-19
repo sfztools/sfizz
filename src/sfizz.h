@@ -382,17 +382,6 @@ SFIZZ_EXPORTED_API int sfizz_get_num_masters(sfizz_synth_t* synth);
 SFIZZ_EXPORTED_API int sfizz_get_num_curves(sfizz_synth_t* synth);
 
 /**
- * @brief Export a MIDI Name document describing the currently loaded SFZ file.
- * @since 0.3.1
- *
- * @param synth  The synth.
- * @param model  The model name used if a non-empty string, otherwise generated.
- *
- * @return A newly allocated XML string, which must be freed after use using sfizz_free_memory().
- */
-SFIZZ_EXPORTED_API char* sfizz_export_midnam(sfizz_synth_t* synth, const char* model);
-
-/**
  * @brief Return the number of preloaded samples for the current SFZ file.
  * @since 0.2.0
  *
