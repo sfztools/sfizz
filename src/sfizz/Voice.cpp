@@ -257,6 +257,15 @@ struct Voice::Impl
     void resetCrossfades() noexcept;
 
     /**
+     * @brief Apply the note-on crossfade ramp to a span.
+     *
+     * @param modulationSpan
+     * @param delay number of leading silent samples before the note starts
+     * @return true if the ramp is finished and the gain is constant over the block
+     */
+    bool applyNoteXfade(absl::Span<float> modulationSpan, size_t delay) noexcept;
+
+    /**
      * @brief Compute the pan, width and position envelopes
      *
      * @param stereo whether the source is stereo: a mono source is only panned
@@ -280,8 +289,9 @@ struct Voice::Impl
      * @param buffer the voice buffer, with a mono source in its left channel
      *               if not stereo
      * @param stereo whether the source is stereo
+     * @param delay number of leading silent samples before the note starts
      */
-    void gainStage(AudioSpan<float> buffer, bool stereo) noexcept;
+    void gainStage(AudioSpan<float> buffer, bool stereo, size_t delay) noexcept;
     /**
      * @brief Amplitude stage for a mono source
      *
@@ -392,6 +402,7 @@ struct Voice::Impl
     float pitchRatio_ { 1.0 };
     float baseVolumedB_ { 0.0 };
     float baseGain_ { 1.0 };
+    bool noteXfadeActive_ { false };
     float baseFrequency_ { 440.0 };
     uint8_t pitchKeycenter_ { Default::key };
 
@@ -458,6 +469,7 @@ struct Voice::Impl
     Smoother gainSmoother_;
     Smoother bendSmoother_;
     Smoother xfadeSmoother_;
+    Smoother noteXfadeSmoother_;
     void resetSmoothers() noexcept;
 
     ModMatrix::TargetId masterAmplitudeTarget_;
@@ -547,6 +559,7 @@ Voice::Impl::Impl(int voiceNumber, Resources& resources)
 
     gainSmoother_.setSmoothing(config::gainSmoothing, sampleRate_);
     xfadeSmoother_.setSmoothing(config::xfadeSmoothing, sampleRate_);
+    noteXfadeSmoother_.setSmoothing(config::noteXfadeSmoothing, sampleRate_);
 
     // prepare curves
     getSCurve();
@@ -683,10 +696,17 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
     impl.pitchKeycenter_ = region.pitchKeycenter;
     impl.baseVolumedB_ = baseVolumedB(region, midiState, impl.triggerEvent_.number);
     impl.baseGain_ = region.getBaseGain();
-    if (impl.triggerEvent_.type != TriggerEventType::CC || region.velocityOverride == VelocityOverride::previous)
+    impl.noteXfadeActive_ = false;
+    if (impl.triggerEvent_.type != TriggerEventType::CC || region.velocityOverride == VelocityOverride::previous) {
         impl.baseGain_ *= noteGain(region, impl.triggerEvent_.number, impl.triggerEvent_.value, midiState, curveSet);
+        impl.noteXfadeActive_ = crossfadeActive(region.crossfadeKeyInRange)
+            || crossfadeActive(region.crossfadeKeyOutRange)
+            || crossfadeActive(region.crossfadeVelInRange)
+            || crossfadeActive(region.crossfadeVelOutRange);
+    }
 
     impl.gainSmoother_.reset();
+    impl.noteXfadeSmoother_.reset(impl.noteXfadeActive_ ? 0.0f : 1.0f);
     impl.resetCrossfades();
 
     for (unsigned i = 0; i < region.filters.size(); ++i) {
@@ -947,6 +967,7 @@ void Voice::setSampleRate(float sampleRate) noexcept
     impl.sampleRate_ = sampleRate;
     impl.gainSmoother_.setSmoothing(config::gainSmoothing, sampleRate);
     impl.xfadeSmoother_.setSmoothing(config::xfadeSmoothing, sampleRate);
+    impl.noteXfadeSmoother_.setSmoothing(config::noteXfadeSmoothing, sampleRate);
 
     for (WavetableOscillator& osc : impl.waveOscillators_)
         osc.init(sampleRate);
@@ -1006,10 +1027,10 @@ void Voice::renderBlock(AudioSpan<float, 2> buffer) noexcept
 
     if (region->isStereo()) {
         impl.filterStageStereo(buffer);
-        impl.gainStage(buffer, true);
+        impl.gainStage(buffer, true, delay);
     } else {
         impl.filterStageMono(buffer);
-        impl.gainStage(buffer, false);
+        impl.gainStage(buffer, false, delay);
     }
 
     if (!region->flexAmpEG) {
@@ -1100,6 +1121,30 @@ bool Voice::Impl::applyCrossfades(absl::Span<float> modulationSpan) noexcept
     const bool copied = xfadeSmoother_.process(*xfadeSpan, *xfadeSpan, canShortcut);
     applyGain<float>(*xfadeSpan, modulationSpan);
     return canShortcut && copied;
+}
+
+bool Voice::Impl::applyNoteXfade(absl::Span<float> modulationSpan, size_t delay) noexcept
+{
+    if (!noteXfadeActive_)
+        return true;
+
+    const auto numSamples = modulationSpan.size();
+    const auto head = min(delay, numSamples);
+
+    BufferPool& bufferPool = resources_.getBufferPool();
+    auto xfadeSpan = bufferPool.getBuffer(numSamples);
+    if (!xfadeSpan)
+        return false;
+
+    fill<float>(*xfadeSpan, 1.0f);
+    auto tail = (*xfadeSpan).subspan(head);
+    const bool copied = noteXfadeSmoother_.process(tail, tail, true);
+    applyGain<float>(*xfadeSpan, modulationSpan);
+
+    if (noteXfadeSmoother_.current() == 1.0f)
+        noteXfadeActive_ = false;
+
+    return copied;
 }
 
 
@@ -1213,7 +1258,7 @@ void Voice::Impl::panMono(absl::Span<const float> pan, absl::Span<float> leftBuf
     }
 }
 
-void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo) noexcept
+void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo, size_t delay) noexcept
 {
     ScopedTiming logger { amplitudeDuration_ };
 
@@ -1232,6 +1277,7 @@ void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo) noexcept
     absl::Span<float> gain = *gainBuffer;
     bool constantGain = amplitudeEnvelope(gain);
     constantGain &= applyCrossfades(gain);
+    constantGain &= applyNoteXfade(gain, delay);
     const bool constantPan = panEnvelopes(*panBuffer, *widthBuffer, *positionBuffer, stereo);
 
     if (!constantPan) {

@@ -63,6 +63,14 @@ float crossfadeOut(const sfz::Range<T, C>& crossfadeRange, U value, CrossfadeCur
     return 1.0f;
 }
 
+template <class T, bool C>
+bool crossfadeActive(const sfz::Range<T, C>& crossfadeRange)
+{
+    constexpr float gapOffset { static_cast<T>(normalize7Bits(1)) };
+    return crossfadeRange.getStart() < crossfadeRange.getEnd()
+        && static_cast<float>(crossfadeRange.length()) - gapOffset > 0.0f;
+}
+
 /**
  * @brief Compute a linear envelope based on events, with a lambda applied to the event values
  *

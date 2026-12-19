@@ -203,3 +203,74 @@ TEST_CASE("[VoiceGainStage] No filter: gain stage still produces correct output"
     // Pan -30 should favor the left channel
     REQUIRE(rmsEnergy(left) > rmsEnergy(right));
 }
+
+TEST_CASE("[VoiceGainStage] Velocity crossfade gain ramps in at note-on")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(256);
+    synth.loadSfzString(testFile("voice_gain_vel_xfade_ramp.sfz"), R"(
+        <region> sample=*sine key=60
+        xfin_lovel=63 xfin_hivel=127
+        ampeg_attack=0.001 ampeg_sustain=100 ampeg_release=0.01
+    )");
+    synth.noteOn(0, 60, 96);
+    const std::vector<float> out = renderChannel(synth, 0, 8);
+
+    const auto blockRms = [&out](int block) {
+        const size_t bs = 256;
+        return rmsEnergy(std::vector<float>(out.begin() + block * bs, out.begin() + (block + 1) * bs));
+    };
+
+    const double steady = blockRms(6);
+    REQUIRE(steady > 0.0);
+    REQUIRE(blockRms(0) < 0.5 * steady);
+    REQUIRE(blockRms(1) < 0.8 * steady);
+    REQUIRE(blockRms(7) == Approx(steady).margin(0.1 * steady));
+}
+
+TEST_CASE("[VoiceGainStage] Key crossfade gain ramps in at note-on")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(256);
+    synth.loadSfzString(testFile("voice_gain_key_xfade_ramp.sfz"), R"(
+        <region> sample=*sine key=60
+        xfin_lokey=58 xfin_hikey=62
+        ampeg_attack=0.001 ampeg_sustain=100 ampeg_release=0.01
+    )");
+    synth.noteOn(0, 60, 100);
+    const std::vector<float> out = renderChannel(synth, 0, 8);
+
+    const auto blockRms = [&out](int block) {
+        const size_t bs = 256;
+        return rmsEnergy(std::vector<float>(out.begin() + block * bs, out.begin() + (block + 1) * bs));
+    };
+
+    const double steady = blockRms(6);
+    REQUIRE(steady > 0.0);
+    REQUIRE(blockRms(0) < 0.5 * steady);
+    REQUIRE(blockRms(7) == Approx(steady).margin(0.1 * steady));
+}
+
+TEST_CASE("[VoiceGainStage] No crossfade opcodes means no note-on gain ramp")
+{
+    sfz::Synth synth;
+    synth.setSampleRate(48000);
+    synth.setSamplesPerBlock(256);
+    synth.loadSfzString(testFile("voice_gain_no_xfade_ramp.sfz"), R"(
+        <region> sample=*sine key=60
+        ampeg_attack=0.001 ampeg_sustain=100 ampeg_release=0.01
+    )");
+    synth.noteOn(0, 60, 96);
+    const std::vector<float> out = renderChannel(synth, 0, 8);
+
+    const auto blockRms = [&out](int block) {
+        const size_t bs = 256;
+        return rmsEnergy(std::vector<float>(out.begin() + block * bs, out.begin() + (block + 1) * bs));
+    };
+
+    const double steady = blockRms(6);
+    REQUIRE(steady > 0.0);
+    REQUIRE(blockRms(0) > 0.7 * steady);
+}

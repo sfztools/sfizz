@@ -44,6 +44,7 @@ namespace config {
     constexpr unsigned maxVoices { 256 };
     constexpr unsigned smoothingSteps { 512 };
     constexpr uint16_t xfadeSmoothing { 5 };
+    constexpr uint16_t noteXfadeSmoothing { 18 };
     constexpr uint16_t gainSmoothing { 0 };
     constexpr unsigned powerTableSizeExponent { 11 };
     constexpr int maxFilePromises { maxVoices };
