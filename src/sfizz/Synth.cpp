@@ -452,8 +452,15 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 const auto ccNumber = member.parameters.back();
                 const auto value = member.read(Default::loCC);
                 setDefaultHdcc(ccNumber, value);
-                if (!reloading)
+                if (!reloading) {
                     resources_.getMidiState().ccEvent(0, ccNumber, value, false);
+                    for (auto& outputBuses : effectBuses_) {
+                        for (auto& bus : outputBuses) {
+                            if (bus)
+                                bus->setCC(ccNumber, value);
+                        }
+                    }
+                }
             }
             break;
         case hash("set_hdcc&"):
@@ -461,8 +468,15 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 const auto ccNumber = member.parameters.back();
                 const auto value = member.read(Default::loNormalized);
                 setDefaultHdcc(ccNumber, value);
-                if (!reloading)
+                if (!reloading) {
                     resources_.getMidiState().ccEvent(0, ccNumber, value, false);
+                    for (auto& outputBuses : effectBuses_) {
+                        for (auto& bus : outputBuses) {
+                            if (bus)
+                                bus->setCC(ccNumber, value);
+                        }
+                    }
+                }
             }
             break;
         case hash("label_cc&"):
@@ -624,6 +638,19 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
     auto fx = effectFactory_.makeEffect(members);
     fx->setSampleRate(sampleRate_);
     fx->setSamplesPerBlock(samplesPerBlock_);
+
+    // Apply initial CC values for ARIA-style effects with param_offset
+    const int paramOffset = fx->paramOffset();
+    const int numParams = fx->numParams();
+    if (paramOffset >= 0 && numParams > 0) {
+        MidiState& midiState = resources_.getMidiState();
+        for (int i = 0; i < numParams; ++i) {
+            const int ccNumber = paramOffset + i;
+            if (ccNumber >= 0 && ccNumber < config::numCCs)
+                fx->setCC(ccNumber, midiState.getCCValue(ccNumber));
+        }
+    }
+
     getOrCreateBus(busIndex).addEffect(std::move(fx));
 }
 
@@ -1723,6 +1750,15 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
     });
 
     ccDispatch(delay, ccNumber, normValue, extendedArg);
+
+    // Notify effect buses of the CC change (for ARIA-style effects)
+    for (auto& outputBuses : effectBuses_) {
+        for (auto& bus : outputBuses) {
+            if (bus)
+                bus->setCC(ccNumber, normValue);
+        }
+    }
+
     midiState.ccEvent(delay, ccNumber, normValue);
 }
 
@@ -2420,6 +2456,15 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
         Layer& layer = *layerPtr;
         for (int cc = 0; cc < config::numCCs; ++cc)
             layer.updateCCState(cc, defaultCCValues_[cc]);
+    }
+
+    for (auto& outputBuses : effectBuses_) {
+        for (auto& bus : outputBuses) {
+            if (bus) {
+                for (int cc = 0; cc < config::numCCs; ++cc)
+                    bus->setCC(cc, defaultCCValues_[cc]);
+            }
+        }
     }
 }
 

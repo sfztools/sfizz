@@ -57,6 +57,7 @@ set(SFIZZ_TEST_SOURCES
     OversamplerT.cpp
     MemoryT.cpp
     AudioFilesT.cpp
+    MdaEffectsT.cpp
     DataHelpers.h
     DataHelpers.cpp
     Catch.h

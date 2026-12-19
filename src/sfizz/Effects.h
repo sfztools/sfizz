@@ -51,6 +51,34 @@ public:
     virtual void process(const float* const inputs[], float* const outputs[], unsigned nframes) = 0;
 
     /**
+       @brief Notify the effect of a CC value change.
+       @param ccNumber the MIDI CC number (0-511)
+       @param normValue the normalized value in [0, 1]
+     */
+    virtual void setCC(int ccNumber, float normValue)
+    {
+        (void)ccNumber;
+        (void)normValue;
+    }
+
+    /**
+       @brief Return the look-ahead latency of the effect in samples.
+     */
+    virtual int getLatency() const { return 0; }
+
+    /**
+       @brief Return the CC parameter offset for ARIA-style effects,
+              or -1 if the effect does not map CCs to parameters.
+     */
+    virtual int paramOffset() const { return -1; }
+
+    /**
+       @brief Return the number of CC-mapped parameters,
+              or 0 if the effect does not map CCs to parameters.
+     */
+    virtual int numParams() const { return 0; }
+
+    /**
        @brief Type of the factory function used to instantiate an effect given
               the contents of the <effect> block
      */
@@ -184,6 +212,16 @@ public:
      * @return size_t
      */
     size_t numEffects() const noexcept;
+
+    /**
+     * @brief Notify all effects in the bus of a CC value change.
+     */
+    void setCC(int ccNumber, float normValue);
+
+    /**
+     * @brief Return the total look-ahead latency of the effect chain.
+     */
+    int getLatency() const;
 private:
     std::vector<std::unique_ptr<Effect>> _effects;
     AudioBuffer<float> _inputs { EffectChannels, config::defaultSamplesPerBlock };
