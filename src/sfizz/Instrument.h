@@ -16,6 +16,7 @@
 #include "Synth.h"
 #include "BitArray.h"
 #include "modulations/ModMatrix.h"
+#include "modulations/sources/Controller.h"
 #include "parser/Parser.h"
 #include <array>
 #include <map>
@@ -43,6 +44,9 @@ struct Instrument {
     // through Resources, which points to the ones of the current instrument.
     ModMatrix modMatrix;
     CurveSet curves { CurveSet::createPredefined() };
+    // The controller source keeps a smoother for each CC modulation of the
+    // regions; the other modulation sources have no per-file state
+    std::unique_ptr<ControllerSource> controllerSource;
 
     // Regions and their hierarchy
     std::vector<LayerPtr> layers;

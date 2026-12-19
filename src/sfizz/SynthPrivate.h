@@ -373,7 +373,6 @@ struct Synth::Impl final: public Parser::Listener {
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
 
     // Modulation source generators
-    std::unique_ptr<ControllerSource> genController_;
     std::unique_ptr<LFOSource> genLFO_;
     std::unique_ptr<FlexEnvelopeSource> genFlexEnvelope_;
     std::unique_ptr<ADSREnvelopeSource> genADSREnvelope_;

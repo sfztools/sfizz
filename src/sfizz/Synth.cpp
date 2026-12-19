@@ -79,7 +79,6 @@ Synth::Impl::Impl()
 
     // modulation sources
     MidiState& midiState = resources_.getMidiState();
-    genController_.reset(new ControllerSource(resources_, voiceManager_));
     genLFO_.reset(new LFOSource(voiceManager_));
     genFlexEnvelope_.reset(new FlexEnvelopeSource(voiceManager_));
     genADSREnvelope_.reset(new ADSREnvelopeSource(voiceManager_));
@@ -293,6 +292,9 @@ void Synth::Impl::addEffectBusesIfNecessary(uint16_t output)
 
 void Synth::Impl::useInstrument(Instrument& instrument)
 {
+    if (!instrument.controllerSource)
+        instrument.controllerSource.reset(new ControllerSource(resources_, voiceManager_));
+
     ModMatrix& modMatrix = instrument.modMatrix;
     modMatrix.setSampleRate(sampleRate_);
     modMatrix.setSamplesPerBlock(samplesPerBlock_);
@@ -1325,7 +1327,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
     if (impl.playheadMoved_ && bc.isPlaying()) {
         midiState.flushEvents();
-        impl.genController_->resetSmoothers();
+        impl.instrument_->controllerSource->resetSmoothers();
         impl.playheadMoved_ = false;
     }
 
@@ -2364,7 +2366,7 @@ void Synth::Impl::setupModMatrix()
             switch (sourceKey.id()) {
             case ModId::Controller:
             case ModId::PerVoiceController:
-                gen = genController_.get();
+                gen = instrument_->controllerSource.get();
                 break;
             case ModId::AmpLFO:
             case ModId::PitchLFO:
