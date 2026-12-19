@@ -722,7 +722,7 @@ void sfz::FilePool::raiseCurrentThreadPriority() noexcept
         if (!priorityWarningLogged_.exchange(true, std::memory_order_relaxed))
             log(LogMessage::Warning, "Cannot set current thread priority: %s", std::strerror(errno));
     }
-#else
+#elif !defined(__wasm__)
     pthread_t thread = pthread_self();
     int policy;
     sched_param param;

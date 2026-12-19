@@ -609,6 +609,14 @@ constexpr bool checkSpanSizes(const absl::Span<T>& span1, Others... others)
 
 #define CHECK_SPAN_SIZES(...) SFIZZ_CHECK(checkSpanSizes(__VA_ARGS__))
 
+#if defined(__wasm__)
+// WebAssembly only supports round-to-nearest, so changing the rounding mode is a no-op.
+class ScopedRoundingMode {
+public:
+    ScopedRoundingMode() = delete;
+    ScopedRoundingMode(int) {}
+};
+#else
 class ScopedRoundingMode {
 public:
     ScopedRoundingMode() = delete;
@@ -625,6 +633,7 @@ public:
 private:
     const int savedFloatMode;
 };
+#endif
 
 /**
  * @brief A low-quality random number generator guaranteed to be very fast
