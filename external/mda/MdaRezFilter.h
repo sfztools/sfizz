@@ -13,6 +13,13 @@
 // The original uses the C library rand() for the sample-and-hold LFO mode;
 // this port uses a per-instance xorshift PRNG so instances don't share
 // global state.
+//
+// Stability note: the original allows the filter frequency coefficient to
+// reach fmax = 1.3 * maxfreq (up to 1.3). Above ~1.05 the integrator
+// topology goes unstable at high resonance, producing inf/NaN. This port
+// caps the coefficient at 1.0, which leaves the entire stable operating
+// range (fmax <= 0.975 at default settings) bit-identical and only
+// prevents the blowup region.
 
 #pragma once
 
@@ -188,6 +195,8 @@ private:
         _fmax = 0.99f + 0.3f * _param[1];
         if (_fmax > 1.3f * _param[9])
             _fmax = 1.3f * _param[9];
+        if (_fmax > 1.0f)
+            _fmax = 1.0f; // stability cap: integrator is unstable above ~1.05
 
         _fenv = 2.0f * (0.5f - _param[3]) * (0.5f - _param[3]);
         _fenv = (_param[3] > 0.5f) ? _fenv : -_fenv;
