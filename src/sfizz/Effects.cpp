@@ -24,9 +24,20 @@
 #include "effects/Gain.h"
 #include "effects/Width.h"
 #include "effects/MdaEffect.h"
+#include "mda/MdaAmbience.h"
+#include "mda/MdaBandisto.h"
+#include "mda/MdaCombo.h"
+#include "mda/MdaDegrade.h"
+#include "mda/MdaDelay.h"
+#include "mda/MdaDetune.h"
+#include "mda/MdaDither.h"
+#include "mda/MdaDubDelay.h"
+#include "mda/MdaLeslie.h"
 #include "mda/MdaLimiter.h"
 #include "mda/MdaOverdrive.h"
-#include "mda/MdaDetune.h"
+#include "mda/MdaRezFilter.h"
+#include "mda/MdaRingMod.h"
+#include "mda/MdaSubSynth.h"
 #include <algorithm>
 
 namespace sfz {
@@ -51,9 +62,21 @@ void EffectFactory::registerStandardEffectTypes()
     registerEffectType("width", fx::Width::makeInstance);
 
     // ARIA interop: MDA effect family (com.mda.<Name>)
+    // The 14 effects bundled in the ARIA engine, per sfzformat.com/opcodes/type/
+    registerEffectType("com.mda.Ambience", fx::MdaEffect<mda::Ambience>::makeInstance);
+    registerEffectType("com.mda.Bandisto", fx::MdaEffect<mda::Bandisto>::makeInstance);
+    registerEffectType("com.mda.Combo", fx::MdaEffect<mda::Combo>::makeInstance);
+    registerEffectType("com.mda.Degrade", fx::MdaEffect<mda::Degrade>::makeInstance);
+    registerEffectType("com.mda.Delay", fx::MdaEffect<mda::Delay>::makeInstance);
+    registerEffectType("com.mda.Detune", fx::MdaEffect<mda::Detune>::makeInstance);
+    registerEffectType("com.mda.Dither", fx::MdaEffect<mda::Dither>::makeInstance);
+    registerEffectType("com.mda.DubDelay", fx::MdaEffect<mda::DubDelay>::makeInstance);
+    registerEffectType("com.mda.Leslie", fx::MdaEffect<mda::Leslie>::makeInstance);
     registerEffectType("com.mda.Limiter", fx::MdaEffect<mda::Limiter>::makeInstance);
     registerEffectType("com.mda.Overdrive", fx::MdaEffect<mda::Overdrive>::makeInstance);
-    registerEffectType("com.mda.Detune", fx::MdaEffect<mda::Detune>::makeInstance);
+    registerEffectType("com.mda.RezFilter", fx::MdaEffect<mda::RezFilter>::makeInstance);
+    registerEffectType("com.mda.RingMod", fx::MdaEffect<mda::RingMod>::makeInstance);
+    registerEffectType("com.mda.SubSynth", fx::MdaEffect<mda::SubSynth>::makeInstance);
 }
 
 void EffectFactory::registerEffectType(absl::string_view name, Effect::MakeInstance& make)

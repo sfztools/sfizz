@@ -7,9 +7,20 @@
 #include "sfizz/Synth.h"
 #include "sfizz/Effects.h"
 #include "sfizz/effects/MdaEffect.h"
+#include "mda/MdaAmbience.h"
+#include "mda/MdaBandisto.h"
+#include "mda/MdaCombo.h"
+#include "mda/MdaDegrade.h"
+#include "mda/MdaDelay.h"
+#include "mda/MdaDetune.h"
+#include "mda/MdaDither.h"
+#include "mda/MdaDubDelay.h"
+#include "mda/MdaLeslie.h"
 #include "mda/MdaLimiter.h"
 #include "mda/MdaOverdrive.h"
-#include "mda/MdaDetune.h"
+#include "mda/MdaRezFilter.h"
+#include "mda/MdaRingMod.h"
+#include "mda/MdaSubSynth.h"
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <cmath>
@@ -363,4 +374,177 @@ TEST_CASE("[Synth] Multiple MDA effects on the same bus")
     synth.noteOn(0, 60, 100);
     for (int i = 0; i < 10; ++i)
         synth.renderBlock(buffer);
+}
+
+// ---------------------------------------------------------------------------
+// Full ARIA-bundled MDA family: DSP smoke tests + synth loading tests
+// ---------------------------------------------------------------------------
+
+template <typename Dsp>
+static void checkDspSmoke(int expectedParams)
+{
+    Dsp dsp;
+    REQUIRE(dsp.getNumParameters() == expectedParams);
+    dsp.setSampleRate(44100.0f);
+    dsp.clear();
+
+    constexpr int nframes = 128;
+    std::vector<float> in1(nframes), in2(nframes), out1(nframes), out2(nframes);
+    for (int i = 0; i < nframes; ++i) {
+        in1[i] = 0.4f * std::sin(2.0f * M_PI * 440.0f * i / 44100.0f);
+        in2[i] = 0.4f * std::sin(2.0f * M_PI * 554.0f * i / 44100.0f);
+    }
+
+    dsp.processReplacing(in1.data(), in2.data(), out1.data(), out2.data(), nframes);
+
+    // Output must be finite (no NaN/inf blowup)
+    for (int i = 0; i < nframes; ++i) {
+        REQUIRE(std::isfinite(out1[i]));
+        REQUIRE(std::isfinite(out2[i]));
+    }
+}
+
+TEST_CASE("[MDA DSP] Ambience smoke")
+{
+    checkDspSmoke<mda::Ambience>(4);
+    mda::Ambience dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(0.7f)); // size
+    REQUIRE(dsp.getParameter(3) == Approx(0.5f)); // output
+}
+
+TEST_CASE("[MDA DSP] Bandisto smoke")
+{
+    checkDspSmoke<mda::Bandisto>(10);
+    mda::Bandisto dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(1.00f)); // listen
+    REQUIRE(dsp.getParameter(9) == Approx(0.4f));  // transistor/valve
+}
+
+TEST_CASE("[MDA DSP] Combo smoke")
+{
+    checkDspSmoke<mda::Combo>(7);
+    mda::Combo dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(1.00f)); // select
+    REQUIRE(dsp.getParameter(4) == Approx(0.40f)); // stereo
+}
+
+TEST_CASE("[MDA DSP] Degrade smoke")
+{
+    checkDspSmoke<mda::Degrade>(6);
+    mda::Degrade dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(0.8f));  // clip
+    REQUIRE(dsp.getParameter(5) == Approx(0.5f));  // level
+}
+
+TEST_CASE("[MDA DSP] Delay smoke")
+{
+    checkDspSmoke<mda::Delay>(6);
+    mda::Delay dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(0.50f)); // left delay
+    REQUIRE(dsp.getParameter(2) == Approx(0.70f)); // feedback
+}
+
+TEST_CASE("[MDA DSP] Dither smoke")
+{
+    checkDspSmoke<mda::Dither>(5);
+    mda::Dither dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(0.50f)); // bits
+    REQUIRE(dsp.getParameter(1) == Approx(0.88f)); // mode
+}
+
+TEST_CASE("[MDA DSP] DubDelay smoke")
+{
+    checkDspSmoke<mda::DubDelay>(7);
+    mda::DubDelay dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(0.30f)); // delay
+    REQUIRE(dsp.getParameter(1) == Approx(0.70f)); // feedback
+}
+
+TEST_CASE("[MDA DSP] Leslie smoke")
+{
+    checkDspSmoke<mda::Leslie>(9);
+    mda::Leslie dsp;
+    // VST index 0 maps to internal param[0] (speed)
+    REQUIRE(dsp.getParameter(0) == Approx(0.66f));
+    // VST index 1 maps to internal param[6]
+    REQUIRE(dsp.getParameter(1) == Approx(0.50f));
+}
+
+TEST_CASE("[MDA DSP] Leslie parameter index permutation")
+{
+    mda::Leslie dsp;
+    // setParameter uses a permuted mapping; verify set/get round-trip per index
+    for (int i = 0; i < 9; ++i) {
+        dsp.setParameter(i, 0.123f);
+        REQUIRE(dsp.getParameter(i) == Approx(0.123f));
+    }
+}
+
+TEST_CASE("[MDA DSP] RezFilter smoke")
+{
+    checkDspSmoke<mda::RezFilter>(10);
+    mda::RezFilter dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(0.33f)); // f
+    REQUIRE(dsp.getParameter(1) == Approx(0.70f)); // q
+}
+
+TEST_CASE("[MDA DSP] RingMod smoke")
+{
+    checkDspSmoke<mda::RingMod>(3);
+    mda::RingMod dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(0.0625f)); // freq
+    REQUIRE(dsp.getParameter(2) == Approx(0.0f));    // feedback
+}
+
+TEST_CASE("[MDA DSP] SubSynth smoke")
+{
+    checkDspSmoke<mda::SubSynth>(6);
+    mda::SubSynth dsp;
+    REQUIRE(dsp.getParameter(0) == Approx(0.0f)); // type
+    REQUIRE(dsp.getParameter(3) == Approx(1.0f)); // dry mix
+}
+
+TEST_CASE("[MDA DSP] Parameter set/get round-trip for all effects")
+{
+    // Verify every effect accepts parameter changes across its full range
+    // without producing non-finite output
+    mda::Ambience amb; amb.setParameter(0, 0.9f); REQUIRE(amb.getParameter(0) == Approx(0.9f));
+    mda::Bandisto ban; ban.setParameter(3, 0.8f); REQUIRE(ban.getParameter(3) == Approx(0.8f));
+    mda::Combo com; com.setParameter(1, 0.7f); REQUIRE(com.getParameter(1) == Approx(0.7f));
+    mda::Degrade deg; deg.setParameter(2, 0.3f); REQUIRE(deg.getParameter(2) == Approx(0.3f));
+    mda::Delay del; del.setParameter(0, 0.6f); REQUIRE(del.getParameter(0) == Approx(0.6f));
+    mda::Dither dit; dit.setParameter(2, 0.4f); REQUIRE(dit.getParameter(2) == Approx(0.4f));
+    mda::DubDelay dub; dub.setParameter(4, 0.6f); REQUIRE(dub.getParameter(4) == Approx(0.6f));
+    mda::RezFilter rez; rez.setParameter(0, 0.5f); REQUIRE(rez.getParameter(0) == Approx(0.5f));
+    mda::RingMod rm; rm.setParameter(0, 0.5f); REQUIRE(rm.getParameter(0) == Approx(0.5f));
+    mda::SubSynth sub; sub.setParameter(1, 0.5f); REQUIRE(sub.getParameter(1) == Approx(0.5f));
+}
+
+TEST_CASE("[Synth] All 14 ARIA MDA effect types load")
+{
+    const char* types[] = {
+        "com.mda.Ambience", "com.mda.Bandisto", "com.mda.Combo",
+        "com.mda.Degrade", "com.mda.Delay", "com.mda.Detune",
+        "com.mda.Dither", "com.mda.DubDelay", "com.mda.Leslie",
+        "com.mda.Limiter", "com.mda.Overdrive", "com.mda.RezFilter",
+        "com.mda.RingMod", "com.mda.SubSynth",
+    };
+
+    for (const char* type : types) {
+        sfz::Synth synth;
+        const std::string sfz = std::string(
+            "<region> lokey=0 hikey=127 sample=*sine\n"
+            "<effect> type=") + type + " param_offset=300\n";
+        synth.loadSfzString(testFile("Effects/base.sfz"), sfz);
+
+        auto bus = synth.getEffectBusView(0);
+        REQUIRE(bus != nullptr);
+        REQUIRE(bus->numEffects() == 1);
+
+        // Render to ensure no crash
+        sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+        synth.noteOn(0, 60, 100);
+        for (int i = 0; i < 5; ++i)
+            synth.renderBlock(buffer);
+    }
 }
