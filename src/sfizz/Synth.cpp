@@ -250,8 +250,7 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     if (octaveOffset_ != 0 || noteOffset_ != 0)
         lastRegion->offsetAllKeys(octaveOffset_ * 12 + noteOffset_, transposeKeyswitches_);
 
-    // The audio thread owns the current switch once the instrument plays
-    if (lastRegion->defaultSwitch && adding_ == nullptr)
+    if (lastRegion->defaultSwitch)
         setCurrentSwitch(*lastRegion->defaultSwitch);
 
     // There was a combination of group= and polyphony= on a region, so set the group polyphony
@@ -888,6 +887,9 @@ bool Synth::Impl::prepareAddition(absl::string_view text)
         }
 
         addition->firstIndex = static_cast<int>(baseTable->layers.size());
+        addition->table.reset(new LayerTable);
+        addition->table->keyswitchLabels = baseTable->keyswitchLabels;
+        addition->table->keyswitchLabelsMap = baseTable->keyswitchLabelsMap;
         addition->lists.reset(new ActivationLists(base ? *base->lists : *lists_));
         addition->usedCCs = base ? base->usedCCs : currentUsedCCs_;
         filePool.beginAddition(addition->files, base ? &base->files : nullptr);
@@ -933,7 +935,6 @@ bool Synth::Impl::prepareAddition(absl::string_view text)
 
     const size_t numLayers = baseTable->layers.size() + addition->newLayers.size();
     addition->layers.reserve(numLayers);
-    addition->table.reset(new LayerTable);
     addition->table->layers.reserve(numLayers);
     addition->table->layers = baseTable->layers;
     for (const LayerPtr& layer : addition->newLayers)
@@ -998,6 +999,18 @@ void Synth::Impl::commitAdditions() noexcept
 
         const auto count = static_cast<int32_t>(layers_.size()) - addition->firstIndex;
         resources_.getLogger().send(LogMessage::RegionsAdded, static_cast<int32_t>(addition->firstIndex), count);
+
+        // A sw_default applies like a keyswitch press if there is no
+        // current keyswitch
+        if (!currentSwitch_ && addition->defaultSwitch) {
+            const uint8_t sw = *addition->defaultSwitch;
+            currentSwitch_ = sw;
+            for (Layer* layer : lists_->lastKeyswitch[sw]) {
+                if (!layer->isRemoved())
+                    layer->keySwitched_ = true;
+            }
+            resources_.getLogger().send(LogMessage::Keyswitch, static_cast<int32_t>(sw));
+        }
 
         addition->applied.store(true, std::memory_order_release);
         if (!appliedAdditions_.try_push(addition)) {
@@ -1073,10 +1086,14 @@ void Synth::Impl::sendLoadedEvent(const fs::path& path)
 
 void Synth::Impl::setCurrentSwitch(uint8_t noteValue)
 {
-    if (transposeKeyswitches_)
-        currentSwitch_ = offsetAndClampKey(noteValue, 12 * octaveOffset_ + noteOffset_);
+    const uint8_t value = transposeKeyswitches_ ?
+        offsetAndClampKey(noteValue, 12 * octaveOffset_ + noteOffset_) : noteValue;
+
+    // The audio thread owns the current switch once the instrument plays
+    if (adding_ != nullptr)
+        adding_->defaultSwitch = value;
     else
-        currentSwitch_ = noteValue;
+        currentSwitch_ = value;
 }
 
 void Synth::Impl::finalizeSfzLoad()
@@ -1094,6 +1111,8 @@ void Synth::Impl::finalizeSfzLoad()
     table->layers.reserve(layers_.size());
     for (const LayerPtr& layer : layers_)
         table->layers.push_back(layer.get());
+    table->keyswitchLabels = keyswitchLabels_;
+    table->keyswitchLabelsMap = keyswitchLabelsMap_;
     publishLayerTable(std::move(table));
     sfzWatch_.watchAll(parser_.getIncludedFiles());
 }
@@ -1226,19 +1245,18 @@ bool Synth::Impl::finalizeLayers(RegionAddition* addition)
             }
         }
 
-        // Added layers get their switch state when they are applied, and
-        // the labels are read on the audio thread
-        if (region.lastKeyswitch && !adding) {
-            if (currentSwitch_)
+        // Added layers get their switch state when they are applied
+        if (region.lastKeyswitch) {
+            if (currentSwitch_ && !adding)
                 layer.keySwitched_ = (*currentSwitch_ == *region.lastKeyswitch);
 
             if (region.keyswitchLabel)
                 setKeyswitchLabel(*region.lastKeyswitch, *region.keyswitchLabel);
         }
 
-        if (region.lastKeyswitchRange && !adding) {
+        if (region.lastKeyswitchRange) {
             auto& range = *region.lastKeyswitchRange;
-            if (currentSwitch_)
+            if (currentSwitch_ && !adding)
                 layer.keySwitched_ = range.containsWithEnd(*currentSwitch_);
 
             if (region.keyswitchLabel) {
@@ -2340,7 +2358,8 @@ std::string Synth::exportMidnam(absl::string_view model) const
     {
         pugi::xml_node nnl = device.append_child("NoteNameList");
         nnl.append_attribute("Name").set_value("Notes");
-        for (const auto& pair : impl.keyswitchLabels_) {
+        const Impl::LayerTable* table = impl.layerTable_.load(std::memory_order_acquire);
+        for (const auto& pair : table ? table->keyswitchLabels : std::vector<NoteNamePair> {}) {
             pugi::xml_node nn = nnl.append_child("Note");
             nn.append_attribute("Number").set_value(std::to_string(pair.first).c_str());
             nn.append_attribute("Name").set_value(pair.second.c_str());
@@ -2994,19 +3013,26 @@ void Synth::Impl::setCCLabel(int ccNumber, std::string name)
 
 const std::string* Synth::Impl::getKeyswitchLabel(int swNumber) const
 {
-    auto it = keyswitchLabelsMap_.find(swNumber);
-    return (it == keyswitchLabelsMap_.end()) ? nullptr : &keyswitchLabels_[it->second].second;
+    const LayerTable* table = layerTable_.load(std::memory_order_acquire);
+    if (!table)
+        return nullptr;
+
+    auto it = table->keyswitchLabelsMap.find(swNumber);
+    return (it == table->keyswitchLabelsMap.end()) ? nullptr : &table->keyswitchLabels[it->second].second;
 }
 
 void Synth::Impl::setKeyswitchLabel(int swNumber, std::string name)
 {
-    auto it = keyswitchLabelsMap_.find(swNumber);
-    if (it != keyswitchLabelsMap_.end())
-        keyswitchLabels_[it->second].second = std::move(name);
+    // While adding, the labels go to the table that the addition publishes
+    auto& labels = adding_ ? adding_->table->keyswitchLabels : keyswitchLabels_;
+    auto& labelsMap = adding_ ? adding_->table->keyswitchLabelsMap : keyswitchLabelsMap_;
+    auto it = labelsMap.find(swNumber);
+    if (it != labelsMap.end())
+        labels[it->second].second = std::move(name);
     else {
-        size_t index = keyswitchLabels_.size();
-        keyswitchLabels_.emplace_back(swNumber, std::move(name));
-        keyswitchLabelsMap_[swNumber] = index;
+        size_t index = labels.size();
+        labels.emplace_back(swNumber, std::move(name));
+        labelsMap[swNumber] = index;
     }
 }
 

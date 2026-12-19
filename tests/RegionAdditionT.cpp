@@ -248,6 +248,68 @@ TEST_CASE("[Region addition] Added keyswitched regions follow the current keyswi
     REQUIRE(playingSamples(synth) == std::vector<std::string> { "*triangle", "*square" });
 }
 
+TEST_CASE("[Region addition] Added regions bring their keyswitch labels and sw_default")
+{
+    Synth synth;
+    AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    std::vector<std::string> messageList;
+    Client client(&messageList);
+    client.setReceiveCallback(&simpleMessageReceiver);
+
+    synth.loadSfzString(testFile("addition.sfz"), R"(
+        <global> sw_lokey=36 sw_hikey=38
+        <region> sw_last=36 sw_label=First key=60 sample=*sine
+    )");
+
+    SECTION("Without a current keyswitch")
+    {
+        REQUIRE(synth.addSfzString(R"(
+            <group> sw_default=37
+            <region> sw_last=37 sw_label=Second key=60 sample=*saw
+        )"));
+        REQUIRE(synth.addSfzString(R"(
+            <region> sw_last=38 sw_label=Third key=60 sample=*triangle
+        )"));
+        // Nothing changes before the audio thread runs
+        synth.dispatchMessage(client, 0, "/sw/last/37/label", "", nullptr);
+        synth.dispatchMessage(client, 0, "/sw/last/current", "", nullptr);
+        synth.renderBlock(buffer);
+        synth.dispatchMessage(client, 0, "/sw/last/36/label", "", nullptr);
+        synth.dispatchMessage(client, 0, "/sw/last/37/label", "", nullptr);
+        synth.dispatchMessage(client, 0, "/sw/last/38/label", "", nullptr);
+        synth.dispatchMessage(client, 0, "/sw/last/current", "", nullptr);
+        REQUIRE(messageList == std::vector<std::string> {
+            "/sw/last/37/label,N : {  }",
+            "/sw/last/current,N : {  }",
+            "/sw/last/36/label,s : { First }",
+            "/sw/last/37/label,s : { Second }",
+            "/sw/last/38/label,s : { Third }",
+            "/sw/last/current,i : { 37 }",
+        });
+
+        synth.noteOn(0, 60, 100);
+        synth.renderBlock(buffer);
+        REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
+    }
+
+    SECTION("With a current keyswitch")
+    {
+        synth.noteOn(0, 36, 100);
+        synth.renderBlock(buffer);
+        REQUIRE(synth.addSfzString(R"(
+            <group> sw_default=37
+            <region> sw_last=37 sw_label=Second key=60 sample=*saw
+        )"));
+        synth.renderBlock(buffer);
+        synth.dispatchMessage(client, 0, "/sw/last/current", "", nullptr);
+        REQUIRE(messageList == std::vector<std::string> { "/sw/last/current,i : { 36 }" });
+
+        synth.noteOn(0, 60, 100);
+        synth.renderBlock(buffer);
+        REQUIRE(playingSamples(synth) == std::vector<std::string> { "*sine" });
+    }
+}
+
 TEST_CASE("[Region addition] Added regions can be removed")
 {
     Synth synth;

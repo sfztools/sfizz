@@ -381,6 +381,7 @@ struct Synth::Impl final: public Parser::Listener {
     std::vector<NoteNamePair> keyLabels_;
     std::map<int, size_t> keyLabelsMap_;
     BitArray<128> sustainOrSostenuto_;
+    // Filled while loading, then published with the layer table
     std::vector<NoteNamePair> keyswitchLabels_;
     std::map<int, size_t> keyswitchLabelsMap_;
 
@@ -432,6 +433,9 @@ struct Synth::Impl final: public Parser::Listener {
      */
     struct LayerTable {
         std::vector<Layer*> layers;
+        // The keyswitch labels go with the layers, for the same reason
+        std::vector<NoteNamePair> keyswitchLabels;
+        std::map<int, size_t> keyswitchLabelsMap;
     };
     std::atomic<const LayerTable*> layerTable_ { nullptr };
     std::vector<std::unique_ptr<LayerTable>> layerTables_;
@@ -457,6 +461,9 @@ struct Synth::Impl final: public Parser::Listener {
         BitArray<config::numCCs> sustainOrSostenuto;
         // The layer table to publish, with the previous layers and the new ones
         std::unique_ptr<LayerTable> table;
+        // The last sw_default of the block, which applies if there is no
+        // current keyswitch yet
+        absl::optional<uint8_t> defaultSwitch;
         int firstIndex { 0 };
         // Set by the audio thread when it applies the addition
         std::atomic<bool> applied { false };
