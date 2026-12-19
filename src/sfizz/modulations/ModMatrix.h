@@ -236,9 +236,49 @@ public:
      */
     bool visitTargets(KeyVisitor& vtor) const;
 
-private:
     struct Impl;
+
+    /**
+     * @brief Connections for regions added while the audio thread runs.
+     *
+     * beginAddition() makes registerSource(), registerTarget(), connect()
+     * and init() work on a copy of the matrix, and endAddition() goes back to
+     * the live one. Sources and targets are only ever appended, so the
+     * identifiers held by the voices stay valid in the copy. commitAddition()
+     * swaps the copy in on the audio thread, without allocating, and the
+     * addition then holds the previous matrix, to be freed outside of the
+     * audio thread.
+     *
+     * When adding, init() only initializes the new per-cycle sources, and the
+     * generators of the new sources are expected to be set to the current
+     * sample rate and block size already.
+     */
+    struct Addition {
+        Addition();
+        ~Addition();
+        std::unique_ptr<Impl> impl;
+    };
+
+    /**
+     * @brief Start preparing an addition. Not on the audio thread, which may
+     * run concurrently. Nothing else may register or connect concurrently.
+     */
+    void beginAddition(Addition& addition);
+    /**
+     * @brief Stop preparing an addition
+     */
+    void endAddition();
+    /**
+     * @brief Swap the prepared matrix in. Audio thread, wait-free.
+     */
+    void commitAddition(Addition& addition) noexcept;
+
+private:
     std::unique_ptr<Impl> impl_;
+    // The matrix that the registrations go to: the live one, or a copy
+    Impl* build_ { nullptr };
+    bool adding_ { false };
+    uint32_t firstNewSource_ { 0 };
 };
 
 } // namespace sfz

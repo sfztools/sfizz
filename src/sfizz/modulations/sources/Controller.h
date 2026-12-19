@@ -26,6 +26,28 @@ public:
      * @brief Reset the smoothers.
      */
     void resetSmoothers();
+
+    /**
+     * @brief Smoothers for the controller sources of regions added while the
+     * audio thread runs (see ModMatrix::Addition).
+     *
+     * beginAddition() makes init() put the smoothers of new sources in a copy
+     * of the smoother map, and commitAddition() swaps it in on the audio
+     * thread without allocating, after bringing over the current state of the
+     * smoothers that were running.
+     */
+    class Addition {
+    public:
+        Addition();
+        ~Addition();
+    private:
+        friend class ControllerSource;
+        struct Map;
+        std::unique_ptr<Map> map_;
+    };
+    void beginAddition(Addition& addition);
+    void endAddition();
+    void commitAddition(Addition& addition) noexcept;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

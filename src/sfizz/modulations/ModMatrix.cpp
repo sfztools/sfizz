@@ -73,7 +73,7 @@ struct ModMatrix::Impl {
 };
 
 ModMatrix::ModMatrix()
-    : impl_(new Impl)
+    : impl_(new Impl), build_(impl_.get())
 {
     setSampleRate(config::defaultSampleRate);
     setSamplesPerBlock(config::defaultSamplesPerBlock);
@@ -81,6 +81,64 @@ ModMatrix::ModMatrix()
 
 ModMatrix::~ModMatrix()
 {
+}
+
+ModMatrix::Addition::Addition() = default;
+ModMatrix::Addition::~Addition() = default;
+
+void ModMatrix::beginAddition(Addition& addition)
+{
+    ASSERT(!adding_);
+    const Impl& live = *impl_;
+    addition.impl.reset(new Impl);
+    Impl& copy = *addition.impl;
+
+    copy.sampleRate_ = live.sampleRate_;
+    copy.samplesPerBlock_ = live.samplesPerBlock_;
+    copy.sourceIndex_ = live.sourceIndex_;
+    copy.targetIndex_ = live.targetIndex_;
+    copy.maxRegionIdx_ = live.maxRegionIdx_;
+
+    // Copy the topology but not the buffers, which the audio thread writes
+    copy.sources_.resize(live.sources_.size());
+    for (size_t i = 0; i < live.sources_.size(); ++i) {
+        copy.sources_[i].key = live.sources_[i].key;
+        copy.sources_[i].gen = live.sources_[i].gen;
+        copy.sources_[i].buffer.resize(live.samplesPerBlock_);
+    }
+    copy.targets_.resize(live.targets_.size());
+    for (size_t i = 0; i < live.targets_.size(); ++i) {
+        copy.targets_[i].key = live.targets_[i].key;
+        copy.targets_[i].region = live.targets_[i].region;
+        copy.targets_[i].connectedSources = live.targets_[i].connectedSources;
+        copy.targets_[i].buffer.resize(live.samplesPerBlock_);
+    }
+
+    firstNewSource_ = static_cast<uint32_t>(copy.sources_.size());
+    build_ = &copy;
+    adding_ = true;
+}
+
+void ModMatrix::endAddition()
+{
+    ASSERT(adding_);
+    build_ = impl_.get();
+    adding_ = false;
+    firstNewSource_ = 0;
+}
+
+void ModMatrix::commitAddition(Addition& addition) noexcept
+{
+    ASSERT(addition.impl);
+    Impl& next = *addition.impl;
+    const Impl& live = *impl_;
+    next.numFrames_ = live.numFrames_;
+    next.currentVoiceId_ = live.currentVoiceId_;
+    next.currentRegionId_ = live.currentRegionId_;
+    next.currentVoiceTriggerValue_ = live.currentVoiceTriggerValue_;
+    // The previous matrix goes into the addition, to be freed later
+    impl_.swap(addition.impl);
+    build_ = impl_.get();
 }
 
 void ModMatrix::clear()
@@ -130,7 +188,7 @@ void ModMatrix::setSamplesPerBlock(unsigned samplesPerBlock)
 
 ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& gen)
 {
-    Impl& impl = *impl_;
+    Impl& impl = *build_;
 
     auto it = impl.sourceIndex_.find(key);
     if (it != impl.sourceIndex_.end()) {
@@ -151,15 +209,19 @@ ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& g
     if (key.region().number() > impl.maxRegionIdx_)
         impl.maxRegionIdx_ = key.region().number();
 
-    gen.setSampleRate(impl.sampleRate_);
-    gen.setSamplesPerBlock(impl.samplesPerBlock_);
+    // The generators already run at this rate when adding, and the audio
+    // thread may be using them
+    if (!adding_) {
+        gen.setSampleRate(impl.sampleRate_);
+        gen.setSamplesPerBlock(impl.samplesPerBlock_);
+    }
 
     return id;
 }
 
 ModMatrix::TargetId ModMatrix::registerTarget(const ModKey& key)
 {
-    Impl& impl = *impl_;
+    Impl& impl = *build_;
 
     auto it = impl.targetIndex_.find(key);
     if (it != impl.targetIndex_.end())
@@ -204,7 +266,7 @@ ModMatrix::TargetId ModMatrix::findTarget(const ModKey& key) const
 
 bool ModMatrix::connect(SourceId sourceId, TargetId targetId, float sourceDepth, const ModKey& sourceDepthMod, float velToDepth)
 {
-    Impl& impl = *impl_;
+    Impl& impl = *build_;
     unsigned sourceIndex = sourceId.number();
     unsigned targetIndex = targetId.number();
 
@@ -233,7 +295,7 @@ bool ModMatrix::connect(SourceId sourceId, TargetId targetId, float sourceDepth,
 
 void ModMatrix::init()
 {
-    Impl& impl = *impl_;
+    Impl& impl = *build_;
 
     if (impl.maxRegionIdx_ >= 0) {
         const size_t numRegions = impl.maxRegionIdx_ + 1;
@@ -246,7 +308,9 @@ void ModMatrix::init()
         const int flags = source.key.flags();
         if (flags & kModIsPerCycle) {
             ASSERT(!source.key.region());
-            source.gen->init(source.key, {}, 0);
+            // When adding, the sources that were there are running already
+            if (i >= firstNewSource_)
+                source.gen->init(source.key, {}, 0);
             impl.sourceIndicesForGlobal_.push_back(i);
         }
         else if (flags & kModIsPerVoice) {

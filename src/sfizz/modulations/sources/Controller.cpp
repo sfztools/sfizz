@@ -21,7 +21,17 @@ struct ControllerSource::Impl {
     Resources* res_ = nullptr;
     VoiceManager* voiceManager_ = nullptr;
     absl::flat_hash_map<ModKey, Smoother> smoother_;
+    // Where init() puts the smoothers: smoother_, or the map of an addition
+    absl::flat_hash_map<ModKey, Smoother>* initTarget_ { &smoother_ };
 };
+
+struct ControllerSource::Addition::Map {
+    absl::flat_hash_map<ModKey, Smoother> smoothers;
+};
+
+ControllerSource::Addition::Addition() : map_(new Map) {}
+ControllerSource::Addition::~Addition() = default;
+
 
 ControllerSource::ControllerSource(Resources& res, VoiceManager& manager)
     : impl_(new Impl)
@@ -40,6 +50,30 @@ float ControllerSource::Impl::getLastTransformedValue(uint16_t cc, uint8_t curve
     const Curve& curve = res_->getCurves().getCurve(curveIndex);
     const auto lastCCValue = res_->getMidiState().getCCValue(cc);
     return curve.evalNormalized(lastCCValue);
+}
+
+void ControllerSource::beginAddition(Addition& addition)
+{
+    // The audio thread may be running the smoothers: their state is copied
+    // again when the addition is committed.
+    addition.map_->smoothers = impl_->smoother_;
+    impl_->initTarget_ = &addition.map_->smoothers;
+}
+
+void ControllerSource::endAddition()
+{
+    impl_->initTarget_ = &impl_->smoother_;
+}
+
+void ControllerSource::commitAddition(Addition& addition) noexcept
+{
+    auto& next = addition.map_->smoothers;
+    for (auto& item : next) {
+        auto it = impl_->smoother_.find(item.first);
+        if (it != impl_->smoother_.end())
+            item.second = it->second;
+    }
+    impl_->smoother_.swap(next);
 }
 
 void ControllerSource::resetSmoothers()
@@ -78,10 +112,10 @@ void ControllerSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, u
         Smoother s;
         s.setSmoothing(p.smooth, impl_->sampleRate_);
         s.reset(impl_->getLastTransformedValue(p.cc, p.curve));
-        impl_->smoother_[sourceKey] = s;
+        (*impl_->initTarget_)[sourceKey] = s;
     }
     else {
-        impl_->smoother_.erase(sourceKey);
+        impl_->initTarget_->erase(sourceKey);
     }
 }
 
