@@ -8,6 +8,7 @@
 #include "../../FlexEnvelope.h"
 #include "../../Synth.h"
 #include "../../Voice.h"
+#include "../../Instrument.h"
 #include "../../SIMDHelpers.h"
 #include "../../Config.h"
 #include "../../utility/Debug.h"
@@ -37,7 +38,7 @@ void FlexEnvelopeSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId,
     }
 
     FlexEnvelope* eg = voice->getFlexEG(egIndex);
-    eg->configure(&region->flexEGs[egIndex]);
+    eg->configure(&region->flexEGs[egIndex], voice->getInstrument()->curves);
     bool freeRunning = (
         (region->loopMode == LoopMode::one_shot && region->isOscillator())
     );

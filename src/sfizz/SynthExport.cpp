@@ -270,7 +270,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         }
     }
 
-    const CurveSet& curves = resources_.getCurves();
+    const CurveSet& curves = instrument_->curves;
     for (unsigned i = Curve::NumPredefinedCurves; i < curves.getNumCurves(); ++i) {
         if (const Curve* curve = curves.getRawCurve(i)) {
             std::vector<Opcode> opcodes { Opcode("curve_index", absl::StrCat(i)) };

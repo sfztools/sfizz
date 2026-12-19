@@ -90,7 +90,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getAttack(const MidiState& state, CurveSet& curveSet, float velocity, int delay = 0) const noexcept
+    float getAttack(const MidiState& state, const CurveSet& curveSet, float velocity, int delay = 0) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { attack + velocity * vel2attack };
@@ -107,7 +107,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getDecay(const MidiState& state, CurveSet& curveSet, float velocity, int delay = 0) const noexcept
+    float getDecay(const MidiState& state, const CurveSet& curveSet, float velocity, int delay = 0) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { decay + velocity * vel2decay };
@@ -124,7 +124,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getDelay(const MidiState& state, CurveSet& curveSet, float velocity, int delay = 0) const noexcept
+    float getDelay(const MidiState& state, const CurveSet& curveSet, float velocity, int delay = 0) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { this->delay + velocity * vel2delay };
@@ -141,7 +141,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getHold(const MidiState& state, CurveSet& curveSet, float velocity, int delay = 0) const noexcept
+    float getHold(const MidiState& state, const CurveSet& curveSet, float velocity, int delay = 0) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { hold + velocity * vel2hold };
@@ -158,7 +158,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getRelease(const MidiState& state, CurveSet& curveSet, float velocity, int delay = 0) const noexcept
+    float getRelease(const MidiState& state, const CurveSet& curveSet, float velocity, int delay = 0) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { release + velocity * vel2release };
@@ -175,7 +175,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getStart(const MidiState& state, CurveSet& curveSet, float velocity [[maybe_unused]], int delay = 0) const noexcept
+    float getStart(const MidiState& state, const CurveSet& curveSet, float velocity [[maybe_unused]], int delay = 0) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { start };
@@ -192,7 +192,7 @@ struct EGDescription {
      * @param velocity
      * @return float
      */
-    float getSustain(const MidiState& state, CurveSet& curveSet, float velocity, int delay = 0) const noexcept
+    float getSustain(const MidiState& state, const CurveSet& curveSet, float velocity, int delay = 0) const noexcept
     {
         ASSERT(velocity >= 0.0f && velocity <= 1.0f);
         float returnedValue { sustain + velocity * vel2sustain };

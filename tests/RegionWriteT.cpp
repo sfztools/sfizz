@@ -20,6 +20,7 @@
 #include "RoundTripHelpers.h"
 #include "TestHelpers.h"
 #include "sfizz/Synth.h"
+#include "sfizz/Instrument.h"
 #include "sfizz/Region.h"
 #include "sfizz/Curve.h"
 #include "sfizz/Resources.h"
@@ -34,7 +35,7 @@ std::string writeFlatSfz(const Synth& synth)
 {
     std::string text;
 
-    const CurveSet& curves = synth.getResources().getCurves();
+    const CurveSet& curves = synth.getInstrument().curves;
     for (unsigned i = Curve::NumPredefinedCurves; i < curves.getNumCurves(); ++i) {
         if (const Curve* curve = curves.getRawCurve(i)) {
             std::vector<Opcode> opcodes;

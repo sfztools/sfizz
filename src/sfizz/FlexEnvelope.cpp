@@ -35,6 +35,7 @@ namespace sfz {
 struct FlexEnvelope::Impl {
     const Resources* resources_ { nullptr };
     const FlexEGDescription* desc_ { nullptr };
+    const CurveSet* curves_ { nullptr };
     float samplePeriod_ { 1.0 / config::defaultSampleRate };
     size_t delayFramesLeft_ { 0 };
 
@@ -78,10 +79,11 @@ void FlexEnvelope::setSampleRate(double sampleRate)
     impl.samplePeriod_ = 1.0 / sampleRate;
 }
 
-void FlexEnvelope::configure(const FlexEGDescription* desc)
+void FlexEnvelope::configure(const FlexEGDescription* desc, const CurveSet& curves)
 {
     Impl& impl = *impl_;
     impl.desc_ = desc;
+    impl.curves_ = &curves;
 
     //
     impl.freeRunning_ = false;
@@ -359,7 +361,7 @@ bool FlexEnvelope::Impl::advanceToStage(unsigned stageNumber)
     currentTime_ = 0.0f;
     updateCurrentTimeAndLevel();
     stageSustained_ = int(stageNumber) == desc.sustain;
-    stageCurve_ = &point.curve(resources_->getCurves());
+    stageCurve_ = &point.curve(*curves_);
 
     return true;
 };

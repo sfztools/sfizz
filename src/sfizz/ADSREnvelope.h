@@ -19,19 +19,19 @@ class ADSREnvelope {
 public:
     using Float = float;
 
-    ADSREnvelope(const MidiState& state, CurveSet& curveSet)
-    : midiState_(state), curveSet_(curveSet) {}
+    explicit ADSREnvelope(const MidiState& state)
+    : midiState_(state) {}
     /**
      * @brief Resets the ADSR envelope given a Region, the current midi state, and a delay and
      * trigger velocity
      *
      * @param desc
      * @param region
-     * @param state
+     * @param curveSet the curves of the instrument the region belongs to
      * @param delay
      * @param velocity
      */
-    void reset(const EGDescription& desc, const Region& region, int delay, float velocity, float sampleRate) noexcept;
+    void reset(const EGDescription& desc, const Region& region, const CurveSet& curveSet, int delay, float velocity, float sampleRate) noexcept;
     /**
      * @brief Get the next block of values for the envelope.
      *
@@ -120,7 +120,7 @@ private:
     Float currentValue { 0.0 };
     const EGDescription* desc_ { nullptr };
     const MidiState& midiState_;
-    CurveSet& curveSet_;
+    const CurveSet* curveSet_ { nullptr };
     float triggerVelocity_ { 0.0f };
     bool dynamic_ { false };
     int delay { 0 };

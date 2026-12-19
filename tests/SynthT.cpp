@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Synth.h"
+#include "sfizz/Instrument.h"
 #include "sfizz/Region.h"
 #include "sfizz/Layer.h"
 #include "sfizz/SisterVoiceRing.h"
@@ -507,7 +508,7 @@ TEST_CASE("[Synth] Basic curves")
         <curve>curve_index=17 v000=0 v095=0.5 v100=1
     )");
     // The curves belong to the loaded instrument
-    const sfz::CurveSet& curves = synth.getResources().getCurves();
+    const sfz::CurveSet& curves = synth.getInstrument().curves;
     REQUIRE( synth.getNumCurves() == 19 );
     REQUIRE( curves.getCurve(18).evalCC7(127) == 1.0f );
     REQUIRE( curves.getCurve(18).evalCC7(95) == 0.5f );
