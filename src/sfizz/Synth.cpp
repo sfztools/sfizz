@@ -99,8 +99,8 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         while (parent && parent->getLevel() >= level)
             parent = parent->getParent();
 
-        sets_.emplace_back(new RegionSet(parent, level));
-        currentSet_ = sets_.back().get();
+        instrument_->sets.emplace_back(new RegionSet(parent, level));
+        currentSet_ = instrument_->sets.back().get();
     };
 
     switch (hash(header)) {
@@ -115,7 +115,7 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         handleGlobalOpcodes(members);
         break;
     case hash("control"):
-        defaultPath_ = ""; // Always reset on a new control header
+        instrument_->defaultPath = ""; // Always reset on a new control header
         handleControlOpcodes(members);
         break;
     case hash("master"):
@@ -125,14 +125,14 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         groupOpcodes_.clear();
         groupOpcodesLogged_ = false;
         handleMasterOpcodes(members);
-        numMasters_++;
+        instrument_->numMasters++;
         break;
     case hash("group"):
         groupOpcodes_ = members;
         groupOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeGroup);
         handleGroupOpcodes(members, masterOpcodes_);
-        numGroups_++;
+        instrument_->numGroups++;
         break;
     case hash("region"):
         buildRegion(members);
@@ -141,11 +141,11 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         resources_.getCurves().addCurveFromHeader(members);
         break;
     case hash("effect"):
-        effectHeaders_.push_back(members);
+        instrument_->effectHeaders.push_back(members);
         handleEffectOpcodes(members);
         break;
     case hash("sample"):
-        sampleHeaders_.push_back(members);
+        instrument_->sampleHeaders.push_back(members);
         handleSampleOpcodes(members);
         break;
     default:
@@ -169,24 +169,24 @@ void Synth::Impl::onParseWarning(const SourceRange& range, const std::string& me
 
 void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
 {
-    int regionNumber = static_cast<int>(layers_.size());
+    int regionNumber = static_cast<int>(instrument_->layers.size());
     MidiState& midiState = resources_.getMidiState();
-    Layer* lastLayer = new Layer(regionNumber, defaultPath_, midiState);
-    layers_.emplace_back(lastLayer);
+    Layer* lastLayer = new Layer(regionNumber, instrument_->defaultPath, midiState);
+    instrument_->layers.emplace_back(lastLayer);
     Region* lastRegion = &lastLayer->getRegion();
 
     //
     auto parseOpcodes = [&](const std::vector<Opcode>& opcodes, bool logWarnings) {
         for (auto& opcode : opcodes) {
-            const auto unknown = absl::c_find_if(unknownOpcodes_, [&](absl::string_view sv) { return sv.compare(opcode.name) == 0; });
-            if (unknown != unknownOpcodes_.end())
+            const auto unknown = absl::c_find_if(instrument_->unknownOpcodes, [&](absl::string_view sv) { return sv.compare(opcode.name) == 0; });
+            if (unknown != instrument_->unknownOpcodes.end())
                 continue;
 
             switch (lastRegion->parseOpcode(opcode)) {
             case Region::ParseResult::Ok:
                 break;
             case Region::ParseResult::UnknownOpcode:
-                unknownOpcodes_.emplace_back(opcode.name);
+                instrument_->unknownOpcodes.emplace_back(opcode.name);
                 break;
             case Region::ParseResult::UnknownValue:
                 if (logWarnings)
@@ -226,26 +226,26 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
             ModKey::createNXYZ(ModId::Envelope, lastRegion->id, *lastRegion->flexAmpEG),
             ModKey::createNXYZ(ModId::MasterAmplitude, lastRegion->id)).sourceDepth = 1.0f;
 
-    if (octaveOffset_ != 0 || noteOffset_ != 0)
-        lastRegion->offsetAllKeys(octaveOffset_ * 12 + noteOffset_, transposeKeyswitches_);
+    if (instrument_->octaveOffset != 0 || instrument_->noteOffset != 0)
+        lastRegion->offsetAllKeys(instrument_->octaveOffset * 12 + instrument_->noteOffset, instrument_->transposeKeyswitches);
 
     if (lastRegion->lastKeyswitch)
-        lastKeyswitchLists_[*lastRegion->lastKeyswitch].push_back(lastLayer);
+        instrument_->lastKeyswitchLists[*lastRegion->lastKeyswitch].push_back(lastLayer);
 
     if (lastRegion->lastKeyswitchRange) {
         auto& range = *lastRegion->lastKeyswitchRange;
         for (uint8_t note = range.getStart(), end = range.getEnd(); note <= end; note++)
-            lastKeyswitchLists_[note].push_back(lastLayer);
+            instrument_->lastKeyswitchLists[note].push_back(lastLayer);
     }
 
     if (lastRegion->upKeyswitch)
-        upKeyswitchLists_[*lastRegion->upKeyswitch].push_back(lastLayer);
+        instrument_->upKeyswitchLists[*lastRegion->upKeyswitch].push_back(lastLayer);
 
     if (lastRegion->downKeyswitch)
-        downKeyswitchLists_[*lastRegion->downKeyswitch].push_back(lastLayer);
+        instrument_->downKeyswitchLists[*lastRegion->downKeyswitch].push_back(lastLayer);
 
     if (lastRegion->previousKeyswitch)
-        previousKeyswitchLists_.push_back(lastLayer);
+        instrument_->previousKeyswitchLists.push_back(lastLayer);
 
     if (lastRegion->defaultSwitch)
         setCurrentSwitch(*lastRegion->defaultSwitch);
@@ -277,10 +277,10 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
 
 void Synth::Impl::addEffectBusesIfNecessary(uint16_t output)
 {
-    while (effectBuses_.size() <= output) {
+    while (instrument_->effectBuses.size() <= output) {
         // Add output
-        effectBuses_.emplace_back();
-        auto& buses = effectBuses_.back();
+        instrument_->effectBuses.emplace_back();
+        auto& buses = instrument_->effectBuses.back();
         // Add an empty main bus on output
         buses.emplace_back(new EffectBus);
         buses[0]->setGainToMain(1.0);
@@ -292,7 +292,7 @@ void Synth::Impl::addEffectBusesIfNecessary(uint16_t output)
 
 void Synth::Impl::initEffectBuses()
 {
-    effectBuses_.clear();
+    instrument_->effectBuses.clear();
     addEffectBusesIfNecessary(0);
 }
 
@@ -305,54 +305,27 @@ void Synth::Impl::clear()
     filePool.waitForBackgroundLoading();
 
     voiceManager_.reset();
-    for (auto& list : lastKeyswitchLists_)
-        list.clear();
-    for (auto& list : downKeyswitchLists_)
-        list.clear();
-    for (auto& list : upKeyswitchLists_)
-        list.clear();
-    for (auto& list : noteActivationLists_)
-        list.clear();
-    for (auto& list : ccActivationLists_)
-        list.clear();
-    previousKeyswitchLists_.clear();
 
+    // The voices are reset, so nothing points into the instrument anymore.
+    // The default CC values carry over from one load to the next.
+    const auto defaultCCValues = instrument_->defaultCCValues;
+    instrument_.reset(new Instrument);
+    instrument_->defaultCCValues = defaultCCValues;
     currentSet_ = nullptr;
-    sets_.clear();
-    layers_.clear();
     resources_.clearNonState();
-    rootPath_.clear();
-    numGroups_ = 0;
-    numMasters_ = 0;
-    numOutputs_ = 1;
-    noteOffset_ = 0;
-    octaveOffset_ = 0;
-    transposeKeyswitches_ = Default::transposeKeyswitches;
-    minSampleRate_ = Default::minSampleRate;
     resources_.getSynthConfig().selfChokeMode = SelfChokeMode::Aria;
     currentSwitch_ = absl::nullopt;
-    defaultPath_ = "";
-    image_ = "";
     midiState.resetNoteStates();
     midiState.flushEvents();
     filePool.setRamLoading(config::loadInRam);
-    clearCCLabels();
-    currentUsedCCs_.clear();
-    sustainOrSostenuto_.clear();
     changedCCsThisCycle_.clear();
     changedCCsLastCycle_.clear();
-    ccDefinedInFile_.clear();
-    clearKeyLabels();
-    clearKeyswitchLabels();
     globalOpcodes_.clear();
     masterOpcodes_.clear();
     groupOpcodes_.clear();
     globalOpcodesLogged_ = false;
     masterOpcodesLogged_ = false;
     groupOpcodesLogged_ = false;
-    effectHeaders_.clear();
-    sampleHeaders_.clear();
-    unknownOpcodes_.clear();
     sfzWatch_.clear();
     playheadMoved_ = false;
 
@@ -481,20 +454,20 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
             }
             break;
         case hash("default_path"):
-            defaultPath_ = absl::StrReplaceAll(trim(member.value), { { "\\", "/" } });
-            resources_.getLogger().log(LogMessage::Info, "Changing default sample path to '%s'", defaultPath_.c_str());
+            instrument_->defaultPath = absl::StrReplaceAll(trim(member.value), { { "\\", "/" } });
+            resources_.getLogger().log(LogMessage::Info, "Changing default sample path to '%s'", instrument_->defaultPath.c_str());
             break;
         case hash("image"):
-            image_ = absl::StrCat(defaultPath_, absl::StrReplaceAll(trim(member.value), { { "\\", "/" } }));
+            instrument_->image = absl::StrCat(instrument_->defaultPath, absl::StrReplaceAll(trim(member.value), { { "\\", "/" } }));
             break;
         case hash("image_controls"):
-            image_controls_ = absl::StrCat(defaultPath_, absl::StrReplaceAll(trim(member.value), { { "\\", "/" } }));
+            instrument_->imageControls = absl::StrCat(instrument_->defaultPath, absl::StrReplaceAll(trim(member.value), { { "\\", "/" } }));
             break;
         case hash("note_offset"):
-            noteOffset_ = member.read(Default::noteOffset);
+            instrument_->noteOffset = member.read(Default::noteOffset);
             break;
         case hash("octave_offset"):
-            octaveOffset_ = member.read(Default::octaveOffset);
+            instrument_->octaveOffset = member.read(Default::octaveOffset);
             break;
         case hash("hint_ram_based"):
         {
@@ -541,10 +514,10 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
         }
             break;
         case hash("hint_transpose_keyswitches"):
-            transposeKeyswitches_ = readBool(member, Default::transposeKeyswitches);
+            instrument_->transposeKeyswitches = readBool(member, Default::transposeKeyswitches);
             break;
         case hash("hint_min_samplerate"):
-            minSampleRate_ = member.read(Default::minSampleRate);
+            instrument_->minSampleRate = member.read(Default::minSampleRate);
             break;
         default:
             // Unsupported control opcode
@@ -571,9 +544,9 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
     addEffectBusesIfNecessary(output);
 
     auto getOrCreateBus = [this, output](unsigned index) -> EffectBus& {
-        if (index + 1 > effectBuses_[output].size())
-            effectBuses_[output].resize(index + 1);
-        EffectBusPtr& bus = effectBuses_[output][index];
+        if (index + 1 > instrument_->effectBuses[output].size())
+            instrument_->effectBuses[output].resize(index + 1);
+        EffectBusPtr& bus = instrument_->effectBuses[output][index];
         if (!bus) {
             bus.reset(new EffectBus);
             bus->setSampleRate(sampleRate_);
@@ -641,7 +614,7 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
         for (int i = 0; i < numParams; ++i) {
             const int ccNumber = paramOffset + i;
             if (ccNumber >= 0 && ccNumber < config::numCCs
-                && (ccDefinedInFile_.test(ccNumber) || ccChangedByHost_.test(ccNumber)))
+                && (instrument_->ccDefinedInFile.test(ccNumber) || ccChangedByHost_.test(ccNumber)))
                 fx->setCC(ccNumber, midiState.getCCValue(ccNumber));
         }
     }
@@ -689,7 +662,7 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
 
 void Synth::Impl::resetDefaultCCValues() noexcept
 {
-    fill(absl::MakeSpan(defaultCCValues_), 0.0f);
+    fill(absl::MakeSpan(instrument_->defaultCCValues), 0.0f);
     setDefaultHdcc(7, normalizeCC(100));
     setDefaultHdcc(10, 0.5f);
     setDefaultHdcc(11, 1.0f);
@@ -750,7 +723,7 @@ bool Synth::loadSfzFile(const fs::path& file)
     if (!loaderParsesPermissively)
         success = parser.getErrorCount() == 0;
 
-    success = success && !impl.layers_.empty();
+    success = success && !impl.instrument_->layers.empty();
 
     if (!success) {
         impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
@@ -778,7 +751,7 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
     if (!loaderParsesPermissively)
         success = parser.getErrorCount() == 0;
 
-    success = success && !impl.layers_.empty();
+    success = success && !impl.instrument_->layers.empty();
 
     if (!success) {
         auto& filePool = impl.resources_.getFilePool();
@@ -800,13 +773,13 @@ void Synth::Impl::sendLoadedEvent(const fs::path& path)
         return;
 
     const std::string pathString = u8EncodedString(path);
-    logger.send(LogMessage::Loaded, pathString.c_str(), static_cast<int32_t>(layers_.size()));
+    logger.send(LogMessage::Loaded, pathString.c_str(), static_cast<int32_t>(instrument_->layers.size()));
 }
 
 void Synth::Impl::setCurrentSwitch(uint8_t noteValue)
 {
-    if (transposeKeyswitches_)
-        currentSwitch_ = offsetAndClampKey(noteValue, 12 * octaveOffset_ + noteOffset_);
+    if (instrument_->transposeKeyswitches)
+        currentSwitch_ = offsetAndClampKey(noteValue, 12 * instrument_->octaveOffset + instrument_->noteOffset);
     else
         currentSwitch_ = noteValue;
 }
@@ -820,15 +793,15 @@ void Synth::Impl::finalizeSfzLoad()
     filePool.setRootDirectory(rootDirectory);
 
     // a string representation used for OSC purposes
-    rootPath_ = u8EncodedString(rootDirectory);
+    instrument_->rootPath = u8EncodedString(rootDirectory);
 
     size_t currentRegionIndex = 0;
-    size_t currentRegionCount = layers_.size();
+    size_t currentRegionCount = instrument_->layers.size();
 
     absl::flat_hash_map<sfz::FileId, int64_t> filesToLoad;
 
     auto removeCurrentRegion = [this, &currentRegionIndex, &currentRegionCount]() {
-        Layer* layer = layers_[currentRegionIndex].get();
+        Layer* layer = instrument_->layers[currentRegionIndex].get();
         const Region& region = layer->getRegion();
         resources_.getLogger().log(LogMessage::Debug, "Removing the region with sample %s", region.sampleId->filename().c_str());
 
@@ -836,17 +809,17 @@ void Synth::Impl::finalizeSfzLoad()
         auto forget = [layer](LayerViewVector& list) {
             list.erase(std::remove(list.begin(), list.end(), layer), list.end());
         };
-        for (auto& list : lastKeyswitchLists_)
+        for (auto& list : instrument_->lastKeyswitchLists)
             forget(list);
-        for (auto& list : upKeyswitchLists_)
+        for (auto& list : instrument_->upKeyswitchLists)
             forget(list);
-        for (auto& list : downKeyswitchLists_)
+        for (auto& list : instrument_->downKeyswitchLists)
             forget(list);
-        forget(previousKeyswitchLists_);
+        forget(instrument_->previousKeyswitchLists);
         if (region.parent != nullptr)
             region.parent->removeRegion(&region);
 
-        layers_.erase(layers_.begin() + currentRegionIndex);
+        instrument_->layers.erase(instrument_->layers.begin() + currentRegionIndex);
         --currentRegionCount;
     };
 
@@ -863,7 +836,7 @@ void Synth::Impl::finalizeSfzLoad()
     FlexEGs::clearUnusedCurves();
 
     while (currentRegionIndex < currentRegionCount) {
-        Layer& layer = *layers_[currentRegionIndex];
+        Layer& layer = *instrument_->layers[currentRegionIndex];
         Region& region = layer.getRegion();
 
         absl::optional<FileInformation> fileInformation;
@@ -969,7 +942,7 @@ void Synth::Impl::finalizeSfzLoad()
 
         for (auto note = 0; note < 128; note++) {
             if (region.keyRange.containsWithEnd(note))
-                noteActivationLists_[note].push_back(&layer);
+                instrument_->noteActivationLists[note].push_back(&layer);
         }
 
         for (int cc = 0; cc < config::numCCs; cc++) {
@@ -977,7 +950,7 @@ void Synth::Impl::finalizeSfzLoad()
                 || region.ccConditions.contains(cc)
                 || (cc == region.sustainCC && region.trigger == Trigger::release)
                 || (cc == region.sostenutoCC && region.trigger == Trigger::release))
-                ccActivationLists_[cc].push_back(&layer);
+                instrument_->ccActivationLists[cc].push_back(&layer);
         }
 
         // Defaults
@@ -1018,7 +991,7 @@ void Synth::Impl::finalizeSfzLoad()
         haveAmplitudeLFO = haveAmplitudeLFO || region.amplitudeLFO != absl::nullopt;
         havePitchLFO = havePitchLFO || region.pitchLFO != absl::nullopt;
         haveFilterLFO = haveFilterLFO || region.filterLFO != absl::nullopt;
-        numOutputs_ = max(region.output + 1, numOutputs_);
+        instrument_->numOutputs = max(region.output + 1, instrument_->numOutputs);
 
         ++currentRegionIndex;
     }
@@ -1038,17 +1011,17 @@ void Synth::Impl::finalizeSfzLoad()
         filePool.removeUnusedPreloadedData();
 
     // Remove bad regions with unknown files
-    if (currentRegionCount < layers_.size()) {
+    if (currentRegionCount < instrument_->layers.size()) {
         resources_.getLogger().log(LogMessage::Debug, "Removing %zu out of %zu regions",
-            layers_.size() - currentRegionCount, layers_.size());
+            instrument_->layers.size() - currentRegionCount, instrument_->layers.size());
     }
-    layers_.resize(currentRegionCount);
-    for (size_t i = 0; i < layers_.size(); ++i)
-        layers_[i]->setIndex(static_cast<int>(i));
+    instrument_->layers.resize(currentRegionCount);
+    for (size_t i = 0; i < instrument_->layers.size(); ++i)
+        instrument_->layers[i]->setIndex(static_cast<int>(i));
 
     // collect all CCs used in regions, with matrix not yet connected
     BitArray<config::numCCs> usedCCs;
-    for (const LayerPtr& layerPtr : layers_) {
+    for (const LayerPtr& layerPtr : instrument_->layers) {
         const Region& region = layerPtr->getRegion();
         collectUsedCCsFromRegion(usedCCs, region);
         for (const Region::Connection& connection : region.connections) {
@@ -1057,7 +1030,7 @@ void Synth::Impl::finalizeSfzLoad()
         }
     }
     // connect default controllers, except if these CC are already used
-    for (const LayerPtr& layerPtr : layers_) {
+    for (const LayerPtr& layerPtr : instrument_->layers) {
         Region& region = layerPtr->getRegion();
         constexpr unsigned defaultSmoothness = 10;
         if (!usedCCs.test(7)) {
@@ -1079,31 +1052,31 @@ void Synth::Impl::finalizeSfzLoad()
 
     sfzWatch_.watchAll(parser_.getIncludedFiles());
 
-    settingsPerVoice_.maxFilters = maxFilters;
-    settingsPerVoice_.maxEQs = maxEQs;
-    settingsPerVoice_.maxLFOs = maxLFOs;
-    settingsPerVoice_.maxFlexEGs = maxFlexEGs;
-    settingsPerVoice_.havePitchEG = havePitchEG;
-    settingsPerVoice_.haveFilterEG = haveFilterEG;
-    settingsPerVoice_.haveAmplitudeLFO = haveAmplitudeLFO;
-    settingsPerVoice_.havePitchLFO = havePitchLFO;
-    settingsPerVoice_.haveFilterLFO = haveFilterLFO;
+    instrument_->settingsPerVoice.maxFilters = maxFilters;
+    instrument_->settingsPerVoice.maxEQs = maxEQs;
+    instrument_->settingsPerVoice.maxLFOs = maxLFOs;
+    instrument_->settingsPerVoice.maxFlexEGs = maxFlexEGs;
+    instrument_->settingsPerVoice.havePitchEG = havePitchEG;
+    instrument_->settingsPerVoice.haveFilterEG = haveFilterEG;
+    instrument_->settingsPerVoice.haveAmplitudeLFO = haveAmplitudeLFO;
+    instrument_->settingsPerVoice.havePitchLFO = havePitchLFO;
+    instrument_->settingsPerVoice.haveFilterLFO = haveFilterLFO;
 
     applySettingsPerVoice();
     updateOversampling();
-    addEffectBusesIfNecessary(numOutputs_);
+    addEffectBusesIfNecessary(instrument_->numOutputs);
     setupModMatrix();
 
     // cache the set of used CCs for future access
-    currentUsedCCs_ = collectAllUsedCCs();
+    instrument_->usedCCs = collectAllUsedCCs();
 }
 
 bool Synth::Impl::removeLayer(int index, int delay) noexcept
 {
-    if (index < 0 || static_cast<size_t>(index) >= layers_.size())
+    if (index < 0 || static_cast<size_t>(index) >= instrument_->layers.size())
         return false;
 
-    if (!layers_[index]->markRemoved())
+    if (!instrument_->layers[index]->markRemoved())
         return false;
 
     resources_.getLogger().send(delay, LogMessage::RegionRemoved, static_cast<int32_t>(index));
@@ -1112,7 +1085,7 @@ bool Synth::Impl::removeLayer(int index, int delay) noexcept
 
 bool Synth::Impl::hasActiveKeyswitch(int noteNumber) const noexcept
 {
-    for (const Layer* layer : lastKeyswitchLists_[noteNumber]) {
+    for (const Layer* layer : instrument_->lastKeyswitchLists[noteNumber]) {
         if (!layer->isRemoved())
             return true;
     }
@@ -1122,7 +1095,7 @@ bool Synth::Impl::hasActiveKeyswitch(int noteNumber) const noexcept
 void Synth::Impl::updateOversampling()
 {
     int factor = 1;
-    while (factor < config::maxOversampling && sampleRate_ * factor < minSampleRate_)
+    while (factor < config::maxOversampling && sampleRate_ * factor < instrument_->minSampleRate)
         factor *= 2;
 
     SynthConfig& synthConfig = resources_.getSynthConfig();
@@ -1224,7 +1197,7 @@ void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
 
     impl.resources_.setSamplesPerBlock(samplesPerBlock);
 
-    for (int i = 0; i < impl.numOutputs_; ++i) {
+    for (int i = 0; i < impl.instrument_->numOutputs; ++i) {
         for (auto& bus : impl.getEffectBusesForOutput(i)) {
             if (bus)
                 bus->setSamplesPerBlock(samplesPerBlock);
@@ -1249,7 +1222,7 @@ void Synth::setSampleRate(float sampleRate) noexcept
     impl.resources_.setSampleRate(sampleRate);
     impl.updateOversampling();
 
-    for (int i = 0; i < impl.numOutputs_; ++i) {
+    for (int i = 0; i < impl.instrument_->numOutputs; ++i) {
         for (auto& bus : impl.getEffectBusesForOutput(i)) {
             if (bus)
                 bus->setSampleRate(sampleRate);
@@ -1319,7 +1292,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
     { // Clear effect busses
         ScopedTiming logger { callbackBreakdown.effects };
-        for (int i = 0; i < impl.numOutputs_; ++i) {
+        for (int i = 0; i < impl.instrument_->numOutputs; ++i) {
             for (auto& bus : impl.getEffectBusesForOutput(i)) {
                 if (bus)
                     bus->clearInputs(numFrames);
@@ -1362,7 +1335,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
         ScopedTiming logger { callbackBreakdown.effects, ScopedTiming::Operation::addToDuration };
 
         const int numChannels = static_cast<int>(buffer.getNumChannels());
-        for (int i = 0; i < impl.numOutputs_; ++i) {
+        for (int i = 0; i < impl.instrument_->numOutputs; ++i) {
             tempMixSpan->fill(0.0f);
             const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
             auto outputSpan = buffer.getStereoSpan(outputStart);
@@ -1504,7 +1477,7 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
 
     constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
     for (int cc : noteOffExtendedCCs) {
-        for (Layer* layer : ccActivationLists_[cc]) {
+        for (Layer* layer : instrument_->ccActivationLists[cc]) {
             if (layer->isRemoved())
                 continue;
 
@@ -1512,14 +1485,14 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
         }
     }
 
-    for (Layer* layer : upKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : instrument_->upKeyswitchLists[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
         layer->keySwitched_ = true;
     }
 
-    for (Layer* layer : downKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : instrument_->downKeyswitchLists[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
@@ -1527,7 +1500,7 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
     }
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : noteActivationLists_[noteNumber]) {
+        for (Layer* layer : instrument_->noteActivationLists[noteNumber]) {
             if (layer->isRemoved())
                 continue;
 
@@ -1555,7 +1528,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     if (hasActiveKeyswitch(noteNumber)) {
         if (!currentSwitch_ || *currentSwitch_ != noteNumber) {
             if (currentSwitch_) {
-                for (Layer* layer : lastKeyswitchLists_[*currentSwitch_]) {
+                for (Layer* layer : instrument_->lastKeyswitchLists[*currentSwitch_]) {
                     if (layer->isRemoved())
                         continue;
 
@@ -1567,21 +1540,21 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
         }
     }
 
-    for (Layer* layer : lastKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : instrument_->lastKeyswitchLists[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
         layer->keySwitched_ = true;
     }
 
-    for (Layer* layer : upKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : instrument_->upKeyswitchLists[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
         layer->keySwitched_ = false;
     }
 
-    for (Layer* layer : downKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : instrument_->downKeyswitchLists[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
@@ -1590,7 +1563,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
 
     constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
     for (int cc : noteOnExtendedCCs) {
-        for (Layer* layer : ccActivationLists_[cc]) {
+        for (Layer* layer : instrument_->ccActivationLists[cc]) {
             if (layer->isRemoved())
                 continue;
 
@@ -1599,7 +1572,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     }
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : noteActivationLists_[noteNumber]) {
+        for (Layer* layer : instrument_->noteActivationLists[noteNumber]) {
             if (layer->isRemoved())
                 continue;
 
@@ -1615,7 +1588,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
         }
     }
 
-    for (Layer* layer : previousKeyswitchLists_) {
+    for (Layer* layer : instrument_->previousKeyswitchLists) {
         if (layer->isRemoved())
             continue;
 
@@ -1673,7 +1646,7 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
     TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
     const auto randValue = randNoteDistribution_(Random::randomGenerator);
     MidiState& midiState = resources_.getMidiState();
-    for (Layer* layer : ccActivationLists_[ccNumber]) {
+    for (Layer* layer : instrument_->ccActivationLists[ccNumber]) {
         if (layer->isRemoved())
             continue;
 
@@ -1705,7 +1678,7 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
 
 void Synth::Impl::notifyEffectBusesCC(int ccNumber, float value) noexcept
 {
-    for (auto& outputBuses : effectBuses_) {
+    for (auto& outputBuses : instrument_->effectBuses) {
         for (auto& bus : outputBuses) {
             if (bus)
                 bus->setCC(ccNumber, value);
@@ -1766,13 +1739,13 @@ void Synth::Impl::setDefaultHdcc(int ccNumber, float value)
 {
     ASSERT(ccNumber >= 0);
     ASSERT(ccNumber < config::numCCs);
-    defaultCCValues_[ccNumber] = value;
+    instrument_->defaultCCValues[ccNumber] = value;
 }
 
 void Synth::Impl::defineFileCC(int ccNumber, float value)
 {
     setDefaultHdcc(ccNumber, value);
-    ccDefinedInFile_.set(ccNumber);
+    instrument_->ccDefinedInFile.set(ccNumber);
 }
 
 float Synth::getHdcc(int ccNumber)
@@ -1788,7 +1761,7 @@ float Synth::getDefaultHdcc(int ccNumber)
     ASSERT(ccNumber >= 0);
     ASSERT(ccNumber < config::numCCs);
     Impl& impl = *impl_;
-    return impl.defaultCCValues_[ccNumber];
+    return impl.instrument_->defaultCCValues[ccNumber];
 }
 
 void Synth::pitchWheel(int delay, int pitch) noexcept
@@ -1804,7 +1777,7 @@ void Synth::hdPitchWheel(int delay, float normalizedPitch) noexcept
     ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
     impl.resources_.getMidiState().pitchBendEvent(delay, normalizedPitch);
 
-    for (const Impl::LayerPtr& layer : impl.layers_) {
+    for (const Impl::LayerPtr& layer : impl.instrument_->layers) {
         layer->registerPitchWheel(normalizedPitch);
     }
 
@@ -1819,7 +1792,7 @@ void Synth::programChange(int delay, int program) noexcept
 {
     Impl& impl = *impl_;
     impl.resources_.getMidiState().programChangeEvent(delay, program);
-    for (const Impl::LayerPtr& layer : impl.layers_)
+    for (const Impl::LayerPtr& layer : impl.instrument_->layers)
         layer->registerProgramChange(program);
 }
 
@@ -1837,7 +1810,7 @@ void Synth::hdChannelAftertouch(int delay, float normAftertouch) noexcept
 
     impl.resources_.getMidiState().channelAftertouchEvent(delay, normAftertouch);
 
-    for (const Impl::LayerPtr& layerPtr : impl.layers_) {
+    for (const Impl::LayerPtr& layerPtr : impl.instrument_->layers) {
         layerPtr->registerAftertouch(normAftertouch);
     }
 
@@ -1920,19 +1893,19 @@ void Synth::playbackState(int delay, int playbackState)
 int Synth::getNumRegions() const noexcept
 {
     Impl& impl = *impl_;
-    return static_cast<int>(impl.layers_.size());
+    return static_cast<int>(impl.instrument_->layers.size());
 }
 
 int Synth::getNumGroups() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.numGroups_;
+    return impl.instrument_->numGroups;
 }
 
 int Synth::getNumMasters() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.numMasters_;
+    return impl.instrument_->numMasters;
 }
 
 int Synth::getNumCurves() const noexcept
@@ -2005,7 +1978,7 @@ std::string Synth::exportMidnam(absl::string_view model) const
 
         pugi::xml_node cns = device.append_child("ControlNameList");
         cns.append_attribute("Name").set_value("Controls");
-        for (const auto& pair : impl.ccLabels_) {
+        for (const auto& pair : impl.instrument_->ccLabels) {
             anonymousCCs.set(pair.first, false);
             if (pair.first < 128) {
                 pugi::xml_node cn = cns.append_child("Control");
@@ -2028,12 +2001,12 @@ std::string Synth::exportMidnam(absl::string_view model) const
     {
         pugi::xml_node nnl = device.append_child("NoteNameList");
         nnl.append_attribute("Name").set_value("Notes");
-        for (const auto& pair : impl.keyswitchLabels_) {
+        for (const auto& pair : impl.instrument_->keyswitchLabels) {
             pugi::xml_node nn = nnl.append_child("Note");
             nn.append_attribute("Number").set_value(std::to_string(pair.first).c_str());
             nn.append_attribute("Name").set_value(pair.second.c_str());
         }
-        for (const auto& pair : impl.keyLabels_) {
+        for (const auto& pair : impl.instrument_->keyLabels) {
             pugi::xml_node nn = nnl.append_child("Note");
             nn.append_attribute("Number").set_value(std::to_string(pair.first).c_str());
             nn.append_attribute("Name").set_value(pair.second.c_str());
@@ -2048,7 +2021,7 @@ std::string Synth::exportMidnam(absl::string_view model) const
 const Layer* Synth::getLayerView(int idx) const noexcept
 {
     Impl& impl = *impl_;
-    return (size_t)idx < impl.layers_.size() ? impl.layers_[idx].get() : nullptr;
+    return (size_t)idx < impl.instrument_->layers.size() ? impl.instrument_->layers[idx].get() : nullptr;
 }
 
 const Region* Synth::getRegionView(int idx) const noexcept
@@ -2060,13 +2033,13 @@ const Region* Synth::getRegionView(int idx) const noexcept
 const EffectBus* Synth::getEffectBusView(int idx, int output) const noexcept
 {
     Impl& impl = *impl_;
-    return (size_t)idx < impl.effectBuses_[output].size() ? impl.effectBuses_[output][idx].get() : nullptr;
+    return (size_t)idx < impl.instrument_->effectBuses[output].size() ? impl.instrument_->effectBuses[output][idx].get() : nullptr;
 }
 
 const RegionSet* Synth::getRegionSetView(int idx) const noexcept
 {
     Impl& impl = *impl_;
-    return (size_t)idx < impl.sets_.size() ? impl.sets_[idx].get() : nullptr;
+    return (size_t)idx < impl.instrument_->sets.size() ? impl.instrument_->sets[idx].get() : nullptr;
 }
 
 const PolyphonyGroup* Synth::getPolyphonyGroupView(int idx) const noexcept
@@ -2078,7 +2051,7 @@ const PolyphonyGroup* Synth::getPolyphonyGroupView(int idx) const noexcept
 Layer* Synth::getLayerById(NumericId<Region> id) noexcept
 {
     Impl& impl = *impl_;
-    const size_t size = impl.layers_.size();
+    const size_t size = impl.instrument_->layers.size();
 
     if (size == 0 || !id.valid())
         return nullptr;
@@ -2087,11 +2060,11 @@ Layer* Synth::getLayerById(NumericId<Region> id) noexcept
     size_t index = static_cast<size_t>(id.number());
     index = std::min(index, size - 1);
 
-    while (index > 0 && impl.layers_[index]->getRegion().getId().number() > id.number())
+    while (index > 0 && impl.instrument_->layers[index]->getRegion().getId().number() > id.number())
         --index;
 
-    return (impl.layers_[index]->getRegion().getId() == id) ?
-        impl.layers_[index].get() : nullptr;
+    return (impl.instrument_->layers[index]->getRegion().getId() == id) ?
+        impl.instrument_->layers[index].get() : nullptr;
 }
 
 const Region* Synth::getRegionById(NumericId<Region> id) const noexcept
@@ -2109,8 +2082,8 @@ bool Synth::removeRegion(int index) noexcept
 bool Synth::isRegionRemoved(int index) const noexcept
 {
     Impl& impl = *impl_;
-    return index >= 0 && static_cast<size_t>(index) < impl.layers_.size()
-        && impl.layers_[index]->isRemoved();
+    return index >= 0 && static_cast<size_t>(index) < impl.instrument_->layers.size()
+        && impl.instrument_->layers[index]->isRemoved();
 }
 
 const Voice* Synth::getVoiceView(int idx) const noexcept
@@ -2151,7 +2124,7 @@ unsigned Synth::getNumPolyphonyGroups() const noexcept
 const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.unknownOpcodes_;
+    return impl.instrument_->unknownOpcodes;
 }
 size_t Synth::getNumPreloadedSamples() const noexcept
 {
@@ -2290,7 +2263,7 @@ void Synth::Impl::resetVoices(int numVoices)
 {
     numVoices_ = numVoices;
 
-    for (auto& set : sets_)
+    for (auto& set : instrument_->sets)
         set->removeAllVoices();
 
     voiceManager_.requireNumVoices(numVoices_, resources_);
@@ -2311,15 +2284,15 @@ void Synth::Impl::resetCallbackBreakdown()
 void Synth::Impl::applySettingsPerVoice()
 {
     for (auto& voice : voiceManager_) {
-        voice.setMaxFiltersPerVoice(settingsPerVoice_.maxFilters);
-        voice.setMaxEQsPerVoice(settingsPerVoice_.maxEQs);
-        voice.setMaxLFOsPerVoice(settingsPerVoice_.maxLFOs);
-        voice.setMaxFlexEGsPerVoice(settingsPerVoice_.maxFlexEGs);
-        voice.setPitchEGEnabledPerVoice(settingsPerVoice_.havePitchEG);
-        voice.setFilterEGEnabledPerVoice(settingsPerVoice_.haveFilterEG);
-        voice.setAmplitudeLFOEnabledPerVoice(settingsPerVoice_.haveAmplitudeLFO);
-        voice.setPitchLFOEnabledPerVoice(settingsPerVoice_.havePitchLFO);
-        voice.setFilterLFOEnabledPerVoice(settingsPerVoice_.haveFilterLFO);
+        voice.setMaxFiltersPerVoice(instrument_->settingsPerVoice.maxFilters);
+        voice.setMaxEQsPerVoice(instrument_->settingsPerVoice.maxEQs);
+        voice.setMaxLFOsPerVoice(instrument_->settingsPerVoice.maxLFOs);
+        voice.setMaxFlexEGsPerVoice(instrument_->settingsPerVoice.maxFlexEGs);
+        voice.setPitchEGEnabledPerVoice(instrument_->settingsPerVoice.havePitchEG);
+        voice.setFilterEGEnabledPerVoice(instrument_->settingsPerVoice.haveFilterEG);
+        voice.setAmplitudeLFOEnabledPerVoice(instrument_->settingsPerVoice.haveAmplitudeLFO);
+        voice.setPitchLFOEnabledPerVoice(instrument_->settingsPerVoice.havePitchLFO);
+        voice.setFilterLFOEnabledPerVoice(instrument_->settingsPerVoice.haveFilterLFO);
     }
 }
 
@@ -2327,7 +2300,7 @@ void Synth::Impl::setupModMatrix()
 {
     ModMatrix& mm = resources_.getModMatrix();
 
-    for (const LayerPtr& layerPtr : layers_) {
+    for (const LayerPtr& layerPtr : instrument_->layers) {
         const Region& region = layerPtr->getRegion();
 
         for (const Region::Connection& conn : region.connections) {
@@ -2450,22 +2423,22 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
     MidiState& midiState = resources_.getMidiState();
     midiState.pitchBendEvent(delay, 0.0f);
     for (int cc = 0; cc < config::numCCs; ++cc)
-        midiState.ccEvent(delay, cc, defaultCCValues_[cc]);
+        midiState.ccEvent(delay, cc, instrument_->defaultCCValues[cc]);
 
     voiceManager_.forEachActiveVoice([&](Voice& voice) {
         voice.registerPitchWheel(delay, 0);
         for (int cc = 0; cc < config::numCCs; ++cc)
-            voice.registerCC(delay, cc, defaultCCValues_[cc]);
+            voice.registerCC(delay, cc, instrument_->defaultCCValues[cc]);
     });
 
-    for (const LayerPtr& layerPtr : layers_) {
+    for (const LayerPtr& layerPtr : instrument_->layers) {
         Layer& layer = *layerPtr;
         for (int cc = 0; cc < config::numCCs; ++cc)
-            layer.updateCCState(cc, defaultCCValues_[cc]);
+            layer.updateCCState(cc, instrument_->defaultCCValues[cc]);
     }
 
     for (int cc = 0; cc < config::numCCs; ++cc)
-        notifyEffectBusesCC(cc, defaultCCValues_[cc]);
+        notifyEffectBusesCC(cc, instrument_->defaultCCValues[cc]);
 }
 
 bool Synth::shouldReloadFile()
@@ -2498,7 +2471,7 @@ void Synth::allSoundOff() noexcept
     Impl& impl = *impl_;
     for (auto& voice : impl.voiceManager_)
         voice.reset();
-    for (int i = 0; i < impl.numOutputs_; ++i) {
+    for (int i = 0; i < impl.instrument_->numOutputs; ++i) {
         for (auto& effectBus : impl.getEffectBusesForOutput(i))
             if (effectBus)
                 effectBus->clear();
@@ -2520,7 +2493,7 @@ void Synth::clearExternalDefinitions()
 const BitArray<config::numCCs>& Synth::getUsedCCs() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.currentUsedCCs_;
+    return impl.instrument_->usedCCs;
 }
 
 void sfz::Synth::subscribe(absl::string_view path, Client& client)
@@ -2635,10 +2608,10 @@ void Synth::Impl::collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCC
 BitArray<config::numCCs> Synth::Impl::collectAllUsedCCs()
 {
     BitArray<config::numCCs> used;
-    for (const LayerPtr& layerPtr : layers_) {
+    for (const LayerPtr& layerPtr : instrument_->layers) {
         collectUsedCCsFromRegion(used, layerPtr->getRegion());
-        sustainOrSostenuto_.set(layerPtr->region_.sustainCC);
-        sustainOrSostenuto_.set(layerPtr->region_.sostenutoCC);
+        instrument_->sustainOrSostenuto.set(layerPtr->region_.sustainCC);
+        instrument_->sustainOrSostenuto.set(layerPtr->region_.sostenutoCC);
     }
     collectUsedCCsFromModulations(used, resources_.getModMatrix());
     return used;
@@ -2646,74 +2619,56 @@ BitArray<config::numCCs> Synth::Impl::collectAllUsedCCs()
 
 const std::string* Synth::Impl::getKeyLabel(int keyNumber) const
 {
-    auto it = keyLabelsMap_.find(keyNumber);
-    return (it == keyLabelsMap_.end()) ? nullptr : &keyLabels_[it->second].second;
+    auto it = instrument_->keyLabelsMap.find(keyNumber);
+    return (it == instrument_->keyLabelsMap.end()) ? nullptr : &instrument_->keyLabels[it->second].second;
 }
 
 void Synth::Impl::setKeyLabel(int keyNumber, std::string name)
 {
-    auto it = keyLabelsMap_.find(keyNumber);
-    if (it != keyLabelsMap_.end())
-        keyLabels_[it->second].second = std::move(name);
+    auto it = instrument_->keyLabelsMap.find(keyNumber);
+    if (it != instrument_->keyLabelsMap.end())
+        instrument_->keyLabels[it->second].second = std::move(name);
     else {
-        size_t index = keyLabels_.size();
-        keyLabels_.emplace_back(keyNumber, std::move(name));
-        keyLabelsMap_[keyNumber] = index;
+        size_t index = instrument_->keyLabels.size();
+        instrument_->keyLabels.emplace_back(keyNumber, std::move(name));
+        instrument_->keyLabelsMap[keyNumber] = index;
     }
 }
 
 const std::string* Synth::Impl::getCCLabel(int ccNumber) const
 {
-    auto it = ccLabelsMap_.find(ccNumber);
-    return (it == ccLabelsMap_.end()) ? nullptr : &ccLabels_[it->second].second;
+    auto it = instrument_->ccLabelsMap.find(ccNumber);
+    return (it == instrument_->ccLabelsMap.end()) ? nullptr : &instrument_->ccLabels[it->second].second;
 }
 
 void Synth::Impl::setCCLabel(int ccNumber, std::string name)
 {
-    auto it = ccLabelsMap_.find(ccNumber);
-    if (it != ccLabelsMap_.end())
-        ccLabels_[it->second].second = std::move(name);
+    auto it = instrument_->ccLabelsMap.find(ccNumber);
+    if (it != instrument_->ccLabelsMap.end())
+        instrument_->ccLabels[it->second].second = std::move(name);
     else {
-        size_t index = ccLabels_.size();
-        ccLabels_.emplace_back(ccNumber, std::move(name));
-        ccLabelsMap_[ccNumber] = index;
+        size_t index = instrument_->ccLabels.size();
+        instrument_->ccLabels.emplace_back(ccNumber, std::move(name));
+        instrument_->ccLabelsMap[ccNumber] = index;
     }
 }
 
 const std::string* Synth::Impl::getKeyswitchLabel(int swNumber) const
 {
-    auto it = keyswitchLabelsMap_.find(swNumber);
-    return (it == keyswitchLabelsMap_.end()) ? nullptr : &keyswitchLabels_[it->second].second;
+    auto it = instrument_->keyswitchLabelsMap.find(swNumber);
+    return (it == instrument_->keyswitchLabelsMap.end()) ? nullptr : &instrument_->keyswitchLabels[it->second].second;
 }
 
 void Synth::Impl::setKeyswitchLabel(int swNumber, std::string name)
 {
-    auto it = keyswitchLabelsMap_.find(swNumber);
-    if (it != keyswitchLabelsMap_.end())
-        keyswitchLabels_[it->second].second = std::move(name);
+    auto it = instrument_->keyswitchLabelsMap.find(swNumber);
+    if (it != instrument_->keyswitchLabelsMap.end())
+        instrument_->keyswitchLabels[it->second].second = std::move(name);
     else {
-        size_t index = keyswitchLabels_.size();
-        keyswitchLabels_.emplace_back(swNumber, std::move(name));
-        keyswitchLabelsMap_[swNumber] = index;
+        size_t index = instrument_->keyswitchLabels.size();
+        instrument_->keyswitchLabels.emplace_back(swNumber, std::move(name));
+        instrument_->keyswitchLabelsMap[swNumber] = index;
     }
-}
-
-void Synth::Impl::clearKeyLabels()
-{
-    keyLabels_.clear();
-    keyLabelsMap_.clear();
-}
-
-void Synth::Impl::clearCCLabels()
-{
-    ccLabels_.clear();
-    ccLabelsMap_.clear();
-}
-
-void Synth::Impl::clearKeyswitchLabels()
-{
-    keyswitchLabels_.clear();
-    keyswitchLabelsMap_.clear();
 }
 
 Parser& Synth::getParser() noexcept
@@ -2731,13 +2686,13 @@ const Parser& Synth::getParser() const noexcept
 const std::vector<NoteNamePair>& Synth::getKeyLabels() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.keyLabels_;
+    return impl.instrument_->keyLabels;
 }
 
 const std::vector<CCNamePair>& Synth::getCCLabels() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.ccLabels_;
+    return impl.instrument_->ccLabels;
 }
 
 Resources& Synth::getResources() noexcept
