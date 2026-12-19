@@ -1183,6 +1183,21 @@ sfz::Region::ParseResult sfz::Region::parseEGOpcode(const Opcode& opcode, EGDesc
     case_any_eg("sustain"):
         eg.sustain = opcode.read(Default::egPercent);
         break;
+    case_any_eg("attack_shape"):
+        eg.attackShape = opcode.read(Default::egShape);
+        break;
+    case_any_eg("decay_shape"):
+        eg.decayShape = opcode.read(Default::egShape);
+        break;
+    case_any_eg("hold_shape"):
+        eg.holdShape = opcode.read(Default::egShape);
+        break;
+    case_any_eg("release_shape"):
+        eg.releaseShape = opcode.read(Default::egShape);
+        break;
+    case_any_eg("sustain_shape"):
+        eg.sustainShape = opcode.read(Default::egShape);
+        break;
     case_any_eg("veltoattack"): // also vel2attack
         eg.vel2attack = opcode.read(Default::egTimeMod);
         break;
@@ -2334,6 +2349,11 @@ void writeEG(const sfz::EGDescription& eg, const sfz::EGDescription& reference,
     writer.changed(name("decay"), Default::egTime, eg.decay);
     writer.changed(name("sustain"), Default::egPercent, eg.sustain, reference.sustain);
     writer.changed(name("release"), Default::egRelease, eg.release, reference.release);
+    writer.optional(name("attack_shape"), Default::egShape, eg.attackShape);
+    writer.optional(name("decay_shape"), Default::egShape, eg.decayShape);
+    writer.optional(name("hold_shape"), Default::egShape, eg.holdShape);
+    writer.optional(name("release_shape"), Default::egShape, eg.releaseShape);
+    writer.optional(name("sustain_shape"), Default::egShape, eg.sustainShape);
     writer.changed(name("veltodelay"), Default::egTimeMod, eg.vel2delay);
     writer.changed(name("veltoattack"), Default::egTimeMod, eg.vel2attack);
     writer.changed(name("veltohold"), Default::egTimeMod, eg.vel2hold);

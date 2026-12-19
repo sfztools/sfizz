@@ -13,6 +13,8 @@ namespace sfz {
 
 using Float = ADSREnvelope::Float;
 
+constexpr Float ariaSilenceThreshold = 3.16227766e-5f;
+
 int ADSREnvelope::secondsToSamples(Float timeInSeconds) const noexcept
 {
     if (timeInSeconds <= 0)
@@ -38,6 +40,44 @@ Float ADSREnvelope::secondsToExpRate(Float timeInSeconds) const noexcept
     return std::exp(Float(-9.0) / (timeInSeconds * sampleRate));
 };
 
+void ADSREnvelope::configureSegment(SegmentShape& segment, bool enabled, Float shape, Float timeInSeconds) noexcept
+{
+    segment.enabled = enabled;
+    segment.shape = clamp(shape, Float(-100), Float(100));
+    segment.duration = std::max(1.0, static_cast<double>(timeInSeconds) * sampleRate);
+
+    if (!segment.enabled)
+        return;
+
+    if (segment.shape == 0) {
+        segment.rate = 1;
+        segment.offset = 1 / segment.duration;
+    } else {
+        const double shape = segment.shape;
+        segment.rate = std::exp(shape / segment.duration);
+        segment.offset = std::expm1(shape / segment.duration) / std::expm1(shape);
+    }
+}
+
+void ADSREnvelope::resetSegment(SegmentShape& segment, Float start) noexcept
+{
+    segment.curve = 0;
+    segment.start = start;
+    segment.position = 0;
+}
+
+bool ADSREnvelope::advanceSegment(SegmentShape& segment) noexcept
+{
+    ++segment.position;
+    if (segment.position >= segment.duration) {
+        segment.curve = 1;
+        return true;
+    }
+
+    segment.curve = segment.rate * segment.curve + segment.offset;
+    return false;
+}
+
 void ADSREnvelope::reset(const EGDescription& desc, const Region& region, int delay, float velocity, float sampleRate) noexcept
 {
     this->sampleRate = sampleRate;
@@ -54,13 +94,22 @@ void ADSREnvelope::reset(const EGDescription& desc, const Region& region, int de
         || (region.loopMode == LoopMode::one_shot && region.isOscillator())
     );
     currentValue = this->start;
+    resetSegment(attackShape_, currentValue);
+    resetSegment(decayShape_, currentValue);
+    resetSegment(releaseShape_, currentValue);
 }
 
 void ADSREnvelope::updateValues(int delay) noexcept
 {
-    this->attackStep = secondsToLinRate(desc_->getAttack(midiState_, curveSet_, triggerVelocity_, delay));
-    this->decayRate = secondsToExpRate(desc_->getDecay(midiState_, curveSet_, triggerVelocity_, delay));
-    this->releaseRate = secondsToExpRate(desc_->getRelease(midiState_, curveSet_, triggerVelocity_, delay));
+    const Float attackTime = desc_->getAttack(midiState_, curveSet_, triggerVelocity_, delay);
+    const Float decayTime = desc_->getDecay(midiState_, curveSet_, triggerVelocity_, delay);
+    const Float releaseTime = desc_->getRelease(midiState_, curveSet_, triggerVelocity_, delay);
+    this->attackStep = secondsToLinRate(attackTime);
+    this->decayRate = secondsToExpRate(decayTime);
+    this->releaseRate = secondsToExpRate(releaseTime);
+    configureSegment(attackShape_, desc_->attackShape.has_value(), desc_->attackShape.value_or(0), attackTime);
+    configureSegment(decayShape_, desc_->decayShape.has_value(), desc_->decayShape.value_or(0), decayTime);
+    configureSegment(releaseShape_, desc_->releaseShape.has_value(), desc_->releaseShape.value_or(0), releaseTime);
     if (currentState < State::Hold)
         this->hold = secondsToSamples(desc_->getHold(midiState_, curveSet_, triggerVelocity_, delay));
 
@@ -110,6 +159,14 @@ bool ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
         hasValue = true;
         constantValue = value;
     };
+    const auto enterDecay = [&]() {
+        currentState = State::Decay;
+        resetSegment(decayShape_, currentValue);
+    };
+    const auto enterRelease = [&]() {
+        currentState = State::Release;
+        resetSegment(releaseShape_, currentValue);
+    };
 
     while (!output.empty()) {
         size_t count = 0;
@@ -122,7 +179,7 @@ bool ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
             } else if (releaseDelay == 0 && delay <= 0) {
                 if (delay < 0) {
                     // release takes effect this frame
-                    currentState = State::Release;
+                    enterRelease();
                 } else {
                     // release takes effect the next frame
                     size = 1;
@@ -130,7 +187,7 @@ bool ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
                 releaseDelay = -1;
             } else if (releaseDelay == -1 && currentState < State::Release && delay <= 0) {
                 // release takes effect this frame
-                currentState = State::Release;
+                enterRelease();
             }
         }
 
@@ -143,30 +200,56 @@ bool ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
                 output[count++] = currentValue;
             }
             flatSegment(count, true, start);
-            if (delay <= 0)
+            if (delay <= 0) {
                 currentState = State::Attack;
+                resetSegment(attackShape_, currentValue);
+            }
             break;
         case State::Attack:
-            while (count < size && (currentValue += attackStep) < 1)
-                output[count++] = currentValue;
-            flatSegment(count, false, 0);
-            if (currentValue >= 1) {
-                currentValue = 1;
-                currentState = State::Hold;
+            if (attackShape_.enabled) {
+                while (count < size) {
+                    const bool last = advanceSegment(attackShape_);
+                    currentValue = attackShape_.start + (1 - attackShape_.start) * attackShape_.curve;
+                    if (last) {
+                        currentValue = 1;
+                        currentState = State::Hold;
+                    }
+                    output[count++] = currentValue;
+                    if (last)
+                        break;
+                }
+            } else {
+                while (count < size && (currentValue += attackStep) < 1)
+                    output[count++] = currentValue;
+                if (currentValue >= 1) {
+                    currentValue = 1;
+                    currentState = State::Hold;
+                }
             }
+            flatSegment(count, false, 0);
             break;
         case State::Hold:
             while (count < size && hold-- > 0)
                 output[count++] = currentValue;
             flatSegment(count, true, currentValue);
             if (hold <= 0)
-                currentState = State::Decay;
+                enterDecay();
             break;
         case State::Decay:
-            while (count < size && (currentValue *= decayRate) > sustain)
-                output[count++] = currentValue;
+            if (decayShape_.enabled) {
+                while (count < size) {
+                    const bool last = advanceSegment(decayShape_);
+                    currentValue = last ? 0 : decayShape_.start * (1 - decayShape_.curve);
+                    if (currentValue <= sustain)
+                        break;
+                    output[count++] = currentValue;
+                }
+            } else {
+                while (count < size && (currentValue *= decayRate) > sustain)
+                    output[count++] = currentValue;
+            }
             flatSegment(count, false, 0);
-            if (currentValue <= sustainThreshold) {
+            if (currentValue <= (decayShape_.enabled ? sustain : sustainThreshold)) {
                 currentState = State::Sustain;
                 currentValue = std::max(sustain, currentValue);
                 transitionDelta = (sustain - currentValue) / (sampleRate * config::egTransitionTime);
@@ -187,18 +270,30 @@ bool ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
                 flatSegment(count, settled, currentValue);
             }
             break;
-        case State::Release:
+        case State::Release: {
             previousValue = currentValue;
-            while (count < size && (currentValue *= releaseRate) > config::egReleaseThreshold)
-                output[count++] = previousValue = currentValue;
+            const Float releaseThreshold = releaseShape_.enabled ? ariaSilenceThreshold : config::egReleaseThreshold;
+            if (releaseShape_.enabled) {
+                while (count < size) {
+                    const bool last = advanceSegment(releaseShape_);
+                    currentValue = last ? 0 : releaseShape_.start * (1 - releaseShape_.curve);
+                    if (currentValue <= releaseThreshold)
+                        break;
+                    output[count++] = previousValue = currentValue;
+                }
+            } else {
+                while (count < size && (currentValue *= releaseRate) > releaseThreshold)
+                    output[count++] = previousValue = currentValue;
+            }
             flatSegment(count, false, 0);
-            if (currentValue <= config::egReleaseThreshold) {
+            if (currentValue <= releaseThreshold) {
                 currentState = State::Fadeout;
                 currentValue = previousValue;
-                transitionDelta = -max(config::egReleaseThreshold, currentValue)
+                transitionDelta = -max(releaseThreshold, currentValue)
                     / (sampleRate * config::egTransitionTime);
             }
             break;
+        }
         case State::Fadeout:
             while (count < size && (currentValue += transitionDelta) > 0)
                 output[count++] = currentValue;
@@ -249,6 +344,7 @@ void ADSREnvelope::cancelRelease(int delay) noexcept
 void ADSREnvelope::setReleaseTime(Float timeInSeconds) noexcept
 {
     releaseRate = secondsToExpRate(timeInSeconds);
+    configureSegment(releaseShape_, releaseShape_.enabled, releaseShape_.shape, timeInSeconds);
 }
 
 }

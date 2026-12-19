@@ -59,6 +59,11 @@ struct EGDescription {
     float release { Default::egTime };
     float start { Default::egPercent };
     float sustain { Default::egSustain };
+    absl::optional<float> attackShape;
+    absl::optional<float> decayShape;
+    absl::optional<float> holdShape;
+    absl::optional<float> releaseShape;
+    absl::optional<float> sustainShape;
     float depth { Default::egDepth };
     float vel2attack { Default::egTimeMod };
     float vel2decay { Default::egTimeMod };

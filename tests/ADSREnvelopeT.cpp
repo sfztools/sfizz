@@ -12,8 +12,46 @@
 #include <absl/types/span.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iostream>
+#include <string>
+#include <vector>
 using namespace Catch::literals;
+
+namespace {
+
+float shapeCurve(float x, float shape)
+{
+    if (shape == 0)
+        return x;
+
+    const double s = shape;
+    return static_cast<float>(std::expm1(s * x) / std::expm1(s));
+}
+
+using ShapeMember = absl::optional<float> sfz::EGDescription::*;
+
+ShapeMember shapeMember(size_t index)
+{
+    switch (index) {
+    case 0: return &sfz::EGDescription::attackShape;
+    case 1: return &sfz::EGDescription::decayShape;
+    case 2: return &sfz::EGDescription::holdShape;
+    case 3: return &sfz::EGDescription::releaseShape;
+    default: return &sfz::EGDescription::sustainShape;
+    }
+}
+
+sfz::EGDescription& egForPrefix(sfz::Region& region, size_t index)
+{
+    switch (index) {
+    case 1: return *region.pitchEG;
+    case 2: return *region.filterEG;
+    default: return region.amplitudeEG;
+    }
+}
+
+}
 
 TEST_CASE("[ADSREnvelope] Basic state")
 {
@@ -307,4 +345,171 @@ TEST_CASE("[ADSREnvelope] Dynamic hold elapses and decays to sustain")
         envelope.getBlock(absl::MakeSpan(output));
 
     REQUIRE(output.back() == Approx(0.25f).margin(1e-3f));
+}
+
+TEST_CASE("[ADSREnvelope] Segment shape opcodes parse and round-trip")
+{
+    const std::array<const char*, 3> prefixes { "ampeg_", "pitcheg_", "fileg_" };
+    const std::array<const char*, 5> segments { "attack", "decay", "hold", "release", "sustain" };
+
+    for (size_t prefixIndex = 0; prefixIndex < prefixes.size(); ++prefixIndex) {
+        for (size_t segmentIndex = 0; segmentIndex < segments.size(); ++segmentIndex) {
+            const std::string name = std::string(prefixes[prefixIndex]) + segments[segmentIndex] + "_shape";
+            sfz::Region region { 0 };
+            REQUIRE(region.parseOpcode({ name, "2.5" }) == sfz::Region::ParseResult::Ok);
+
+            const ShapeMember member = shapeMember(segmentIndex);
+            const sfz::EGDescription& eg = egForPrefix(region, prefixIndex);
+            REQUIRE(eg.*member == absl::optional<float>(2.5f));
+
+            std::vector<sfz::Opcode> opcodes;
+            region.generateOpcodes(opcodes);
+            sfz::Region copy { 0 };
+            for (const sfz::Opcode& opcode : opcodes)
+                REQUIRE(copy.parseOpcode(opcode) == sfz::Region::ParseResult::Ok);
+
+            const sfz::EGDescription& copiedEg = egForPrefix(copy, prefixIndex);
+            REQUIRE(copiedEg.*member == eg.*member);
+        }
+    }
+}
+
+TEST_CASE("[ADSREnvelope] Attack shapes")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+    region.amplitudeEG.attack = 0.5f;
+    std::array<float, 4> output;
+
+    for (const float shape : { -5.0f, -3.8f, -1.0f, 0.0f, 2.1f, 5.0f }) {
+        INFO("shape " << shape);
+        region.amplitudeEG.attackShape = shape;
+        envelope.reset(region.amplitudeEG, region, 0, 0.0f, 8.0f);
+        envelope.getBlock(absl::MakeSpan(output));
+        for (size_t i = 0; i < output.size(); ++i) {
+            const float x = static_cast<float>(i + 1) / output.size();
+            REQUIRE(output[i] == Approx(shapeCurve(x, shape)).margin(1e-5f));
+        }
+    }
+}
+
+TEST_CASE("[ADSREnvelope] Zero attack shape remains linear over long segments")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+    region.amplitudeEG.attack = 1.0f;
+    region.amplitudeEG.attackShape = 0.0f;
+    std::vector<float> output(48000);
+
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 48000.0f);
+    envelope.getBlock(absl::MakeSpan(output));
+    for (const size_t index : { 0u, 12000u, 24000u, 36000u, 47999u }) {
+        const float expected = static_cast<float>(index + 1) / output.size();
+        REQUIRE(output[index] == Approx(expected).margin(1e-5f));
+    }
+}
+
+TEST_CASE("[ADSREnvelope] Decay shapes")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+    region.amplitudeEG.hold = 0.125f;
+    region.amplitudeEG.decay = 0.5f;
+    region.amplitudeEG.sustain = 0.0f;
+    std::array<float, 5> output;
+
+    for (const float shape : { -5.0f, -3.8f, -1.0f, 0.0f, 2.1f, 5.0f }) {
+        INFO("shape " << shape);
+        region.amplitudeEG.decayShape = shape;
+        envelope.reset(region.amplitudeEG, region, 0, 0.0f, 8.0f);
+        envelope.getBlock(absl::MakeSpan(output));
+        REQUIRE(output[0] == 1.0f);
+        for (size_t i = 1; i < 4; ++i) {
+            const float x = static_cast<float>(i) / 4.0f;
+            REQUIRE(output[i] == Approx(1.0f - shapeCurve(x, shape)).margin(1e-5f));
+        }
+        REQUIRE(output[4] == 0.0f);
+    }
+}
+
+TEST_CASE("[ADSREnvelope] Release shapes")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+    region.amplitudeEG.hold = 0.125f;
+    region.amplitudeEG.release = 0.5f;
+    std::array<float, 1> peak;
+    std::array<float, 4> output;
+
+    for (const float shape : { -5.0f, -3.8f, -1.0f, 0.0f, 2.1f, 5.0f }) {
+        INFO("shape " << shape);
+        region.amplitudeEG.releaseShape = shape;
+        envelope.reset(region.amplitudeEG, region, 0, 0.0f, 8.0f);
+        envelope.getBlock(absl::MakeSpan(peak));
+        REQUIRE(peak[0] == 1.0f);
+        envelope.startRelease(0);
+        envelope.getBlock(absl::MakeSpan(output));
+        for (size_t i = 0; i < 3; ++i) {
+            const float x = static_cast<float>(i + 1) / 4.0f;
+            REQUIRE(output[i] == Approx(1.0f - shapeCurve(x, shape)).margin(1e-5f));
+        }
+        REQUIRE(output[3] == 0.0f);
+    }
+}
+
+TEST_CASE("[ADSREnvelope] Hold and sustain shapes preserve flat segments")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope plain { state, curveSet };
+    sfz::ADSREnvelope shaped { state, curveSet };
+    sfz::Region plainRegion { 0 };
+    sfz::Region shapedRegion { 0 };
+    plainRegion.amplitudeEG.attack = shapedRegion.amplitudeEG.attack = 0.25f;
+    plainRegion.amplitudeEG.hold = shapedRegion.amplitudeEG.hold = 0.25f;
+    plainRegion.amplitudeEG.decay = shapedRegion.amplitudeEG.decay = 0.5f;
+    plainRegion.amplitudeEG.sustain = shapedRegion.amplitudeEG.sustain = 0.5f;
+    shapedRegion.amplitudeEG.holdShape = 5.0f;
+    shapedRegion.amplitudeEG.sustainShape = -3.0f;
+    std::array<float, 8> plainOutput;
+    std::array<float, 8> shapedOutput;
+
+    plain.reset(plainRegion.amplitudeEG, plainRegion, 0, 0.0f, 8.0f);
+    shaped.reset(shapedRegion.amplitudeEG, shapedRegion, 0, 0.0f, 8.0f);
+    plain.getBlock(absl::MakeSpan(plainOutput));
+    shaped.getBlock(absl::MakeSpan(shapedOutput));
+    REQUIRE(shapedOutput == plainOutput);
+
+    plain.startRelease(0);
+    shaped.startRelease(0);
+    plain.getBlock(absl::MakeSpan(plainOutput));
+    shaped.getBlock(absl::MakeSpan(shapedOutput));
+    REQUIRE(shapedOutput == plainOutput);
+}
+
+TEST_CASE("[ADSREnvelope] Zero-length shaped segments finish")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+    region.amplitudeEG.attackShape = 5.0f;
+    region.amplitudeEG.decayShape = -5.0f;
+    region.amplitudeEG.releaseShape = 5.0f;
+    region.amplitudeEG.sustain = 0.0f;
+    std::array<float, 32> output;
+
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 8.0f);
+    envelope.getBlock(absl::MakeSpan(output));
+    for (const float value : output)
+        REQUIRE(std::isfinite(value));
+    REQUIRE(!envelope.isSmoothing());
 }
