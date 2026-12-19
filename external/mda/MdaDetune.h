@@ -25,8 +25,10 @@ public:
     Detune()
     {
         setSampleRate(44100.0f);
-        // Reference-engine defaults (measured); these differ from the
-        // original VST program-0 values (0.20/0.90/0.50/0.50).
+        // Reference engine's unset-SFZ parameter target (confirmed by render
+        // comparison), not a universal MDA default: the published MDA programs
+        // use 0.20/0.90, 0.20/0.90, and 0.80/0.70 (none uses 0.40/0.40), so
+        // this reflects how the reference initializes an unset effect.
         _param[0] = 0.40f; // fine (detune amount)
         _param[1] = 0.40f; // mix
         _param[2] = 0.50f; // output
