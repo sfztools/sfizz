@@ -193,6 +193,42 @@ private:
 
 class FilePool : public LoggerMixin {
 public:
+    using FileMap = absl::flat_hash_map<FileId, FileData*>;
+
+    /**
+     * @brief Files read for regions added while the audio thread runs.
+     *
+     * beginAddition() makes preloadFile() and loadFile() fill copies of the
+     * file maps instead of the maps the audio thread reads, and endAddition()
+     * goes back to the live maps. commitAddition() then swaps the copies in on
+     * the audio thread, without allocating. The copies hold the previous maps
+     * after that, to be freed outside of the audio thread.
+     *
+     * Existing file data is never modified: a file that needs a longer preload
+     * gets a new file data, the old one is kept until the next full load.
+     */
+    struct Addition {
+        FileMap preloadedFiles;
+        FileMap loadedFiles;
+        std::vector<std::unique_ptr<FileData>> newData;
+    };
+
+    /**
+     * @brief Start preparing an addition. Not on the audio thread, which may
+     * run concurrently. No load or other addition may run concurrently.
+     */
+    void beginAddition(Addition& addition);
+    /**
+     * @brief Stop preparing an addition.
+     *
+     * @param keep false to drop what was read for it
+     */
+    void endAddition(bool keep);
+    /**
+     * @brief Swap the prepared maps in. Audio thread, wait-free.
+     */
+    void commitAddition(Addition& addition) noexcept;
+
     /**
      * @brief Construct a new File Pool object.
      *
@@ -431,8 +467,21 @@ private:
     std::shared_ptr<ThreadPool> threadPool;
 
     // Preloaded data
-    absl::flat_hash_map<FileId, FileData> preloadedFiles;
-    absl::flat_hash_map<FileId, FileData> loadedFiles;
+    // The maps read on the audio thread. The file data they point to is owned
+    // by `fileStorage`, so that its address never changes: voices and loading
+    // jobs keep raw pointers to it, and an addition can swap in new maps.
+    FileMap preloadedFiles;
+    FileMap loadedFiles;
+    // Owns every file data; only touched outside of the audio thread
+    std::vector<std::unique_ptr<FileData>> fileStorage;
+    // The maps that preloadFile() and loadFile() fill: the live ones, or the
+    // maps of the addition being prepared
+    FileMap* preloadTarget_ { &preloadedFiles };
+    FileMap* loadTarget_ { &loadedFiles };
+    Addition* addition_ { nullptr };
+
+    FileData* storeFileData(std::unique_ptr<FileData> data);
+    void freeUnreferencedFileData();
     // The headers read by getFileInformation() during a load
     absl::flat_hash_map<FileId, FileInformation> readFileInformation;
     // Preload chunks read by getFileInformation() during the same file open,
