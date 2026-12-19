@@ -28,6 +28,7 @@ class EffectBus;
 struct Region;
 struct Layer;
 class Voice;
+struct Instrument;
 
 using CCNamePair = std::pair<uint16_t, std::string>;
 using NoteNamePair = std::pair<uint8_t, std::string>;
@@ -747,6 +748,13 @@ public:
 
     Resources& getResources() noexcept;
     const Resources& getResources() const noexcept;
+
+    /**
+     * @brief Get the instrument currently loaded.
+     * The reference is invalidated by the next load or clear.
+     */
+    Instrument& getInstrument() noexcept;
+    const Instrument& getInstrument() const noexcept;
 
     /**
      * @brief Check if the SFZ should be reloaded.

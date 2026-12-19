@@ -37,14 +37,14 @@ public:
     sfz::MidiState midiState;
     sfz::CurveSet curveSet { sfz::CurveSet::createPredefined() };
     sfz::Region region { 0 };
-    sfz::ADSREnvelope envelope { midiState, curveSet };
+    sfz::ADSREnvelope envelope { midiState };
     std::vector<float> output;
 };
 
 BENCHMARK_DEFINE_F(EnvelopeFixture, Block)(benchmark::State& state)
 {
     for (auto _ : state) {
-        envelope.reset(region.amplitudeEG, region, 0, 0.0f, sampleRate);
+        envelope.reset(region.amplitudeEG, region, curveSet, 0, 0.0f, sampleRate);
         envelope.startRelease(releaseTime);
         for (int offset = 0; offset < envelopeSize; offset += static_cast<int>(state.range(0)))
             envelope.getBlock(absl::MakeSpan(output));

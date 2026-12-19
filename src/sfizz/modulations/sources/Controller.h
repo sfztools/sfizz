@@ -12,10 +12,14 @@
 namespace sfz {
 
 class Resources;
+class CurveSet;
 
 class ControllerSource : public ModGenerator {
 public:
-    explicit ControllerSource(Resources& res, VoiceManager& manager);
+    /**
+     * @param curves the curves of the instrument that owns this source
+     */
+    ControllerSource(Resources& res, VoiceManager& manager, const CurveSet& curves);
     ~ControllerSource();
     void setSampleRate(double sampleRate) override;
     void setSamplesPerBlock(unsigned count) override;

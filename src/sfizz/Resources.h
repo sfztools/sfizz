@@ -13,12 +13,10 @@ namespace sfz {
 struct SynthConfig;
 class BufferPool;
 class MidiState;
-class CurveSet;
 class FilePool;
 struct WavetablePool;
 class Tuning;
 class StretchTuning;
-class ModMatrix;
 class BeatClock;
 class Metronome;
 class Logger;
@@ -44,11 +42,6 @@ public:
      *
      */
     void clearState();
-    /**
-     * @brief Point the modulation matrix and the curves to those of the
-     * current instrument.
-     */
-    void setInstrumentState(ModMatrix& modMatrix, CurveSet& curves) noexcept;
 
     #define ACCESSOR_RW(Accessor, RetTy) \
         RetTy const& Accessor() const noexcept; \
@@ -57,12 +50,10 @@ public:
     ACCESSOR_RW(getSynthConfig, SynthConfig);
     ACCESSOR_RW(getBufferPool, BufferPool);
     ACCESSOR_RW(getMidiState, MidiState);
-    ACCESSOR_RW(getCurves, CurveSet);
     ACCESSOR_RW(getFilePool, FilePool);
     ACCESSOR_RW(getWavePool, WavetablePool);
     ACCESSOR_RW(getTuning, Tuning);
     ACCESSOR_RW(getStretch, absl::optional<StretchTuning>);
-    ACCESSOR_RW(getModMatrix, ModMatrix);
     ACCESSOR_RW(getBeatClock, BeatClock);
     ACCESSOR_RW(getMetronome, Metronome);
     ACCESSOR_RW(getLogger, Logger);

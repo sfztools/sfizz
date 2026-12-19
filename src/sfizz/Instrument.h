@@ -41,7 +41,7 @@ struct Instrument {
     using EffectBusPtr = std::unique_ptr<EffectBus>;
 
     // Modulations of the regions, and the curves they use. Voices reach them
-    // through Resources, which points to the ones of the current instrument.
+    // through the instrument they started from.
     ModMatrix modMatrix;
     CurveSet curves { CurveSet::createPredefined() };
     // The controller source keeps a smoother for each CC modulation of the

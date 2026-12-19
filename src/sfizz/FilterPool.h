@@ -8,6 +8,7 @@
 namespace sfz {
 struct Region;
 class Resources;
+struct Instrument;
 struct FilterDescription;
 
 class FilterHolder
@@ -18,12 +19,13 @@ public:
     /**
      * @brief Setup a new filter based on a filter description, and a triggering note parameters.
      *
-     * @param description   the region from which we take the filter
+     * @param instrument    the instrument the region belongs to
+     * @param region        the region from which we take the filter
      * @param filterId      the filter index in the region
      * @param noteNumber    the triggering note number
      * @param velocity      the triggering note velocity/value
      */
-    void setup(const Region& region, unsigned filterId, int noteNumber = static_cast<int>(Default::key), float velocity = 0);
+    void setup(Instrument& instrument, const Region& region, unsigned filterId, int noteNumber = static_cast<int>(Default::key), float velocity = 0);
     /**
      * @brief Process a block of stereo inputs
      *
@@ -44,6 +46,7 @@ public:
     void reset();
 private:
     Resources& resources;
+    Instrument* instrument { nullptr };
     const FilterDescription* description;
     std::unique_ptr<Filter> filter;
     float baseCutoff { Default::filterCutoff };

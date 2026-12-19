@@ -11,6 +11,7 @@
 namespace sfz {
 struct FlexEGDescription;
 class Resources;
+class CurveSet;
 
 /**
    Flex envelope generator (according to ARIA)
@@ -27,9 +28,10 @@ public:
 
     /**
        Attach some control parameters to this EG.
-       The control structure is owned by the caller.
+       The control structure is owned by the caller, and the curves are
+       those of the instrument the description belongs to.
      */
-    void configure(const FlexEGDescription* desc);
+    void configure(const FlexEGDescription* desc, const CurveSet& curves);
 
     /**
      * @brief Set the EG to be freeRunning or not

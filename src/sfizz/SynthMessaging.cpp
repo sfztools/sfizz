@@ -23,7 +23,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/num_regions", "") { m.reply(impl.instrument_->layers.size()); } break;
         MATCH("/num_groups", "") { m.reply(impl.instrument_->numGroups); } break;
         MATCH("/num_masters", "") { m.reply(impl.instrument_->numMasters); } break;
-        MATCH("/num_curves", "") { m.reply(impl.resources_.getCurves().getNumCurves()); } break;
+        MATCH("/num_curves", "") { m.reply(impl.instrument_->curves.getNumCurves()); } break;
         MATCH("/num_samples", "") { m.reply(impl.instrument_->numPreloadedSamples); } break;
         MATCH("/octave_offset", "") { m.reply(impl.instrument_->octaveOffset); } break;
         MATCH("/note_offset", "") { m.reply(impl.instrument_->noteOffset); } break;

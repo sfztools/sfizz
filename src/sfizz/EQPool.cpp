@@ -1,6 +1,7 @@
 #include "EQPool.h"
 #include "Region.h"
 #include "Resources.h"
+#include "Instrument.h"
 #include "BufferPool.h"
 #include "SIMDHelpers.h"
 #include "utility/SwapAndPop.h"
@@ -20,11 +21,12 @@ void sfz::EQHolder::reset()
     prepared = false;
 }
 
-void sfz::EQHolder::setup(const Region& region, unsigned eqId, int noteNumber, float velocity)
+void sfz::EQHolder::setup(Instrument& instrument, const Region& region, unsigned eqId, int noteNumber, float velocity)
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
     ASSERT(eqId < region.equalizers.size());
 
+    this->instrument = &instrument;
     this->description = &region.equalizers[eqId];
     eq->setType(description->type);
     eq->setChannels(region.isStereo() ? 2 : 1);
@@ -36,7 +38,7 @@ void sfz::EQHolder::setup(const Region& region, unsigned eqId, int noteNumber, f
     baseBandwidth = description->bandwidth;
     baseGain = description->gain + velocity * description->vel2gain;
 
-    const ModMatrix& mm = resources.getModMatrix();
+    const ModMatrix& mm = instrument.modMatrix;
     gainTarget = mm.findTarget(ModKey::createNXYZ(ModId::EqGain, region.id, eqId));
     bandwidthTarget = mm.findTarget(ModKey::createNXYZ(ModId::EqBandwidth, region.id, eqId));
     frequencyTarget = mm.findTarget(ModKey::createNXYZ(ModId::EqFrequency, region.id, eqId));
@@ -53,7 +55,7 @@ void sfz::EQHolder::process(const float** inputs, float** outputs, unsigned numF
         return;
     }
 
-    ModMatrix& mm = resources.getModMatrix();
+    ModMatrix& mm = instrument->modMatrix;
 
     const Modulation frequencyMod = mm.getModulation(frequencyTarget);
     const Modulation bandwidthMod = mm.getModulation(bandwidthTarget);

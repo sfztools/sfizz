@@ -8,6 +8,7 @@
 #include "../../LFO.h"
 #include "../../Synth.h"
 #include "../../Voice.h"
+#include "../../Instrument.h"
 #include "../../SIMDHelpers.h"
 #include "../../Config.h"
 #include "../../utility/Debug.h"
@@ -60,7 +61,7 @@ void LFOSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned
         return;
     }
 
-    lfo->configure(desc);
+    lfo->configure(desc, voice->getInstrument()->modMatrix);
     lfo->start(delay);
 }
 
