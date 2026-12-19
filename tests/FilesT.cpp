@@ -1151,3 +1151,89 @@ TEST_CASE("[Files] A voice reads only the frames streamed so far")
     }
     REQUIRE(finite);
 }
+
+TEST_CASE("[Files] Staged files only show once committed")
+{
+    const auto kick = std::make_shared<FileId>("kick.wav");
+    const auto snare = std::make_shared<FileId>("snare.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    REQUIRE(pool.preloadFile(*kick, 0));
+    REQUIRE(pool.getNumPreloadedSamples() == 1);
+
+    FileDataHolder kickBefore = pool.getFilePromise(kick);
+    REQUIRE(kickBefore);
+
+    FilePool::Staging staging;
+    pool.beginStaging(staging);
+    REQUIRE(pool.preloadFile(*kick, 0));
+    REQUIRE(pool.preloadFile(*snare, 0));
+    pool.endStaging(true);
+
+    // Not visible to the audio thread yet
+    REQUIRE(pool.getNumPreloadedSamples() == 1);
+    REQUIRE(!pool.getFilePromise(snare));
+
+    pool.commitStaging(staging);
+    REQUIRE(pool.getNumPreloadedSamples() == 2);
+    FileDataHolder snareAfter = pool.getFilePromise(snare);
+    REQUIRE(snareAfter);
+
+    // The file that was already there keeps its file data
+    FileDataHolder kickAfter = pool.getFilePromise(kick);
+    REQUIRE(kickAfter);
+    REQUIRE(&*kickAfter == &*kickBefore);
+
+    kickBefore = {};
+    kickAfter = {};
+    snareAfter = {};
+    pool.waitForBackgroundLoading();
+}
+
+TEST_CASE("[Files] Staging files does not touch the file data being read")
+{
+    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    pool.setPreloadSize(256);
+    REQUIRE(pool.preloadFile(*fileId, 0));
+
+    FileDataHolder before = pool.getFilePromise(fileId);
+    REQUIRE(before);
+    const auto framesBefore = before->preloadedData.getNumFrames();
+
+    // A larger offset needs a longer preload: it goes in a new file data
+    FilePool::Staging staging;
+    pool.beginStaging(staging);
+    REQUIRE(pool.preloadFile(*fileId, 1000));
+    pool.endStaging(true);
+    pool.commitStaging(staging);
+
+    REQUIRE(before->preloadedData.getNumFrames() == framesBefore);
+    FileDataHolder after = pool.getFilePromise(fileId);
+    REQUIRE(after);
+    REQUIRE(&*after != &*before);
+    REQUIRE(after->preloadedData.getNumFrames() > framesBefore);
+
+    before = {};
+    after = {};
+    pool.waitForBackgroundLoading();
+}
+
+TEST_CASE("[Files] Dropped staged files change nothing")
+{
+    const auto kick = std::make_shared<FileId>("kick.wav");
+    const auto snare = std::make_shared<FileId>("snare.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    REQUIRE(pool.preloadFile(*kick, 0));
+
+    FilePool::Staging staging;
+    pool.beginStaging(staging);
+    REQUIRE(pool.preloadFile(*snare, 0));
+    pool.endStaging(false);
+
+    REQUIRE(pool.getNumPreloadedSamples() == 1);
+    REQUIRE(pool.preloadFile(*kick, 0));
+    REQUIRE(pool.getNumPreloadedSamples() == 1);
+}
