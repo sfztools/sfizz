@@ -368,12 +368,24 @@ struct Synth::Impl final: public Parser::Listener {
     RegionSet* currentSet_ { nullptr };
     std::vector<RegionSetPtr> sets_;
 
-    std::array<LayerViewVector, 128> lastKeyswitchLists_;
-    std::array<LayerViewVector, 128> downKeyswitchLists_;
-    std::array<LayerViewVector, 128> upKeyswitchLists_;
-    LayerViewVector previousKeyswitchLists_;
-    std::array<LayerViewVector, 128> noteActivationLists_;
-    std::array<LayerViewVector, config::numCCs> ccActivationLists_;
+    // The layers to look at for each event, read on the audio thread.
+    // Held by pointer so that an addition can swap in a new set of lists.
+    struct ActivationLists {
+        std::array<LayerViewVector, 128> lastKeyswitch;
+        std::array<LayerViewVector, 128> downKeyswitch;
+        std::array<LayerViewVector, 128> upKeyswitch;
+        LayerViewVector previousKeyswitch;
+        std::array<LayerViewVector, 128> noteActivation;
+        std::array<LayerViewVector, config::numCCs> ccActivation;
+        void clear();
+    };
+    std::unique_ptr<ActivationLists> lists_ { new ActivationLists };
+
+    /**
+     * @brief Register a layer in the activation lists for its keys,
+     * keyswitches and CCs.
+     */
+    static void registerActivations(ActivationLists& lists, Layer& layer);
 
     // Effect factory and buses
     EffectFactory effectFactory_;

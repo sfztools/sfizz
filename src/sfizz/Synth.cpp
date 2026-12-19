@@ -229,24 +229,6 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     if (octaveOffset_ != 0 || noteOffset_ != 0)
         lastRegion->offsetAllKeys(octaveOffset_ * 12 + noteOffset_, transposeKeyswitches_);
 
-    if (lastRegion->lastKeyswitch)
-        lastKeyswitchLists_[*lastRegion->lastKeyswitch].push_back(lastLayer);
-
-    if (lastRegion->lastKeyswitchRange) {
-        auto& range = *lastRegion->lastKeyswitchRange;
-        for (uint8_t note = range.getStart(), end = range.getEnd(); note <= end; note++)
-            lastKeyswitchLists_[note].push_back(lastLayer);
-    }
-
-    if (lastRegion->upKeyswitch)
-        upKeyswitchLists_[*lastRegion->upKeyswitch].push_back(lastLayer);
-
-    if (lastRegion->downKeyswitch)
-        downKeyswitchLists_[*lastRegion->downKeyswitch].push_back(lastLayer);
-
-    if (lastRegion->previousKeyswitch)
-        previousKeyswitchLists_.push_back(lastLayer);
-
     if (lastRegion->defaultSwitch)
         setCurrentSwitch(*lastRegion->defaultSwitch);
 
@@ -273,6 +255,57 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
 
     // Initialize status of Key switches, CC switches, etc
     lastLayer->initializeActivations();
+}
+
+void Synth::Impl::ActivationLists::clear()
+{
+    for (auto& list : lastKeyswitch)
+        list.clear();
+    for (auto& list : downKeyswitch)
+        list.clear();
+    for (auto& list : upKeyswitch)
+        list.clear();
+    for (auto& list : noteActivation)
+        list.clear();
+    for (auto& list : ccActivation)
+        list.clear();
+    previousKeyswitch.clear();
+}
+
+void Synth::Impl::registerActivations(ActivationLists& lists, Layer& layer)
+{
+    const Region& region = layer.getRegion();
+
+    if (region.lastKeyswitch)
+        lists.lastKeyswitch[*region.lastKeyswitch].push_back(&layer);
+
+    if (region.lastKeyswitchRange) {
+        auto& range = *region.lastKeyswitchRange;
+        for (uint8_t note = range.getStart(), end = range.getEnd(); note <= end; note++)
+            lists.lastKeyswitch[note].push_back(&layer);
+    }
+
+    if (region.upKeyswitch)
+        lists.upKeyswitch[*region.upKeyswitch].push_back(&layer);
+
+    if (region.downKeyswitch)
+        lists.downKeyswitch[*region.downKeyswitch].push_back(&layer);
+
+    if (region.previousKeyswitch)
+        lists.previousKeyswitch.push_back(&layer);
+
+    for (auto note = 0; note < 128; note++) {
+        if (region.keyRange.containsWithEnd(note))
+            lists.noteActivation[note].push_back(&layer);
+    }
+
+    for (int cc = 0; cc < config::numCCs; cc++) {
+        if (region.ccTriggers.contains(cc)
+            || region.ccConditions.contains(cc)
+            || (cc == region.sustainCC && region.trigger == Trigger::release)
+            || (cc == region.sostenutoCC && region.trigger == Trigger::release))
+            lists.ccActivation[cc].push_back(&layer);
+    }
 }
 
 void Synth::Impl::addEffectBusesIfNecessary(uint16_t output)
@@ -305,17 +338,7 @@ void Synth::Impl::clear()
     filePool.waitForBackgroundLoading();
 
     voiceManager_.reset();
-    for (auto& list : lastKeyswitchLists_)
-        list.clear();
-    for (auto& list : downKeyswitchLists_)
-        list.clear();
-    for (auto& list : upKeyswitchLists_)
-        list.clear();
-    for (auto& list : noteActivationLists_)
-        list.clear();
-    for (auto& list : ccActivationLists_)
-        list.clear();
-    previousKeyswitchLists_.clear();
+    lists_->clear();
 
     currentSet_ = nullptr;
     sets_.clear();
@@ -864,17 +887,7 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
         const Region& region = layer->getRegion();
         resources_.getLogger().log(LogMessage::Debug, "Removing the region with sample %s", region.sampleId->filename().c_str());
 
-        // buildRegion() registered the layer in these, do not leave it dangling
-        auto forget = [layer](LayerViewVector& list) {
-            list.erase(std::remove(list.begin(), list.end(), layer), list.end());
-        };
-        for (auto& list : lastKeyswitchLists_)
-            forget(list);
-        for (auto& list : upKeyswitchLists_)
-            forget(list);
-        for (auto& list : downKeyswitchLists_)
-            forget(list);
-        forget(previousKeyswitchLists_);
+        // buildRegion() registered the region in its set, do not leave it dangling
         if (region.parent != nullptr)
             region.parent->removeRegion(&region);
 
@@ -999,18 +1012,7 @@ void Synth::Impl::finalizeSfzLoad(size_t startRegionIdx)
             }
         }
 
-        for (auto note = 0; note < 128; note++) {
-            if (region.keyRange.containsWithEnd(note))
-                noteActivationLists_[note].push_back(&layer);
-        }
-
-        for (int cc = 0; cc < config::numCCs; cc++) {
-            if (region.ccTriggers.contains(cc)
-                || region.ccConditions.contains(cc)
-                || (cc == region.sustainCC && region.trigger == Trigger::release)
-                || (cc == region.sostenutoCC && region.trigger == Trigger::release))
-                ccActivationLists_[cc].push_back(&layer);
-        }
+        registerActivations(*lists_, layer);
 
         // Defaults
         MidiState& midiState = resources_.getMidiState();
@@ -1144,7 +1146,7 @@ bool Synth::Impl::removeLayer(int index, int delay) noexcept
 
 bool Synth::Impl::hasActiveKeyswitch(int noteNumber) const noexcept
 {
-    for (const Layer* layer : lastKeyswitchLists_[noteNumber]) {
+    for (const Layer* layer : lists_->lastKeyswitch[noteNumber]) {
         if (!layer->isRemoved())
             return true;
     }
@@ -1536,7 +1538,7 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
 
     constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
     for (int cc : noteOffExtendedCCs) {
-        for (Layer* layer : ccActivationLists_[cc]) {
+        for (Layer* layer : lists_->ccActivation[cc]) {
             if (layer->isRemoved())
                 continue;
 
@@ -1544,14 +1546,14 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
         }
     }
 
-    for (Layer* layer : upKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : lists_->upKeyswitch[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
         layer->keySwitched_ = true;
     }
 
-    for (Layer* layer : downKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : lists_->downKeyswitch[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
@@ -1559,7 +1561,7 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
     }
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : noteActivationLists_[noteNumber]) {
+        for (Layer* layer : lists_->noteActivation[noteNumber]) {
             if (layer->isRemoved())
                 continue;
 
@@ -1587,7 +1589,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     if (hasActiveKeyswitch(noteNumber)) {
         if (!currentSwitch_ || *currentSwitch_ != noteNumber) {
             if (currentSwitch_) {
-                for (Layer* layer : lastKeyswitchLists_[*currentSwitch_]) {
+                for (Layer* layer : lists_->lastKeyswitch[*currentSwitch_]) {
                     if (layer->isRemoved())
                         continue;
 
@@ -1599,21 +1601,21 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
         }
     }
 
-    for (Layer* layer : lastKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : lists_->lastKeyswitch[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
         layer->keySwitched_ = true;
     }
 
-    for (Layer* layer : upKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : lists_->upKeyswitch[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
         layer->keySwitched_ = false;
     }
 
-    for (Layer* layer : downKeyswitchLists_[noteNumber]) {
+    for (Layer* layer : lists_->downKeyswitch[noteNumber]) {
         if (layer->isRemoved())
             continue;
 
@@ -1622,7 +1624,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
 
     constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
     for (int cc : noteOnExtendedCCs) {
-        for (Layer* layer : ccActivationLists_[cc]) {
+        for (Layer* layer : lists_->ccActivation[cc]) {
             if (layer->isRemoved())
                 continue;
 
@@ -1631,7 +1633,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     }
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : noteActivationLists_[noteNumber]) {
+        for (Layer* layer : lists_->noteActivation[noteNumber]) {
             if (layer->isRemoved())
                 continue;
 
@@ -1647,7 +1649,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
         }
     }
 
-    for (Layer* layer : previousKeyswitchLists_) {
+    for (Layer* layer : lists_->previousKeyswitch) {
         if (layer->isRemoved())
             continue;
 
@@ -1705,7 +1707,7 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
     TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
     const auto randValue = randNoteDistribution_(Random::randomGenerator);
     MidiState& midiState = resources_.getMidiState();
-    for (Layer* layer : ccActivationLists_[ccNumber]) {
+    for (Layer* layer : lists_->ccActivation[ccNumber]) {
         if (layer->isRemoved())
             continue;
 
