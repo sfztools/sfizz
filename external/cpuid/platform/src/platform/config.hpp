@@ -38,6 +38,8 @@
 #endif
 #elif defined(__EMSCRIPTEN__)
 #define PLATFORM_EMSCRIPTEN 1
+#elif defined(__wasm__)
+#define PLATFORM_WASM 1
 #elif defined(__FreeBSD__)
 #define PLATFORM_FREEBSD 1
 #else
