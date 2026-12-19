@@ -76,6 +76,24 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     void setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept;
 
     /**
+     * @brief Polyphony groups for regions added while the audio thread runs.
+     *
+     * Between beginAddition() and endAddition(), ensureNumPolyphonyGroups()
+     * and setGroupPolyphony() only record what to change. commitAddition()
+     * applies it on the audio thread without allocating: the live groups are
+     * moved into a map reserved beforehand, which is then swapped in. The
+     * addition then holds the previous map, to be freed later.
+     */
+    struct Addition {
+        std::vector<std::pair<int, PolyphonyGroup>> newGroups;
+        std::vector<std::pair<int, unsigned>> limits;
+        absl::flat_hash_map<int, PolyphonyGroup> groups;
+    };
+    void beginAddition(Addition& addition) noexcept;
+    void endAddition();
+    void commitAddition(Addition& addition) noexcept;
+
+    /**
      * @brief Get a view into a given polyphony group
      *
      * @param idx
@@ -194,6 +212,7 @@ private:
     std::vector<Voice*> temp_;
     // These are the `group=` groups where you can off voices
     absl::flat_hash_map<int, PolyphonyGroup> polyphonyGroups_;
+    Addition* addition_ { nullptr };
     std::unique_ptr<VoiceStealer> stealer_ { absl::make_unique<OldestStealer>() };
     StealingAlgorithm stealingAlgorithm_ { StealingAlgorithm::Oldest };
 

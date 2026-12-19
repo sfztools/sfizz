@@ -98,14 +98,66 @@ bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
 
 void VoiceManager::ensureNumPolyphonyGroups(int groupIdx) noexcept
 {
-    if (!polyphonyGroups_.contains(groupIdx))
-        polyphonyGroups_.emplace(groupIdx, PolyphonyGroup{});
+    if (polyphonyGroups_.contains(groupIdx))
+        return;
+
+    if (addition_ != nullptr) {
+        auto& newGroups = addition_->newGroups;
+        const bool known = absl::c_any_of(newGroups,
+            [groupIdx](const std::pair<int, PolyphonyGroup>& g) { return g.first == groupIdx; });
+        if (!known)
+            newGroups.emplace_back(groupIdx, PolyphonyGroup{});
+        return;
+    }
+
+    polyphonyGroups_.emplace(groupIdx, PolyphonyGroup{});
 }
 
 void VoiceManager::setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept
 {
     ensureNumPolyphonyGroups(groupIdx);
+    if (addition_ != nullptr) {
+        addition_->limits.emplace_back(groupIdx, polyphony);
+        return;
+    }
+
     polyphonyGroups_[groupIdx].setPolyphonyLimit(polyphony);
+}
+
+void VoiceManager::beginAddition(Addition& addition) noexcept
+{
+    ASSERT(addition_ == nullptr);
+    addition.newGroups.clear();
+    addition.limits.clear();
+    addition.groups.clear();
+    addition_ = &addition;
+}
+
+void VoiceManager::endAddition()
+{
+    ASSERT(addition_ != nullptr);
+    Addition& addition = *addition_;
+    addition_ = nullptr;
+    if (!addition.newGroups.empty())
+        addition.groups.reserve(polyphonyGroups_.size() + addition.newGroups.size());
+}
+
+void VoiceManager::commitAddition(Addition& addition) noexcept
+{
+    if (!addition.newGroups.empty()) {
+        // No allocation: the map was reserved, and the groups are moved
+        for (auto& group : polyphonyGroups_)
+            addition.groups.emplace(group.first, std::move(group.second));
+        for (auto& group : addition.newGroups)
+            addition.groups.emplace(group.first, std::move(group.second));
+        polyphonyGroups_.swap(addition.groups);
+    }
+
+    for (const auto& limit : addition.limits) {
+        auto it = polyphonyGroups_.find(limit.first);
+        if (it != polyphonyGroups_.end())
+            it->second.setPolyphonyLimit(limit.second);
+    }
 }
 
 
