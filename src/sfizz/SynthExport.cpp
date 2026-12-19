@@ -244,6 +244,14 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     if (sustainCancelsRelease != Default::sustainCancelsRelease)
         control.emplace_back("hint_sustain_cancels_release", Default::sustainCancelsRelease.toString(sustainCancelsRelease));
 
+    switch (resources_.getSynthConfig().selfChokeMode) {
+    case SelfChokeMode::Aria:
+        break;
+    case SelfChokeMode::Cakewalk:
+        control.emplace_back("hint_self_choke", "cakewalk");
+        break;
+    }
+
     if (minSampleRate_ != Default::minSampleRate)
         control.emplace_back("hint_min_samplerate", Default::minSampleRate.toString(minSampleRate_));
 

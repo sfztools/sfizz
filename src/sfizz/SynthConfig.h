@@ -9,6 +9,13 @@
 
 namespace sfz
 {
+/**
+ * How a self-choke group (`group=N off_by=N`) treats a retrigger of the same
+ * note: ARIA chokes the playing voice, Cakewalk/RGC exempts it (sfizz behavior
+ * since 863a08c4) while the region's CC switch conditions hold.
+ */
+enum class SelfChokeMode { Aria, Cakewalk };
+
 struct SynthConfig
 {
     bool freeWheeling { false };
@@ -30,6 +37,12 @@ struct SynthConfig
     }
 
     bool sustainCancelsRelease { Default::sustainCancelsRelease };
+    /**
+     * Same-note retriggers in a self-choke group choke the playing voice
+     * (ARIA, the default) or leave it playing (Cakewalk/RGC).
+     * Set by the `hint_self_choke` control opcode, reset on each file load.
+     */
+    SelfChokeMode selfChokeMode { SelfChokeMode::Aria };
     /**
      * Levels of sfizz 1.2 and earlier: +3dB make-up gain per pan stage,
      * equal-power width and CC11 connected to amplitude by default.

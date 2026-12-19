@@ -593,7 +593,7 @@ TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logge
     synth.loadSfzString(testFile("Logging/diagnostics.sfz"), R"(
         orphan=1
         <bogus>
-        <control> hint_ram_based=maybe
+        <control> hint_ram_based=maybe hint_self_choke=maybe
         <effect> type=not_a_real_effect
         <group> loop_mode=bogus_loop
         <region> sample=*sine trigger=bogus_trigger fil_type=not_a_filter
@@ -615,6 +615,7 @@ TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logge
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Parse warning") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown header: bogus") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'maybe' for opcode 'hint_ram_based'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unsupported value for hint_self_choke: maybe") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unsupported effect type: not_a_real_effect") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_loop' for opcode 'loop_mode'") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_trigger' for opcode 'trigger'") == 1);
