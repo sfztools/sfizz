@@ -190,7 +190,10 @@ private:
         const float r = 0.999f;
         const float j = r * r - 1.0f;
         const float k = 2.0f - 2.0f * r * r * std::cos(0.647f * hz / _sampleRate);
-        return (std::sqrt(k * k - 4.0f * j * j) - k) / (2.0f * j);
+        const float disc = k * k - 4.0f * j * j;
+        // Clamp to >= 0: at low hz/sampleRate the discriminant is ~0 and
+        // rounding can make it negative, which would otherwise produce NaN.
+        return (std::sqrt(disc > 0.0f ? disc : 0.0f) - k) / (2.0f * j);
     }
 
     void updateDerived()
