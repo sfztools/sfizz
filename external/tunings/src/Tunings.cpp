@@ -20,7 +20,7 @@
 #include <cctype>
 #include <cmath>
 
-namespace Tunings
+namespace TuningsSfz
 {
     // Thank you to: https://gist.github.com/josephwb/df09e3a71679461fc104
     static std::istream& getlineEndingIndependent(std::istream &is, std::string &t)
