@@ -454,12 +454,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 setDefaultHdcc(ccNumber, value);
                 if (!reloading) {
                     resources_.getMidiState().ccEvent(0, ccNumber, value, false);
-                    for (auto& outputBuses : effectBuses_) {
-                        for (auto& bus : outputBuses) {
-                            if (bus)
-                                bus->setCC(ccNumber, value);
-                        }
-                    }
+                    notifyEffectBusesCC(ccNumber, value);
                 }
             }
             break;
@@ -470,12 +465,7 @@ void Synth::Impl::handleControlOpcodes(const std::vector<Opcode>& members)
                 setDefaultHdcc(ccNumber, value);
                 if (!reloading) {
                     resources_.getMidiState().ccEvent(0, ccNumber, value, false);
-                    for (auto& outputBuses : effectBuses_) {
-                        for (auto& bus : outputBuses) {
-                            if (bus)
-                                bus->setCC(ccNumber, value);
-                        }
-                    }
+                    notifyEffectBusesCC(ccNumber, value);
                 }
             }
             break;
@@ -1708,6 +1698,16 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
     }
 }
 
+void Synth::Impl::notifyEffectBusesCC(int ccNumber, float value) noexcept
+{
+    for (auto& outputBuses : effectBuses_) {
+        for (auto& bus : outputBuses) {
+            if (bus)
+                bus->setCC(ccNumber, value);
+        }
+    }
+}
+
 void Synth::hdcc(int delay, int ccNumber, float normValue) noexcept
 {
     Impl& impl = *impl_;
@@ -1751,13 +1751,7 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
 
     ccDispatch(delay, ccNumber, normValue, extendedArg);
 
-    // Notify effect buses of the CC change (for ARIA-style effects)
-    for (auto& outputBuses : effectBuses_) {
-        for (auto& bus : outputBuses) {
-            if (bus)
-                bus->setCC(ccNumber, normValue);
-        }
-    }
+    notifyEffectBusesCC(ccNumber, normValue);
 
     midiState.ccEvent(delay, ccNumber, normValue);
 }
@@ -2458,14 +2452,8 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
             layer.updateCCState(cc, defaultCCValues_[cc]);
     }
 
-    for (auto& outputBuses : effectBuses_) {
-        for (auto& bus : outputBuses) {
-            if (bus) {
-                for (int cc = 0; cc < config::numCCs; ++cc)
-                    bus->setCC(cc, defaultCCValues_[cc]);
-            }
-        }
-    }
+    for (int cc = 0; cc < config::numCCs; ++cc)
+        notifyEffectBusesCC(cc, defaultCCValues_[cc]);
 }
 
 bool Synth::shouldReloadFile()

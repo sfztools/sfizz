@@ -149,6 +149,15 @@ struct Synth::Impl final: public Parser::Listener {
     void ccDispatch(int delay, int ccNumber, float value, int extendedArg=-1) noexcept;
 
     /**
+     * @brief Notify all effect buses of a CC value change, so ARIA-style
+     * effects with a param_offset can update their parameters.
+     *
+     * @param ccNumber the MIDI CC number
+     * @param value the normalized value in [0, 1]
+     */
+    void notifyEffectBusesCC(int ccNumber, float value) noexcept;
+
+    /**
      * @brief Start a voice for a specific region.
      * This will do the needed polyphony checks and voice stealing.
      *

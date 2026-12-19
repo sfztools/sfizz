@@ -22,49 +22,34 @@ hosts and adapted to a standalone interface.
 
 ## Processors
 
-### ARIA-bundled (14) — registered under their reference `com.mda.<Name>` IDs
-
-These are the effects bundled in the ARIA engine, per
-[sfzformat.com/opcodes/type](https://sfzformat.com/opcodes/type/). Banks
-authored for ARIA/sforzando reference these class IDs.
-
-| File | ARIA class ID | Description | Params |
+| File | Registered ID | Description | Params |
 |------|--------------|-------------|--------|
 | `MdaAmbience.h` | `com.mda.Ambience` | Small space ambience reverb | 4 |
 | `MdaBandisto.h` | `com.mda.Bandisto` | Multi-band distortion | 10 |
+| `MdaBeatBox.h` | `com.mda.BeatBox` | Drum replacer | 12 |
 | `MdaCombo.h` | `com.mda.Combo` | Amp & speaker simulator | 7 |
 | `MdaDegrade.h` | `com.mda.Degrade` | Sample rate / bit reduction | 6 |
 | `MdaDelay.h` | `com.mda.Delay` | Stereo delay | 6 |
+| `MdaDeEss.h` | `com.mda.DeEss` | De-esser | 3 |
 | `MdaDetune.h` | `com.mda.Detune` | Stereo detune / chorus | 4 |
 | `MdaDither.h` | `com.mda.Dither` | Dither & noise shaping | 5 |
 | `MdaDubDelay.h` | `com.mda.DubDelay` | Dub feedback delay | 7 |
-| `MdaLeslie.h` | `com.mda.Leslie` | Leslie speaker simulator | 9 |
-| `MdaLimiter.h` | `com.mda.Limiter` | Look-ahead peak limiter | 5 |
-| `MdaOverdrive.h` | `com.mda.Overdrive` | Soft overdrive/distortion | 3 |
-| `MdaRezFilter.h` | `com.mda.RezFilter` | Resonant filter | 10 |
-| `MdaRingMod.h` | `com.mda.RingMod` | Ring modulator | 3 |
-| `MdaSubSynth.h` | `com.mda.SubSynth` | Sub bass synthesizer | 6 |
-
-### Additional (15) — not bundled in ARIA
-
-These MDA processors have **no ARIA class ID** (the reference engine does not
-include them), so no existing ARIA bank references them. They are registered
-under `com.mda.*` names for forward compatibility and hand-written SFZ use.
-
-| File | Registered ID | Description | Params |
-|------|--------------|-------------|--------|
-| `MdaBeatBox.h` | `com.mda.BeatBox` | Drum replacer | 12 |
-| `MdaDeEss.h` | `com.mda.DeEss` | De-esser | 3 |
 | `MdaDynamics.h` | `com.mda.Dynamics` | Compressor / gate / limiter | 10 |
 | `MdaEnvelope.h` | `com.mda.Envelope` | VCA / envelope follower | 4 |
 | `MdaImage.h` | `com.mda.Image` | Stereo image / MS matrix | 6 |
+| `MdaLeslie.h` | `com.mda.Leslie` | Leslie speaker simulator | 9 |
+| `MdaLimiter.h` | `com.mda.Limiter` | Look-ahead peak limiter | 5 |
 | `MdaLoudness.h` | `com.mda.Loudness` | Equal loudness contours | 3 |
 | `MdaMultiBand.h` | `com.mda.MultiBand` | Multi-band compressor | 13 |
+| `MdaOverdrive.h` | `com.mda.Overdrive` | Soft overdrive/distortion | 3 |
 | `MdaRePsycho.h` | `com.mda.RePsycho` | Frequency shifter | 7 |
+| `MdaRezFilter.h` | `com.mda.RezFilter` | Resonant filter | 10 |
+| `MdaRingMod.h` | `com.mda.RingMod` | Ring modulator | 3 |
 | `MdaRoundPan.h` | `com.mda.RoundPan` | Auto-panner | 2 |
 | `MdaShepard.h` | `com.mda.Shepard` | Shepard tone generator | 3 |
 | `MdaSplitter.h` | `com.mda.Splitter` | Frequency/level splitter | 7 |
 | `MdaStereo.h` | `com.mda.Stereo` | Stereo simulator (Haas) | 5 |
+| `MdaSubSynth.h` | `com.mda.SubSynth` | Sub bass synthesizer | 6 |
 | `MdaThruZero.h` | `com.mda.ThruZero` | Thru-zero flanger | 5 |
 | `MdaTracker.h` | `com.mda.Tracker` | Pitch tracker | 8 |
 | `MdaTransient.h` | `com.mda.Transient` | Transient shaper | 6 |
