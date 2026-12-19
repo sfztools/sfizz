@@ -1058,6 +1058,7 @@ void Synth::Impl::finalizeSfzLoad()
 
     // cache the set of used CCs for future access
     currentUsedCCs_ = collectAllUsedCCs();
+    invalidateMidnamCache();
 }
 
 bool Synth::Impl::removeLayer(int index, int delay) noexcept
@@ -1886,11 +1887,15 @@ int Synth::getNumCurves() const noexcept
 std::string Synth::exportMidnam(absl::string_view model) const
 {
     Impl& impl = *impl_;
-    pugi::xml_document doc;
-    absl::string_view manufacturer = config::midnamManufacturer;
 
     if (model.empty())
         model = config::midnamModel;
+
+    if (!impl.cachedMidnam_.empty() && impl.cachedMidnamModel_ == model)
+        return impl.cachedMidnam_;
+
+    pugi::xml_document doc;
+    absl::string_view manufacturer = config::midnamManufacturer;
 
     doc.append_child(pugi::node_doctype).set_value("MIDINameDocument PUBLIC"
                                                    " \"-//MIDI Manufacturers Association//DTD MIDINameDocument 1.0//EN\""
@@ -1984,7 +1989,9 @@ std::string Synth::exportMidnam(absl::string_view model) const
 
     string_xml_writer writer;
     doc.save(writer);
-    return std::move(writer.str());
+    impl.cachedMidnam_ = writer.str();
+    impl.cachedMidnamModel_ = std::string(model);
+    return impl.cachedMidnam_;
 }
 
 const Layer* Synth::getLayerView(int idx) const noexcept
@@ -2599,6 +2606,7 @@ void Synth::Impl::setKeyLabel(int keyNumber, std::string name)
         keyLabels_.emplace_back(keyNumber, std::move(name));
         keyLabelsMap_[keyNumber] = index;
     }
+    invalidateMidnamCache();
 }
 
 const std::string* Synth::Impl::getCCLabel(int ccNumber) const
@@ -2617,6 +2625,7 @@ void Synth::Impl::setCCLabel(int ccNumber, std::string name)
         ccLabels_.emplace_back(ccNumber, std::move(name));
         ccLabelsMap_[ccNumber] = index;
     }
+    invalidateMidnamCache();
 }
 
 const std::string* Synth::Impl::getKeyswitchLabel(int swNumber) const
@@ -2635,24 +2644,34 @@ void Synth::Impl::setKeyswitchLabel(int swNumber, std::string name)
         keyswitchLabels_.emplace_back(swNumber, std::move(name));
         keyswitchLabelsMap_[swNumber] = index;
     }
+    invalidateMidnamCache();
 }
 
 void Synth::Impl::clearKeyLabels()
 {
     keyLabels_.clear();
     keyLabelsMap_.clear();
+    invalidateMidnamCache();
 }
 
 void Synth::Impl::clearCCLabels()
 {
     ccLabels_.clear();
     ccLabelsMap_.clear();
+    invalidateMidnamCache();
 }
 
 void Synth::Impl::clearKeyswitchLabels()
 {
     keyswitchLabels_.clear();
     keyswitchLabelsMap_.clear();
+    invalidateMidnamCache();
+}
+
+void Synth::Impl::invalidateMidnamCache() noexcept
+{
+    cachedMidnam_.clear();
+    cachedMidnamModel_.clear();
 }
 
 Parser& Synth::getParser() noexcept
