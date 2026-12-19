@@ -9,18 +9,33 @@
 #include "sfizz/effects/MdaEffect.h"
 #include "mda/MdaAmbience.h"
 #include "mda/MdaBandisto.h"
+#include "mda/MdaBeatBox.h"
 #include "mda/MdaCombo.h"
 #include "mda/MdaDegrade.h"
 #include "mda/MdaDelay.h"
+#include "mda/MdaDeEss.h"
 #include "mda/MdaDetune.h"
 #include "mda/MdaDither.h"
 #include "mda/MdaDubDelay.h"
+#include "mda/MdaDynamics.h"
+#include "mda/MdaEnvelope.h"
+#include "mda/MdaImage.h"
 #include "mda/MdaLeslie.h"
 #include "mda/MdaLimiter.h"
+#include "mda/MdaLoudness.h"
+#include "mda/MdaMultiBand.h"
 #include "mda/MdaOverdrive.h"
+#include "mda/MdaRePsycho.h"
 #include "mda/MdaRezFilter.h"
 #include "mda/MdaRingMod.h"
+#include "mda/MdaRoundPan.h"
+#include "mda/MdaShepard.h"
+#include "mda/MdaSplitter.h"
+#include "mda/MdaStereo.h"
 #include "mda/MdaSubSynth.h"
+#include "mda/MdaThruZero.h"
+#include "mda/MdaTracker.h"
+#include "mda/MdaTransient.h"
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <cmath>
@@ -546,5 +561,180 @@ TEST_CASE("[Synth] All 14 ARIA MDA effect types load")
         synth.noteOn(0, 60, 100);
         for (int i = 0; i < 5; ++i)
             synth.renderBlock(buffer);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Parameterized CC-sweep smoke test for the full MDA family.
+//
+// For every effect, each parameter is swept through a set of normalized CC
+// values (simulating real-time CC updates via param_offset mapping). After
+// every change a block of audio is rendered and checked for NaN/inf, so any
+// parameter combination that blows up the DSP is caught.
+// ---------------------------------------------------------------------------
+
+template <typename Dsp>
+static void renderBlockChecked(Dsp& dsp, std::vector<float>& in1, std::vector<float>& in2,
+                               std::vector<float>& out1, std::vector<float>& out2)
+{
+    dsp.processReplacing(in1.data(), in2.data(), out1.data(), out2.data(),
+                         static_cast<int>(in1.size()));
+    for (size_t i = 0; i < in1.size(); ++i) {
+        REQUIRE(std::isfinite(out1[i]));
+        REQUIRE(std::isfinite(out2[i]));
+    }
+}
+
+template <typename Dsp>
+static void sweepParameters(const char* name)
+{
+    CAPTURE(name);
+    Dsp dsp;
+    dsp.setSampleRate(44100.0f);
+    dsp.clear();
+
+    constexpr int nframes = 256;
+    std::vector<float> in1(nframes), in2(nframes), out1(nframes), out2(nframes);
+    for (int i = 0; i < nframes; ++i) {
+        // Mix of sine + noise-ish content to exercise filters/envelopes
+        in1[i] = 0.5f * std::sin(2.0f * M_PI * 220.0f * i / 44100.0f)
+               + 0.2f * std::sin(2.0f * M_PI * 3300.0f * i / 44100.0f);
+        in2[i] = 0.5f * std::sin(2.0f * M_PI * 330.0f * i / 44100.0f)
+               + 0.2f * std::sin(2.0f * M_PI * 4400.0f * i / 44100.0f);
+    }
+
+    const int numParams = dsp.getNumParameters();
+    REQUIRE(numParams > 0);
+
+    // Sweep values across the normalized CC range
+    const float sweep[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
+
+    // 1. Each parameter individually across the sweep, others at default
+    for (int p = 0; p < numParams; ++p) {
+        const float defaultVal = dsp.getParameter(p);
+        for (float v : sweep) {
+            dsp.setParameter(p, v);
+            renderBlockChecked(dsp, in1, in2, out1, out2);
+        }
+        dsp.setParameter(p, defaultVal);
+    }
+
+    // 2. All parameters at once at each extreme (stress combinations)
+    for (float v : sweep) {
+        Dsp fresh;
+        fresh.setSampleRate(44100.0f);
+        for (int p = 0; p < fresh.getNumParameters(); ++p)
+            fresh.setParameter(p, v);
+        fresh.clear();
+        renderBlockChecked(fresh, in1, in2, out1, out2);
+    }
+
+    // 3. Alternating min/max per parameter (worst-case interaction)
+    {
+        Dsp fresh;
+        fresh.setSampleRate(44100.0f);
+        for (int p = 0; p < fresh.getNumParameters(); ++p)
+            fresh.setParameter(p, (p % 2 == 0) ? 0.0f : 1.0f);
+        fresh.clear();
+        renderBlockChecked(fresh, in1, in2, out1, out2);
+    }
+    {
+        Dsp fresh;
+        fresh.setSampleRate(44100.0f);
+        for (int p = 0; p < fresh.getNumParameters(); ++p)
+            fresh.setParameter(p, (p % 2 == 0) ? 1.0f : 0.0f);
+        fresh.clear();
+        renderBlockChecked(fresh, in1, in2, out1, out2);
+    }
+
+    // 4. Sample-rate variation at mid parameters
+    for (float sr : { 22050.0f, 44100.0f, 48000.0f, 96000.0f }) {
+        Dsp fresh;
+        fresh.setSampleRate(sr);
+        for (int p = 0; p < fresh.getNumParameters(); ++p)
+            fresh.setParameter(p, 0.5f);
+        fresh.clear();
+        renderBlockChecked(fresh, in1, in2, out1, out2);
+    }
+}
+
+TEST_CASE("[MDA sweep] ARIA-bundled effects")
+{
+    sweepParameters<mda::Ambience>("Ambience");
+    sweepParameters<mda::Bandisto>("Bandisto");
+    sweepParameters<mda::Combo>("Combo");
+    sweepParameters<mda::Degrade>("Degrade");
+    sweepParameters<mda::Delay>("Delay");
+    sweepParameters<mda::Detune>("Detune");
+    sweepParameters<mda::Dither>("Dither");
+    sweepParameters<mda::DubDelay>("DubDelay");
+    sweepParameters<mda::Leslie>("Leslie");
+    sweepParameters<mda::Limiter>("Limiter");
+    sweepParameters<mda::Overdrive>("Overdrive");
+    sweepParameters<mda::RezFilter>("RezFilter");
+    sweepParameters<mda::RingMod>("RingMod");
+    sweepParameters<mda::SubSynth>("SubSynth");
+}
+
+TEST_CASE("[MDA sweep] Additional (non-ARIA) effects")
+{
+    sweepParameters<mda::BeatBox>("BeatBox");
+    sweepParameters<mda::DeEss>("DeEss");
+    sweepParameters<mda::Dynamics>("Dynamics");
+    sweepParameters<mda::Envelope>("Envelope");
+    sweepParameters<mda::Image>("Image");
+    sweepParameters<mda::Loudness>("Loudness");
+    sweepParameters<mda::MultiBand>("MultiBand");
+    sweepParameters<mda::RePsycho>("RePsycho");
+    sweepParameters<mda::RoundPan>("RoundPan");
+    sweepParameters<mda::Shepard>("Shepard");
+    sweepParameters<mda::Splitter>("Splitter");
+    sweepParameters<mda::Stereo>("Stereo");
+    sweepParameters<mda::ThruZero>("ThruZero");
+    sweepParameters<mda::Tracker>("Tracker");
+    sweepParameters<mda::Transient>("Transient");
+}
+
+TEST_CASE("[Synth] All 29 com.mda effect types load and render")
+{
+    const char* types[] = {
+        // ARIA-bundled 14
+        "com.mda.Ambience", "com.mda.Bandisto", "com.mda.Combo",
+        "com.mda.Degrade", "com.mda.Delay", "com.mda.Detune",
+        "com.mda.Dither", "com.mda.DubDelay", "com.mda.Leslie",
+        "com.mda.Limiter", "com.mda.Overdrive", "com.mda.RezFilter",
+        "com.mda.RingMod", "com.mda.SubSynth",
+        // Additional 15
+        "com.mda.BeatBox", "com.mda.DeEss", "com.mda.Dynamics",
+        "com.mda.Envelope", "com.mda.Image", "com.mda.Loudness",
+        "com.mda.MultiBand", "com.mda.RePsycho", "com.mda.RoundPan",
+        "com.mda.Shepard", "com.mda.Splitter", "com.mda.Stereo",
+        "com.mda.ThruZero", "com.mda.Tracker", "com.mda.Transient",
+    };
+
+    for (const char* type : types) {
+        CAPTURE(type);
+        sfz::Synth synth;
+        const std::string sfz = std::string(
+            "<region> lokey=0 hikey=127 sample=*sine\n"
+            "<effect> type=") + type + " param_offset=300\n";
+        synth.loadSfzString(testFile("Effects/base.sfz"), sfz);
+
+        auto bus = synth.getEffectBusView(0);
+        REQUIRE(bus != nullptr);
+        REQUIRE(bus->numEffects() == 1);
+
+        // Render with a few CC variations to exercise the param_offset mapping
+        sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+        synth.noteOn(0, 60, 100);
+        for (int block = 0; block < 4; ++block) {
+            synth.hdcc(0, 300 + block, 0.25f * block); // sweep first few params
+            synth.renderBlock(buffer);
+            for (unsigned c = 0; c < buffer.getNumChannels(); ++c) {
+                auto span = buffer.getConstSpan(c);
+                for (float v : span)
+                    REQUIRE(std::isfinite(v));
+            }
+        }
     }
 }
