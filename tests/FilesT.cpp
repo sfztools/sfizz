@@ -1164,17 +1164,16 @@ TEST_CASE("[Files] Staged files only show once committed")
     FileDataHolder kickBefore = pool.getFilePromise(kick);
     REQUIRE(kickBefore);
 
-    FilePool::Staging staging;
-    pool.beginStaging(staging);
+    auto staging = pool.beginStaging();
     REQUIRE(pool.preloadFile(*kick, 0));
     REQUIRE(pool.preloadFile(*snare, 0));
-    pool.endStaging(true);
+    pool.endStaging(*staging);
 
     // Not visible to the audio thread yet
     REQUIRE(pool.getNumPreloadedSamples() == 1);
     REQUIRE(!pool.getFilePromise(snare));
 
-    pool.commitStaging(staging);
+    pool.commitStaging(*staging);
     REQUIRE(pool.getNumPreloadedSamples() == 2);
     FileDataHolder snareAfter = pool.getFilePromise(snare);
     REQUIRE(snareAfter);
@@ -1183,6 +1182,11 @@ TEST_CASE("[Files] Staged files only show once committed")
     FileDataHolder kickAfter = pool.getFilePromise(kick);
     REQUIRE(kickAfter);
     REQUIRE(&*kickAfter == &*kickBefore);
+
+    // The staging now holds the previous maps; freeing them changes nothing
+    staging.reset();
+    REQUIRE(pool.getNumPreloadedSamples() == 2);
+    REQUIRE(pool.getFilePromise(snare));
 
     kickBefore = {};
     kickAfter = {};
@@ -1203,11 +1207,10 @@ TEST_CASE("[Files] Staging files does not touch the file data being read")
     const auto framesBefore = before->preloadedData.getNumFrames();
 
     // A larger offset needs a longer preload: it goes in a new file data
-    FilePool::Staging staging;
-    pool.beginStaging(staging);
+    auto staging = pool.beginStaging();
     REQUIRE(pool.preloadFile(*fileId, 1000));
-    pool.endStaging(true);
-    pool.commitStaging(staging);
+    pool.endStaging(*staging);
+    pool.commitStaging(*staging);
 
     REQUIRE(before->preloadedData.getNumFrames() == framesBefore);
     FileDataHolder after = pool.getFilePromise(fileId);
@@ -1228,10 +1231,11 @@ TEST_CASE("[Files] Dropped staged files change nothing")
     pool.setRootDirectory(testFilesDir());
     REQUIRE(pool.preloadFile(*kick, 0));
 
-    FilePool::Staging staging;
-    pool.beginStaging(staging);
+    auto staging = pool.beginStaging();
     REQUIRE(pool.preloadFile(*snare, 0));
-    pool.endStaging(false);
+    REQUIRE(pool.stagingNewFiles());
+    staging.reset();
+    REQUIRE(!pool.stagingNewFiles());
 
     REQUIRE(pool.getNumPreloadedSamples() == 1);
     REQUIRE(pool.preloadFile(*kick, 0));

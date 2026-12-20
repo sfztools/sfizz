@@ -113,6 +113,17 @@ struct FileData
         return *this;
     }
 
+    /**
+     * @brief Replace the preloaded data, along with what describes it.
+     * Only for a file data that nothing reads.
+     */
+    void setPreloadedData(FileAudioBuffer data, uint32_t maxOffset, bool fully) noexcept
+    {
+        preloadedData = std::move(data);
+        information.maxOffset = maxOffset;
+        fullyLoaded = fully;
+    }
+
     FileAudioBuffer preloadedData;
     FileInformation information;
     FileAudioBuffer fileData {};
@@ -195,40 +206,42 @@ class FilePool : public LoggerMixin {
 public:
     using FileMap = absl::flat_hash_map<FileId, FileData*>;
 
-    /**
-     * @brief Files read while the audio thread keeps reading the pool, for
-     * an instrument that is built while another one plays.
-     *
-     * beginStaging() makes preloadFile() and loadFile() fill copies of the
-     * file maps instead of the maps the audio thread reads, and endStaging()
-     * goes back to the live maps. commitStaging() then swaps the copies in on
-     * the audio thread, without allocating. The copies hold the previous maps
-     * after that, to be freed outside of the audio thread.
-     *
-     * Existing file data is never modified: a file that needs a longer preload
-     * gets a new file data, the old one is kept until the next full load.
-     */
-    struct Staging {
-        FileMap preloadedFiles;
-        FileMap loadedFiles;
-        std::vector<std::unique_ptr<FileData>> newData;
-    };
+    class Staging;
 
     /**
-     * @brief Start staging files. Not on the audio thread, which may run
-     * concurrently. No load or other staging may run concurrently.
-     */
-    void beginStaging(Staging& staging);
-    /**
-     * @brief Stop staging files.
+     * @brief Start reading files for an instrument that is built while
+     * another one plays. Not on the audio thread, which may keep reading
+     * the pool. No load or other staging may run concurrently.
      *
-     * @param keep false to drop what was read
+     * Until endStaging(), preloadFile() and loadFile() fill copies of the
+     * file maps instead of the maps the audio thread reads. A file that
+     * needs a longer preload gets a new file data: the one the audio thread
+     * may be reading is never changed.
+     *
+     * The sequence for a switch is:
+     * - beginStaging(), then read the files of the new instrument;
+     * - endStaging() on the control thread;
+     * - commitStaging() on the audio thread, which swaps the maps in;
+     * - destroy the staging on the control thread once nothing reads the
+     *   old maps anymore: after the commit it holds them.
+     *
+     * Destroying a staging before endStaging() drops what was read.
      */
-    void endStaging(bool keep);
+    std::unique_ptr<Staging> beginStaging();
+    /**
+     * @brief Stop staging files and keep what was read, ready to commit.
+     */
+    void endStaging(Staging& staging);
     /**
      * @brief Swap the staged maps in. Audio thread, wait-free.
+     * The staging then holds the previous maps.
      */
     void commitStaging(Staging& staging) noexcept;
+    /**
+     * @brief Whether preloadFile() and loadFile() currently read files into
+     * a staging rather than into the maps the audio thread reads.
+     */
+    bool stagingNewFiles() const noexcept { return staging_ != nullptr; }
 
     /**
      * @brief Construct a new File Pool object.
@@ -470,7 +483,7 @@ private:
     // Preloaded data
     // The maps read on the audio thread. The file data they point to is owned
     // by `fileStorage`, so that its address never changes: voices and loading
-    // jobs keep raw pointers to it, and an staging can swap in new maps.
+    // jobs keep raw pointers to it, and a staging can swap in new maps.
     FileMap preloadedFiles;
     FileMap loadedFiles;
     // Owns every file data; only touched outside of the audio thread
@@ -481,7 +494,10 @@ private:
     FileMap* loadTarget_ { &loadedFiles };
     Staging* staging_ { nullptr };
 
-    FileData* storeFileData(std::unique_ptr<FileData> data);
+    void dropStaging(Staging& staging) noexcept;
+    // Stores a new file data, read by one more region, and lists it in `map`
+    FileData* addFileData(FileMap& map, const FileId& fileId, FileAudioBuffer buffer,
+        const FileInformation& information, bool fullyLoaded);
     void freeUnreferencedFileData();
     // The headers read by getFileInformation() during a load
     absl::flat_hash_map<FileId, FileInformation> readFileInformation;
@@ -489,5 +505,25 @@ private:
     // moved into preloadedFiles by preloadFile(). Cleared with the headers.
     absl::flat_hash_map<FileId, FileAudioBuffer> readPreloadBuffers;
     LEAK_DETECTOR(FilePool);
+};
+
+/**
+ * @brief Files read by FilePool::beginStaging(), owned by the caller.
+ */
+class FilePool::Staging {
+public:
+    ~Staging() { if (pool_ != nullptr) pool_->dropStaging(*this); }
+    Staging(const Staging&) = delete;
+    Staging& operator=(const Staging&) = delete;
+
+private:
+    friend class FilePool;
+    explicit Staging(FilePool& pool) : pool_(&pool) {}
+    // Set until endStaging(), to drop what was read if destroyed before
+    FilePool* pool_ { nullptr };
+    FileMap preloadedFiles;
+    FileMap loadedFiles;
+    // File data read by this staging, until they join the pool's storage
+    std::vector<std::unique_ptr<FileData>> newData;
 };
 }

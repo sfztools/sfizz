@@ -368,11 +368,7 @@ bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexce
     }();
 
     auto insertNew = [&](FileAudioBuffer buffer) {
-        FileData* data = storeFileData(std::make_unique<FileData>(std::move(buffer), *fileInformation));
-        data->preloadCallCount++;
-        data->status = FileData::Status::Preloaded;
-        data->fullyLoaded = framesToLoad == frames;
-        preloaded.insert_or_assign(fileId, data);
+        addFileData(preloaded, fileId, std::move(buffer), *fileInformation, framesToLoad == frames);
     };
 
     // Check if getFileInformation() already read a preload chunk during the
@@ -394,7 +390,7 @@ bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexce
             // The cached preload chunk is too small: re-open and read more.
             const fs::path file { samplePath(fileId.filename()) };
             AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
-            if (staging_ != nullptr) {
+            if (stagingNewFiles()) {
                 // The audio thread may be reading this file data: preload
                 // into a new one, which replaces it when the staging is
                 // committed. The old one stays alive until the next load.
@@ -402,9 +398,7 @@ bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexce
                 insertNew(readFromFile(*reader, framesToLoad));
                 return true;
             }
-            fileData.information.maxOffset = maxOffset;
-            fileData.preloadedData = readFromFile(*reader, framesToLoad);
-            fileData.fullyLoaded = frames == framesToLoad;
+            fileData.setPreloadedData(readFromFile(*reader, framesToLoad), maxOffset, frames == framesToLoad);
         }
         fileData.preloadCallCount++;
     } else {
@@ -447,16 +441,6 @@ void sfz::FilePool::removeUnusedPreloadedData() noexcept
     freeUnreferencedFileData();
 }
 
-sfz::FileData* sfz::FilePool::storeFileData(std::unique_ptr<FileData> data)
-{
-    FileData* pointer = data.get();
-    if (staging_ != nullptr)
-        staging_->newData.push_back(std::move(data));
-    else
-        fileStorage.push_back(std::move(data));
-    return pointer;
-}
-
 void sfz::FilePool::freeUnreferencedFileData()
 {
     absl::flat_hash_set<const FileData*> referenced;
@@ -472,31 +456,42 @@ void sfz::FilePool::freeUnreferencedFileData()
         fileStorage.end());
 }
 
-void sfz::FilePool::beginStaging(Staging& staging)
+sfz::FileData* sfz::FilePool::addFileData(FileMap& map, const FileId& fileId, FileAudioBuffer buffer,
+    const FileInformation& information, bool fullyLoaded)
 {
-    ASSERT(staging_ == nullptr);
-    staging.preloadedFiles = preloadedFiles;
-    staging.loadedFiles = loadedFiles;
-    staging.newData.clear();
-    staging_ = &staging;
-    preloadTarget_ = &staging.preloadedFiles;
-    loadTarget_ = &staging.loadedFiles;
+    auto owned = std::make_unique<FileData>(std::move(buffer), information);
+    FileData* data = owned.get();
+    if (stagingNewFiles())
+        staging_->newData.push_back(std::move(owned));
+    else
+        fileStorage.push_back(std::move(owned));
+
+    data->preloadCallCount++;
+    data->status = FileData::Status::Preloaded;
+    data->fullyLoaded = fullyLoaded;
+    map.insert_or_assign(fileId, data);
+    return data;
 }
 
-void sfz::FilePool::endStaging(bool keep)
+std::unique_ptr<sfz::FilePool::Staging> sfz::FilePool::beginStaging()
 {
-    ASSERT(staging_ != nullptr);
-    Staging& staging = *staging_;
+    ASSERT(!stagingNewFiles());
+    std::unique_ptr<Staging> staging { new Staging(*this) };
+    staging->preloadedFiles = preloadedFiles;
+    staging->loadedFiles = loadedFiles;
+    staging_ = staging.get();
+    preloadTarget_ = &staging->preloadedFiles;
+    loadTarget_ = &staging->loadedFiles;
+    return staging;
+}
+
+void sfz::FilePool::endStaging(Staging& staging)
+{
+    ASSERT(staging_ == &staging);
     staging_ = nullptr;
+    staging.pool_ = nullptr;
     preloadTarget_ = &preloadedFiles;
     loadTarget_ = &loadedFiles;
-
-    if (!keep) {
-        staging.newData.clear();
-        staging.preloadedFiles.clear();
-        staging.loadedFiles.clear();
-        return;
-    }
 
     // Nothing reads the new file data before the commit, and the storage is
     // only touched outside of the audio thread
@@ -505,8 +500,19 @@ void sfz::FilePool::endStaging(bool keep)
     staging.newData.clear();
 }
 
+void sfz::FilePool::dropStaging(Staging& staging) noexcept
+{
+    ASSERT(staging_ == &staging);
+    staging_ = nullptr;
+    staging.pool_ = nullptr;
+    preloadTarget_ = &preloadedFiles;
+    loadTarget_ = &loadedFiles;
+    // The staging's maps and new file data go with it
+}
+
 void sfz::FilePool::commitStaging(Staging& staging) noexcept
 {
+    ASSERT(staging.pool_ == nullptr); // endStaging() came first
     using std::swap;
     swap(preloadedFiles, staging.preloadedFiles);
     swap(loadedFiles, staging.loadedFiles);
@@ -530,15 +536,7 @@ sfz::FileDataHolder sfz::FilePool::loadFile(const FileId& fileId) noexcept
     AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
 
     const auto frames = static_cast<uint32_t>(reader->frames());
-    FileData* data = storeFileData(std::make_unique<FileData>(
-        readFromFile(*reader, frames),
-        *fileInformation
-    ));
-    data->preloadCallCount++;
-    data->status = FileData::Status::Preloaded;
-    data->fullyLoaded = true;
-    loaded.insert_or_assign(fileId, data);
-    return { data };
+    return { addFileData(loaded, fileId, readFromFile(*reader, frames), *fileInformation, true) };
 }
 
 sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::vector<char>& data) noexcept
@@ -555,14 +553,7 @@ sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::
     }
 
     const auto frames = static_cast<uint32_t>(reader->frames());
-    FileData* fileData = storeFileData(std::make_unique<FileData>(
-        readFromFile(*reader, frames),
-        *fileInformation
-    ));
-    fileData->preloadCallCount++;
-    fileData->status = FileData::Status::Preloaded;
-    fileData->fullyLoaded = true;
-    loadedFiles.insert_or_assign(fileId, fileData);
+    FileData* fileData = addFileData(loadedFiles, fileId, readFromFile(*reader, frames), *fileInformation, true);
     log(LogMessage::Debug, "Added a file %s", fileId.filename().c_str());
     return { fileData };
 }
@@ -625,8 +616,7 @@ void sfz::FilePool::setPreloadSize(uint32_t preloadSize) noexcept
         AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
         const auto frames = reader->frames();
         const auto framesToLoad = min(frames, maxOffset + preloadSize);
-        fileData.preloadedData = readFromFile(*reader, static_cast<uint32_t>(framesToLoad));
-        fileData.fullyLoaded = frames == framesToLoad;
+        fileData.setPreloadedData(readFromFile(*reader, static_cast<uint32_t>(framesToLoad)), maxOffset, frames == framesToLoad);
     }
 }
 
