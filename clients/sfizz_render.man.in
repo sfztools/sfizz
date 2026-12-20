@@ -36,6 +36,8 @@ Verbose output
 Produce logs
 .IP "\fB--use-eot\fR"
 End the rendering at the last End of Track MIDI message
+.IP "\fB--float\fR"
+Write 32-bit float WAV instead of 16-bit PCM
 .IP "\fB-h\fR, \fB--help\fR"
 Show help
 .SH SEE ALSO

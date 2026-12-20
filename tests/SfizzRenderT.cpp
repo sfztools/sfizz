@@ -117,6 +117,39 @@ WavInfo inspectWav(const fs::path& path)
     return info;
 }
 
+struct FloatWavInfo {
+    bool valid { false };
+    unsigned channels { 0 };
+    uint64_t frames { 0 };
+    unsigned format { 0 };
+    unsigned bitsPerSample { 0 };
+    std::vector<float> samples;
+};
+
+FloatWavInfo inspectFloatWav(const fs::path& path)
+{
+    FloatWavInfo info;
+    drwav wav;
+#if !defined(_WIN32)
+    const drwav_bool32 initialized = drwav_init_file(&wav, path.c_str(), nullptr);
+#else
+    const drwav_bool32 initialized = drwav_init_file_w(&wav, path.c_str(), nullptr);
+#endif
+    if (!initialized)
+        return info;
+
+    info.valid = true;
+    info.channels = wav.channels;
+    info.format = wav.translatedFormatTag;
+    info.bitsPerSample = wav.bitsPerSample;
+    const drwav_uint64 framesToRead = wav.totalPCMFrameCount;
+    info.samples.resize(framesToRead * info.channels);
+    info.frames = drwav_read_pcm_frames_f32(&wav, framesToRead, info.samples.data());
+    info.samples.resize(info.frames * info.channels);
+    drwav_uninit(&wav);
+    return info;
+}
+
 std::string quote(const fs::path& p)
 {
     return "\"" + p.string() + "\"";
@@ -197,6 +230,47 @@ TEST_CASE("[sfizz_render] writes digital silence as zero samples", "[sfizz_rende
     REQUIRE(info.valid);
     REQUIRE(info.frames > 0);
     REQUIRE(info.peak == 0);
+}
+
+TEST_CASE("[sfizz_render] writes float samples without 16-bit quantization", "[sfizz_render]")
+{
+    TempDir dir("sfizz_render_e2e");
+    writeSfzFile(dir.path / "main.sfz",
+        "<region> sample=*sine lokey=0 hikey=127 lovel=0 hivel=127 volume=-60 ampeg_attack=0.001\n");
+    writeMidiFile(dir.path / "in.mid", {
+        { 0, { 0x90, 60, 100 } },
+        { 240, { 0x80, 60, 0 } },
+        { 0, { 0xFF, 0x2F, 0 } },
+    });
+    const std::string base = "--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid")
+        + " -s 8000 --use-eot";
+    const auto pcmWav = dir.path / "pcm.wav";
+    const auto floatWav = dir.path / "float.wav";
+    REQUIRE(runRender(base + " --wav " + quote(pcmWav)) == 0);
+    REQUIRE(runRender(base + " --wav " + quote(floatWav) + " --float") == 0);
+
+    const auto pcm = inspectFloatWav(pcmWav);
+    const auto floating = inspectFloatWav(floatWav);
+    REQUIRE(pcm.valid);
+    REQUIRE(floating.valid);
+    REQUIRE(pcm.format == DR_WAVE_FORMAT_PCM);
+    REQUIRE(pcm.bitsPerSample == 16);
+    REQUIRE(floating.format == DR_WAVE_FORMAT_IEEE_FLOAT);
+    REQUIRE(floating.bitsPerSample == 32);
+    REQUIRE(pcm.channels == 2);
+    REQUIRE(floating.channels == 2);
+    REQUIRE(pcm.frames > 0);
+    REQUIRE(pcm.samples.size() == floating.samples.size());
+
+    bool hasUnquantizedSample = false;
+    for (size_t i = 0; i < pcm.samples.size(); ++i) {
+        if (pcm.samples[i] == 0.0f && std::abs(floating.samples[i]) < 1.0f / 32768.0f && floating.samples[i] != 0.0f) {
+            hasUnquantizedSample = true;
+            break;
+        }
+    }
+
+    REQUIRE(hasUnquantizedSample);
 }
 
 TEST_CASE("[sfizz_render] routes a channel to its own SFZ file", "[sfizz_render]")
