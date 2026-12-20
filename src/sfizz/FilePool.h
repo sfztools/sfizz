@@ -47,6 +47,7 @@
 #include <thread>
 #include <future>
 #include <memory>
+#include <vector>
 class ThreadPool;
 
 namespace sfz {
@@ -93,7 +94,7 @@ struct FileData
         information = std::move(other.information);
         preloadedData = std::move(other.preloadedData);
         fileData = std::move(other.fileData);
-        preloadCallCount = other.preloadCallCount;
+        setCount = other.setCount;
         availableFrames = other.availableFrames.load();
         lastViewerLeftAt = other.lastViewerLeftAt;
         status = other.status.load();
@@ -105,7 +106,7 @@ struct FileData
         information = std::move(other.information);
         preloadedData = std::move(other.preloadedData);
         fileData = std::move(other.fileData);
-        preloadCallCount = other.preloadCallCount;
+        setCount = other.setCount;
         availableFrames = other.availableFrames.load();
         lastViewerLeftAt = other.lastViewerLeftAt;
         status = other.status.load();
@@ -113,10 +114,22 @@ struct FileData
         return *this;
     }
 
+    /**
+     * @brief Replace the preloaded data, along with what describes it.
+     * Only for a file data that nothing reads.
+     */
+    void setPreloadedData(FileAudioBuffer data, uint32_t maxOffset, bool fully) noexcept
+    {
+        preloadedData = std::move(data);
+        information.maxOffset = maxOffset;
+        fullyLoaded = fully;
+    }
+
     FileAudioBuffer preloadedData;
     FileInformation information;
     FileAudioBuffer fileData {};
-    int preloadCallCount { 0 };
+    // How many file sets list this file data; only touched outside of the audio thread
+    int setCount { 0 };
     std::atomic<Status> status { Status::Invalid };
     bool fullyLoaded { false };
     std::atomic<size_t> availableFrames { 0 };
@@ -177,6 +190,49 @@ private:
     LEAK_DETECTOR(FileDataHolder);
 };
 
+class FilePool;
+using FileMap = absl::flat_hash_map<FileId, FileData*>;
+
+/**
+ * @brief The files an instrument uses: the file data that its regions read.
+ *
+ * The file pool owns the file data, and fills a set through preloadFile(),
+ * loadFile() and loadFromRam(). A set is only filled before the audio thread
+ * reads it, and the audio thread reads it through getFilePromise().
+ *
+ * Destroying a set, outside of the audio thread, tells the pool that its file
+ * data are not needed by this instrument anymore. FilePool::freeUnusedFiles()
+ * frees the file data that no set lists.
+ */
+class FileSet {
+public:
+    FileSet() = default;
+    ~FileSet();
+    FileSet(const FileSet&) = delete;
+    FileSet& operator=(const FileSet&) = delete;
+
+    /**
+     * @brief Stop listing every file, so that the pool may free them.
+     * Not on the audio thread.
+     */
+    void reset() noexcept;
+    /**
+     * @brief The number of distinct files that the set lists.
+     */
+    size_t size() const noexcept;
+    bool empty() const noexcept { return preloaded_.empty() && loaded_.empty(); }
+
+private:
+    friend class FilePool;
+    // The pool that filled the set, if any
+    FilePool* pool_ { nullptr };
+    // Files streamed from their preloaded part
+    FileMap preloaded_;
+    // Files read whole
+    FileMap loaded_;
+    LEAK_DETECTOR(FileSet);
+};
+
 /**
  * @brief This is a singleton-designed class that holds all the preloaded data
  * as well as functions to request new file data and collect the file handles to
@@ -221,11 +277,11 @@ public:
         readFileInformation.clear();
     }
     /**
-     * @brief Get the number of preloaded sample files
+     * @brief Get the number of sample files in memory
      *
      * @return size_t
      */
-    size_t getNumPreloadedSamples() const noexcept { return preloadedFiles.size() + loadedFiles.size(); }
+    size_t getNumPreloadedSamples() const noexcept { return preloadIndex_.size() + loadIndex_.size(); }
 
     /**
      * @brief Get metadata information about a file.
@@ -234,7 +290,7 @@ public:
      * so that the regions of a load which share a file read it once.
      *
      * Unless @p readPreloadData is false, the initial preload chunk is read
-     * during the same file open and stored in the preloaded files, so that a
+     * during the same file open and kept for preloadFile(), so that a
      * later preloadFile() call does not need to re-open the file.
      *
      * @param fileId
@@ -253,34 +309,39 @@ public:
     }
 
     /**
-     * @brief Preload a file with the proper offset bounds
+     * @brief Preload a file with the proper offset bounds, and list it in a set.
      *
+     * The file data of another set is reused when its preloaded part is long
+     * enough. It is never changed, since the audio thread may read it: a file
+     * that needs a longer preload gets a new file data.
+     *
+     * @param set the set to list the file in, which the audio thread does not read yet
      * @param fileId
      * @param maxOffset the maximum offset to consider for preloading. The total preloaded
      *                  size will be preloadSize + offset
      * @return true if the preloading went fine
      * @return false if something went wrong ()
      */
-    bool preloadFile(const FileId& fileId, uint32_t maxOffset) noexcept;
+    bool preloadFile(FileSet& set, const FileId& fileId, uint32_t maxOffset) noexcept;
 
     /**
-     * @brief Load a file and return its information. The file pool will store this
-     * data for future requests so use this function responsibly.
+     * @brief Load a whole file, list it in a set and return its information.
      *
+     * @param set the set to list the file in, which the audio thread does not read yet
      * @param fileId
      * @return A handle on the file data
      */
-    FileDataHolder loadFile(const FileId& fileId) noexcept;
+    FileDataHolder loadFile(FileSet& set, const FileId& fileId) noexcept;
 
     /**
-     * @brief Load a file from RAM and return its information. The file pool will store\
-     * this data for future requests so use this function responsibly.
+     * @brief Load a file from RAM, list it in a set and return its information.
      *
+     * @param set the set to list the file in, which the audio thread does not read yet
      * @param fileId
      * @param data
      * @return A handle on the file data
      */
-    FileDataHolder loadFromRam(const FileId& fileId, const std::vector<char>& data) noexcept;
+    FileDataHolder loadFromRam(FileSet& set, const FileId& fileId, const std::vector<char>& data) noexcept;
 
     /**
      * @brief Check that the sample exists. If not, try to find it in a case insensitive way.
@@ -301,24 +362,15 @@ public:
     bool checkSampleId(FileId& fileId) const noexcept;
 
     /**
-     * @brief Clear all preloaded files.
+     * @brief Free the file data that no set lists and no voice reads.
+     * Not on the audio thread: it waits for the background loading.
+     */
+    void freeUnusedFiles() noexcept;
+
+    /**
+     * @brief Get a handle on a file of a set, which triggers background loading
      *
-     */
-    void clear();
-
-    /**
-     * @brief Reset the number of preloadFile counts for each sample.
-     */
-    void resetPreloadCallCounts() noexcept;
-
-    /**
-     * @brief Clear all files with a preload call count of 0.
-     */
-    void removeUnusedPreloadedData() noexcept;
-
-    /**
-     * @brief Get a handle on a file, which triggers background loading
-     *
+     * @param set the set of the instrument that plays the file
      * @param fileId the file to preload
      * @param canLoadNow when the loading queue is full, load the file on the
      *                   calling thread instead of playing only its preloaded
@@ -328,7 +380,7 @@ public:
      *                   real-time thread.
      * @return FileDataHolder a file data handle
      */
-    FileDataHolder getFilePromise(const std::shared_ptr<FileId>& fileId, bool canLoadNow = false) noexcept;
+    FileDataHolder getFilePromise(const FileSet& set, const std::shared_ptr<FileId>& fileId, bool canLoadNow = false) noexcept;
     /**
      * @brief Change the preloading size. This will trigger a full
      * reload of all samples, so don't call it on the audio thread.
@@ -430,18 +482,39 @@ private:
     std::thread garbageThread;
 
     SpinMutex garbageAndLastUsedMutex;
-    std::vector<FileId> lastUsedFiles;
+    struct LastUsedFile {
+        FileId id;
+        FileData* data { nullptr };
+    };
+    std::vector<LastUsedFile> lastUsedFiles;
     std::vector<FileAudioBuffer> garbageToCollect;
 
     std::shared_ptr<ThreadPool> threadPool;
 
-    // Preloaded data
-    absl::flat_hash_map<FileId, FileData> preloadedFiles;
-    absl::flat_hash_map<FileId, FileData> loadedFiles;
+    friend class FileSet;
+    void release(FileSet& set) noexcept;
+    // Stores a new file data, read by no set yet, as the newest one for the file
+    FileData* storeFile(const FileId& fileId, FileAudioBuffer buffer,
+        const FileInformation& information, bool fullyLoaded, bool whole);
+    // Lists a file data in a map of a set, instead of the file data it listed
+    void listFile(FileSet& set, FileMap& map, const FileId& fileId, FileData* data) noexcept;
+
+    // Every file data, owned here so that its address never changes: sets,
+    // voices and loading jobs keep raw pointers to it. Only touched outside of
+    // the audio thread.
+    struct StoredFile {
+        FileId id;
+        std::unique_ptr<FileData> data;
+        bool whole { false };
+    };
+    std::vector<StoredFile> storage_;
+    // The newest file data for each file, that a set reuses when it can
+    FileMap preloadIndex_;
+    FileMap loadIndex_;
     // The headers read by getFileInformation() during a load
     absl::flat_hash_map<FileId, FileInformation> readFileInformation;
     // Preload chunks read by getFileInformation() during the same file open,
-    // moved into preloadedFiles by preloadFile(). Cleared with the headers.
+    // used by preloadFile(). Cleared with the headers.
     absl::flat_hash_map<FileId, FileAudioBuffer> readPreloadBuffers;
     LEAK_DETECTOR(FilePool);
 };

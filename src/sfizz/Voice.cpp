@@ -661,7 +661,7 @@ bool Voice::startVoice(Instrument& instrument, Layer* layer, int delay, const Tr
         // When freewheeling, the synth waits for the background loaders at
         // the next block, and a file the loaders cannot take loads here
         const bool canLoadNow = resources.getSynthConfig().freeWheeling;
-        impl.currentPromise_ = filePool.getFilePromise(region.sampleId, canLoadNow);
+        impl.currentPromise_ = filePool.getFilePromise(impl.instrument_->files, region.sampleId, canLoadNow);
         if (!impl.currentPromise_) {
             impl.switchState(State::cleanMeUp);
             return false;

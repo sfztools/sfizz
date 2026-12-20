@@ -64,7 +64,9 @@ void Resources::setSamplesPerBlock(int samplesPerBlock)
 void Resources::clearNonState()
 {
     Impl& impl = *impl_;
-    impl.filePool.clear();
+    // Called once the instrument is gone, so no file set lists these files
+    impl.filePool.freeUnusedFiles();
+    impl.filePool.forgetReadFileInformation();
     impl.wavePool.clearFileWaves();
     impl.metronome.clear();
 }

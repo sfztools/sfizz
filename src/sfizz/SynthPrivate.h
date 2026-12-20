@@ -61,6 +61,11 @@ struct Synth::Impl final: public Parser::Listener {
     void clear();
 
     /**
+     * @brief Free the sample files of the current instrument, after a failed load.
+     */
+    void dropInstrumentFiles();
+
+    /**
      * @brief Helper function to dispatch <global> opcodes
      *
      * @param members the opcodes of the <global> block

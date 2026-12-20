@@ -242,7 +242,7 @@ bool sfz::FilePool::checkSample(std::string& filename) const noexcept
 
 bool sfz::FilePool::checkSampleId(FileId& fileId) const noexcept
 {
-    if (loadedFiles.contains(fileId))
+    if (loadIndex_.contains(fileId))
         return true;
 
     std::string filename = fileId.filename();
@@ -295,13 +295,13 @@ absl::optional<sfz::FileInformation> getReaderInformation(sfz::AudioReader* read
 
 absl::optional<sfz::FileInformation> sfz::FilePool::checkExistingFileInformation(const FileId& fileId) noexcept
 {
-    const auto loadedFile = loadedFiles.find(fileId);
-    if (loadedFile != loadedFiles.end())
-        return loadedFile->second.information;
+    const auto loadedFile = loadIndex_.find(fileId);
+    if (loadedFile != loadIndex_.end())
+        return loadedFile->second->information;
 
-    const auto preloadedFile = preloadedFiles.find(fileId);
-    if (preloadedFile != preloadedFiles.end())
-        return preloadedFile->second.information;
+    const auto preloadedFile = preloadIndex_.find(fileId);
+    if (preloadedFile != preloadIndex_.end())
+        return preloadedFile->second->information;
 
     return {};
 }
@@ -339,11 +339,85 @@ absl::optional<sfz::FileInformation> sfz::FilePool::getFileInformation(const Fil
     return information;
 }
 
-bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexcept
+namespace {
+sfz::FileData* findFile(const sfz::FileMap& map, const sfz::FileId& fileId) noexcept
 {
-    const auto loadedFile = loadedFiles.find(fileId);
-    if (loadedFile != loadedFiles.end()) {
-        loadedFile->second.preloadCallCount++;
+    const auto it = map.find(fileId);
+    return it != map.end() ? it->second : nullptr;
+}
+}
+
+sfz::FileData* sfz::FilePool::storeFile(const FileId& fileId, FileAudioBuffer buffer,
+    const FileInformation& information, bool fullyLoaded, bool whole)
+{
+    auto owned = std::make_unique<FileData>(std::move(buffer), information);
+    FileData* data = owned.get();
+    data->status = FileData::Status::Preloaded;
+    data->fullyLoaded = fullyLoaded;
+    storage_.push_back({ fileId, std::move(owned), whole });
+    (whole ? loadIndex_ : preloadIndex_).insert_or_assign(fileId, data);
+    return data;
+}
+
+void sfz::FilePool::listFile(FileSet& set, FileMap& map, const FileId& fileId, FileData* data) noexcept
+{
+    ASSERT(set.pool_ == nullptr || set.pool_ == this);
+    set.pool_ = this;
+
+    auto it = map.find(fileId);
+    if (it != map.end()) {
+        if (it->second == data)
+            return;
+
+        it->second->setCount--;
+        it->second = data;
+    } else {
+        map.insert({ fileId, data });
+    }
+    data->setCount++;
+}
+
+void sfz::FilePool::release(FileSet& set) noexcept
+{
+    ASSERT(set.pool_ == this);
+    for (auto& file : set.preloaded_)
+        file.second->setCount--;
+    for (auto& file : set.loaded_)
+        file.second->setCount--;
+
+    set.preloaded_.clear();
+    set.loaded_.clear();
+    set.pool_ = nullptr;
+}
+
+sfz::FileSet::~FileSet()
+{
+    reset();
+}
+
+void sfz::FileSet::reset() noexcept
+{
+    if (pool_ != nullptr)
+        pool_->release(*this);
+}
+
+size_t sfz::FileSet::size() const noexcept
+{
+    size_t count = loaded_.size();
+    for (const auto& file : preloaded_)
+        count += loaded_.contains(file.first) ? 0 : 1;
+    return count;
+}
+
+bool sfz::FilePool::preloadFile(FileSet& set, const FileId& fileId, uint32_t maxOffset) noexcept
+{
+    // A file read whole needs no preloading
+    if (FileData* whole = findFile(set.loaded_, fileId)) {
+        listFile(set, set.loaded_, fileId, whole);
+        return true;
+    }
+    if (FileData* whole = findFile(loadIndex_, fileId)) {
+        listFile(set, set.loaded_, fileId, whole);
         return true;
     }
 
@@ -362,114 +436,125 @@ bool sfz::FilePool::preloadFile(const FileId& fileId, uint32_t maxOffset) noexce
         else
             return min(frames, maxOffset + preloadSize);
     }();
+    const bool fullyLoaded = framesToLoad == frames;
 
-    // Check if getFileInformation() already read a preload chunk during the
-    // same file open. If it covers what we need, move it into preloadedFiles.
-    const auto readBuffer = readPreloadBuffers.find(fileId);
-    if (readBuffer != readPreloadBuffers.end()
-        && readBuffer->second.getNumFrames() >= framesToLoad
-        && preloadedFiles.find(fileId) == preloadedFiles.end()) {
-        auto buffer = std::move(readBuffer->second);
-        readPreloadBuffers.erase(readBuffer);
-        auto insertedPair = preloadedFiles.insert_or_assign(fileId, {
-            std::move(buffer),
-            *fileInformation
-        });
-        insertedPair.first->second.preloadCallCount++;
-        insertedPair.first->second.status = FileData::Status::Preloaded;
-        insertedPair.first->second.fullyLoaded = framesToLoad == frames;
+    FileData* existing = findFile(set.preloaded_, fileId);
+    if (existing == nullptr)
+        existing = findFile(preloadIndex_, fileId);
+
+    if (existing != nullptr) {
+        if (framesToLoad <= existing->preloadedData.getNumFrames()) {
+            listFile(set, set.preloaded_, fileId, existing);
+            return true;
+        }
+
+        // The preloaded part is too short: re-open and read more.
+        const fs::path file { samplePath(fileId.filename()) };
+        AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
+        const bool listedHere = findFile(set.preloaded_, fileId) == existing;
+        const int otherSets = existing->setCount - (listedHere ? 1 : 0);
+        if (otherSets == 0 && existing->readerCount == 0) {
+            // Nothing else reads it: it can grow in place
+            existing->setPreloadedData(readFromFile(*reader, framesToLoad), maxOffset, fullyLoaded);
+            listFile(set, set.preloaded_, fileId, existing);
+            return true;
+        }
+
+        // Another set lists it, and the audio thread may read it: preload
+        // into a new file data instead.
+        fileInformation->sampleRate = existing->information.sampleRate;
+        FileData* data = storeFile(fileId, readFromFile(*reader, framesToLoad), *fileInformation, fullyLoaded, false);
+        listFile(set, set.preloaded_, fileId, data);
         return true;
     }
 
-    const auto existingFile = preloadedFiles.find(fileId);
-    if (existingFile != preloadedFiles.end()) {
-        auto& fileData = existingFile->second;
-        if (framesToLoad > fileData.preloadedData.getNumFrames()) {
-            // The cached preload chunk is too small: re-open and read more.
-            const fs::path file { samplePath(fileId.filename()) };
-            AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
-            fileData.information.maxOffset = maxOffset;
-            fileData.preloadedData = readFromFile(*reader, framesToLoad);
-            fileData.fullyLoaded = frames == framesToLoad;
-        }
-        fileData.preloadCallCount++;
-    } else {
-        const fs::path file { samplePath(fileId.filename()) };
-        AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
-        fileInformation->sampleRate = static_cast<double>(reader->sampleRate());
-        auto insertedPair = preloadedFiles.insert_or_assign(fileId, {
-            readFromFile(*reader, framesToLoad),
-            *fileInformation
-        });
-
-        insertedPair.first->second.preloadCallCount++;
-        insertedPair.first->second.status = FileData::Status::Preloaded;
-        insertedPair.first->second.fullyLoaded = framesToLoad == frames;
+    // Check if getFileInformation() already read a preload chunk during the
+    // same file open. If it covers what we need, use it.
+    const auto readBuffer = readPreloadBuffers.find(fileId);
+    if (readBuffer != readPreloadBuffers.end()
+        && readBuffer->second.getNumFrames() >= framesToLoad) {
+        auto buffer = std::move(readBuffer->second);
+        readPreloadBuffers.erase(readBuffer);
+        FileData* data = storeFile(fileId, std::move(buffer), *fileInformation, fullyLoaded, false);
+        listFile(set, set.preloaded_, fileId, data);
+        return true;
     }
 
+    const fs::path file { samplePath(fileId.filename()) };
+    AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
+    fileInformation->sampleRate = static_cast<double>(reader->sampleRate());
+    FileData* data = storeFile(fileId, readFromFile(*reader, framesToLoad), *fileInformation, fullyLoaded, false);
+    listFile(set, set.preloaded_, fileId, data);
     return true;
 }
 
-void sfz::FilePool::resetPreloadCallCounts() noexcept
+void sfz::FilePool::freeUnusedFiles() noexcept
 {
-    for (auto& preloadedFile: preloadedFiles)
-        preloadedFile.second.preloadCallCount = 0;
+    // A file that no set lists cannot be queued anymore: the audio thread
+    // reaches files through sets. Let the loading jobs already queued finish,
+    // so that none of them reads a file data freed here.
+    waitForBackgroundLoading();
 
-    for (auto& loadedFile: loadedFiles)
-        loadedFile.second.preloadCallCount = 0;
+    auto isUnused = [](const FileData& data) {
+        return data.setCount == 0 && data.readerCount == 0;
+    };
+
+    // The garbage collection reads the last used files on the audio thread
+    std::lock_guard<SpinMutex> guard { garbageAndLastUsedMutex };
+    lastUsedFiles.erase(
+        std::remove_if(lastUsedFiles.begin(), lastUsedFiles.end(),
+            [&](const LastUsedFile& file) { return isUnused(*file.data); }),
+        lastUsedFiles.end());
+
+    auto unindex = [](FileMap& index, const StoredFile& file) {
+        const auto it = index.find(file.id);
+        if (it != index.end() && it->second == file.data.get())
+            index.erase(it);
+    };
+
+    storage_.erase(
+        std::remove_if(storage_.begin(), storage_.end(), [&](const StoredFile& file) {
+            if (!isUnused(*file.data))
+                return false;
+
+            log(LogMessage::Debug, "Freeing %s", file.id.filename().c_str());
+            unindex(file.whole ? loadIndex_ : preloadIndex_, file);
+            return true;
+        }),
+        storage_.end());
 }
 
-void sfz::FilePool::removeUnusedPreloadedData() noexcept
-{
-    for (auto it = preloadedFiles.begin(), end = preloadedFiles.end(); it != end; ) {
-        auto copyIt = it++;
-        if (copyIt->second.preloadCallCount == 0) {
-            log(LogMessage::Debug, "Freeing preloaded %s", copyIt->first.filename().c_str());
-            preloadedFiles.erase(copyIt);
-        }
-    }
-
-    for (auto it = loadedFiles.begin(), end = loadedFiles.end(); it != end; ) {
-        auto copyIt = it++;
-        if (copyIt->second.preloadCallCount == 0) {
-            log(LogMessage::Debug, "Freeing loaded %s", copyIt->first.filename().c_str());
-            loadedFiles.erase(copyIt);
-        }
-    }
-}
-
-sfz::FileDataHolder sfz::FilePool::loadFile(const FileId& fileId) noexcept
+sfz::FileDataHolder sfz::FilePool::loadFile(FileSet& set, const FileId& fileId) noexcept
 {
     // This reads the entire file: don't read a partial preload chunk first.
     auto fileInformation = getFileInformation(fileId, false);
     if (!fileInformation)
         return {};
 
-    const auto existingFile = loadedFiles.find(fileId);
-    if (existingFile != loadedFiles.end()) {
-        existingFile->second.preloadCallCount++;
-        return { &existingFile->second };
+    FileData* existing = findFile(set.loaded_, fileId);
+    if (existing == nullptr)
+        existing = findFile(loadIndex_, fileId);
+
+    if (existing != nullptr) {
+        listFile(set, set.loaded_, fileId, existing);
+        return { existing };
     }
 
     const fs::path file { samplePath(fileId.filename()) };
     AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
 
     const auto frames = static_cast<uint32_t>(reader->frames());
-    auto insertedPair = loadedFiles.insert_or_assign(fileId, {
-        readFromFile(*reader, frames),
-        *fileInformation
-    });
-    insertedPair.first->second.preloadCallCount++;
-    insertedPair.first->second.status = FileData::Status::Preloaded;
-    insertedPair.first->second.fullyLoaded = true;
-    return { &insertedPair.first->second };
+    FileData* data = storeFile(fileId, readFromFile(*reader, frames), *fileInformation, true, true);
+    listFile(set, set.loaded_, fileId, data);
+    return { data };
 }
 
-sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::vector<char>& data) noexcept
+sfz::FileDataHolder sfz::FilePool::loadFromRam(FileSet& set, const FileId& fileId, const std::vector<char>& data) noexcept
 {
-    const auto loaded = loadedFiles.find(fileId);
-    if (loaded != loadedFiles.end())
-        return { &loaded->second };
+    if (FileData* existing = findFile(loadIndex_, fileId)) {
+        listFile(set, set.loaded_, fileId, existing);
+        return { existing };
+    }
 
     auto reader = createAudioReaderFromMemory(data.data(), data.size(), fileId.isReverse());
     auto fileInformation = getReaderInformation(reader.get());
@@ -479,30 +564,24 @@ sfz::FileDataHolder sfz::FilePool::loadFromRam(const FileId& fileId, const std::
     }
 
     const auto frames = static_cast<uint32_t>(reader->frames());
-    auto insertedPair = loadedFiles.insert_or_assign(fileId, {
-        readFromFile(*reader, frames),
-        *fileInformation
-    });
-    insertedPair.first->second.preloadCallCount++;
-    insertedPair.first->second.status = FileData::Status::Preloaded;
-    insertedPair.first->second.fullyLoaded = true;
+    FileData* fileData = storeFile(fileId, readFromFile(*reader, frames), *fileInformation, true, true);
+    listFile(set, set.loaded_, fileId, fileData);
     log(LogMessage::Debug, "Added a file %s", fileId.filename().c_str());
-    return { &insertedPair.first->second };
+    return { fileData };
 }
 
-sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>& fileId, bool canLoadNow) noexcept
+sfz::FileDataHolder sfz::FilePool::getFilePromise(const FileSet& set, const std::shared_ptr<FileId>& fileId, bool canLoadNow) noexcept
 {
-    const auto loaded = loadedFiles.find(*fileId);
-    if (loaded != loadedFiles.end())
-        return { &loaded->second };
+    if (FileData* whole = findFile(set.loaded_, *fileId))
+        return { whole };
 
-    const auto preloaded = preloadedFiles.find(*fileId);
-    if (preloaded == preloadedFiles.end()) {
+    FileData* preloaded = findFile(set.preloaded_, *fileId);
+    if (preloaded == nullptr) {
         log(LogMessage::Error, "File not found in the preloaded files: %s", fileId->filename().c_str());
         return {};
     }
 
-    auto& fileData = preloaded->second;
+    auto& fileData = *preloaded;
     const auto status = fileData.status.load();
     const bool needsLoading = status == FileData::Status::Preloaded
         || status == FileData::Status::GarbageCollecting;
@@ -530,7 +609,7 @@ sfz::FileDataHolder sfz::FilePool::getFilePromise(const std::shared_ptr<FileId>&
         ASSERT(!ec);
     }
 
-    return { &preloaded->second };
+    return { preloaded };
 }
 
 void sfz::FilePool::setPreloadSize(uint32_t preloadSize) noexcept
@@ -540,16 +619,18 @@ void sfz::FilePool::setPreloadSize(uint32_t preloadSize) noexcept
         return;
 
     // Update all the preloaded sizes
-    for (auto& preloadedFile : preloadedFiles) {
-        auto& fileId = preloadedFile.first;
-        auto& fileData = preloadedFile.second;
+    for (auto& stored : storage_) {
+        if (stored.whole)
+            continue;
+
+        const FileId& fileId = stored.id;
+        FileData& fileData = *stored.data;
         const auto maxOffset = fileData.information.maxOffset;
         fs::path file { samplePath(fileId.filename()) };
         AudioReaderPtr reader = createAudioReader(file, fileId.isReverse());
         const auto frames = reader->frames();
         const auto framesToLoad = min(frames, maxOffset + preloadSize);
-        fileData.preloadedData = readFromFile(*reader, static_cast<uint32_t>(framesToLoad));
-        fileData.fullyLoaded = frames == framesToLoad;
+        fileData.setPreloadedData(readFromFile(*reader, static_cast<uint32_t>(framesToLoad)), maxOffset, frames == framesToLoad);
     }
 }
 
@@ -619,22 +700,10 @@ void sfz::FilePool::streamFile(const FileId& id, FileData& data) noexcept
     log(LogMessage::Debug, "Loaded %s", id.filename().c_str());
 
     std::lock_guard<SpinMutex> guard { garbageAndLastUsedMutex };
-    if (absl::c_find(lastUsedFiles, id) == lastUsedFiles.end())
-        lastUsedFiles.push_back(id);
-}
-
-void sfz::FilePool::clear()
-{
-    std::lock_guard<SpinMutex> guard { garbageAndLastUsedMutex };
-    emptyFileLoadingQueues();
-    if (getNumPreloadedSamples() > 0)
-        log(LogMessage::Debug, "Freeing all %d files", static_cast<int>(getNumPreloadedSamples()));
-
-    garbageToCollect.clear();
-    lastUsedFiles.clear();
-    preloadedFiles.clear();
-    loadedFiles.clear();
-    readFileInformation.clear();
+    const bool listed = absl::c_any_of(lastUsedFiles,
+        [&data](const LastUsedFile& file) { return file.data == &data; });
+    if (!listed)
+        lastUsedFiles.push_back({ id, &data });
 }
 
 uint32_t sfz::FilePool::getPreloadSize() const noexcept
@@ -756,10 +825,13 @@ void sfz::FilePool::setRamLoading(bool loadInRam) noexcept
     this->loadInRam = loadInRam;
 
     if (loadInRam) {
-        for (auto& preloadedFile : preloadedFiles) {
-            fs::path file { samplePath(preloadedFile.first.filename()) };
-            AudioReaderPtr reader = createAudioReader(file, preloadedFile.first.isReverse());
-            auto& fileData = preloadedFile.second;
+        for (auto& stored : storage_) {
+            if (stored.whole)
+                continue;
+
+            fs::path file { samplePath(stored.id.filename()) };
+            AudioReaderPtr reader = createAudioReader(file, stored.id.isReverse());
+            auto& fileData = *stored.data;
             fileData.preloadedData = readFromFile(
                 *reader,
                 fileData.information.end
@@ -778,18 +850,13 @@ void sfz::FilePool::triggerGarbageCollection() noexcept
         return;
 
     const auto now = std::chrono::high_resolution_clock::now();
-    swapAndPopAll(lastUsedFiles, [&](const FileId& id) {
+    swapAndPopAll(lastUsedFiles, [&](const LastUsedFile& file) {
         if (garbageToCollect.size() == garbageToCollect.capacity())
            return false;
 
-        auto it = preloadedFiles.find(id);
-        if (it == preloadedFiles.end()) {
-            // Getting here means that the preloadedFiles got changed (probably cleared)
-            // while the lastUsedFiles were untouched.
-            return true;
-        }
-
-        sfz::FileData& data = it->second;
+        // freeUnusedFiles() takes a file data out of this list before freeing it
+        const FileId& id = file.id;
+        sfz::FileData& data = *file.data;
 
         if (data.readerCount != 0)
             return false;

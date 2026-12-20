@@ -11,6 +11,7 @@
 #include "sfizz/Voice.h"
 #include "sfizz/SfzHelpers.h"
 #include "sfizz/FilePool.h"
+#include "sfizz/Instrument.h"
 #include "sfizz/parser/Parser.h"
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
@@ -930,9 +931,10 @@ TEST_CASE("[Files] Waiting for background loading includes files not yet dispatc
     const auto fileId = std::make_shared<FileId>("looped_flute.wav");
     for (int i = 0; i < 50; ++i) {
         FilePool pool;
+        FileSet files;
         pool.setRootDirectory(testFilesDir());
-        REQUIRE(pool.preloadFile(*fileId, 0));
-        auto promise = pool.getFilePromise(fileId);
+        REQUIRE(pool.preloadFile(files, *fileId, 0));
+        auto promise = pool.getFilePromise(files, fileId);
         REQUIRE(promise);
         const auto numFrames = static_cast<size_t>(promise->information.end) + 1;
         REQUIRE(promise->preloadedData.getNumFrames() < numFrames);
@@ -957,7 +959,7 @@ TEST_CASE("[Files] Files loaded when freewheeling are collected once live again"
     synth.renderBlock(buffer);
     FileData* data = nullptr;
     {
-        auto promise = pool.getFilePromise(fileId);
+        auto promise = pool.getFilePromise(synth.getInstrument().files, fileId);
         data = &*promise;
     }
     REQUIRE(data->status == FileData::Status::Done);
@@ -1048,7 +1050,7 @@ TEST_CASE("[Files] A load reads each sample file's header once")
     REQUIRE(information);
     REQUIRE(information->end == 1999);
 
-    pool.clear();
+    pool.forgetReadFileInformation();
     REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(3000, 0.5f), 44100));
     information = pool.getFileInformation(fileId);
     REQUIRE(information);
@@ -1087,14 +1089,15 @@ TEST_CASE("[Files] Many promises for one file in a burst all get the file")
     // already queued or streaming.
     const auto fileId = std::make_shared<FileId>("looped_flute.wav");
     FilePool pool;
+    FileSet files;
     pool.setRootDirectory(testFilesDir());
-    REQUIRE(pool.preloadFile(*fileId, 0));
+    REQUIRE(pool.preloadFile(files, *fileId, 0));
 
     constexpr int numPromises = 4 * config::maxVoices;
     std::vector<FileDataHolder> promises;
     promises.reserve(numPromises);
     for (int i = 0; i < numPromises; ++i)
-        promises.push_back(pool.getFilePromise(fileId));
+        promises.push_back(pool.getFilePromise(files, fileId));
 
     const auto refused = std::count_if(promises.begin(), promises.end(),
         [](const FileDataHolder& promise) { return !promise; });
@@ -1124,7 +1127,7 @@ TEST_CASE("[Files] A voice reads only the frames streamed so far")
     FilePool& pool = synth.getResources().getFilePool();
     const auto fileId = synth.getRegionView(0)->sampleId;
     {
-        auto promise = pool.getFilePromise(fileId);
+        auto promise = pool.getFilePromise(synth.getInstrument().files, fileId);
         REQUIRE(promise);
         pool.waitForBackgroundLoading();
         REQUIRE(promise->status == FileData::Status::Done);
@@ -1150,4 +1153,150 @@ TEST_CASE("[Files] A voice reads only the frames streamed so far")
         }
     }
     REQUIRE(finite);
+}
+
+TEST_CASE("[Files] File sets share the file data of a file")
+{
+    const auto kick = std::make_shared<FileId>("kick.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    FileSet first;
+    FileSet second;
+    REQUIRE(pool.preloadFile(first, *kick, 0));
+    REQUIRE(pool.preloadFile(second, *kick, 0));
+    REQUIRE(first.size() == 1);
+    REQUIRE(second.size() == 1);
+    REQUIRE(pool.getNumPreloadedSamples() == 1);
+
+    FileDataHolder fromFirst = pool.getFilePromise(first, kick);
+    FileDataHolder fromSecond = pool.getFilePromise(second, kick);
+    REQUIRE(fromFirst);
+    REQUIRE(&*fromFirst == &*fromSecond);
+
+    fromFirst = {};
+    fromSecond = {};
+    pool.waitForBackgroundLoading();
+}
+
+TEST_CASE("[Files] A file set never changes the file data of another set")
+{
+    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    pool.setPreloadSize(256);
+    FileSet playing;
+    REQUIRE(pool.preloadFile(playing, *fileId, 0));
+
+    FileDataHolder before = pool.getFilePromise(playing, fileId);
+    REQUIRE(before);
+    const auto framesBefore = before->preloadedData.getNumFrames();
+
+    // A larger offset needs a longer preload: it goes in a new file data
+    FileSet next;
+    REQUIRE(pool.preloadFile(next, *fileId, 1000));
+    FileDataHolder after = pool.getFilePromise(next, fileId);
+    REQUIRE(after);
+    REQUIRE(&*after != &*before);
+    REQUIRE(after->preloadedData.getNumFrames() > framesBefore);
+    REQUIRE(before->preloadedData.getNumFrames() == framesBefore);
+
+    // The playing set still reads its own
+    FileDataHolder again = pool.getFilePromise(playing, fileId);
+    REQUIRE(&*again == &*before);
+
+    before = {};
+    after = {};
+    again = {};
+    pool.waitForBackgroundLoading();
+}
+
+TEST_CASE("[Files] A file only listed by one set grows in place")
+{
+    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    pool.setPreloadSize(256);
+    FileSet files;
+    REQUIRE(pool.preloadFile(files, *fileId, 0));
+    FileData* before = nullptr;
+    {
+        FileDataHolder holder = pool.getFilePromise(files, fileId);
+        before = &*holder;
+    }
+    pool.waitForBackgroundLoading();
+    const auto framesBefore = before->preloadedData.getNumFrames();
+
+    REQUIRE(pool.preloadFile(files, *fileId, 1000));
+    FileDataHolder after = pool.getFilePromise(files, fileId);
+    REQUIRE(&*after == before);
+    REQUIRE(after->preloadedData.getNumFrames() > framesBefore);
+
+    after = {};
+    pool.waitForBackgroundLoading();
+}
+
+TEST_CASE("[Files] Files are freed once no set lists them")
+{
+    const auto kick = std::make_shared<FileId>("kick.wav");
+    const auto snare = std::make_shared<FileId>("snare.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    FileSet kept;
+    REQUIRE(pool.preloadFile(kept, *kick, 0));
+    {
+        FileSet dropped;
+        REQUIRE(pool.preloadFile(dropped, *kick, 0));
+        REQUIRE(pool.preloadFile(dropped, *snare, 0));
+        REQUIRE(pool.getNumPreloadedSamples() == 2);
+    }
+
+    // Nothing is freed until asked
+    REQUIRE(pool.getNumPreloadedSamples() == 2);
+    pool.freeUnusedFiles();
+    REQUIRE(pool.getNumPreloadedSamples() == 1);
+    REQUIRE(pool.getFilePromise(kept, kick));
+
+    kept.reset();
+    REQUIRE(kept.empty());
+    pool.freeUnusedFiles();
+    REQUIRE(pool.getNumPreloadedSamples() == 0);
+    pool.waitForBackgroundLoading();
+}
+
+TEST_CASE("[Files] A file read by a voice is not freed")
+{
+    const auto kick = std::make_shared<FileId>("kick.wav");
+    FilePool pool;
+    pool.setRootDirectory(testFilesDir());
+    FileDataHolder holder;
+    {
+        FileSet files;
+        REQUIRE(pool.preloadFile(files, *kick, 0));
+        holder = pool.getFilePromise(files, kick);
+        REQUIRE(holder);
+    }
+    pool.waitForBackgroundLoading();
+    pool.freeUnusedFiles();
+    REQUIRE(pool.getNumPreloadedSamples() == 1);
+
+    holder = {};
+    pool.freeUnusedFiles();
+    REQUIRE(pool.getNumPreloadedSamples() == 0);
+}
+
+TEST_CASE("[Files] A new load frees the files of the previous instrument")
+{
+    sfz::Synth synth;
+    REQUIRE(synth.loadSfzString(testFile("file_sets_a.sfz"), R"(
+        <region> sample=kick.wav key=36
+        <region> sample=snare.wav key=38
+    )"));
+    REQUIRE(synth.getNumPreloadedSamples() == 2);
+    REQUIRE(synth.getInstrument().files.size() == 2);
+
+    REQUIRE(synth.loadSfzString(testFile("file_sets_b.sfz"), R"(
+        <region> sample=kick.wav key=36
+    )"));
+    REQUIRE(synth.getNumPreloadedSamples() == 1);
+    REQUIRE(synth.getInstrument().files.size() == 1);
 }

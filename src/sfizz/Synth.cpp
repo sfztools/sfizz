@@ -299,6 +299,15 @@ void Synth::Impl::useInstrument(Instrument& instrument)
         instrument.controllerSource.reset(new ControllerSource(resources_, voiceManager_, instrument.curves));
 }
 
+void Synth::Impl::dropInstrumentFiles()
+{
+    FilePool& filePool = resources_.getFilePool();
+    filePool.waitForBackgroundLoading();
+    voiceManager_.reset();
+    instrument_->files.reset();
+    filePool.freeUnusedFiles();
+}
+
 void Synth::Impl::initEffectBuses()
 {
     instrument_->effectBuses.clear();
@@ -667,7 +676,7 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
     auto data = decodeBase64(sampleData);
     FilePool& filePool = resources_.getFilePool();
     FileId id { std::string(name) };
-    filePool.loadFromRam(id, data);
+    filePool.loadFromRam(instrument_->files, id, data);
 }
 
 void Synth::Impl::resetDefaultCCValues() noexcept
@@ -693,11 +702,6 @@ void Synth::Impl::prepareSfzLoad(const fs::path& path)
         resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
 
     if (!reloading) {
-
-        // Clear the background queues and clear the filePool
-        auto& filePool = resources_.getFilePool();
-        filePool.waitForBackgroundLoading();
-        filePool.clear();
 
         // Set the default hdcc to their default
         resetDefaultCCValues();
@@ -737,9 +741,8 @@ bool Synth::loadSfzFile(const fs::path& file)
 
     if (!success) {
         impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
-        auto& filePool = impl.resources_.getFilePool();
         parser.clear();
-        filePool.clear();
+        impl.dropInstrumentFiles();
         return false;
     }
 
@@ -764,10 +767,9 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
     success = success && !impl.instrument_->layers.empty();
 
     if (!success) {
-        auto& filePool = impl.resources_.getFilePool();
         impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
         parser.clear();
-        filePool.clear();
+        impl.dropInstrumentFiles();
         return false;
     }
 
@@ -866,7 +868,7 @@ void Synth::Impl::finalizeSfzLoad()
             region.hasWavetableSample = fileInformation->wavetable.has_value();
 
             if (fileInformation->end < config::wavetableMaxFrames) {
-                auto sample = filePool.loadFile(*region.sampleId);
+                auto sample = filePool.loadFile(instrument_->files, *region.sampleId);
                 bool allZeros = true;
                 int numChannels = sample->information.numChannels;
                 for (int i = 0; i < numChannels; ++i) {
@@ -925,7 +927,7 @@ void Synth::Impl::finalizeSfzLoad()
             toLoad = max(toLoad, maxOffset);
         }
         else if (!region.isGenerator()) {
-            if (!wavePool.createFileWave(filePool, std::string(region.sampleId->filename()))) {
+            if (!wavePool.createFileWave(filePool, instrument_->files, std::string(region.sampleId->filename()))) {
                 removeCurrentRegion();
                 continue;
             }
@@ -1006,19 +1008,10 @@ void Synth::Impl::finalizeSfzLoad()
         ++currentRegionIndex;
     }
 
-    // Reset the preload call count to check for unused preloaded samples
-    // when reloading
-    if (reloading)
-        filePool.resetPreloadCallCounts();
-
     for (const auto& toLoad: filesToLoad)
-        filePool.preloadFile(toLoad.first, toLoad.second);
+        filePool.preloadFile(instrument_->files, toLoad.first, toLoad.second);
 
     filePool.forgetReadFileInformation();
-
-    // Remove preloaded data with no linked regions
-    if (reloading)
-        filePool.removeUnusedPreloadedData();
 
     // Remove bad regions with unknown files
     if (currentRegionCount < instrument_->layers.size()) {

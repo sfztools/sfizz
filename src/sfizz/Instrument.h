@@ -10,6 +10,7 @@
 #include "Curve.h"
 #include "Defaults.h"
 #include "Effects.h"
+#include "FilePool.h"
 #include "Layer.h"
 #include "RegionSet.h"
 #include "Synth.h"
@@ -40,12 +41,15 @@ struct Instrument {
     using EffectBusPtr = std::unique_ptr<EffectBus>;
 
     // Modulations of the regions, and the curves they use. Voices reach them
-    // through Resources, which points to the ones of the current instrument.
+    // through the instrument they started from.
     ModMatrix modMatrix;
     CurveSet curves { CurveSet::createPredefined() };
     // The controller source keeps a smoother for each CC modulation of the
     // regions; the other modulation sources have no per-file state
     std::unique_ptr<ControllerSource> controllerSource;
+    // The sample files the regions read, owned by the file pool. Declared
+    // before the regions, so that it is released after them.
+    FileSet files;
 
     // Regions and their hierarchy
     std::vector<LayerPtr> layers;

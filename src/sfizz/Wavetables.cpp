@@ -529,12 +529,12 @@ void WavetablePool::clearFileWaves()
     _fileWaves.clear();
 }
 
-bool WavetablePool::createFileWave(FilePool& filePool, const std::string& filename)
+bool WavetablePool::createFileWave(FilePool& filePool, FileSet& files, const std::string& filename)
 {
     if (_fileWaves.contains(filename))
         return true;
 
-    auto fileHandle = filePool.loadFile(FileId(filename));
+    auto fileHandle = filePool.loadFile(files, FileId(filename));
     if (!fileHandle)
         return false;
 
