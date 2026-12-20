@@ -6,8 +6,8 @@
 author: "Jean Pierre Cimalando"
 license: "BSD-2-Clause"
 name: "sfz_filters"
-Code generated with Faust 2.37.3 (https://faust.grame.fr)
-Compilation options: -lang cpp -inpl -es 1 -double -ftz 0
+Code generated with Faust 2.79.3 (https://faust.grame.fr)
+Compilation options: -lang cpp -inpl -ct 1 -cn faustLpf1p -scn sfzFilterDsp -pn sfzLpf1p -es 1 -mcd 16 -mdd 1024 -mdy 33 -double -ftz 0
 ------------------------------------------------------------ */
 
 #ifndef  __faustLpf1p_H__
@@ -22,7 +22,6 @@ Compilation options: -lang cpp -inpl -es 1 -double -ftz 0
 #include <cstdint>
 #include <math.h>
 
-
 #ifndef FAUSTCLASS 
 #define FAUSTCLASS faustLpf1p
 #endif
@@ -31,6 +30,13 @@ Compilation options: -lang cpp -inpl -es 1 -double -ftz 0
 #define exp10f __exp10f
 #define exp10 __exp10
 #endif
+
+#if defined(_WIN32)
+#define RESTRICT __restrict
+#else
+#define RESTRICT __restrict__
+#endif
+
 
 
 //[Before:class]
@@ -41,13 +47,17 @@ class faustLpf1p : public sfzFilterDsp {
  private:
 	
 	int fSampleRate;
+	double fConst0;
 	double fConst1;
 	double fConst2;
 	FAUSTFLOAT fHslider0;
-	double fRec1[2];
+	double fConst3;
 	double fRec0[2];
+	double fRec1[2];
 	
  public:
+	faustLpf1p() {
+	}
 	
 
 	static constexpr int getNumInputs() {
@@ -65,25 +75,26 @@ class faustLpf1p : public sfzFilterDsp {
 	void instanceConstants(int sample_rate) {
 		//[Begin:instanceConstants]
 		fSampleRate = sample_rate;
-		double fConst0 = double(fSampleRate);
-		fConst1 = std::exp((0.0 - (1000.0 / fConst0)));
-		fConst2 = (1.0 / fConst0);
+		fConst0 = double(fSampleRate);
+		fConst1 = std::exp(-(1e+03 / fConst0));
+		fConst2 = 0.45 * fConst0;
+		fConst3 = 6.283185307179586 / fConst0;
 		//[End:instanceConstants]
 	}
 	
 	void instanceResetUserInterface() {
 		//[Begin:instanceResetUserInterface]
-		fHslider0 = FAUSTFLOAT(440.0);
+		fHslider0 = FAUSTFLOAT(4.4e+02);
 		//[End:instanceResetUserInterface]
 	}
 	
 	void instanceClear() {
 		//[Begin:instanceClear]
-		for (int l0 = 0; (l0 < 2); l0 = (l0 + 1)) {
-			fRec1[l0] = 0.0;
+		for (int l0 = 0; l0 < 2; l0 = l0 + 1) {
+			fRec0[l0] = 0.0;
 		}
-		for (int l1 = 0; (l1 < 2); l1 = (l1 + 1)) {
-			fRec0[l1] = 0.0;
+		for (int l1 = 0; l1 < 2; l1 = l1 + 1) {
+			fRec1[l1] = 0.0;
 		}
 		//[End:instanceClear]
 	}
@@ -94,6 +105,7 @@ class faustLpf1p : public sfzFilterDsp {
 		instanceInit(sample_rate);
 		//[End:init]
 	}
+	
 	void instanceInit(int sample_rate) {
 		//[Begin:instanceInit]
 		instanceConstants(sample_rate);
@@ -112,15 +124,15 @@ class faustLpf1p : public sfzFilterDsp {
 		//[Begin:compute]
 		FAUSTFLOAT const* input0 = inputs[0];
 		FAUSTFLOAT* output0 = outputs[0];
-		double fSlow0 = (fSmoothEnable ? fConst1 : 0.0);
-		double fSlow1 = (std::exp((fConst2 * (0.0 - (6.2831853071795862 * std::min<double>(20000.0, std::max<double>(1.0, double(fHslider0))))))) * (1.0 - fSlow0));
-		for (int i0 = 0; (i0 < count); i0 = (i0 + 1)) {
+		double fSlow0 = ((fSmoothEnable) ? fConst1 : 0.0);
+		double fSlow1 = std::exp(-(fConst3 * std::min<double>(fConst2, std::max<double>(1.0, double(fHslider0))))) * (1.0 - fSlow0);
+		for (int i0 = 0; i0 < count; i0 = i0 + 1) {
 			double fTemp0 = double(input0[i0]);
-			fRec1[0] = ((fSlow0 * fRec1[1]) + fSlow1);
-			fRec0[0] = (fTemp0 + (fRec1[0] * fRec0[1]));
-			output0[i0] = FAUSTFLOAT((fRec0[0] * (1.0 - fRec1[0])));
-			fRec1[1] = fRec1[0];
+			fRec0[0] = fSlow1 + fSlow0 * fRec0[1];
+			fRec1[0] = fTemp0 + fRec0[0] * fRec1[1];
+			output0[i0] = FAUSTFLOAT(fRec1[0] * (1.0 - fRec0[0]));
 			fRec0[1] = fRec0[0];
+			fRec1[1] = fRec1[0];
 		}
 		//[End:compute]
 	}
