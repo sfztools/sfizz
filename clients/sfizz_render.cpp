@@ -92,6 +92,7 @@ int main(int argc, char** argv)
     bool verbose { false };
     bool help { false };
     bool useEOT { false };
+    bool useFloat { false };
     int quality { 2 };
     int polyphony { 64 };
 
@@ -108,6 +109,7 @@ int main(int argc, char** argv)
         ("v,verbose", "Verbose output", cxxopts::value(verbose))
         ("log", "Produce logs", cxxopts::value<std::string>())
         ("use-eot", "End the rendering at the last End of Track Midi message", cxxopts::value(useEOT))
+        ("float", "Write 32-bit float WAV instead of 16-bit PCM", cxxopts::value(useFloat))
         ("h,help", "Show help", cxxopts::value(help))
     ;
     auto params = [&]() {
@@ -304,10 +306,10 @@ int main(int argc, char** argv)
     drwav outputFile;
     drwav_data_format outputFormat {};
     outputFormat.container = drwav_container_riff;
-    outputFormat.format = DR_WAVE_FORMAT_PCM;
+    outputFormat.format = useFloat ? DR_WAVE_FORMAT_IEEE_FLOAT : DR_WAVE_FORMAT_PCM;
     outputFormat.channels = 2;
     outputFormat.sampleRate = sampleRate;
-    outputFormat.bitsPerSample = 16;
+    outputFormat.bitsPerSample = useFloat ? 32 : 16;
 
 #if !defined(_WIN32)
     drwav_bool32 outputFileOk = drwav_init_file_write(&outputFile, outputPath.c_str(), &outputFormat, nullptr);
@@ -349,8 +351,13 @@ int main(int argc, char** argv)
             fmidi_player_tick(midiPlayer.get(), increment);
         renderMixedBlock();
         sfz::writeInterleaved(audioBuffer.getConstSpan(0), audioBuffer.getConstSpan(1), absl::MakeSpan(interleavedBuffer));
-        floatToS16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
-        numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, interleavedPcm.data());
+        const void* outputSamples = interleavedBuffer.data();
+        if (!useFloat) {
+            floatToS16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
+            outputSamples = interleavedPcm.data();
+        }
+
+        numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, outputSamples);
         writeLogLine();
     }
 
@@ -359,8 +366,13 @@ int main(int argc, char** argv)
         while (averagePower > 1e-12f) {
             renderMixedBlock();
             sfz::writeInterleaved(audioBuffer.getConstSpan(0), audioBuffer.getConstSpan(1), absl::MakeSpan(interleavedBuffer));
-            floatToS16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
-            numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, interleavedPcm.data());
+            const void* outputSamples = interleavedBuffer.data();
+            if (!useFloat) {
+                floatToS16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
+                outputSamples = interleavedPcm.data();
+            }
+
+            numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, outputSamples);
             writeLogLine();
             averagePower = sfz::meanSquared<float>(interleavedBuffer);
         }
