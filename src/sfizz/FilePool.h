@@ -139,6 +139,11 @@ public:
     }
     FileDataHolder& operator=(FileDataHolder&& other)
     {
+        if (this == &other)
+            return *this;
+
+        // Let go of the file data held before
+        reset();
         this->data = other.data;
         other.data = nullptr;
         return *this;
