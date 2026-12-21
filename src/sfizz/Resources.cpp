@@ -20,12 +20,12 @@
 namespace sfz {
 
 struct Resources::Impl {
-    Logger logger;
+    std::shared_ptr<Logger> logger { std::make_shared<Logger>() };
     SynthConfig synthConfig;
     BufferPool bufferPool;
     MidiState midiState;
     CurveSet curves;
-    FilePool filePool;
+    std::shared_ptr<FilePool> filePool;
     WavetablePool wavePool;
     Tuning tuning;
     absl::optional<StretchTuning> stretch;
@@ -35,16 +35,23 @@ struct Resources::Impl {
 };
 
 Resources::Resources()
+    : Resources(std::make_shared<FilePool>())
+{
+}
+
+Resources::Resources(std::shared_ptr<FilePool> filePool)
     : impl_(new Impl)
 {
-    impl_->filePool.setLogger(&impl_->logger);
-    impl_->bufferPool.setLogger(&impl_->logger);
-    impl_->tuning.setLogger(&impl_->logger);
-    impl_->wavePool.setLogger(&impl_->logger);
+    impl_->filePool = filePool ? std::move(filePool) : std::make_shared<FilePool>();
+    impl_->bufferPool.setLogger(impl_->logger.get());
+    impl_->tuning.setLogger(impl_->logger.get());
+    impl_->wavePool.setLogger(impl_->logger.get());
 }
 
 Resources::~Resources()
 {
+    if (impl_)
+        setFreeWheeling(false);
 }
 
 void Resources::setSampleRate(float samplerate)
@@ -65,11 +72,25 @@ void Resources::setSamplesPerBlock(int samplesPerBlock)
     impl.beatClock.setSamplesPerBlock(samplesPerBlock);
 }
 
+bool Resources::setFreeWheeling(bool enabled) noexcept
+{
+    Impl& impl = *impl_;
+    if (impl.synthConfig.freeWheeling == enabled)
+        return false;
+
+    impl.synthConfig.freeWheeling = enabled;
+    if (enabled)
+        impl.filePool->beginFreeWheeling();
+    else
+        impl.filePool->endFreeWheeling();
+
+    return true;
+}
+
 void Resources::clearNonState()
 {
     Impl& impl = *impl_;
     impl.curves = CurveSet::createPredefined();
-    impl.filePool.clear();
     impl.wavePool.clearFileWaves();
     impl.modMatrix.clear();
     impl.metronome.clear();
@@ -106,7 +127,7 @@ const CurveSet& Resources::getCurves() const noexcept
 
 const FilePool& Resources::getFilePool() const noexcept
 {
-    return impl_->filePool;
+    return *impl_->filePool;
 }
 
 const WavetablePool& Resources::getWavePool() const noexcept
@@ -140,6 +161,16 @@ const Metronome& Resources::getMetronome() const noexcept
 }
 
 const Logger& Resources::getLogger() const noexcept
+{
+    return *impl_->logger;
+}
+
+const std::shared_ptr<FilePool>& Resources::getFilePoolPtr() const noexcept
+{
+    return impl_->filePool;
+}
+
+const std::shared_ptr<Logger>& Resources::getLoggerPtr() const noexcept
 {
     return impl_->logger;
 }

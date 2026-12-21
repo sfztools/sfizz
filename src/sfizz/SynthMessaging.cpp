@@ -24,7 +24,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/num_groups", "") { m.reply(impl.numGroups_); } break;
         MATCH("/num_masters", "") { m.reply(impl.numMasters_); } break;
         MATCH("/num_curves", "") { m.reply(impl.resources_.getCurves().getNumCurves()); } break;
-        MATCH("/num_samples", "") { m.reply(impl.resources_.getFilePool().getNumPreloadedSamples()); } break;
+        MATCH("/num_samples", "") { m.reply(impl.numPreloadedSamples_); } break;
         MATCH("/octave_offset", "") { m.reply(impl.octaveOffset_); } break;
         MATCH("/note_offset", "") { m.reply(impl.noteOffset_); } break;
         MATCH("/num_outputs", "") { m.reply(impl.numOutputs_); } break;
@@ -106,8 +106,8 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/delay", "f") { m.set(&Region::delay, Default::delay); } break;
         MATCH("/region&/delay_random", "") { m.reply(&Region::delayRandom); } break;
         MATCH("/region&/delay_random", "f") { m.set(&Region::delayRandom, Default::delayRandom); } break;
-        MATCH("/region&/sample", "") { if (auto region = m.getRegion()) { m.reply(region->sampleId->filename()); } } break;
-        MATCH("/region&/direction", "") { if (auto region = m.getRegion()) { m.reply(region->sampleId->isReverse() ? "reverse" : "forward"); } } break;
+        MATCH("/region&/sample", "") { if (auto region = m.getRegion()) { m.reply(region->sampleId.filename()); } } break;
+        MATCH("/region&/direction", "") { if (auto region = m.getRegion()) { m.reply(region->sampleId.isReverse() ? "reverse" : "forward"); } } break;
         MATCH("/region&/delay_cc&", "") { m.reply(&Region::delayCC); } break;
         MATCH("/region&/delay_cc&", "f") { m.set(&Region::delayCC, Default::delayMod); } break;
         MATCH("/region&/offset", "") { m.reply(&Region::offset); } break;

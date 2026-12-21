@@ -17,7 +17,7 @@
 #include <complex>
 
 namespace sfz {
-class FilePool;
+class FileLoader;
 
 class WavetableMulti;
 
@@ -263,14 +263,14 @@ struct WavetablePool : LoggerMixin {
      */
     const WavetableMulti* getFileWave(const std::string& filename);
     /**
-     * @brief Load a file wave from the filepool and use it to create a wavetable.
+     * @brief Load a file wave using the file loader and use it to create a wavetable.
      * This function is not real-time safe.
      *
-     * @param filePool the file pool to use to load the file
+     * @param loader the file loader to use to load the file
      * @param filename the file name to load
      * @return true if the wavetable was correctly created (or existed already)
      */
-    bool createFileWave(FilePool& filePool, const std::string& filename);
+    bool createFileWave(FileLoader& loader, const std::string& filename);
     /**
      * @brief Removes all the stored file waves from the wavetable pool.
      */

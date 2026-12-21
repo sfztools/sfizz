@@ -621,9 +621,9 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
         WavetablePool& wavePool = resources.getWavePool();
         const WavetableMulti* wave = nullptr;
         if (!region.isGenerator())
-            wave = wavePool.getFileWave(region.sampleId->filename());
+            wave = wavePool.getFileWave(region.sampleId.filename());
         else {
-            switch (hash(region.sampleId->filename())) {
+            switch (hash(region.sampleId.filename())) {
             default:
             case hash("*silence"):
                 break;
@@ -656,7 +656,7 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
         // When freewheeling, the synth waits for the background loaders at
         // the next block, and a file the loaders cannot take loads here
         const bool canLoadNow = resources.getSynthConfig().freeWheeling;
-        impl.currentPromise_ = filePool.getFilePromise(region.sampleId, canLoadNow);
+        impl.currentPromise_ = filePool.getFilePromise(region.sampleData, canLoadNow, resources.getLoggerPtr());
         if (!impl.currentPromise_) {
             impl.switchState(State::cleanMeUp);
             return false;
@@ -2007,14 +2007,14 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
     const auto leftSpan = buffer.getSpan(0);
     const auto rightSpan  = buffer.getSpan(1);
 
-    if (region_->sampleId->filename() == "*noise") {
+    if (region_->sampleId.filename() == "*noise") {
         auto& rng = Random::randomGenerator;
         auto gen = [&]() {
             return uniformNoiseDist_(rng);
         };
         absl::c_generate(leftSpan, gen);
         absl::c_generate(rightSpan, gen);
-    } else if (region_->sampleId->filename() == "*gnoise") {
+    } else if (region_->sampleId.filename() == "*gnoise") {
         // You need to wrap in a lambda, otherwise generate will
         // make a copy of the gaussian distribution *along with its state*
         // leading to periodic behavior....

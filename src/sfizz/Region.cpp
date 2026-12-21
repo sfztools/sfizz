@@ -114,14 +114,14 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             else
                 filename = absl::StrCat(defaultPath, absl::StrReplaceAll(trimmedSample, { { "\\", "/" } }));
 
-            *sampleId = FileId(std::move(filename), sampleId->isReverse());
+            sampleId = FileId(std::move(filename), sampleId.isReverse());
         }
         break;
     case hash("sample_quality"):
         sampleQuality = opcode.read(Default::sampleQuality);
         break;
     case hash("direction"):
-        *sampleId = sampleId->reversed(opcode.value == "reverse");
+        sampleId = sampleId.reversed(opcode.value == "reverse");
         break;
     case hash("delay"):
         delay = opcode.read(Default::delay);
@@ -2460,9 +2460,9 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     OpcodeWriter w(opcodes);
 
     // Sound source: sample playback
-    if (!sampleId->filename().empty())
-        w.text("sample", sampleId->filename());
-    if (sampleId->isReverse())
+    if (!sampleId.filename().empty())
+        w.text("sample", sampleId.filename());
+    if (sampleId.isReverse())
         w.text("direction", "reverse");
     w.optional("sample_quality", Default::sampleQuality, sampleQuality);
     w.changed("delay", Default::delay, delay);
