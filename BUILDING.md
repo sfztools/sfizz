@@ -278,6 +278,11 @@ cmake -S . -B build/asan -G "Ninja Multi-Config" -DSFIZZ_TESTS=ON -DSFIZZ_ASAN=O
 cmake --build build/asan --config RelWithDebInfo -j --target sfizz_tests
 ctest --test-dir build/asan --build-config RelWithDebInfo --output-on-failure -j
 
+# ThreadSanitizer
+cmake -S . -B build/tsan -G "Ninja Multi-Config" -DSFIZZ_TESTS=ON -DSFIZZ_TSAN=ON
+cmake --build build/tsan --config RelWithDebInfo -j --target sfizz_tests
+ctest --test-dir build/tsan --build-config RelWithDebInfo --output-on-failure -j
+
 # Clang-Tidy (uses CMake's generated compile_commands.json)
 ./scripts/run_clang_tidy.sh
 
@@ -310,3 +315,4 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_MSVC_STATIC_RUNTIME` | `OFF` | Link static MSVC runtime (`/MT`, `/MTd`) on Windows instead of default `/MD`. |
 | `ENABLE_LTO` | `ON` | Enable Link-Time Optimization on Release binaries/shared libraries. |
 | `SFIZZ_ASAN` | `OFF` | Instrument targets with AddressSanitizer. |
+| `SFIZZ_TSAN` | `OFF` | Instrument targets with ThreadSanitizer. |

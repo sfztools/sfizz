@@ -97,6 +97,48 @@ jobs:
             --output-on-failure \
             --test-dir build/linux-test
 
+  test_with_tsan:
+    name: TSAN (RelWithDebInfo)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set CPM cache path
+        run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
+      - name: Cache CPM dependencies
+        id: cpm-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
+      - name: Populate CPM cache on miss
+        if: steps.cpm-cache.outputs.cache-hit != 'true'
+        run: cmake -S . -B "${{ runner.temp }}/cpm-warm" -DSFIZZ_DOWNLOAD_DEPENDENCIES_ONLY=ON
+      - name: Install dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y \
+            ninja-build \
+            libjack-jackd2-dev
+      - name: Configure CMake
+        run: |
+          cmake --preset linux-test \
+            -DSFIZZ_JACK=ON \
+            -DSFIZZ_TSAN=ON
+      - name: Build tests
+        run: |
+          cmake --build build/linux-test \
+            --config RelWithDebInfo \
+            --parallel 2 \
+            --target sfizz_tests
+      - name: Run tests
+        run: |
+          ctest \
+            --build-config RelWithDebInfo \
+            --parallel 4 \
+            --output-on-failure \
+            --test-dir build/linux-test
+
   build_for_linux:
     name: Linux Ubuntu 26.04
     runs-on: ubuntu-26.04
