@@ -642,6 +642,34 @@ TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not war
     }
 }
 
+TEST_CASE("[Logging] Unparseable note names warn")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+
+    synth.loadSfzString(testFile("Logging/note_names.sfz"), R"(
+        <region> sample=*sine lokey=bogus hikey=also_bogus pitch_keycenter=nope
+        <region> sample=*saw lokey=-1 hikey=-1 key=-1
+    )");
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+
+    auto countMessages = [&](sfizz_log_level_t level, const char* needle) {
+        int count = 0;
+        for (size_t i = 0; i < sink.texts.size(); ++i) {
+            if (sink.levels[i] == level && sink.texts[i].find(needle) != std::string::npos)
+                ++count;
+        }
+        return count;
+    };
+
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus' for opcode 'lokey'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'also_bogus' for opcode 'hikey'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'nope' for opcode 'pitch_keycenter'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "") == 3);
+}
+
 TEST_CASE("[Logging] Disabled region does not emit VoiceEnded without VoiceStarted")
 {
     sfz::Synth synth;

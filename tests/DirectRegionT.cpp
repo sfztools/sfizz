@@ -127,3 +127,90 @@ TEST_CASE("[Direct Region Tests] Release and release key")
         REQUIRE( layer.delayedSustainReleases_ == expected );
     }
 }
+
+TEST_CASE("[Direct Region Tests] Enharmonic note names")
+{
+    Region region { 0 };
+
+    SECTION("lokey accepts enharmonic note names")
+    {
+        REQUIRE( region.parseOpcode({ "lokey", "b#4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getStart() == 72 );
+        REQUIRE( region.parseOpcode({ "lokey", "e#4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getStart() == 65 );
+        REQUIRE( region.parseOpcode({ "lokey", "cb4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getStart() == 59 );
+        REQUIRE( region.parseOpcode({ "lokey", "fb4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getStart() == 64 );
+    }
+
+    SECTION("hikey accepts enharmonic note names without muting the region")
+    {
+        REQUIRE( region.parseOpcode({ "hikey", "b#4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getEnd() == 72 );
+        REQUIRE( region.triggerOnNote );
+        REQUIRE( region.parseOpcode({ "hikey", "e#4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getEnd() == 65 );
+        REQUIRE( region.triggerOnNote );
+        REQUIRE( region.parseOpcode({ "hikey", "cb4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getEnd() == 59 );
+        REQUIRE( region.triggerOnNote );
+        REQUIRE( region.parseOpcode({ "hikey", "fb4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getEnd() == 64 );
+        REQUIRE( region.triggerOnNote );
+    }
+
+    SECTION("pitch_keycenter accepts enharmonic note names")
+    {
+        REQUIRE( region.parseOpcode({ "pitch_keycenter", "b#4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.pitchKeycenter == 72 );
+        REQUIRE( region.parseOpcode({ "pitch_keycenter", "e#4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.pitchKeycenter == 65 );
+        REQUIRE( region.parseOpcode({ "pitch_keycenter", "cb4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.pitchKeycenter == 59 );
+        REQUIRE( region.parseOpcode({ "pitch_keycenter", "fb4" }) == Region::ParseResult::Ok );
+        REQUIRE( region.pitchKeycenter == 64 );
+    }
+
+    SECTION("enharmonic note names match their canonical equivalent")
+    {
+        Region enharmonic { 0 };
+        Region canonical { 0 };
+        REQUIRE( enharmonic.parseOpcode({ "lokey", "b#4" }) == Region::ParseResult::Ok );
+        REQUIRE( canonical.parseOpcode({ "lokey", "c5" }) == Region::ParseResult::Ok );
+        REQUIRE( enharmonic.parseOpcode({ "hikey", "cb4" }) == Region::ParseResult::Ok );
+        REQUIRE( canonical.parseOpcode({ "hikey", "b3" }) == Region::ParseResult::Ok );
+        REQUIRE( enharmonic.parseOpcode({ "pitch_keycenter", "fb4" }) == Region::ParseResult::Ok );
+        REQUIRE( canonical.parseOpcode({ "pitch_keycenter", "e4" }) == Region::ParseResult::Ok );
+        REQUIRE( enharmonic.keyRange == canonical.keyRange );
+        REQUIRE( enharmonic.pitchKeycenter == canonical.pitchKeycenter );
+    }
+}
+
+TEST_CASE("[Direct Region Tests] Note name parse failures")
+{
+    Region region { 0 };
+
+    SECTION("unparseable note names report an unknown value")
+    {
+        REQUIRE( region.parseOpcode({ "lokey", "bogus" }) == Region::ParseResult::UnknownValue );
+        REQUIRE( region.parseOpcode({ "hikey", "bogus" }) == Region::ParseResult::UnknownValue );
+        REQUIRE( region.parseOpcode({ "key", "bogus" }) == Region::ParseResult::UnknownValue );
+        REQUIRE( region.parseOpcode({ "pitch_keycenter", "bogus" }) == Region::ParseResult::UnknownValue );
+        REQUIRE( region.parseOpcode({ "amp_keycenter", "bogus" }) == Region::ParseResult::UnknownValue );
+        REQUIRE( region.parseOpcode({ "sw_down", "bogus" }) == Region::ParseResult::UnknownValue );
+        REQUIRE( region.parseOpcode({ "xfin_lokey", "bogus" }) == Region::ParseResult::UnknownValue );
+        REQUIRE( region.parseOpcode({ "fil1_keycenter", "bogus" }) == Region::ParseResult::UnknownValue );
+        REQUIRE( region.parseOpcode({ "eq1_keycenter", "bogus" }) == Region::ParseResult::UnknownValue );
+    }
+
+    SECTION("numeric sentinels keep their silent fail-soft behavior")
+    {
+        REQUIRE( region.parseOpcode({ "lokey", "-1" }) == Region::ParseResult::Ok );
+        REQUIRE( region.keyRange.getStart() == 0 );
+        REQUIRE( region.parseOpcode({ "hikey", "-1" }) == Region::ParseResult::Ok );
+        REQUIRE( !region.triggerOnNote );
+        REQUIRE( region.parseOpcode({ "key", "-1" }) == Region::ParseResult::Ok );
+        REQUIRE( !region.triggerOnNote );
+    }
+}
