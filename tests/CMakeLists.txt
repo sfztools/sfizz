@@ -103,3 +103,44 @@ target_link_libraries(sfizz_tests PRIVATE
 sfizz_enable_lto_if_needed(sfizz_tests)
 sfizz_enable_fast_math(sfizz_tests)
 catch_discover_tests(sfizz_tests)
+
+if(NOT SFIZZ_ASAN AND NOT SFIZZ_TSAN)
+    add_executable(sfizz_rt_tests
+        MainT.cpp
+        RTSafetyT.cpp
+        TestHelpers.h
+        TestHelpers.cpp
+        DataHelpers.h
+        DataHelpers.cpp
+        Catch.h
+    )
+    target_compile_definitions(sfizz_rt_tests PRIVATE
+        "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
+        "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
+    )
+    target_link_libraries(sfizz_rt_tests PRIVATE
+        Catch2::Catch2
+        sfizz::internal
+        sfizz::static
+        sfizz::spin_mutex
+        sfizz::jsl
+        sfizz::filesystem
+        st_audiofile
+        sfizz_compile_options
+        ${CMAKE_DL_LIBS}
+    )
+    sfizz_enable_fast_math(sfizz_rt_tests)
+    if(UNIX AND NOT APPLE)
+        set_target_properties(sfizz_rt_tests PROPERTIES ENABLE_EXPORTS ON)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(sfizz_rt_tests PRIVATE
+            -fno-builtin-malloc
+            -fno-builtin-calloc
+            -fno-builtin-realloc
+            -fno-builtin-free
+        )
+    endif()
+    add_dependencies(sfizz_tests sfizz_rt_tests)
+    catch_discover_tests(sfizz_rt_tests)
+endif()
