@@ -61,6 +61,29 @@ readInto(T& dst, const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec)
     return status;
 }
 
+template <class T>
+std::pair<absl::optional<T>, sfz::Region::ParseResult>
+readNoteOptionalChecked(const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec)
+{
+    auto value = opcode.readOptional(spec);
+    auto status = sfz::Region::ParseResult::Ok;
+    if (!value && !opcode.value.empty()) {
+        int64_t intValue;
+        if (!readLeadingInt(opcode.value, &intValue) && !sfz::readNoteValue(opcode.value))
+            status = sfz::Region::ParseResult::UnknownValue;
+    }
+    return { value, status };
+}
+
+template <class T>
+sfz::Region::ParseResult
+readNoteInto(T& dst, const sfz::Opcode& opcode, sfz::OpcodeSpec<T> spec)
+{
+    auto [value, status] = readNoteOptionalChecked(opcode, spec);
+    dst = value.value_or(spec);
+    return status;
+}
+
 } // namespace
 
 template<class T>
@@ -254,26 +277,30 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         return readInto(rtDead, opcode, Default::rtDead);
     // Region logic: key mapping
     case hash("lokey"):
-        keyRange.setStart(opcode.read(Default::loKey));
-        break;
+        {
+            uint8_t value;
+            const auto status = readNoteInto(value, opcode, Default::loKey);
+            keyRange.setStart(value);
+            return status;
+        }
     case hash("hikey"):
         {
-            absl::optional<uint8_t> optValue = opcode.readOptional(Default::hiKey);
+            auto [optValue, status] = readNoteOptionalChecked(opcode, Default::hiKey);
             triggerOnNote = optValue != absl::nullopt;
             uint8_t value = optValue.value_or(Default::hiKey);
             keyRange.setEnd(value);
+            return status;
         }
-        break;
     case hash("key"):
         {
-            absl::optional<uint8_t> optValue = opcode.readOptional(Default::key);
+            auto [optValue, status] = readNoteOptionalChecked(opcode, Default::key);
             triggerOnNote = optValue != absl::nullopt;
             uint8_t value = optValue.value_or(Default::key);
             keyRange.setStart(value);
             keyRange.setEnd(value);
             pitchKeycenter = value;
+            return status;
         }
-        break;
     case hash("lovel"):
         velocityRange.setStart(opcode.read(Default::loVel));
         break;
@@ -352,13 +379,16 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         break;
     case hash("sw_last"):
         if (!lastKeyswitchRange) {
-            lastKeyswitch = opcode.readOptional(Default::key);
+            auto [value, status] = readNoteOptionalChecked(opcode, Default::key);
+            lastKeyswitch = value;
             usesKeySwitches = lastKeyswitch.has_value();
+            return status;
         }
         break;
     case hash("sw_lolast"):
         {
-            auto value = opcode.read(Default::key);
+            uint8_t value;
+            const auto status = readNoteInto(value, opcode, Default::key);
             if (!lastKeyswitchRange)
                 lastKeyswitchRange.emplace(value, value);
             else
@@ -366,11 +396,12 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
 
             usesKeySwitches = true;
             lastKeyswitch = absl::nullopt;
+            return status;
         }
-        break;
     case hash("sw_hilast"):
         {
-            auto value = opcode.read(Default::key);
+            uint8_t value;
+            const auto status = readNoteInto(value, opcode, Default::key);
             if (!lastKeyswitchRange)
                 lastKeyswitchRange.emplace(value, value);
             else
@@ -378,22 +409,31 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
 
             usesKeySwitches = true;
             lastKeyswitch = absl::nullopt;
+            return status;
         }
-        break;
     case hash("sw_label"):
         keyswitchLabel = opcode.value;
         break;
     case hash("sw_down"):
-        downKeyswitch = opcode.readOptional(Default::key);
-        usesKeySwitches = downKeyswitch.has_value();
-        break;
+        {
+            auto [value, status] = readNoteOptionalChecked(opcode, Default::key);
+            downKeyswitch = value;
+            usesKeySwitches = downKeyswitch.has_value();
+            return status;
+        }
     case hash("sw_up"):
-        upKeyswitch = opcode.readOptional(Default::key);
-        break;
+        {
+            auto [value, status] = readNoteOptionalChecked(opcode, Default::key);
+            upKeyswitch = value;
+            return status;
+        }
     case hash("sw_previous"):
-        previousKeyswitch = opcode.readOptional(Default::key);
-        usesPreviousKeySwitches = previousKeyswitch.has_value();
-        break;
+        {
+            auto [value, status] = readNoteOptionalChecked(opcode, Default::key);
+            previousKeyswitch = value;
+            usesPreviousKeySwitches = previousKeyswitch.has_value();
+            return status;
+        }
     case hash("sw_vel"):
         return readInto(velocityOverride, opcode, Default::velocityOverride);
 
@@ -516,8 +556,7 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         processGenericCc(opcode, Default::widthMod, ModKey::createNXYZ(ModId::Width, id));
         break;
     case hash("amp_keycenter"):
-        ampKeycenter = opcode.read(Default::key);
-        break;
+        return readNoteInto(ampKeycenter, opcode, Default::key);
     case hash("amp_keytrack"):
         ampKeytrack = opcode.read(Default::ampKeytrack);
         break;
@@ -549,17 +588,33 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         }
         break;
     case hash("xfin_lokey"):
-        crossfadeKeyInRange.setStart(opcode.read(Default::loKey));
-        break;
+        {
+            uint8_t value;
+            const auto status = readNoteInto(value, opcode, Default::loKey);
+            crossfadeKeyInRange.setStart(value);
+            return status;
+        }
     case hash("xfin_hikey"):
-        crossfadeKeyInRange.setEnd(opcode.read(Default::loKey)); // loKey for the proper default
-        break;
+        {
+            uint8_t value;
+            const auto status = readNoteInto(value, opcode, Default::loKey); // loKey for the proper default
+            crossfadeKeyInRange.setEnd(value);
+            return status;
+        }
     case hash("xfout_lokey"):
-        crossfadeKeyOutRange.setStart(opcode.read(Default::hiKey)); // hiKey for the proper default
-        break;
+        {
+            uint8_t value;
+            const auto status = readNoteInto(value, opcode, Default::hiKey); // hiKey for the proper default
+            crossfadeKeyOutRange.setStart(value);
+            return status;
+        }
     case hash("xfout_hikey"):
-        crossfadeKeyOutRange.setEnd(opcode.read(Default::hiKey));
-        break;
+        {
+            uint8_t value;
+            const auto status = readNoteInto(value, opcode, Default::hiKey);
+            crossfadeKeyOutRange.setEnd(value);
+            return status;
+        }
     case hash("xfin_lovel"):
         crossfadeVelInRange.setStart(opcode.read(Default::xfinLo));
         break;
@@ -707,9 +762,9 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             const auto filterIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(filters, filterIndex + 1, Default::numFilters))
                 return ParseResult::UnknownOpcode;
-            filters[filterIndex].keycenter = opcode.read(Default::key);
+
+            return readNoteInto(filters[filterIndex].keycenter, opcode, Default::key);
         }
-        break;
     case hash("fil&_veltrack"): // also fil_veltrack
         {
             const auto filterIndex = opcode.parameters.front() - 1;
@@ -826,9 +881,9 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             const auto eqIndex = opcode.parameters.front() - 1;
             if (!extendIfNecessary(equalizers, eqIndex + 1, Default::numEQs))
                 return ParseResult::UnknownOpcode;
-            equalizers[eqIndex].keycenter = opcode.read(Default::key);
+
+            return readNoteInto(equalizers[eqIndex].keycenter, opcode, Default::key);
         }
-        break;
     case hash("eq&_veltofreq"): // also eq&_vel2freq
         {
             const auto eqIndex = opcode.parameters.front() - 1;
@@ -877,7 +932,7 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             pitchKeycenterFromSample = true;
         else {
             pitchKeycenterFromSample = false;
-            pitchKeycenter = opcode.read(Default::key);
+            return readNoteInto(pitchKeycenter, opcode, Default::key);
         }
         break;
     case hash("pitch_keytrack"):
@@ -934,8 +989,11 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         break;
     }
     case hash("sw_default"):
-        defaultSwitch = opcode.read(Default::key);
-        break;
+        {
+            auto [value, status] = readNoteOptionalChecked(opcode, Default::key);
+            defaultSwitch = value.value_or(Default::key);
+            return status;
+        }
 
     // Ignored opcodes
     case hash("hichan"):
