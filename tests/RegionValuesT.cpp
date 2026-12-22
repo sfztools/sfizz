@@ -1446,7 +1446,7 @@ SECTION("Amp Veltrack")
         REQUIRE( d.read<float>("/region0/ampeg_delay") == 0.0f);
         REQUIRE( d.read<float>("/region0/ampeg_decay") == 0.0f);
         REQUIRE( d.read<float>("/region0/ampeg_hold") == 0.0f);
-        REQUIRE( d.read<float>("/region0/ampeg_release") == 0.001f);
+        REQUIRE( d.read<float>("/region0/ampeg_release") == 0.03f);
         REQUIRE( d.read<float>("/region0/ampeg_start") == 0.0f);
         REQUIRE( d.read<float>("/region0/ampeg_sustain") == 100.0f);
         REQUIRE( d.read<float>("/region0/ampeg_depth") == 0.0f);
@@ -1463,7 +1463,7 @@ SECTION("Amp Veltrack")
         // REQUIRE( d.read<float>("/region2/ampeg_delay") == 0.0f);
         // REQUIRE( d.read<float>("/region2/ampeg_decay") == 0.0f);
         // REQUIRE( d.read<float>("/region2/ampeg_hold") == 0.0f);
-        // REQUIRE( d.read<float>("/region2/ampeg_release") == 0.001f);
+        // REQUIRE( d.read<float>("/region2/ampeg_release") == 0.03f);
         // REQUIRE( d.read<float>("/region2/ampeg_start") == 0.0f);
         // REQUIRE( d.read<float>("/region2/ampeg_sustain") == 100.0f);
         // REQUIRE( d.read<float>("/region2/ampeg_depth") == 0.0f);

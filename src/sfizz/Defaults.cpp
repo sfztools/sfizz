@@ -150,7 +150,7 @@ FloatSpec lfoOffset { 0.0f, {-1.0f, 1.0f}, kPermissiveBounds };
 FloatSpec lfoRatio { 1.0f, {0.0f, 100.0f}, kPermissiveBounds };
 FloatSpec lfoScale { 1.0f, {0.0f, 1.0f}, kPermissiveBounds };
 FloatSpec egTime { 0.0f, {0.0f, 100.0f}, kPermissiveBounds };
-FloatSpec egRelease { 0.001f, {0.0f, 100.0f}, kPermissiveBounds };
+FloatSpec egRelease { 0.03f, {0.0f, 100.0f}, kPermissiveBounds };
 FloatSpec egShape { 0.0f, {-100.0f, 100.0f}, kPermissiveBounds };
 FloatSpec egTimeMod { 0.0f, {-100.0f, 100.0f}, kPermissiveBounds };
 FloatSpec egSustain { 100.0f, {0.0f, 100.0f}, kNormalizePercent|kPermissiveBounds };
