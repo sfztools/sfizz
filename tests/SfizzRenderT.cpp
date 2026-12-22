@@ -7,6 +7,7 @@
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <st_audiofile_libs.h>
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -350,4 +351,57 @@ TEST_CASE("[sfizz_render] writes a callback log", "[sfizz_render]")
     std::string header;
     std::getline(stream, header);
     REQUIRE(header == "Dispatch,RenderMethod,Data,Amplitude,Filters,Panning,Effects,NumVoices,NumSamples");
+}
+
+TEST_CASE("[sfizz_render] enharmonic note names render like their canonical equivalent", "[sfizz_render]")
+{
+    TempDir dir("sfizz_render_e2e");
+
+    struct NotePair {
+        const char* enharmonic;
+        const char* canonical;
+        uint8_t note;
+    };
+    const NotePair pairs[] = {
+        { "b#4", "c5", 72 },
+        { "e#4", "f4", 65 },
+        { "cb4", "b3", 59 },
+        { "fb4", "e4", 64 },
+    };
+
+    for (const auto& pair : pairs) {
+        CAPTURE(pair.enharmonic);
+        writeSfzFile(dir.path / "enharmonic.sfz", absl::StrCat(
+            "<region> sample=*sine lokey=", pair.enharmonic, " hikey=", pair.enharmonic,
+            " pitch_keycenter=", pair.enharmonic, " lovel=0 hivel=127\n"));
+        writeSfzFile(dir.path / "canonical.sfz", absl::StrCat(
+            "<region> sample=*sine lokey=", pair.canonical, " hikey=", pair.canonical,
+            " pitch_keycenter=", pair.canonical, " lovel=0 hivel=127\n"));
+        writeMidiFile(dir.path / "in.mid", {
+            { 0, { 0x90, pair.note, 100 } },
+            { 240, { 0x80, pair.note, 0 } },
+            { 0, { 0xFF, 0x2F, 0 } },
+        });
+
+        const auto enharmonicWav = dir.path / "enharmonic.wav";
+        const auto canonicalWav = dir.path / "canonical.wav";
+        REQUIRE(runRender("--sfz " + quote(dir.path / "enharmonic.sfz") + " --midi " + quote(dir.path / "in.mid")
+            + " --wav " + quote(enharmonicWav) + " -s 8000 --float") == 0);
+        REQUIRE(runRender("--sfz " + quote(dir.path / "canonical.sfz") + " --midi " + quote(dir.path / "in.mid")
+            + " --wav " + quote(canonicalWav) + " -s 8000 --float") == 0);
+
+        const auto enharmonic = inspectFloatWav(enharmonicWav);
+        const auto canonical = inspectFloatWav(canonicalWav);
+        REQUIRE(enharmonic.valid);
+        REQUIRE(canonical.valid);
+        REQUIRE(enharmonic.samples.size() == canonical.samples.size());
+        REQUIRE(enharmonic.samples.size() > 0);
+
+        float peak = 0.0f;
+        for (size_t i = 0; i < enharmonic.samples.size(); ++i) {
+            peak = std::max(peak, std::abs(enharmonic.samples[i]));
+            REQUIRE(std::abs(enharmonic.samples[i] - canonical.samples[i]) < 1e-4f);
+        }
+        REQUIRE(peak > 0.1f);
+    }
 }
