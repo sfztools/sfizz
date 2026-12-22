@@ -513,3 +513,49 @@ TEST_CASE("[ADSREnvelope] Zero-length shaped segments finish")
         REQUIRE(std::isfinite(value));
     REQUIRE(!envelope.isSmoothing());
 }
+
+TEST_CASE("[ADSREnvelope] Zero release time is instant mute")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+    region.amplitudeEG.attack = 0.02f;
+    region.amplitudeEG.release = 0.0f;
+    std::array<float, 8> output;
+
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
+    envelope.startRelease(2);
+    envelope.getBlock(absl::MakeSpan(output));
+
+    // After the attack peak, the release must be immediate silence.
+    REQUIRE(output[0] == 0.5f);
+    REQUIRE(output[1] == 1.0f);
+    for (size_t i = 2; i < output.size(); ++i)
+        REQUIRE(output[i] == 0.0f);
+    REQUIRE(!envelope.isSmoothing());
+}
+
+TEST_CASE("[ADSREnvelope] Default ampeg release matches reference engine")
+{
+    sfz::MidiState state;
+    sfz::CurveSet curveSet;
+    sfz::ADSREnvelope envelope { state, curveSet };
+    sfz::Region region { 0 };
+
+    // The region constructor sets amplitudeEG.release from Default::egRelease.
+    REQUIRE(region.amplitudeEG.release == 0.03f);
+
+    region.amplitudeEG.attack = 0.02f;
+    std::array<float, 8> output;
+    envelope.reset(region.amplitudeEG, region, 0, 0.0f, 100.0f);
+    envelope.startRelease(2);
+    envelope.getBlock(absl::MakeSpan(output));
+
+    // With release=0.03s at 100 Hz sample rate, the exponential rate is
+    // exp(-10.3616 / (0.03 * 100)) = exp(-3.45387) ~= 0.031623.
+    // After the attack peak at 1.0, the release decays from there.
+    REQUIRE(output[0] == 0.5f);
+    REQUIRE(output[1] == 1.0f);
+    REQUIRE(output[2] == Approx(0.031623f).margin(1e-5f));
+}

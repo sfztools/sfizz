@@ -287,10 +287,15 @@ bool ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
             }
             flatSegment(count, false, 0);
             if (currentValue <= releaseThreshold) {
-                currentState = State::Fadeout;
-                currentValue = previousValue;
-                transitionDelta = -max(releaseThreshold, currentValue)
-                    / (sampleRate * config::egTransitionTime);
+                if (releaseRate == 0.0f && !releaseShape_.enabled) {
+                    currentState = State::Done;
+                    currentValue = 0;
+                } else {
+                    currentState = State::Fadeout;
+                    currentValue = previousValue;
+                    transitionDelta = -max(releaseThreshold, currentValue)
+                        / (sampleRate * config::egTransitionTime);
+                }
             }
             break;
         }

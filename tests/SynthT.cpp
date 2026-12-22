@@ -2004,7 +2004,7 @@ TEST_CASE("[Synth] Default ampeg_release")
         <region> sample=*sine
     )");
 
-    REQUIRE(synth.getRegionView(0)->amplitudeEG.release > 0.0005f);
+    REQUIRE(synth.getRegionView(0)->amplitudeEG.release == 0.03f);
 }
 
 TEST_CASE("[Synth] Send CC vs. Automate CC")
