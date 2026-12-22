@@ -2370,6 +2370,56 @@ TEST_CASE("[Synth] Reloading a file ignores the `set_ccN` opcodes")
     REQUIRE(messageList == expected);
 }
 
+TEST_CASE("[Synth] Reloading preserves default CC labels and updates defaultCCValues")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    REQUIRE(synth.loadSfzString(testFile("reload_defaults.sfz"), R"(
+        <control> set_hdcc20=0.25
+        <region> sample=*sine
+    )"));
+    REQUIRE(synth.getDefaultHdcc(20) == Approx(0.25f));
+    REQUIRE(synth.getHdcc(20) == Approx(0.25f));
+
+    synth.hdcc(0, 20, 0.7f);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getHdcc(20) == Approx(0.7f));
+
+    REQUIRE(synth.loadSfzString(testFile("reload_defaults.sfz"), R"(
+        <control> set_hdcc20=0.5
+        <region> sample=*sine
+    )"));
+    REQUIRE(synth.getDefaultHdcc(20) == Approx(0.5f));
+    REQUIRE(synth.getHdcc(20) == Approx(0.7f));
+
+    const auto& labels = synth.getCCLabels();
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 7, "Volume" }) != labels.end());
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 10, "Pan" }) != labels.end());
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 11, "Expression" }) != labels.end());
+}
+
+TEST_CASE("[Synth] Failed load clears half-parsed instrument state")
+{
+    sfz::Synth synth;
+    const auto predefinedCurves = sfz::CurveSet::createPredefined().getNumCurves();
+
+    REQUIRE(!synth.loadSfzString(testFile("failed_load.sfz"), R"(
+        <control> label_cc42=Cutoff
+        <curve> v000=0 v127=1
+        <master>
+        <group>
+    )"));
+
+    REQUIRE(synth.getNumRegions() == 0);
+    REQUIRE(synth.getNumGroups() == 0);
+    REQUIRE(synth.getNumMasters() == 0);
+    REQUIRE(synth.getUnknownOpcodes().empty());
+    REQUIRE(synth.getInstrument().curves.getNumCurves() == predefinedCurves);
+    REQUIRE(synth.getInstrument().ccLabels.get(42) == nullptr);
+    REQUIRE(synth.getInstrument().ccLabels.get(7) != nullptr);
+    REQUIRE(*synth.getInstrument().ccLabels.get(7) == "Volume");
+}
+
 TEST_CASE("[Synth] Reuse offed voices in the last case scenario for new notes")
 {
     sfz::Synth synth;

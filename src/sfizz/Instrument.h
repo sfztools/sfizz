@@ -6,29 +6,41 @@
 
 #pragma once
 
+#include "BitArray.h"
+#include "CCMap.h"
 #include "Config.h"
 #include "Curve.h"
 #include "Defaults.h"
 #include "Effects.h"
-#include "FilePool.h"
+#include "Filesystem.h"
+#include "LabelTable.h"
 #include "Layer.h"
+#include "Opcode.h"
 #include "RegionSet.h"
-#include "Synth.h"
-#include "BitArray.h"
+#include "SynthConfig.h"
+#include "VoiceStealing.h"
 #include "modulations/ModMatrix.h"
 #include "modulations/sources/Controller.h"
-#include "parser/Parser.h"
+#include "utility/NumericId.h"
+#include <absl/types/optional.h>
+#include <absl/types/span.h>
 #include <array>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace sfz {
 
+class Logger;
+class MidiState;
+class ModGenerator;
+class Resources;
+struct Region;
+struct VoiceManager;
+
 /**
- * @brief Everything that a loaded SFZ file defines: its regions and the state
- * built from them.
+ * @brief Everything that a loaded SFZ file defines: its regions and the runtime
+ * state built from them.
  *
  * The synth holds the instrument it plays; loading a file builds a new one.
  * What does not depend on the file (voices, MIDI state, sample pool, the
@@ -40,13 +52,16 @@ struct Instrument {
     using LayerViewVector = std::vector<Layer*>;
     using EffectBusPtr = std::unique_ptr<EffectBus>;
 
-    // Modulations of the regions, and the curves they use. Voices reach them
-    // through the instrument they started from.
-    ModMatrix modMatrix;
+    Instrument(Resources& resources, VoiceManager& voiceManager, double sampleRate, int samplesPerBlock);
+    ~Instrument();
+
+    // Declared in destruction order (reverse): modMatrix is destroyed before
+    // controllerSource, which is destroyed before curves.
     CurveSet curves { CurveSet::createPredefined() };
     // The controller source keeps a smoother for each CC modulation of the
-    // regions; the other modulation sources have no per-file state
+    // regions; the other modulation sources have no per-file state.
     std::unique_ptr<ControllerSource> controllerSource;
+    ModMatrix modMatrix;
 
     // Regions and their hierarchy
     std::vector<LayerPtr> layers;
@@ -72,16 +87,16 @@ struct Instrument {
     std::vector<std::vector<Opcode>> sampleHeaders;
 
     // Names for the CC and notes as set by label_cc, label_key and sw_label
-    std::vector<CCNamePair> ccLabels;
-    std::map<int, size_t> ccLabelsMap;
-    std::vector<NoteNamePair> keyLabels;
-    std::map<int, size_t> keyLabelsMap;
-    std::vector<NoteNamePair> keyswitchLabels;
-    std::map<int, size_t> keyswitchLabelsMap;
+    LabelTable<uint16_t> ccLabels;
+    LabelTable<uint8_t> keyLabels;
+    LabelTable<uint8_t> keyswitchLabels;
+
+    // Active sw_last keyswitch (set by sw_default or incoming keyswitch notes)
+    absl::optional<uint8_t> currentSwitch;
 
     // Control opcodes
+    fs::path rootDirectory;
     std::string rootPath;
-    std::string defaultPath { "" };
     std::string image { "" };
     std::string imageControls { "" };
     int noteOffset { Default::noteOffset };
@@ -89,10 +104,12 @@ struct Instrument {
     bool transposeKeyswitches { Default::transposeKeyswitches };
     float minSampleRate { Default::minSampleRate };
     bool ramBased { config::loadInRam };
+    StealingAlgorithm stealingAlgorithm { StealingAlgorithm::Oldest };
+    bool releaseVoicesYield { Default::releaseVoicesYield };
+    SelfChokeMode selfChokeMode { SelfChokeMode::Aria };
+    absl::optional<bool> sustainCancelsRelease;
     std::vector<std::string> unknownOpcodes;
 
-    // Samples embedded with <sample>, handed to the file loader at the end of the load
-    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples;
     // Distinct sample files that the regions read
     size_t numPreloadedSamples { 0 };
 
@@ -111,10 +128,50 @@ struct Instrument {
 
     // CCs: the set_cc values, the ones the regions use, and the ones the
     // file sets (so that omitted effect CCs keep the processor defaults)
-    std::array<float, config::numCCs> defaultCCValues { };
+    std::array<float, config::numCCs> defaultCCValues {};
     BitArray<config::numCCs> usedCCs;
     BitArray<128> sustainOrSostenuto;
     BitArray<config::numCCs> ccDefinedInFile;
+
+    void setSampleRate(double sampleRate);
+    void setSamplesPerBlock(int samplesPerBlock) noexcept;
+
+    void addEffectBusesIfNecessary(uint16_t output, double sampleRate, int samplesPerBlock);
+    EffectBus& getOrCreateEffectBus(uint16_t output, unsigned index, double sampleRate, int samplesPerBlock);
+    absl::Span<const EffectBusPtr> getEffectBusesForOutput(uint16_t output) const noexcept;
+    absl::Span<EffectBusPtr> getEffectBusesForOutput(uint16_t output) noexcept;
+    void clearEffectBusInputs(unsigned numFrames) noexcept;
+    void clearEffectBuses() noexcept;
+    void notifyEffectBusesCC(int ccNumber, float value) noexcept;
+    void syncEffectCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccChangedByHost);
+
+    void resetDefaultCCValues();
+    void setDefaultHdcc(int ccNumber, float value) noexcept;
+    void defineFileCC(int ccNumber, float value) noexcept;
+
+    void setCurrentSwitch(uint8_t noteValue) noexcept;
+    bool hasActiveKeyswitch(int noteNumber) const noexcept;
+
+    Layer* getLayerById(NumericId<Region> id) const noexcept;
+
+    template <class T>
+    static void collectUsedCCsFromCCMap(BitArray<config::numCCs>& usedCCs, const CCMap<T>& map) noexcept
+    {
+        for (const auto& mod : map)
+            usedCCs.set(mod.cc);
+    }
+
+    static void collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region);
+    static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
+    void collectAllUsedCCs();
+
+    void setupModMatrix(
+        ModGenerator& genLFO,
+        ModGenerator& genFlexEnvelope,
+        ModGenerator& genADSREnvelope,
+        ModGenerator& genChannelAftertouch,
+        ModGenerator& genPolyAftertouch,
+        Logger* logger = nullptr);
 };
 
 } // namespace sfz

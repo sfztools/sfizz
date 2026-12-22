@@ -59,7 +59,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             }
             m.reply(slots);
         } break;
-        MATCH("/key&/label", "") { if (auto k = m.sindex(0)) m.reply(impl.getKeyLabel(*k)); } break;
+        MATCH("/key&/label", "") { if (auto k = m.sindex(0)) m.reply(impl.instrument_->keyLabels.get(*k)); } break;
         //----------------------------------------------------------------------
         MATCH("/root_path", "") { m.reply(impl.instrument_->rootPath); } break;
         MATCH("/image", "") { m.reply(impl.instrument_->image.c_str()); } break;
@@ -82,14 +82,14 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             }
             m.reply(slots);
         } break;
-        MATCH("/sw/last/current", "") { m.reply(impl.currentSwitch_); } break;
-        MATCH("/sw/last/&/label", "") { if (auto k = m.sindex(0)) m.reply(impl.getKeyswitchLabel(*k)); } break;
+        MATCH("/sw/last/current", "") { m.reply(impl.instrument_->currentSwitch); } break;
+        MATCH("/sw/last/&/label", "") { if (auto k = m.sindex(0)) m.reply(impl.instrument_->keyswitchLabels.get(*k)); } break;
         //----------------------------------------------------------------------
         MATCH("/cc/slots", "") { m.reply(impl.instrument_->usedCCs); } break;
         MATCH("/cc&/default", "") { if (auto cc = m.checkCC()) m.reply(impl.instrument_->defaultCCValues[*cc]); } break;
         MATCH("/cc&/value", "") { if (auto cc = m.checkCC()) m.reply(impl.resources_.getMidiState().getCCValue(*cc)); } break;
         MATCH("/cc&/value", "f") { if (auto cc = m.checkCC()) impl.resources_.getMidiState().ccEvent(delay, *cc, args[0].f); } break;
-        MATCH("/cc&/label", "") { if (auto cc = m.checkCC()) m.reply(impl.getCCLabel(*cc)); } break;
+        MATCH("/cc&/label", "") { if (auto cc = m.checkCC()) m.reply(impl.instrument_->ccLabels.get(*cc)); } break;
         MATCH("/cc/changed", "") { m.reply(impl.changedCCsThisCycle_); } break;
         MATCH("/cc/changed~", "") {  m.reply(impl.changedCCsLastCycle_); } break;
         MATCH("/sustain_or_sostenuto/slots", "") { m.reply(impl.instrument_->sustainOrSostenuto); } break;
@@ -531,7 +531,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             if (auto region = m.getRegion()) {
                 region->filters.emplace_back();
                 int32_t index = region->filters.size() - 1;
-                impl.instrument_->settingsPerVoice.maxFilters = max(impl.instrument_->settingsPerVoice.maxFilters, region->flexEGs.size());
+                impl.instrument_->settingsPerVoice.maxFilters = max(impl.instrument_->settingsPerVoice.maxFilters, region->filters.size());
                 impl.applySettingsPerVoice();
                 m.reply(index);
             }
@@ -563,7 +563,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             if (auto region = m.getRegion()) {
                 region->equalizers.emplace_back();
                 int32_t index = region->equalizers.size() - 1;
-                impl.instrument_->settingsPerVoice.maxEQs = max(impl.instrument_->settingsPerVoice.maxEQs, region->flexEGs.size());
+                impl.instrument_->settingsPerVoice.maxEQs = max(impl.instrument_->settingsPerVoice.maxEQs, region->equalizers.size());
                 impl.applySettingsPerVoice();
                 m.reply(index);
             }

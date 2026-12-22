@@ -73,6 +73,19 @@ void LFO::configure(const LFODescription* desc, ModMatrix& modMatrix)
     impl.phaseKeyId = modMatrix.findTarget(desc->phaseKey);
 }
 
+void LFO::clear() noexcept
+{
+    Impl& impl = *impl_;
+    impl.modMatrix_ = nullptr;
+    impl.desc_ = nullptr;
+    impl.beatsKeyId = {};
+    impl.freqKeyId = {};
+    impl.phaseKeyId = {};
+    impl.delayFramesLeft_ = 0;
+    impl.fadeTime_ = 0;
+    impl.fadePosition_ = 0;
+}
+
 void LFO::start(unsigned triggerDelay)
 {
     Impl& impl = *impl_;

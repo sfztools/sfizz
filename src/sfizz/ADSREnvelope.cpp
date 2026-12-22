@@ -78,6 +78,19 @@ bool ADSREnvelope::advanceSegment(SegmentShape& segment) noexcept
     return false;
 }
 
+void ADSREnvelope::clear() noexcept
+{
+    currentState = State::Done;
+    currentValue = 0.0f;
+    desc_ = nullptr;
+    curveSet_ = nullptr;
+    dynamic_ = false;
+    delay = 0;
+    releaseDelay = 0;
+    shouldRelease = false;
+    freeRunning = false;
+}
+
 void ADSREnvelope::reset(const EGDescription& desc, const Region& region, const CurveSet& curveSet, int delay, float velocity, float sampleRate) noexcept
 {
     curveSet_ = &curveSet;

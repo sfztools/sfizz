@@ -176,7 +176,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
 
     // Paths are written relative to the saved file when possible
     const fs::path outputDirectory = resolvedPath(directory);
-    const fs::path rootDirectory = resolvedPath(parser_.originalDirectory());
+    const fs::path rootDirectory = resolvedPath(instrument_->rootDirectory);
     const auto exportPath = [&](absl::string_view path) {
         // Only the directories are resolved, as resolving the file would
         // also change the case of its name on case-insensitive systems
@@ -205,7 +205,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
             control.emplace_back(absl::StrCat("set_hdcc", cc), Default::loNormalized.toString(instrument_->defaultCCValues[cc]));
     }
 
-    for (const CCNamePair& label : instrument_->ccLabels) {
+    for (const CCNamePair& label : instrument_->ccLabels.entries()) {
         const bool loadedDefault = (label.first == 7 && label.second == "Volume")
             || (label.first == 10 && label.second == "Pan")
             || (label.first == 11 && label.second == "Expression");
@@ -213,7 +213,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
             control.emplace_back(absl::StrCat("label_cc", label.first), label.second);
     }
 
-    for (const NoteNamePair& label : instrument_->keyLabels)
+    for (const NoteNamePair& label : instrument_->keyLabels.entries())
         control.emplace_back(absl::StrCat("label_key", +label.first), label.second);
 
     if (!instrument_->image.empty())
@@ -244,7 +244,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     if (sustainCancelsRelease != Default::sustainCancelsRelease)
         control.emplace_back("hint_sustain_cancels_release", Default::sustainCancelsRelease.toString(sustainCancelsRelease));
 
-    switch (resources_.getSynthConfig().selfChokeMode) {
+    switch (instrument_->selfChokeMode) {
     case SelfChokeMode::Aria:
         break;
     case SelfChokeMode::Cakewalk:

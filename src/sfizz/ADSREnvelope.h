@@ -33,6 +33,10 @@ public:
      */
     void reset(const EGDescription& desc, const Region& region, const CurveSet& curveSet, int delay, float velocity, float sampleRate) noexcept;
     /**
+     * @brief Reset the envelope to idle and release references to the instrument.
+     */
+    void clear() noexcept;
+    /**
      * @brief Get the next block of values for the envelope.
      *
      * @param output

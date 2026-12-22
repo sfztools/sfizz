@@ -623,27 +623,26 @@ bool Voice::startVoice(Instrument& instrument, Layer* layer, int delay, const Tr
     impl.updateExtendedCCValues();
 
     if (region.isOscillator()) {
-        WavetablePool& wavePool = resources.getWavePool();
         const WavetableMulti* wave = nullptr;
         if (!region.isGenerator())
-            wave = wavePool.getFileWave(region.sampleId.filename());
+            wave = region.waveData.get();
         else {
             switch (hash(region.sampleId.filename())) {
             default:
             case hash("*silence"):
                 break;
             case hash("*sine"):
-                wave = wavePool.getWaveSin();
+                wave = WavetablePool::getWaveSin();
                 break;
             case hash("*triangle"): // fallthrough
             case hash("*tri"):
-                wave = wavePool.getWaveTriangle();
+                wave = WavetablePool::getWaveTriangle();
                 break;
             case hash("*square"):
-                wave = wavePool.getWaveSquare();
+                wave = WavetablePool::getWaveSquare();
                 break;
             case hash("*saw"):
-                wave = wavePool.getWaveSaw();
+                wave = WavetablePool::getWaveSaw();
                 break;
             }
         }
@@ -695,11 +694,11 @@ bool Voice::startVoice(Instrument& instrument, Layer* layer, int delay, const Tr
     impl.resetCrossfades();
 
     for (unsigned i = 0; i < region.filters.size(); ++i) {
-        impl.filters_[i].setup(instrument, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.filters_[i].setup(instrument.modMatrix, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     for (unsigned i = 0; i < region.equalizers.size(); ++i) {
-        impl.equalizers_[i].setup(instrument, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.equalizers_[i].setup(instrument.modMatrix, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     impl.baseFrequency_ = tuning.getFrequencyOfKey(impl.triggerEvent_.number);
@@ -2206,7 +2205,7 @@ bool Voice::checkOffGroup(const Region* other, int delay, int noteNumber) noexce
     if (impl.offed_)
         return false;
 
-    const bool cakewalkSelfChoke = impl.resources_.getSynthConfig().selfChokeMode == SelfChokeMode::Cakewalk;
+    const bool cakewalkSelfChoke = impl.instrument_->selfChokeMode == SelfChokeMode::Cakewalk;
     if ((impl.triggerEvent_.type == TriggerEventType::NoteOn
             ||  impl.triggerEvent_.type == TriggerEventType::CC)
         && region->offBy && *region->offBy == other->group
@@ -2246,6 +2245,37 @@ void Voice::reset() noexcept
 
     for (auto& eq : impl.equalizers_)
         eq.reset();
+
+    impl.egAmplitude_.clear();
+    if (impl.egPitch_)
+        impl.egPitch_->clear();
+
+    if (impl.egFilter_)
+        impl.egFilter_->clear();
+
+    for (auto& eg : impl.flexEGs_) {
+        if (eg)
+            eg->clear();
+    }
+
+    for (auto& lfo : impl.lfos_) {
+        if (lfo)
+            lfo->clear();
+    }
+
+    if (impl.lfoAmplitude_)
+        impl.lfoAmplitude_->clear();
+
+    if (impl.lfoPitch_)
+        impl.lfoPitch_->clear();
+
+    if (impl.lfoFilter_)
+        impl.lfoFilter_->clear();
+
+    for (WavetableOscillator& osc : impl.waveOscillators_) {
+        osc.setWavetable(nullptr);
+        osc.clear();
+    }
 
     removeVoiceFromRing();
 }

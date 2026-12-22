@@ -34,6 +34,11 @@ public:
     void configure(const FlexEGDescription* desc, const CurveSet& curves);
 
     /**
+     * @brief Reset the EG to idle and release references to the instrument.
+     */
+    void clear() noexcept;
+
+    /**
      * @brief Set the EG to be freeRunning or not
      *
      * @param freeRunning

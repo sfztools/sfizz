@@ -14,7 +14,10 @@
 #include <vector>
 #include <memory>
 
+template <size_t> class BitArray;
+
 namespace sfz {
+class MidiState;
 struct Opcode;
 
 enum {
@@ -217,6 +220,13 @@ public:
      * @brief Notify all effects in the bus of a CC value change.
      */
     void setCC(int ccNumber, float normValue);
+
+    /**
+     * @brief Apply initial CC values for ARIA-style effects with param_offset.
+     * Only CCs explicitly present via set_ccN/set_hdccN in the file or a prior
+     * host CC event are applied; omitted CCs keep processor constructor defaults.
+     */
+    void syncInitialCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccDefinedInFile, const BitArray<config::numCCs>& ccChangedByHost);
 
     /**
      * @brief Return the total look-ahead latency of the effect chain.

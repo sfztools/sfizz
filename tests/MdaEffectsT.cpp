@@ -836,6 +836,16 @@ static void runInitMatrix(const char* typeName, const std::vector<float>& defaul
         expectParams<Dsp>(synth, defaults, "reload second load (no leak)");
     }
 
+    // Order independence: <effect> declared before <control> set_hdccN= still
+    // receives the file's initial CC value once finalized.
+    {
+        sfz::Synth synth;
+        synth.loadSfzString(path, base + "\n<control> set_hdcc300=0.4\n");
+        std::vector<float> expected = defaults;
+        expected[0] = 0.4f;
+        expectParams<Dsp>(synth, expected, "effect before control");
+    }
+
     // Host event delivered before effect creation is preserved; a CC with no
     // event keeps its default.
     {

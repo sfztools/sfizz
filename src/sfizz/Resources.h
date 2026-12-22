@@ -14,7 +14,6 @@ struct SynthConfig;
 class BufferPool;
 class MidiState;
 class FilePool;
-struct WavetablePool;
 class Tuning;
 class StretchTuning;
 class BeatClock;
@@ -51,7 +50,6 @@ public:
     ACCESSOR_RW(getBufferPool, BufferPool);
     ACCESSOR_RW(getMidiState, MidiState);
     ACCESSOR_RW(getFilePool, FilePool);
-    ACCESSOR_RW(getWavePool, WavetablePool);
     ACCESSOR_RW(getTuning, Tuning);
     ACCESSOR_RW(getStretch, absl::optional<StretchTuning>);
     ACCESSOR_RW(getBeatClock, BeatClock);

@@ -23,7 +23,6 @@ struct Resources::Impl {
     BufferPool bufferPool;
     MidiState midiState;
     std::shared_ptr<FilePool> filePool;
-    WavetablePool wavePool;
     Tuning tuning;
     absl::optional<StretchTuning> stretch;
     BeatClock beatClock;
@@ -41,7 +40,7 @@ Resources::Resources(std::shared_ptr<FilePool> filePool)
     impl_->filePool = filePool ? std::move(filePool) : std::make_shared<FilePool>();
     impl_->bufferPool.setLogger(impl_->logger.get());
     impl_->tuning.setLogger(impl_->logger.get());
-    impl_->wavePool.setLogger(impl_->logger.get());
+    WavetablePool::initPredefinedWaves();
 }
 
 Resources::~Resources()
@@ -86,7 +85,6 @@ bool Resources::setFreeWheeling(bool enabled) noexcept
 void Resources::clearNonState()
 {
     Impl& impl = *impl_;
-    impl.wavePool.clearFileWaves();
     impl.metronome.clear();
 }
 
@@ -117,11 +115,6 @@ const MidiState& Resources::getMidiState() const noexcept
 const FilePool& Resources::getFilePool() const noexcept
 {
     return *impl_->filePool;
-}
-
-const WavetablePool& Resources::getWavePool() const noexcept
-{
-    return impl_->wavePool;
 }
 
 const Tuning& Resources::getTuning() const noexcept

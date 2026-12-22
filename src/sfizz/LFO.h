@@ -69,6 +69,11 @@ public:
     void configure(const LFODescription* desc, ModMatrix& modMatrix);
 
     /**
+     * @brief Reset the LFO to idle and release references to the instrument.
+     */
+    void clear() noexcept;
+
+    /**
        Start processing a LFO as a region is triggered.
        Prepares the delay, phases, fade-in, etc..
      */

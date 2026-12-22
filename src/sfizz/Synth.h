@@ -6,6 +6,7 @@
 
 #pragma once
 #include "AudioSpan.h"
+#include "LabelTable.h"
 #include "Resources.h"
 #include "Messaging.h"
 #include "utility/NumericId.h"
@@ -29,9 +30,6 @@ struct Region;
 struct Layer;
 class Voice;
 struct Instrument;
-
-using CCNamePair = std::pair<uint16_t, std::string>;
-using NoteNamePair = std::pair<uint8_t, std::string>;
 
 /**
  * @brief How a saved SFZ file lays out its headers.

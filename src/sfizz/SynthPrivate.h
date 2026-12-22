@@ -118,11 +118,6 @@ struct Synth::Impl final: public Parser::Listener {
     void applySettingsPerVoice();
 
     /**
-     * @brief Establish all connections of the modulation matrix.
-     */
-    void setupModMatrix();
-
-    /**
      * @brief Check all regions and start voices for note on events
      *
      * @param delay
@@ -149,15 +144,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param extendedArg used for some extendedCC (eg. polyaftertouch note num, etc)
      */
     void ccDispatch(int delay, int ccNumber, float value, int extendedArg=-1) noexcept;
-
-    /**
-     * @brief Notify all effect buses of a CC value change, so ARIA-style
-     * effects with a param_offset can update their parameters.
-     *
-     * @param ccNumber the MIDI CC number
-     * @param value the normalized value in [0, 1]
-     */
-    void notifyEffectBusesCC(int ccNumber, float value) noexcept;
 
     /**
      * @brief Start a voice for a specific region.
@@ -187,12 +173,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param ring
      */
     void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
-
-    /**
-     * @brief Reset the default CCs
-     *
-     */
-    void resetDefaultCCValues() noexcept;
 
     /**
      * @brief Prepare before loading a new SFZ file. The behavior of this function
@@ -228,38 +208,11 @@ struct Synth::Impl final: public Parser::Listener {
     std::string exportSfz(const fs::path& directory, SfzExportMode mode);
 
     /**
-     * @brief Set the current keyswitch. Keyswitches are not affected by
-     * octave/note offsets unless hint_transpose_keyswitches is set.
-     *
-     * @param noteValue
-     */
-    void setCurrentSwitch(uint8_t noteValue);
-
-    /**
      * @brief Notify the subscribers of SFIZZ_PATH_EVENT_LOADED that a file was loaded
      *
      * @param path the path of the loaded file
      */
     void sendLoadedEvent(const fs::path& path);
-
-    template<class T>
-    static void collectUsedCCsFromCCMap(BitArray<config::numCCs>& usedCCs, const CCMap<T> map) noexcept
-    {
-        for (auto& mod : map)
-            usedCCs.set(mod.cc);
-    }
-
-    static void collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region);
-    static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
-
-    BitArray<config::numCCs> collectAllUsedCCs();
-
-    const std::string* getKeyLabel(int keyNumber) const;
-    void setKeyLabel(int keyNumber, std::string name);
-    const std::string* getCCLabel(int ccNumber) const;
-    void setCCLabel(int ccNumber, std::string name);
-    const std::string* getKeyswitchLabel(int swNumber) const;
-    void setKeyswitchLabel(int swNumber, std::string name);
 
     /**
      * @brief Perform a CC event
@@ -271,24 +224,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param extendedArg for some extendedCC (eg. polyaftertouch: note num, etc)
      */
     void performHdcc(int delay, int ccNumber, float normValue, bool asMidi, int extendedArg=-1) noexcept;
-
-    /**
-     * @brief Set the default value for a CC
-     *
-     * @param ccNumber
-     * @param value
-     */
-    void setDefaultHdcc(int ccNumber, float value);
-
-    /**
-     * @brief Define a CC in the loaded file (set_ccN/set_hdccN): set its
-     *      default value and mark it as file-defined so effect parameters
-     *      mapped to it are initialized from it.
-     *
-     * @param ccNumber
-     * @param value
-     */
-    void defineFileCC(int ccNumber, float value);
 
     /**
      * @brief Check if we have to kill any voice when starting a new one
@@ -312,27 +247,20 @@ struct Synth::Impl final: public Parser::Listener {
     bool removeLayer(int index, int delay) noexcept;
 
     /**
-     * @brief Whether any non-removed layer uses this note as a sw_last
-     * keyswitch. Real-time safe; reads the atomic removed flag on each layer.
-     */
-    bool hasActiveKeyswitch(int noteNumber) const noexcept;
-
-    /**
      * @brief Resets the callback duration breakdown to 0
      */
     void resetCallbackBreakdown();
 
-    // Opcode memory; these are used to build regions, as a new region
-    // will integrate opcodes from the group, master and global block
+    // Parse-time working state (not part of the loaded Instrument)
     std::vector<Opcode> globalOpcodes_;
     std::vector<Opcode> masterOpcodes_;
     std::vector<Opcode> groupOpcodes_;
     bool globalOpcodesLogged_ { false };
     bool masterOpcodesLogged_ { false };
     bool groupOpcodesLogged_ { false };
+    std::string defaultPath_;
+    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
 
-    // Set as sw_default if present in the file
-    absl::optional<uint8_t> currentSwitch_;
     using RegionViewVector = std::vector<Region*>;
     using LayerViewVector = std::vector<Layer*>;
     using VoiceViewVector = std::vector<Voice*>;
@@ -352,17 +280,9 @@ struct Synth::Impl final: public Parser::Listener {
 
     // The loaded instrument (declared after the effect factory, which
     // outlives its effect buses)
-    std::unique_ptr<Instrument> instrument_ { new Instrument };
+    std::unique_ptr<Instrument> instrument_;
 
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
-    const std::vector<EffectBusPtr>& getEffectBusesForOutput(uint16_t numOutput) { return instrument_->effectBuses[numOutput]; }
-    void initEffectBuses();
-    /**
-     * @brief Make the voices and modulation sources use the matrix and curves
-     * of an instrument, set to the current sample rate and block size.
-     */
-    void useInstrument(Instrument& instrument);
-    void addEffectBusesIfNecessary(uint16_t output);
 
     int samplesPerBlock_ { config::defaultSamplesPerBlock };
     float sampleRate_ { config::defaultSampleRate };
