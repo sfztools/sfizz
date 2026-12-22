@@ -134,8 +134,7 @@ bool hasActiveSampleContaining(const sfz::Synth& synth, const std::string& subst
 {
     for (const auto* voice : synth.getActiveVoices()) {
         const auto* region = voice->getRegion();
-        if (region && region->sampleId
-            && region->sampleId->filename().find(substring) != std::string::npos)
+        if (region && region->sampleId.filename().find(substring) != std::string::npos)
             return true;
     }
     return false;

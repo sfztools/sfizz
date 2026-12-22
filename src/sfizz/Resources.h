@@ -27,10 +27,12 @@ class Resources
 {
 public:
     Resources();
+    explicit Resources(std::shared_ptr<FilePool> filePool);
     ~Resources();
 
     void setSampleRate(float samplerate);
     void setSamplesPerBlock(int samplesPerBlock);
+    bool setFreeWheeling(bool enabled) noexcept;
     /**
      * @brief Clear resources that are related to a currently loaded SFZ file
      *
@@ -59,6 +61,9 @@ public:
     ACCESSOR_RW(getBeatClock, BeatClock);
     ACCESSOR_RW(getMetronome, Metronome);
     ACCESSOR_RW(getLogger, Logger);
+
+    const std::shared_ptr<FilePool>& getFilePoolPtr() const noexcept;
+    const std::shared_ptr<Logger>& getLoggerPtr() const noexcept;
 
     #undef ACCESSOR_RW
 

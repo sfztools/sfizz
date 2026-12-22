@@ -222,8 +222,8 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     if (!image_controls_.empty())
         control.emplace_back("image_controls", exportPath(image_controls_));
 
-    if (resources_.getFilePool().getRamLoading() != config::loadInRam)
-        control.emplace_back("hint_ram_based", Default::ramBased.toString(resources_.getFilePool().getRamLoading()));
+    if (ramBased_ != config::loadInRam)
+        control.emplace_back("hint_ram_based", Default::ramBased.toString(ramBased_));
 
     switch (voiceManager_.getStealingAlgorithm()) {
     case StealingAlgorithm::First:

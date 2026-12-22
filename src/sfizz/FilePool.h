@@ -31,32 +31,35 @@
 #include "AudioSpan.h"
 #include "FileId.h"
 #include "FileMetadata.h"
-#include "SIMDHelpers.h"
-#include "SpinMutex.h"
-#include "LoggerMixin.h"
-#include "utility/Timing.h"
+#include "Filesystem.h"
+#include "utility/Debug.h"
 #include "utility/LeakDetector.h"
 #include "utility/MemoryHelpers.h"
-#include "Filesystem.h"
 #include <absl/container/flat_hash_map.h>
+#include <absl/hash/hash.h>
 #include <absl/types/optional.h>
-#include <absl/strings/string_view.h>
+#include <absl/types/span.h>
 #include <atomic_queue/atomic_queue.h>
 #include <atomic>
 #include <chrono>
-#include <thread>
+#include <cstdint>
 #include <future>
 #include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+
 class ThreadPool;
 
 namespace sfz {
+
+class Logger;
+
 using FileAudioBuffer = AudioBuffer<float, 2, config::defaultAlignment,
                                     sfz::config::excessFileFrames, sfz::config::excessFileFrames>;
-using FileAudioBufferPtr = std::shared_ptr<FileAudioBuffer>;
 
 struct FileInformation {
     int64_t end { Default::sampleEnd };
-    int64_t maxOffset { 0 };
     int64_t loopStart { Default::loopStart };
     int64_t loopEnd { Default::loopEnd };
     bool hasLoop { false };
@@ -66,378 +69,340 @@ struct FileInformation {
     absl::optional<WavetableInfo> wavetable;
 };
 
-// Strict C++11 disallows member initialization if aggregate initialization is to be used...
-struct FileData
-{
-    enum class Status { Invalid, Preloaded, Streaming, Done, GarbageCollecting };
-    FileData() = default;
-    FileData(FileAudioBuffer preloaded, FileInformation info)
-    : preloadedData(std::move(preloaded)), information(std::move(info))
-    {
+struct FileCacheKey {
+    fs::path path;
+    bool reverse { false };
+    uint64_t fileSize { 0 };
+    int64_t mtimeNs { 0 };
 
-    }
-    AudioSpan<const float> getData()
+    bool operator==(const FileCacheKey& other) const noexcept
     {
-        ASSERT(readerCount > 0);
-        if (status != Status::GarbageCollecting && availableFrames > preloadedData.getNumFrames())
-            return AudioSpan<const float>(fileData).first(availableFrames);
-        else
-            return AudioSpan<const float>(preloadedData);
+        return reverse == other.reverse
+            && fileSize == other.fileSize
+            && mtimeNs == other.mtimeNs
+            && path == other.path;
     }
 
-    FileData(const FileData& other) = delete;
-    FileData& operator=(const FileData& other) = delete;
-    FileData(FileData&& other)
+    template <typename H>
+    friend H AbslHashValue(H h, const FileCacheKey& key)
     {
-        ASSERT(other.readerCount == 0); // Probably should not be moving this...
-        information = std::move(other.information);
-        preloadedData = std::move(other.preloadedData);
-        fileData = std::move(other.fileData);
-        preloadCallCount = other.preloadCallCount;
-        availableFrames = other.availableFrames.load();
-        lastViewerLeftAt = other.lastViewerLeftAt;
-        status = other.status.load();
-        fullyLoaded = other.fullyLoaded;
+        return H::combine(std::move(h), key.path.native(), key.reverse, key.fileSize, key.mtimeNs);
     }
-    FileData& operator=(FileData&& other)
-    {
-        ASSERT(other.readerCount == 0); // Probably should not be moving this...
-        information = std::move(other.information);
-        preloadedData = std::move(other.preloadedData);
-        fileData = std::move(other.fileData);
-        preloadCallCount = other.preloadCallCount;
-        availableFrames = other.availableFrames.load();
-        lastViewerLeftAt = other.lastViewerLeftAt;
-        status = other.status.load();
-        fullyLoaded = other.fullyLoaded;
-        return *this;
-    }
-
-    FileAudioBuffer preloadedData;
-    FileInformation information;
-    FileAudioBuffer fileData {};
-    int preloadCallCount { 0 };
-    std::atomic<Status> status { Status::Invalid };
-    bool fullyLoaded { false };
-    std::atomic<size_t> availableFrames { 0 };
-    std::atomic<int> readerCount { 0 };
-    std::chrono::time_point<std::chrono::high_resolution_clock> lastViewerLeftAt;
-
-    LEAK_DETECTOR(FileData);
 };
 
+/**
+ * @brief Immutable metadata and preloaded prefix for a sample file, together
+ * with its thread-safe streaming and garbage-collection state.
+ *
+ * Always heap-allocated and owned via std::shared_ptr<FileData>.
+ */
+struct FileData {
+    enum class Status { Preloaded, Streaming, Done, GarbageCollecting };
 
+    FileData(FileCacheKey key,
+             FileAudioBuffer preloaded, FileInformation info, bool fullyLoaded);
+
+    FileData(const FileData&) = delete;
+    FileData& operator=(const FileData&) = delete;
+    FileData(FileData&&) = delete;
+    FileData& operator=(FileData&&) = delete;
+
+    AudioSpan<const float> getData() const noexcept
+    {
+        ASSERT(readerCount.load(std::memory_order_relaxed) > 0);
+        // seq_cst pairs with FileDataHolder's readerCount.fetch_add(1, seq_cst)
+        // and collectGarbage()'s seq_cst CAS + readerCount.load(seq_cst) so a
+        // voice never reads fileData that the GC is about to free on weakly
+        // ordered architectures (e.g. ARM).
+        const Status st = status.load(std::memory_order_seq_cst);
+        if (st == Status::Streaming || st == Status::Done) {
+            const size_t avail = availableFrames.load(std::memory_order_acquire);
+            if (avail > preloadedData.getNumFrames())
+                return makeConstSpan(fileData, avail);
+        }
+
+        return makeConstSpan(preloadedData, preloadedData.getNumFrames());
+    }
+
+    // Immutable after construction (safe to read from any thread without locking).
+    const FileCacheKey key;
+    const std::string displayPath;
+    const FileAudioBuffer preloadedData;
+    const FileInformation information;
+    const bool fullyLoaded { false };
+
+    // Streaming and GC state.
+    FileAudioBuffer fileData {};
+    std::atomic<Status> status { Status::Preloaded };
+    std::atomic<size_t> availableFrames { 0 };
+    std::atomic<int> readerCount { 0 };
+    // Steady-clock nanoseconds since epoch; written before readerCount drops.
+    std::atomic<int64_t> lastViewerLeftNs { 0 };
+
+    LEAK_DETECTOR(FileData);
+
+private:
+    static AudioSpan<const float> makeConstSpan(const FileAudioBuffer& buf, size_t numFrames) noexcept
+    {
+        std::array<const float*, config::maxChannels> ptrs {};
+        const size_t numChannels = buf.getNumChannels();
+        for (size_t i = 0; i < numChannels; ++i)
+            ptrs[i] = buf.channelReader(i);
+
+        return AudioSpan<const float>(ptrs, numChannels, 0, numFrames);
+    }
+};
+
+using FileDataPtr = std::shared_ptr<FileData>;
+
+/**
+ * @brief Real-time safe RAII reader handle that pins a FileData's streamed
+ * buffer against background garbage collection while a voice reads it.
+ */
 class FileDataHolder {
 public:
     FileDataHolder() = default;
     FileDataHolder(const FileDataHolder&) = delete;
     FileDataHolder& operator=(const FileDataHolder&) = delete;
-    FileDataHolder(FileDataHolder&& other)
+    FileDataHolder(FileDataHolder&& other) noexcept
+        : data(other.data)
     {
-        this->data = other.data;
         other.data = nullptr;
     }
-    FileDataHolder& operator=(FileDataHolder&& other)
+
+    FileDataHolder& operator=(FileDataHolder&& other) noexcept
     {
+        if (this == &other)
+            return *this;
+
+        reset();
         this->data = other.data;
         other.data = nullptr;
         return *this;
     }
-    FileDataHolder(FileData* data) : data(data)
+
+    FileDataHolder(FileData* data) noexcept
+        : data(data)
     {
         if (!data)
             return;
 
-        data->readerCount += 1;
+        // seq_cst pairs with collectGarbage()'s seq_cst CAS + readerCount check.
+        data->readerCount.fetch_add(1, std::memory_order_seq_cst);
     }
-    void reset()
+
+    void reset() noexcept
     {
         if (!data)
             return;
 
-        data->readerCount -= 1;
-        data->lastViewerLeftAt = highResNow();
+        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
+        data->lastViewerLeftNs.store(ns, std::memory_order_release);
+        data->readerCount.fetch_sub(1, std::memory_order_acq_rel);
         data = nullptr;
     }
+
     ~FileDataHolder()
     {
-        ASSERT(!data || data->readerCount > 0);
+        ASSERT(!data || data->readerCount.load(std::memory_order_relaxed) > 0);
         reset();
     }
-    FileData& operator*() { return *data; }
-    FileData* operator->() { return data; }
-    explicit operator bool() const { return data != nullptr; }
+
+    FileData& operator*() noexcept { return *data; }
+    const FileData& operator*() const noexcept { return *data; }
+    FileData* operator->() noexcept { return data; }
+    const FileData* operator->() const noexcept { return data; }
+    explicit operator bool() const noexcept { return data != nullptr; }
+
 private:
     FileData* data { nullptr };
     LEAK_DETECTOR(FileDataHolder);
 };
 
+class FileLoader;
+
 /**
- * @brief This is a singleton-designed class that holds all the preloaded data
- * as well as functions to request new file data and collect the file handles to
- * close after they are read.
+ * @brief Thread-safe, stateless (per-synth) sample cache, background streaming
+ * engine, and background garbage collector.
  *
- * This object caches the file data that was already preloaded in case it is
- * asked again by a region using the same sample. In this situation, both
- * regions have a handle on the same preloaded data.
- *
- * The file request is immediately served using the preloaded data. A promise is
- * then provided to the voice that requested the file, and the file loading
- * happens in the background. The file is read in chunks, and the promise
- * contains a counter for the frames that are loaded. When the voice dies it releases its handle on the
- * promise, which should decrease the  reference count to 1. A garbage
- * collection thread then runs regularly to clear the memory of all file handles
- * with a reference count of 1.
+ * Preloaded/cached sample ownership lives in FileDataPtr (std::shared_ptr<FileData>)
+ * held by regions; FilePool only retains weak_ptrs for cross-load and cross-synth
+ * deduplication. Per-load state lives in FileLoader.
  */
-
-
-class FilePool : public LoggerMixin {
+class FilePool {
 public:
-    /**
-     * @brief Construct a new File Pool object.
-     *
-     * This creates the background threads based on config::numBackgroundThreads
-     * as well as the garbage collection thread.
-     */
     FilePool();
-
     ~FilePool();
-    /**
-     * @brief Set the root directory from which to search for files to load
-     *
-     * On Windows the directory is stored with the extended-length prefix so
-     * that sample paths beyond MAX_PATH can be used without further wrapping.
-     *
-     * @param directory
-     */
-    void setRootDirectory(const fs::path& directory)
-    {
-        rootDirectory = extendedLengthPath(directory);
-        readFileInformation.clear();
-    }
-    /**
-     * @brief Get the number of preloaded sample files
-     *
-     * @return size_t
-     */
-    size_t getNumPreloadedSamples() const noexcept { return preloadedFiles.size() + loadedFiles.size(); }
+
+    FilePool(const FilePool&) = delete;
+    FilePool& operator=(const FilePool&) = delete;
 
     /**
-     * @brief Get metadata information about a file.
-     *
-     * A file's header is read once until forgetReadFileInformation() or clear(),
-     * so that the regions of a load which share a file read it once.
-     *
-     * Unless @p readPreloadData is false, the initial preload chunk is read
-     * during the same file open and stored in the preloaded files, so that a
-     * later preloadFile() call does not need to re-open the file.
-     *
-     * @param fileId
-     * @param readPreloadData whether to also read the initial preload chunk
-     * @return absl::optional<FileInformation>
+     * @brief Return the process-wide shared FilePool, creating it on demand.
      */
-    absl::optional<FileInformation> getFileInformation(const FileId& fileId, bool readPreloadData = true) noexcept;
+    static std::shared_ptr<FilePool> sharedInstance();
 
     /**
-     * @brief Forget the file headers read by getFileInformation(), at the end of a load.
+     * @brief Acquire a reader handle on @p fileData and queue background
+     * streaming if it is not yet fully loaded. Real-time safe when @p canLoadNow
+     * is false.
+     *
+     * @param fileData the sample data handle held by the region
+     * @param canLoadNow when true and the queue is full, stream on the calling
+     *                   thread (used during freewheeling renders only)
+     * @param logger optional synth logger for queue/streaming diagnostics
      */
-    void forgetReadFileInformation()
-    {
-        readFileInformation.clear();
-        readPreloadBuffers.clear();
-    }
+    FileDataHolder getFilePromise(const FileDataPtr& fileData,
+                                  bool canLoadNow = false,
+                                  const std::shared_ptr<Logger>& logger = {}) noexcept;
 
     /**
-     * @brief Preload a file with the proper offset bounds
-     *
-     * @param fileId
-     * @param maxOffset the maximum offset to consider for preloading. The total preloaded
-     *                  size will be preloadSize + offset
-     * @return true if the preloading went fine
-     * @return false if something went wrong ()
+     * @brief Wait for all queued and active background streaming jobs to finish.
      */
-    bool preloadFile(const FileId& fileId, uint32_t maxOffset) noexcept;
+    void waitForBackgroundLoading() noexcept;
 
     /**
-     * @brief Load a file and return its information. The file pool will store this
-     * data for future requests so use this function responsibly.
-     *
-     * @param fileId
-     * @return A handle on the file data
+     * @brief Mark a synth as entering freewheeling mode (suspends background GC).
      */
-    FileDataHolder loadFile(const FileId& fileId) noexcept;
+    void beginFreeWheeling() noexcept;
 
     /**
-     * @brief Load a file from RAM and return its information. The file pool will store\
-     * this data for future requests so use this function responsibly.
-     *
-     * @param fileId
-     * @param data
-     * @return A handle on the file data
+     * @brief Mark a synth as leaving freewheeling mode (wakes background GC
+     * when the last freewheeling synth exits). Real-time safe.
      */
-    FileDataHolder loadFromRam(const FileId& fileId, const std::vector<char>& data) noexcept;
+    void endFreeWheeling() noexcept;
 
     /**
-     * @brief Check that the sample exists. If not, try to find it in a case insensitive way.
-     *
-     * @param filename the sample filename; may be updated by the method
-     * @return true if the sample exists or was updated properly
-     * @return false if no sample was found even with a case insensitive search
+     * @brief Release streamed buffers for idle files and prune expired cache
+     * entries. Safe to call from any non-RT thread (also run periodically by
+     * the background garbage thread).
+     */
+    void collectGarbage() noexcept;
+
+    /**
+     * @brief Assign the current thread a priority appropriate for background
+     * sample file processing.
+     */
+    void raiseCurrentThreadPriority() noexcept;
+
+    /**
+     * @brief Number of live (non-expired) entries currently in the cache.
+     */
+    size_t getNumCachedFiles() const noexcept;
+
+private:
+    friend class FileLoader;
+
+    FileDataPtr findCached(const FileCacheKey& key, uint32_t minFrames, bool requireFull = false) const;
+    FileDataPtr publishCached(FileDataPtr data);
+
+    struct QueuedFileData {
+        QueuedFileData() noexcept = default;
+        QueuedFileData(std::weak_ptr<FileData> data, std::weak_ptr<Logger> logger) noexcept
+            : data(std::move(data))
+            , logger(std::move(logger))
+        {
+        }
+
+        std::weak_ptr<FileData> data;
+        std::weak_ptr<Logger> logger;
+    };
+
+    static constexpr unsigned queueCapacity = 1024;
+    using FileQueue = atomic_queue::AtomicQueue2<QueuedFileData, queueCapacity>;
+    aligned_unique_ptr<FileQueue> filesToLoad_;
+
+    void dispatchingJob() noexcept;
+    bool dispatchQueuedFile() noexcept;
+    void garbageJob() noexcept;
+    void loadingJob(const QueuedFileData& queued) noexcept;
+    void streamFile(const FileDataPtr& data, Logger* logger) noexcept;
+
+    std::atomic<int> freewheelingCount_ { 0 };
+    std::atomic<bool> dispatchFlag_ { true };
+    std::atomic<bool> garbageFlag_ { true };
+    std::atomic<bool> priorityWarningLogged_ { false };
+    RTSemaphore dispatchBarrier_;
+    RTSemaphore semGarbageBarrier_;
+
+    std::mutex loadingJobsMutex_;
+    std::vector<std::future<void>> loadingJobs_;
+
+    mutable std::mutex cacheMutex_;
+    absl::flat_hash_map<FileCacheKey, std::weak_ptr<FileData>> cache_;
+
+    std::mutex lastUsedMutex_;
+    std::vector<std::weak_ptr<FileData>> lastUsedFiles_;
+
+    std::shared_ptr<ThreadPool> threadPool_;
+    // Started at the end of the constructor, once every member they use exists.
+    std::thread dispatchThread_;
+    std::thread garbageThread_;
+
+    LEAK_DETECTOR(FilePool);
+};
+
+/**
+ * @brief Short-lived, per-load sample loader living on the control thread.
+ *
+ * Owns only per-load configuration (root directory, preload size, RAM loading
+ * flag, and embedded <sample> buffers) with no hidden scratch caches so that
+ * FilePool itself remains completely free of per-synth or per-load state.
+ */
+class FileLoader {
+public:
+    FileLoader(FilePool& pool,
+               fs::path rootDirectory,
+               uint32_t preloadSize,
+               bool ramBased,
+               absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples = {},
+               Logger* logger = nullptr);
+
+    FileLoader(const FileLoader&) = delete;
+    FileLoader& operator=(const FileLoader&) = delete;
+
+    /**
+     * @brief Decode an embedded <sample> buffer into a fully loaded,
+     * instrument-local FileData that is never inserted into FilePool's cache.
+     */
+    static FileDataPtr loadFromMemory(const FileId& id,
+                                      absl::Span<const char> bytes,
+                                      Logger* logger = nullptr) noexcept;
+
+    /**
+     * @brief Check that the sample exists under rootDirectory, falling back to
+     * a case-insensitive search. Updates @p filename if resolved with new casing.
      */
     bool checkSample(std::string& filename) const noexcept;
 
     /**
-     * @brief Check that the sample exists. If not, try to find it in a case insensitive way.
-     *
-     * @param fileId the sample file identifier; may be updated by the method
-     * @return true if the sample exists or was updated properly
-     * @return false if no sample was found even with a case insensitive search
+     * @brief Check that an embedded or on-disk sample exists, updating @p fileId
+     * if resolved with different casing.
      */
     bool checkSampleId(FileId& fileId) const noexcept;
 
     /**
-     * @brief Clear all preloaded files.
+     * @brief Load a sample into a FileDataPtr, reusing FilePool's cache when a
+     * compatible entry already exists.
      *
+     * Loads at least (maxOffset + preloadSize) frames, or the entire file when
+     * ramBased or @p forceFull is true (or the file carries wavetable metadata).
      */
-    void clear();
+    FileDataPtr loadFile(const FileId& fileId,
+                         uint32_t maxOffset = 0,
+                         bool forceFull = false) noexcept;
 
-    /**
-     * @brief Reset the number of preloadFile counts for each sample.
-     */
-    void resetPreloadCallCounts() noexcept;
-
-    /**
-     * @brief Clear all files with a preload call count of 0.
-     */
-    void removeUnusedPreloadedData() noexcept;
-
-    /**
-     * @brief Get a handle on a file, which triggers background loading
-     *
-     * @param fileId the file to preload
-     * @param canLoadNow when the loading queue is full, load the file on the
-     *                   calling thread instead of playing only its preloaded
-     *                   part. Freewheeling renders use this, so that with
-     *                   `waitForBackgroundLoading` a voice always plays the
-     *                   whole file. It may read the disk: never set it on a
-     *                   real-time thread.
-     * @return FileDataHolder a file data handle
-     */
-    FileDataHolder getFilePromise(const std::shared_ptr<FileId>& fileId, bool canLoadNow = false) noexcept;
-    /**
-     * @brief Change the preloading size. This will trigger a full
-     * reload of all samples, so don't call it on the audio thread.
-     *
-     * @param preloadSize
-     */
-    void setPreloadSize(uint32_t preloadSize) noexcept;
-    /**
-     * @brief Get the current preload size.
-     *
-     * @return uint32_t
-     */
-    uint32_t getPreloadSize() const noexcept;
-    /**
-     * @brief Empty the file loading queues without actually loading
-     * the files. All promises will be unfulfilled. Don't call this
-     * method on the audio thread as it will spinlock.
-     *
-     */
-    void emptyFileLoadingQueues() noexcept
-    {
-        // nothing to do in this implementation,
-        // deleting the region and its sample ID take care of it
-    }
-    /**
-     * @brief Wait for the background loading to finish for all promises
-     * in the queue.
-     */
-    void waitForBackgroundLoading() noexcept;
-    /**
-     * @brief Assign the current thread a priority which is appropriate
-     * for background sample file processing.
-     */
-    void raiseCurrentThreadPriority() noexcept;
-    /**
-     * @brief Change whether all samples are loaded in ram.
-     * This will trigger a purge and reloading.
-     *
-     * @param loadInRam
-     */
-    void setRamLoading(bool loadInRam) noexcept;
-    /**
-     * @brief Whether all samples are loaded in ram.
-     */
-    bool getRamLoading() const noexcept { return loadInRam; }
-    /**
-     * @brief Prepares unused data to be freed on a background thread.
-     * This should be called regularly by the Synth, otherwise memory
-     * risk building up.
-     */
-    void triggerGarbageCollection() noexcept;
 private:
-    absl::optional<sfz::FileInformation> checkExistingFileInformation(const FileId& fileId) noexcept;
     fs::path samplePath(const std::string& filename) const;
-    fs::path rootDirectory;
+    absl::optional<FileCacheKey> resolveKey(const FileId& fileId) const noexcept;
 
-    bool loadInRam { config::loadInRam };
-    uint32_t preloadSize { config::preloadSize };
-
-    // Signals
-    std::atomic<bool> dispatchFlag { true };
-    std::atomic<bool> garbageFlag { true };
-    std::atomic<bool> priorityWarningLogged_ { false };
-    RTSemaphore dispatchBarrier;
-    RTSemaphore semGarbageBarrier;
-
-    // Structures for the background loaders
-    struct QueuedFileData
-    {
-        QueuedFileData() noexcept {}
-        QueuedFileData(std::weak_ptr<FileId> id, FileData* data) noexcept
-        : id(id), data(data) {}
-        std::weak_ptr<FileId> id;
-        FileData* data { nullptr };
-    };
-
-    using FileQueue = atomic_queue::AtomicQueue2<QueuedFileData, config::maxVoices>;
-    aligned_unique_ptr<FileQueue> filesToLoad;
-
-    void dispatchingJob() noexcept;
-    /**
-     * @brief Pop one file from the loading queue and start its loading job.
-     * Must be called with `loadingJobsMutex` held.
-     *
-     * @return true if a file was popped from the queue
-     */
-    bool dispatchQueuedFile() noexcept;
-    void garbageJob() noexcept;
-    void loadingJob(const QueuedFileData& data) noexcept;
-    /**
-     * @brief Load the rest of a preloaded file into its file data, unless
-     * another job loads it or has loaded it already.
-     */
-    void streamFile(const FileId& id, FileData& data) noexcept;
-    std::mutex loadingJobsMutex;
-    std::vector<std::future<void>> loadingJobs;
-    // Started at the end of the constructor, once every member they use exists
-    std::thread dispatchThread;
-    std::thread garbageThread;
-
-    SpinMutex garbageAndLastUsedMutex;
-    std::vector<FileId> lastUsedFiles;
-    std::vector<FileAudioBuffer> garbageToCollect;
-
-    std::shared_ptr<ThreadPool> threadPool;
-
-    // Preloaded data
-    absl::flat_hash_map<FileId, FileData> preloadedFiles;
-    absl::flat_hash_map<FileId, FileData> loadedFiles;
-    // The headers read by getFileInformation() during a load
-    absl::flat_hash_map<FileId, FileInformation> readFileInformation;
-    // Preload chunks read by getFileInformation() during the same file open,
-    // moved into preloadedFiles by preloadFile(). Cleared with the headers.
-    absl::flat_hash_map<FileId, FileAudioBuffer> readPreloadBuffers;
-    LEAK_DETECTOR(FilePool);
+    FilePool& pool_;
+    fs::path rootDirectory_;
+    uint32_t preloadSize_;
+    bool ramBased_;
+    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
+    Logger* logger_ { nullptr };
 };
-}
+
+} // namespace sfz

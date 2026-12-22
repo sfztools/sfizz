@@ -696,7 +696,7 @@ std::map<std::string, std::vector<int>> heldKeys(const sfz::Synth& synth)
     std::map<std::string, std::vector<int>> keys;
     for (const sfz::Voice* voice : synth.getActiveVoices()) {
         if (!voice->released() && !voice->offedOrFree())
-            keys[voice->getRegion()->sampleId->filename()].push_back(voice->getTriggerEvent().number);
+            keys[voice->getRegion()->sampleId.filename()].push_back(voice->getTriggerEvent().number);
     }
 
     for (auto& k : keys)

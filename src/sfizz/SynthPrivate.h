@@ -6,6 +6,7 @@
 #include "TriggerEvent.h"
 #include "VoiceManager.h"
 #include "Layer.h"
+#include "FilePool.h"
 #include "BitArray.h"
 #include "modulations/sources/ADSREnvelope.h"
 #include "modulations/sources/Controller.h"
@@ -198,7 +199,7 @@ struct Synth::Impl final: public Parser::Listener {
      *
      * @param path
      */
-    void prepareSfzLoad(const fs::path& path);
+    std::vector<std::unique_ptr<Layer>> prepareSfzLoad(const fs::path& path);
 
     /**
      * @brief Finalize SFZ loading, following a successful execution of the
@@ -427,12 +428,15 @@ struct Synth::Impl final: public Parser::Listener {
     CallbackBreakdown callbackBreakdown_;
     double dispatchDuration_ { 0 };
 
-    std::chrono::time_point<std::chrono::high_resolution_clock> lastGarbageCollection_;
-
     Parser parser_;
     std::string lastPath_;
     FileWatch sfzWatch_;
     bool reloading { false };
+
+    uint32_t preloadSize_ { config::preloadSize };
+    bool ramBased_ { config::loadInRam };
+    size_t numPreloadedSamples_ { 0 };
+    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
 
     std::array<float, config::numCCs> defaultCCValues_ { };
     BitArray<config::numCCs> currentUsedCCs_;
