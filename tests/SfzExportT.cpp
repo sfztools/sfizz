@@ -115,12 +115,6 @@ void checkExport(absl::string_view sfz, const fs::path& savedPath, SfzExportMode
 
     Synth original;
     original.loadSfzString(testFile("export.sfz"), sfz);
-    // Instruments left with no regions (e.g. table_embedded.sfz whose only
-    // region is dropped because it uses data= instead of base64data=) cannot
-    // be reloaded because loadSfzString clears on 0 regions.
-    if (original.getNumRegions() == 0)
-        return;
-
     const std::string saved = original.exportSfzString(savedPath, mode);
     INFO("Saved:\n" << saved);
 
