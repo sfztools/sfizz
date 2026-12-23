@@ -9,6 +9,7 @@
 #include "FilePool.h"
 #include "Instrument.h"
 #include "BitArray.h"
+#include <array>
 #include "modulations/sources/ADSREnvelope.h"
 #include "modulations/sources/Controller.h"
 #include "modulations/sources/FlexEnvelope.h"
@@ -54,12 +55,76 @@ struct Synth::Impl final: public Parser::Listener {
     void resetAllControllers(int delay) noexcept;
 
     /**
-     * @brief Remove all regions, resets all voices and clears everything
-     * to bring back the synth in its original state.
+     * @brief Replace the instrument with an empty one and clear the parsing
+     * state, to bring back the synth in its original state.
      *
-     * The callback mutex should be taken to call this function.
+     * @return the replaced instrument, whose voices may still play; pass it
+     * to retire() to let them play out.
      */
-    void clear();
+    std::unique_ptr<Instrument> clear();
+
+    /**
+     * @brief Free the replaced instruments that have finished playing out.
+     */
+    void freeEndedInstruments();
+
+    /**
+     * @brief Stop the voices of the replaced instruments, on the audio
+     * thread; the next load frees them.
+     */
+    void stopRetiringInstruments() noexcept;
+
+    /**
+     * @brief Stop and free all the replaced instruments.
+     */
+    void dropRetiringInstruments();
+
+    /**
+     * @brief Whether a load can replace the current instrument: either it
+     * would not be heard anymore, or there is room for it to play out.
+     */
+    bool canRetireCurrentInstrument();
+
+    /**
+     * @brief Let a replaced instrument play out its voices and effect tails,
+     * or free it if it is silent.
+     */
+    void retire(std::unique_ptr<Instrument> instrument);
+
+    /**
+     * @brief Call f on the current instrument, then on each replaced
+     * instrument that still plays out.
+     */
+    template <class F>
+    void forEachInstrument(F&& f)
+    {
+        f(*instrument_);
+        for (auto& retiring : retiring_) {
+            if (retiring && retiring->retirement.playingOut)
+                f(*retiring);
+        }
+    }
+
+    /**
+     * @brief Call f on each active voice, of the current instrument and of
+     * the replaced instruments that still play out.
+     */
+    template <class F>
+    void forEachActiveVoice(F&& f)
+    {
+        forEachInstrument([&f](Instrument& instrument) {
+            instrument.voiceManager.forEachActiveVoice(f);
+        });
+    }
+
+    /**
+     * @brief Render the voices and effects of an instrument, adding them to
+     * the output buffer.
+     *
+     * @return true if the instrument added nothing above the silence level
+     */
+    bool renderInstrument(Instrument& instrument, AudioSpan<float> buffer,
+        AudioSpan<float> tempSpan, AudioSpan<float> tempMixSpan) noexcept;
 
     /**
      * @brief Helper function to dispatch <global> opcodes
@@ -171,12 +236,14 @@ struct Synth::Impl final: public Parser::Listener {
     void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
-     * @brief Prepare before loading a new SFZ file. The behavior of this function
-     * is changed by the reloading state.
+     * @brief Prepare before loading a new SFZ file: replace the instrument
+     * with an empty one to parse into.
      *
      * @param path
+     * @return the replaced instrument. Its samples stay loaded until it is
+     * gone, so that the new instrument shares the files they have in common.
      */
-    std::vector<std::unique_ptr<Layer>> prepareSfzLoad(const fs::path& path);
+    std::unique_ptr<Instrument> prepareSfzLoad(const fs::path& path);
 
     /**
      * @brief Finalize SFZ loading, following a successful execution of the
@@ -276,6 +343,10 @@ struct Synth::Impl final: public Parser::Listener {
     // The loaded instrument (declared after the effect factory, which
     // outlives its effect buses)
     std::unique_ptr<Instrument> instrument_;
+
+    // Instruments that a load replaced while they still sounded; the render
+    // goes on playing their voices and effect tails until they end.
+    std::array<std::unique_ptr<Instrument>, config::maxRetiringInstruments> retiring_;
 
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 

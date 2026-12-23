@@ -147,6 +147,27 @@ struct Instrument {
     BitArray<128> sustainOrSostenuto;
     BitArray<config::numCCs> ccDefinedInFile;
 
+    // Set while a load replaced the instrument but its voices or effect
+    // tails still play
+    struct {
+        bool playingOut { false };
+        int silentFrames { 0 };
+        int tailFrames { 0 };
+    } retirement;
+
+    /**
+     * @brief Whether the instrument would still be heard if it stopped
+     * receiving notes now: it has voices playing, or effects that may ring.
+     */
+    bool stillSounds() const noexcept;
+
+    /**
+     * @brief Track the effect tail after the last voice ended, from the
+     * output of the instrument in this block; stops the play-out once the
+     * tail is silent or too long.
+     */
+    void updateRetirement(bool silentBlock, int numFrames, float sampleRate) noexcept;
+
     void setSampleRate(double sampleRate);
     void setSamplesPerBlock(int samplesPerBlock) noexcept;
 

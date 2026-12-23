@@ -211,14 +211,18 @@ public:
     };
 
     /**
-     * @brief Empties the current regions and load a new SFZ file into the synth.
+     * @brief Replace the current instrument with a new SFZ file.
+     *
+     * The notes that play keep playing on the previous instrument until they
+     * end, and its effects ring out; new notes play on the new instrument.
+     * The load fails while 4 previous instruments still play.
      *
      * @since 0.2.0
      *
      * @param path The path to the file to load, as string.
      *
-     * @return @false if the file was not found or no regions were loaded,
-     *         @true otherwise.
+     * @return @false if the file was not found, no regions were loaded, or
+     *         too many previous instruments still play, @true otherwise.
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
@@ -227,7 +231,7 @@ public:
     bool loadSfzFile(const std::string& path);
 
     /**
-     * @brief Empties the current regions and load a new SFZ document from memory.
+     * @brief Replace the current instrument with an SFZ document from memory.
      *
      * This is similar to loadSfzFile() in functionality.
      * This accepts a virtual path name for the imaginary sfz file, which is not

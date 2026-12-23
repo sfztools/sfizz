@@ -68,6 +68,38 @@ void Instrument::applySettingsPerVoice()
     }
 }
 
+bool Instrument::stillSounds() const noexcept
+{
+    if (voiceManager.getNumActiveVoices() > 0)
+        return true;
+
+    for (const auto& outputBuses : effectBuses) {
+        for (const auto& bus : outputBuses) {
+            if (bus && bus->numEffects() > 0)
+                return true;
+        }
+    }
+
+    return false;
+}
+
+void Instrument::updateRetirement(bool silentBlock, int numFrames, float sampleRate) noexcept
+{
+    if (voiceManager.getNumActiveVoices() > 0) {
+        retirement.silentFrames = 0;
+        retirement.tailFrames = 0;
+        return;
+    }
+
+    retirement.silentFrames = silentBlock ? retirement.silentFrames + numFrames : 0;
+    retirement.tailFrames += numFrames;
+
+    if (!stillSounds()
+        || retirement.silentFrames >= static_cast<int>(config::retiringSilence * sampleRate)
+        || retirement.tailFrames >= static_cast<int>(config::maxEffectTail * sampleRate))
+        retirement.playingOut = false;
+}
+
 void Instrument::setSampleRate(double sampleRate)
 {
     for (auto& voice : voiceManager)

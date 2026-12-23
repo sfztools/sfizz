@@ -129,6 +129,10 @@ SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
  *
  * The file path can be absolute or relative. All file operations for this SFZ
  * file will be relative to the parent directory of the SFZ file.
+ *
+ * The notes that play keep playing on the previous instrument until they end,
+ * and its effects ring out; new notes play on the new instrument. The load
+ * fails while 4 previous instruments still play.
  * @since 0.2.0
  *
  * @param synth  The synth.

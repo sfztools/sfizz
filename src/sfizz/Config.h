@@ -177,6 +177,20 @@ namespace config {
      *
      */
     constexpr unsigned delayedReleaseVoices { 16 };
+    /**
+     * @brief Max number of replaced instruments that can still play out their
+     * voices and effect tails after a load. A load is refused when they are
+     * all still playing.
+     */
+    constexpr unsigned maxRetiringInstruments { 4 };
+    /**
+     * @brief A replaced instrument whose voices have ended stops once the
+     * output of its effects stays under this level for retiringSilence
+     * seconds, or after maxEffectTail seconds.
+     */
+    constexpr float retiringSilenceLevel { 3.1622776e-5f }; // -90 dB
+    constexpr float retiringSilence { 1.0f };
+    constexpr float maxEffectTail { 30.0f };
 } // namespace config
 
 } // namespace sfz
