@@ -112,10 +112,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param numVoices
      */
     void resetVoices(int numVoices);
-    /**
-     * @brief Make the stored settings take effect in all the voices
-     */
-    void applySettingsPerVoice();
 
     /**
      * @brief Check all regions and start voices for note on events
@@ -267,10 +263,9 @@ struct Synth::Impl final: public Parser::Listener {
     using LayerPtr = std::unique_ptr<Layer>;
     using RegionPtr = std::unique_ptr<Region>;
     using RegionSetPtr = std::unique_ptr<RegionSet>;
-    // Singletons passed as references to the voices (declared before voiceManager_ and effectFactory_ so Logger outlives them)
+    // Singletons passed as references to the voices (declared before the
+    // instrument and effectFactory_ so Logger outlives them)
     Resources resources_;
-
-    VoiceManager voiceManager_;
 
     // These are more general "groups" than sfz and encapsulates the full hierarchy
     RegionSet* currentSet_ { nullptr };
@@ -291,13 +286,6 @@ struct Synth::Impl final: public Parser::Listener {
 
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
-
-    // Modulation source generators
-    std::unique_ptr<LFOSource> genLFO_;
-    std::unique_ptr<FlexEnvelopeSource> genFlexEnvelope_;
-    std::unique_ptr<ADSREnvelopeSource> genADSREnvelope_;
-    std::unique_ptr<ChannelAftertouchSource> genChannelAftertouch_;
-    std::unique_ptr<PolyAftertouchSource> genPolyAftertouch_;
 
     CallbackBreakdown callbackBreakdown_;
     double dispatchDuration_ { 0 };

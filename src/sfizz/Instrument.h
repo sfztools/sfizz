@@ -18,9 +18,15 @@
 #include "Opcode.h"
 #include "RegionSet.h"
 #include "SynthConfig.h"
+#include "VoiceManager.h"
 #include "VoiceStealing.h"
 #include "modulations/ModMatrix.h"
+#include "modulations/sources/ADSREnvelope.h"
+#include "modulations/sources/ChannelAftertouch.h"
 #include "modulations/sources/Controller.h"
+#include "modulations/sources/FlexEnvelope.h"
+#include "modulations/sources/LFO.h"
+#include "modulations/sources/PolyAftertouch.h"
 #include "utility/NumericId.h"
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
@@ -33,18 +39,17 @@ namespace sfz {
 
 class Logger;
 class MidiState;
-class ModGenerator;
 class Resources;
 struct Region;
-struct VoiceManager;
 
 /**
  * @brief Everything that a loaded SFZ file defines: its regions and the runtime
  * state built from them.
  *
  * The synth holds the instrument it plays; loading a file builds a new one.
- * What does not depend on the file (voices, MIDI state, sample pool, the
- * parser's working state) stays in the synth.
+ * Each instrument has its own voices, sized for its regions. What does not
+ * depend on the file (MIDI state, sample pool, the parser's working state)
+ * stays in the synth.
  */
 struct Instrument {
     using LayerPtr = std::unique_ptr<Layer>;
@@ -52,15 +57,24 @@ struct Instrument {
     using LayerViewVector = std::vector<Layer*>;
     using EffectBusPtr = std::unique_ptr<EffectBus>;
 
-    Instrument(Resources& resources, VoiceManager& voiceManager, double sampleRate, int samplesPerBlock);
+    Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices);
     ~Instrument();
 
     // Declared in destruction order (reverse): modMatrix is destroyed before
-    // controllerSource, which is destroyed before curves.
+    // the modulation sources, which are destroyed before the voices and
+    // the curves.
     CurveSet curves { CurveSet::createPredefined() };
+    // The voices and the polyphony groups
+    VoiceManager voiceManager;
     // The controller source keeps a smoother for each CC modulation of the
-    // regions; the other modulation sources have no per-file state.
+    // regions. The other sources keep no per-file state, but find the voices
+    // they modulate in this instrument's voice manager.
     std::unique_ptr<ControllerSource> controllerSource;
+    std::unique_ptr<LFOSource> genLFO;
+    std::unique_ptr<FlexEnvelopeSource> genFlexEnvelope;
+    std::unique_ptr<ADSREnvelopeSource> genADSREnvelope;
+    std::unique_ptr<ChannelAftertouchSource> genChannelAftertouch;
+    std::unique_ptr<PolyAftertouchSource> genPolyAftertouch;
     ModMatrix modMatrix;
 
     // Regions and their hierarchy
@@ -165,13 +179,17 @@ struct Instrument {
     static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
     void collectAllUsedCCs();
 
-    void setupModMatrix(
-        ModGenerator& genLFO,
-        ModGenerator& genFlexEnvelope,
-        ModGenerator& genADSREnvelope,
-        ModGenerator& genChannelAftertouch,
-        ModGenerator& genPolyAftertouch,
-        Logger* logger = nullptr);
+    void setupModMatrix(Logger* logger = nullptr);
+
+    /**
+     * @brief Replace the voices with numVoices voices (plus the overflow
+     * ones), set up for the sample rate, the block size and the regions.
+     */
+    void resetVoices(Resources& resources, int numVoices, double sampleRate, int samplesPerBlock);
+    /**
+     * @brief Size the voices' filters, EQs, LFOs and envelopes for the regions
+     */
+    void applySettingsPerVoice();
 };
 
 } // namespace sfz

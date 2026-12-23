@@ -29,7 +29,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/octave_offset", "") { m.reply(instrument.octaveOffset); } break;
         MATCH("/note_offset", "") { m.reply(instrument.noteOffset); } break;
         MATCH("/num_outputs", "") { m.reply(instrument.numOutputs); } break;
-        MATCH("/num_active_voices", "") { m.reply(uint32_t(impl.voiceManager_.getNumActiveVoices())); } break;
+        MATCH("/num_active_voices", "") { m.reply(uint32_t(instrument.voiceManager.getNumActiveVoices())); } break;
         MATCH("/sustain_cancels_release", "") { m.reply(&SynthConfig::sustainCancelsRelease); } break;
         MATCH("/sample_quality", "") { m.reply(&SynthConfig::liveSampleQuality); } break;
         MATCH("/sustain_cancels_release", "s") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;
@@ -533,7 +533,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
                 region->filters.emplace_back();
                 int32_t index = region->filters.size() - 1;
                 instrument.settingsPerVoice.maxFilters = max(instrument.settingsPerVoice.maxFilters, region->filters.size());
-                impl.applySettingsPerVoice();
+                instrument.applySettingsPerVoice();
                 m.reply(index);
             }
         } break;
@@ -565,7 +565,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
                 region->equalizers.emplace_back();
                 int32_t index = region->equalizers.size() - 1;
                 instrument.settingsPerVoice.maxEQs = max(instrument.settingsPerVoice.maxEQs, region->equalizers.size());
-                impl.applySettingsPerVoice();
+                instrument.applySettingsPerVoice();
                 m.reply(index);
             }
         } break;
@@ -597,7 +597,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
                 region->flexEGs.back().points.emplace_back();
                 int32_t index = region->flexEGs.size() - 1;
                 instrument.settingsPerVoice.maxFlexEGs = max(instrument.settingsPerVoice.maxFlexEGs, region->flexEGs.size());
-                impl.applySettingsPerVoice();
+                instrument.applySettingsPerVoice();
                 m.reply(index);
             }
         } break;

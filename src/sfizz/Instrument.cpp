@@ -16,19 +16,63 @@
 
 namespace sfz {
 
-Instrument::Instrument(Resources& resources, VoiceManager& voiceManager, double sampleRate, int samplesPerBlock)
+Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
     : controllerSource(absl::make_unique<ControllerSource>(resources, voiceManager, curves))
+    , genLFO(absl::make_unique<LFOSource>(voiceManager))
+    , genFlexEnvelope(absl::make_unique<FlexEnvelopeSource>(voiceManager))
+    , genADSREnvelope(absl::make_unique<ADSREnvelopeSource>(voiceManager))
+    , genChannelAftertouch(absl::make_unique<ChannelAftertouchSource>(voiceManager, resources.getMidiState()))
+    , genPolyAftertouch(absl::make_unique<PolyAftertouchSource>(voiceManager, resources.getMidiState()))
 {
+    voiceManager.setLogger(&resources.getLogger());
+    resetVoices(resources, numVoices, sampleRate, samplesPerBlock);
     modMatrix.setSampleRate(sampleRate);
     modMatrix.setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
     addEffectBusesIfNecessary(0, sampleRate, samplesPerBlock);
 }
 
-Instrument::~Instrument() = default;
+Instrument::~Instrument()
+{
+    // The voices hold views on the regions and the sample data
+    voiceManager.reset();
+}
+
+void Instrument::resetVoices(Resources& resources, int numVoices, double sampleRate, int samplesPerBlock)
+{
+    for (auto& set : sets)
+        set->removeAllVoices();
+
+    voiceManager.requireNumVoices(numVoices, resources);
+
+    for (auto& voice : voiceManager) {
+        voice.setSampleRate(static_cast<float>(sampleRate));
+        voice.setSamplesPerBlock(samplesPerBlock);
+    }
+
+    applySettingsPerVoice();
+}
+
+void Instrument::applySettingsPerVoice()
+{
+    for (auto& voice : voiceManager) {
+        voice.setMaxFiltersPerVoice(settingsPerVoice.maxFilters);
+        voice.setMaxEQsPerVoice(settingsPerVoice.maxEQs);
+        voice.setMaxLFOsPerVoice(settingsPerVoice.maxLFOs);
+        voice.setMaxFlexEGsPerVoice(settingsPerVoice.maxFlexEGs);
+        voice.setPitchEGEnabledPerVoice(settingsPerVoice.havePitchEG);
+        voice.setFilterEGEnabledPerVoice(settingsPerVoice.haveFilterEG);
+        voice.setAmplitudeLFOEnabledPerVoice(settingsPerVoice.haveAmplitudeLFO);
+        voice.setPitchLFOEnabledPerVoice(settingsPerVoice.havePitchLFO);
+        voice.setFilterLFOEnabledPerVoice(settingsPerVoice.haveFilterLFO);
+    }
+}
 
 void Instrument::setSampleRate(double sampleRate)
 {
+    for (auto& voice : voiceManager)
+        voice.setSampleRate(static_cast<float>(sampleRate));
+
     modMatrix.setSampleRate(sampleRate);
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
@@ -40,6 +84,9 @@ void Instrument::setSampleRate(double sampleRate)
 
 void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
 {
+    for (auto& voice : voiceManager)
+        voice.setSamplesPerBlock(samplesPerBlock);
+
     modMatrix.setSamplesPerBlock(samplesPerBlock);
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
@@ -291,13 +338,7 @@ void Instrument::collectAllUsedCCs()
     usedCCs = used;
 }
 
-void Instrument::setupModMatrix(
-    ModGenerator& genLFO,
-    ModGenerator& genFlexEnvelope,
-    ModGenerator& genADSREnvelope,
-    ModGenerator& genChannelAftertouch,
-    ModGenerator& genPolyAftertouch,
-    Logger* logger)
+void Instrument::setupModMatrix(Logger* logger)
 {
     ModMatrix& mm = modMatrix;
 
@@ -332,21 +373,21 @@ void Instrument::setupModMatrix(
             case ModId::PitchLFO:
             case ModId::FilLFO:
             case ModId::LFO:
-                gen = &genLFO;
+                gen = genLFO.get();
                 break;
             case ModId::Envelope:
-                gen = &genFlexEnvelope;
+                gen = genFlexEnvelope.get();
                 break;
             case ModId::AmpEG:
             case ModId::PitchEG:
             case ModId::FilEG:
-                gen = &genADSREnvelope;
+                gen = genADSREnvelope.get();
                 break;
             case ModId::ChannelAftertouch:
-                gen = &genChannelAftertouch;
+                gen = genChannelAftertouch.get();
                 break;
             case ModId::PolyAftertouch:
-                gen = &genPolyAftertouch;
+                gen = genPolyAftertouch.get();
                 break;
             default:
                 if (logger)

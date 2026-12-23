@@ -65,6 +65,12 @@ Voice* VoiceManager::getVoiceById(NumericId<Voice> id) noexcept
         const_cast<const VoiceManager*>(this)->getVoiceById(id));
 }
 
+VoiceManager::VoiceManager()
+{
+    // The group of the regions without a group= opcode
+    polyphonyGroups_.emplace(0, PolyphonyGroup{});
+}
+
 void VoiceManager::reset()
 {
     for (auto& voice : list_)

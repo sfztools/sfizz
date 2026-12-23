@@ -22,6 +22,8 @@ namespace sfz {
 
 struct VoiceManager final : public Voice::StateListener, public LoggerMixin
 {
+    VoiceManager();
+
     /**
      * @brief The voice callback which is called during a change of state.
      */
