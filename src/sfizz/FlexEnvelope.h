@@ -10,7 +10,7 @@
 
 namespace sfz {
 struct FlexEGDescription;
-class Resources;
+class MidiState;
 class CurveSet;
 
 /**
@@ -18,7 +18,7 @@ class CurveSet;
  */
 class FlexEnvelope {
 public:
-    explicit FlexEnvelope(Resources &resources);
+    explicit FlexEnvelope(const MidiState& midiState);
     ~FlexEnvelope();
 
     /**

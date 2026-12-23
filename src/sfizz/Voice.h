@@ -117,7 +117,7 @@ public:
      * @param event
      * @return bool
      */
-    bool startVoice(Instrument& instrument, Layer* layer, int delay, const TriggerEvent& event) noexcept;
+    bool startVoice(Instrument& instrument, Layer& layer, int delay, const TriggerEvent& event) noexcept;
 
     /**
      * @brief Get the sample quality determined by the active region.

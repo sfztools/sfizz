@@ -108,7 +108,7 @@ TEST_CASE("[FlexEG] Coarse numerical envelope test (No release)")
         eg1_time2=0.5  eg1_level2=1
         eg1_sustain=2
     )");
-    sfz::FlexEnvelope envelope(synth.getResources());
+    sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE( synth.getRegionView(0)->flexEGs.size() == 1 );
     envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
@@ -133,7 +133,7 @@ TEST_CASE("[FlexEG] Detailed numerical envelope test")
         eg1_time2=0.5  eg1_level2=1
         eg1_sustain=2
     )");
-    sfz::FlexEnvelope envelope(synth.getResources());
+    sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE( synth.getRegionView(0)->flexEGs.size() == 1 );
     envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
@@ -156,7 +156,7 @@ TEST_CASE("[FlexEG] Coarse numerical envelope test (with release)")
         eg1_time2=0.5  eg1_level2=1
         eg1_sustain=2
     )");
-    sfz::FlexEnvelope envelope(synth.getResources());
+    sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE( synth.getRegionView(0)->flexEGs.size() == 1 );
     envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
@@ -185,7 +185,7 @@ TEST_CASE("[FlexEG] Detailed numerical envelope test (with release and release r
         eg1_time3=0.5  eg1_level3=0
         eg1_sustain=2
     )");
-    sfz::FlexEnvelope envelope(synth.getResources());
+    sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE( synth.getRegionView(0)->flexEGs.size() == 1 );
     envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
@@ -217,7 +217,7 @@ TEST_CASE("[FlexEG] Coarse numerical envelope test (with shapes)")
         eg1_sustain=2
         eg1_time3=0.5  eg1_level3=0 eg1_shape3=4
     )");
-    sfz::FlexEnvelope envelope(synth.getResources());
+    sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE( synth.getRegionView(0)->flexEGs.size() == 1 );
     envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
@@ -245,7 +245,7 @@ TEST_CASE("[FlexEG] Detailed numerical envelope test (with shapes)")
         eg1_time3=0.5  eg1_level3=0 eg1_shape3=4
         eg1_sustain=2
     )");
-    sfz::FlexEnvelope envelope(synth.getResources());
+    sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE( synth.getRegionView(0)->flexEGs.size() == 1 );
     envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
@@ -277,7 +277,7 @@ TEST_CASE("[FlexEG] Zero delay transitions")
         eg1_time3=1  eg1_level3=.5 eg1_sustain=3
         eg1_time4=1  eg1_level4=1
     )");
-    sfz::FlexEnvelope envelope(synth.getResources());
+    sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
     REQUIRE(synth.getNumRegions() == 1);
     REQUIRE(synth.getRegionView(0)->flexEGs.size() == 1);
     envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
@@ -304,7 +304,7 @@ TEST_CASE("[FlexEG] Early release")
         eg1_time2=1.0  eg1_level2=1.0 eg1_sustain=2
         eg1_time3=1.0  eg1_level3=0.0
     )");
-        sfz::FlexEnvelope envelope(synth.getResources());
+        sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
         REQUIRE(synth.getNumRegions() == 1);
         REQUIRE(synth.getRegionView(0)->flexEGs.size() == 1);
         envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
@@ -478,7 +478,7 @@ TEST_CASE("[FlexEG] Segment curves with egN_curveX")
     REQUIRE( egDescription.points[1].curveIndex == 7 );
     REQUIRE( egDescription.points[2].curveIndex == 0 );
 
-    sfz::FlexEnvelope envelope(synth.getResources());
+    sfz::FlexEnvelope envelope(synth.getResources().getMidiState());
     envelope.configure(&egDescription, synth.getInstrument().curves);
     std::vector<float> output(24);
     envelope.setSampleRate(10);
@@ -532,8 +532,8 @@ TEST_CASE("[FlexEG] Advancing an envelope leaves it where processing it would")
         // which the release comes in
         for (int releaseBlock = -1; releaseBlock < 2; ++releaseBlock) {
             CAPTURE(releaseBlock);
-            sfz::FlexEnvelope processed(resources);
-            sfz::FlexEnvelope advanced(resources);
+            sfz::FlexEnvelope processed(resources.getMidiState());
+            sfz::FlexEnvelope advanced(resources.getMidiState());
             for (sfz::FlexEnvelope* eg : { &processed, &advanced }) {
                 eg->setSampleRate(sampleRate);
                 eg->configure(&descs[e], synth.getInstrument().curves);
@@ -581,8 +581,8 @@ TEST_CASE("[FlexEG] Advancing an envelope with a trigger delay")
 
     const sfz::FlexEGDescription& desc = synth.getRegionView(0)->flexEGs[0];
 
-    sfz::FlexEnvelope processed(resources);
-    sfz::FlexEnvelope advanced(resources);
+    sfz::FlexEnvelope processed(resources.getMidiState());
+    sfz::FlexEnvelope advanced(resources.getMidiState());
     for (sfz::FlexEnvelope* eg : { &processed, &advanced }) {
         eg->setSampleRate(sampleRate);
         eg->configure(&desc, synth.getInstrument().curves);
@@ -623,7 +623,7 @@ TEST_CASE("[FlexEG] Advancing a dynamic envelope declines")
     const sfz::FlexEGDescription& desc = synth.getRegionView(0)->flexEGs[0];
     REQUIRE(desc.dynamic);
 
-    sfz::FlexEnvelope envelope(resources);
+    sfz::FlexEnvelope envelope(resources.getMidiState());
     envelope.setSampleRate(sampleRate);
     envelope.configure(&desc, synth.getInstrument().curves);
     envelope.start(0);

@@ -25,7 +25,7 @@
 #include "FlexEGDescription.h"
 #include "Curve.h"
 #include "MidiState.h"
-#include "Resources.h"
+#include "MidiState.h"
 #include "Config.h"
 #include "SIMDHelpers.h"
 #include <absl/types/optional.h>
@@ -33,7 +33,7 @@
 namespace sfz {
 
 struct FlexEnvelope::Impl {
-    const Resources* resources_ { nullptr };
+    const MidiState* midiState_ { nullptr };
     const FlexEGDescription* desc_ { nullptr };
     const CurveSet* curves_ { nullptr };
     float samplePeriod_ { 1.0 / config::defaultSampleRate };
@@ -62,11 +62,11 @@ struct FlexEnvelope::Impl {
     void updateCurrentTimeAndLevel(int delay = 0);
 };
 
-FlexEnvelope::FlexEnvelope(Resources &resources)
+FlexEnvelope::FlexEnvelope(const MidiState& midiState)
     : impl_(new Impl)
 {
     Impl& impl = *impl_;
-    impl.resources_ = &resources;
+    impl.midiState_ = &midiState;
 }
 
 FlexEnvelope::~FlexEnvelope()
@@ -396,7 +396,7 @@ void FlexEnvelope::Impl::updateCurrentTimeAndLevel(int delay)
         return;
 
     const FlexEGPoint& point = desc.points[currentStageNumber_];
-    const MidiState& midiState = resources_->getMidiState();
+    const MidiState& midiState = *midiState_;
     stageTargetLevel_ = point.getLevel(midiState, delay);
     stageTime_ = point.getTime(midiState, delay);
 }

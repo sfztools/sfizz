@@ -226,7 +226,7 @@ public:
      * Only CCs explicitly present via set_ccN/set_hdccN in the file or a prior
      * host CC event are applied; omitted CCs keep processor constructor defaults.
      */
-    void syncInitialCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccDefinedInFile, const BitArray<config::numCCs>& ccChangedByHost);
+    void syncInitialCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccsToSync);
 
     /**
      * @brief Return the total look-ahead latency of the effect chain.

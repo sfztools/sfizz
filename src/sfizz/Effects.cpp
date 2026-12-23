@@ -260,7 +260,7 @@ void EffectBus::setCC(int ccNumber, float normValue)
         effectPtr->setCC(ccNumber, normValue);
 }
 
-void EffectBus::syncInitialCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccDefinedInFile, const BitArray<config::numCCs>& ccChangedByHost)
+void EffectBus::syncInitialCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccsToSync)
 {
     for (const auto& fx : _effects) {
         const int paramOffset = fx->paramOffset();
@@ -270,8 +270,7 @@ void EffectBus::syncInitialCCs(const MidiState& midiState, const BitArray<config
 
         for (int i = 0; i < numParams; ++i) {
             const int ccNumber = paramOffset + i;
-            if (ccNumber >= 0 && ccNumber < config::numCCs
-                && (ccDefinedInFile.test(ccNumber) || ccChangedByHost.test(ccNumber)))
+            if (ccNumber >= 0 && ccNumber < config::numCCs && ccsToSync.test(ccNumber))
                 fx->setCC(ccNumber, midiState.getCCValue(ccNumber));
         }
     }

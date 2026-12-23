@@ -129,10 +129,11 @@ void Instrument::notifyEffectBusesCC(int ccNumber, float value) noexcept
 
 void Instrument::syncEffectCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccChangedByHost)
 {
+    const BitArray<config::numCCs> ccsToSync = ccDefinedInFile | ccChangedByHost;
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
             if (bus)
-                bus->syncInitialCCs(midiState, ccDefinedInFile, ccChangedByHost);
+                bus->syncInitialCCs(midiState, ccsToSync);
         }
     }
 }

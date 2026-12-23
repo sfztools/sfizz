@@ -572,7 +572,7 @@ void Voice::Impl::updateExtendedCCValues() noexcept
     extendedCCValues_.keydelta = midiState.getCCValue(AriaExtendedCCs::keydelta);
 }
 
-bool Voice::startVoice(Instrument& instrument, Layer* layer, int delay, const TriggerEvent& event) noexcept
+bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const TriggerEvent& event) noexcept
 {
     Impl& impl = *impl_;
     ASSERT(event.value >= 0.0f && event.value <= 1.0f);
@@ -582,8 +582,8 @@ bool Voice::startVoice(Instrument& instrument, Layer* layer, int delay, const Tr
     CurveSet& curveSet = instrument.curves;
 
     impl.instrument_ = &instrument;
-    impl.layer_ = layer;
-    const Region& region = layer->getRegion();
+    impl.layer_ = &layer;
+    const Region& region = layer.getRegion();
     impl.region_ = &region;
 
     impl.triggerEvent_ = event;
@@ -2407,7 +2407,7 @@ void Voice::setMaxFlexEGsPerVoice(size_t numFlexEGs)
     impl.flexEGs_.resize(numFlexEGs);
 
     for (size_t i = 0; i < numFlexEGs; ++i) {
-        auto eg = absl::make_unique<FlexEnvelope>(resources);
+        auto eg = absl::make_unique<FlexEnvelope>(resources.getMidiState());
         eg->setSampleRate(impl.sampleRate_);
         impl.flexEGs_[i] = std::move(eg);
     }
