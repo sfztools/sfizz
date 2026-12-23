@@ -8,6 +8,7 @@
 #include "../../ADSREnvelope.h"
 #include "../../Synth.h"
 #include "../../Voice.h"
+#include "../../Instrument.h"
 #include "../../Config.h"
 #include "../../utility/Debug.h"
 
@@ -79,7 +80,7 @@ void ADSREnvelopeSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId,
 
     const TriggerEvent& triggerEvent = voice->getTriggerEvent();
     const float sampleRate = voice->getSampleRate();
-    eg->reset(*desc, *region, delay, triggerEvent.value, sampleRate);
+    eg->reset(*desc, *region, voice->getInstrument()->curves, delay, triggerEvent.value, sampleRate);
 }
 
 void ADSREnvelopeSource::release(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned delay)

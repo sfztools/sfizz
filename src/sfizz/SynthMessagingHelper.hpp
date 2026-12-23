@@ -503,10 +503,10 @@ public:
     Region* getRegion(absl::optional<unsigned> index = {})
     {
         const auto idx = index.value_or(indices[0]);
-        if (idx >= impl.layers_.size())
+        if (idx >= impl.instrument_->layers.size())
             return {};
 
-        Layer& layer = *impl.layers_[idx];
+        Layer& layer = *impl.instrument_->layers[idx];
         return &layer.getRegion();
     }
 

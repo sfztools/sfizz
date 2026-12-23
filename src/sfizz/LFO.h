@@ -11,6 +11,7 @@
 
 namespace sfz {
 class Resources;
+class ModMatrix;
 struct Region;
 
 enum class LFOWave : int;
@@ -62,9 +63,15 @@ public:
 
     /**
        Attach some control parameters to this LFO.
-       The control structure is owned by the caller.
+       The control structure is owned by the caller, and the modulation
+       matrix is the one of the instrument the description belongs to.
      */
-    void configure(const LFODescription* desc);
+    void configure(const LFODescription* desc, ModMatrix& modMatrix);
+
+    /**
+     * @brief Reset the LFO to idle and release references to the instrument.
+     */
+    void clear() noexcept;
 
     /**
        Start processing a LFO as a region is triggered.

@@ -18,14 +18,17 @@ sfz::FilterHolder::FilterHolder(Resources& resources)
 void sfz::FilterHolder::reset()
 {
     filter->clear();
+    modMatrix = nullptr;
+    description = nullptr;
     prepared = false;
 }
 
-void sfz::FilterHolder::setup(const Region& region, unsigned filterId, int noteNumber, float velocity)
+void sfz::FilterHolder::setup(ModMatrix& modMatrix, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber, float velocity)
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
     ASSERT(filterId < region.filters.size());
 
+    this->modMatrix = &modMatrix;
     this->description = &region.filters[filterId];
     filter->setType(description->type);
     filter->setChannels(region.isStereo() ? 2 : 1);
@@ -41,7 +44,7 @@ void sfz::FilterHolder::setup(const Region& region, unsigned filterId, int noteN
 
     auto veltrack = description->veltrack;
     for (const auto& mod : description->veltrackCC) {
-        const auto& curve = resources.getCurves().getCurve(mod.data.curve);
+        const auto& curve = curves.getCurve(mod.data.curve);
         const float value = resources.getMidiState().getCCValue(mod.cc);
         veltrack += curve.evalNormalized(value) * mod.data.modifier;
     }
@@ -51,10 +54,9 @@ void sfz::FilterHolder::setup(const Region& region, unsigned filterId, int noteN
     baseGain = description->gain;
     baseResonance = description->resonance;
 
-    ModMatrix& mm = resources.getModMatrix();
-    gainTarget = mm.findTarget(ModKey::createNXYZ(ModId::FilGain, region.id, filterId));
-    cutoffTarget = mm.findTarget(ModKey::createNXYZ(ModId::FilCutoff, region.id, filterId));
-    resonanceTarget = mm.findTarget(ModKey::createNXYZ(ModId::FilResonance, region.id, filterId));
+    gainTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::FilGain, region.id, filterId));
+    cutoffTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::FilCutoff, region.id, filterId));
+    resonanceTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::FilResonance, region.id, filterId));
 
     // Disable smoothing of the parameters on the first call
     prepared = false;
@@ -71,7 +73,7 @@ void sfz::FilterHolder::process(const float** inputs, float** outputs, unsigned 
         return;
     }
 
-    ModMatrix& mm = resources.getModMatrix();
+    ModMatrix& mm = *modMatrix;
 
     const Modulation cutoffMod = mm.getModulation(cutoffTarget);
     const Modulation resonanceMod = mm.getModulation(resonanceTarget);

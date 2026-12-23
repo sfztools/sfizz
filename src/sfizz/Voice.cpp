@@ -6,6 +6,7 @@
 
 #include "Voice.h"
 #include "Layer.h"
+#include "Instrument.h"
 #include "AudioBuffer.h"
 #include <algorithm>
 #include <cmath>
@@ -434,7 +435,10 @@ struct Voice::Impl
     std::unique_ptr<LFO> lfoPitch_;
     std::unique_ptr<LFO> lfoFilter_;
 
-    ADSREnvelope egAmplitude_ { resources_.getMidiState(), resources_.getCurves() };
+    // The instrument of the region being played, set when the voice starts
+    Instrument* instrument_ { nullptr };
+
+    ADSREnvelope egAmplitude_ { resources_.getMidiState() };
     std::unique_ptr<ADSREnvelope> egPitch_;
     std::unique_ptr<ADSREnvelope> egFilter_;
 
@@ -568,17 +572,18 @@ void Voice::Impl::updateExtendedCCValues() noexcept
     extendedCCValues_.keydelta = midiState.getCCValue(AriaExtendedCCs::keydelta);
 }
 
-bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexcept
+bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const TriggerEvent& event) noexcept
 {
     Impl& impl = *impl_;
     ASSERT(event.value >= 0.0f && event.value <= 1.0f);
 
     Resources& resources = impl.resources_;
     MidiState& midiState = resources.getMidiState();
-    CurveSet& curveSet = resources.getCurves();
+    CurveSet& curveSet = instrument.curves;
 
-    impl.layer_ = layer;
-    const Region& region = layer->getRegion();
+    impl.instrument_ = &instrument;
+    impl.layer_ = &layer;
+    const Region& region = layer.getRegion();
     impl.region_ = &region;
 
     impl.triggerEvent_ = event;
@@ -618,27 +623,26 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
     impl.updateExtendedCCValues();
 
     if (region.isOscillator()) {
-        WavetablePool& wavePool = resources.getWavePool();
         const WavetableMulti* wave = nullptr;
         if (!region.isGenerator())
-            wave = wavePool.getFileWave(region.sampleId.filename());
+            wave = region.waveData.get();
         else {
             switch (hash(region.sampleId.filename())) {
             default:
             case hash("*silence"):
                 break;
             case hash("*sine"):
-                wave = wavePool.getWaveSin();
+                wave = WavetablePool::getWaveSin();
                 break;
             case hash("*triangle"): // fallthrough
             case hash("*tri"):
-                wave = wavePool.getWaveTriangle();
+                wave = WavetablePool::getWaveTriangle();
                 break;
             case hash("*square"):
-                wave = wavePool.getWaveSquare();
+                wave = WavetablePool::getWaveSquare();
                 break;
             case hash("*saw"):
-                wave = wavePool.getWaveSaw();
+                wave = WavetablePool::getWaveSaw();
                 break;
             }
         }
@@ -690,11 +694,11 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
     impl.resetCrossfades();
 
     for (unsigned i = 0; i < region.filters.size(); ++i) {
-        impl.filters_[i].setup(region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.filters_[i].setup(instrument.modMatrix, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     for (unsigned i = 0; i < region.equalizers.size(); ++i) {
-        impl.equalizers_[i].setup(region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.equalizers_[i].setup(instrument.modMatrix, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     impl.baseFrequency_ = tuning.getFrequencyOfKey(impl.triggerEvent_.number);
@@ -703,7 +707,7 @@ bool Voice::startVoice(Layer* layer, int delay, const TriggerEvent& event) noexc
     impl.bendSmoother_.setSmoothing(region.bendSmooth, impl.sampleRate_);
     impl.bendSmoother_.reset(region.getBendInCents(midiState.getPitchBend()));
 
-    ModMatrix& modMatrix = resources.getModMatrix();
+    ModMatrix& modMatrix = instrument.modMatrix;
     modMatrix.initVoice(impl.id_, region.getId(), impl.initialDelay_);
     impl.saveModulationTargets(&region);
 
@@ -780,7 +784,7 @@ void Voice::Impl::release(int delay) noexcept
             switchState(State::cleanMeUp);
     }
 
-    ModMatrix& modMatrix = resources_.getModMatrix();
+    ModMatrix& modMatrix = instrument_->modMatrix;
     modMatrix.releaseVoice(id_, region_->getId(), delay);
 
     // A released voice can be released again, e.g. when it is stolen
@@ -894,7 +898,7 @@ void Voice::registerCC(int delay, int ccNumber, float ccValue) noexcept
     if (region.checkSustain && (impl.sustainState_ == Impl::SustainState::Sustaining)
         && impl.resources_.getSynthConfig().sustainCancelsRelease
         && impl.released() && (region.trigger != Trigger::release && region.trigger != Trigger::release_key) ) {
-        ModMatrix& modMatrix = impl.resources_.getModMatrix();
+        ModMatrix& modMatrix = impl.instrument_->modMatrix;
         modMatrix.cancelRelease(impl.id_, impl.region_->getId(), delay);
         if (impl.releaseSent_) {
             impl.releaseSent_ = false;
@@ -1107,7 +1111,7 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 {
     const auto numSamples = modulationSpan.size();
 
-    ModMatrix& mm = resources_.getModMatrix();
+    ModMatrix& mm = instrument_->modMatrix;
 
     // Amplitude EG
     const Modulation ampeg = mm.getModulation(masterAmplitudeTarget_);
@@ -1142,7 +1146,7 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 
 bool Voice::Impl::panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position, bool stereo) noexcept
 {
-    ModMatrix& mm = resources_.getModMatrix();
+    ModMatrix& mm = instrument_->modMatrix;
     const auto envelope = [&mm](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) -> bool {
         fill(output, base);
         if (output.empty())
@@ -1494,7 +1498,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
     }
 
     BufferPool& bufferPool = resources_.getBufferPool();
-    const CurveSet& curves = resources_.getCurves();
+    const CurveSet& curves = instrument_->curves;
 
     // Source positions of the output frames, relative to the current source
     // position: the integral frame and the interpolation coefficient
@@ -2027,7 +2031,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
         const size_t numFrames = buffer.getNumFrames();
 
         BufferPool& bufferPool = resources_.getBufferPool();
-        ModMatrix& modMatrix = resources_.getModMatrix();
+        ModMatrix& modMatrix = instrument_->modMatrix;
 
         auto frequencies = bufferPool.getBuffer(numFrames);
         if (!frequencies)
@@ -2201,7 +2205,7 @@ bool Voice::checkOffGroup(const Region* other, int delay, int noteNumber) noexce
     if (impl.offed_)
         return false;
 
-    const bool cakewalkSelfChoke = impl.resources_.getSynthConfig().selfChokeMode == SelfChokeMode::Cakewalk;
+    const bool cakewalkSelfChoke = impl.instrument_->selfChokeMode == SelfChokeMode::Cakewalk;
     if ((impl.triggerEvent_.type == TriggerEventType::NoteOn
             ||  impl.triggerEvent_.type == TriggerEventType::CC)
         && region->offBy && *region->offBy == other->group
@@ -2218,6 +2222,7 @@ void Voice::reset() noexcept
 {
     Impl& impl = *impl_;
     impl.switchState(State::idle);
+    impl.instrument_ = nullptr;
     impl.layer_ = nullptr;
     impl.region_ = nullptr;
     impl.currentPromise_.reset();
@@ -2240,6 +2245,37 @@ void Voice::reset() noexcept
 
     for (auto& eq : impl.equalizers_)
         eq.reset();
+
+    impl.egAmplitude_.clear();
+    if (impl.egPitch_)
+        impl.egPitch_->clear();
+
+    if (impl.egFilter_)
+        impl.egFilter_->clear();
+
+    for (auto& eg : impl.flexEGs_) {
+        if (eg)
+            eg->clear();
+    }
+
+    for (auto& lfo : impl.lfos_) {
+        if (lfo)
+            lfo->clear();
+    }
+
+    if (impl.lfoAmplitude_)
+        impl.lfoAmplitude_->clear();
+
+    if (impl.lfoPitch_)
+        impl.lfoPitch_->clear();
+
+    if (impl.lfoFilter_)
+        impl.lfoFilter_->clear();
+
+    for (WavetableOscillator& osc : impl.waveOscillators_) {
+        osc.setWavetable(nullptr);
+        osc.clear();
+    }
 
     removeVoiceFromRing();
 }
@@ -2371,7 +2407,7 @@ void Voice::setMaxFlexEGsPerVoice(size_t numFlexEGs)
     impl.flexEGs_.resize(numFlexEGs);
 
     for (size_t i = 0; i < numFlexEGs; ++i) {
-        auto eg = absl::make_unique<FlexEnvelope>(resources);
+        auto eg = absl::make_unique<FlexEnvelope>(resources.getMidiState());
         eg->setSampleRate(impl.sampleRate_);
         impl.flexEGs_[i] = std::move(eg);
     }
@@ -2381,7 +2417,7 @@ void Voice::setPitchEGEnabledPerVoice(bool havePitchEG)
 {
     Impl& impl = *impl_;
     if (havePitchEG)
-        impl.egPitch_.reset(new ADSREnvelope(impl.resources_.getMidiState(), impl.resources_.getCurves()));
+        impl.egPitch_.reset(new ADSREnvelope(impl.resources_.getMidiState()));
     else
         impl.egPitch_.reset();
 }
@@ -2390,7 +2426,7 @@ void Voice::setFilterEGEnabledPerVoice(bool haveFilterEG)
 {
     Impl& impl = *impl_;
     if (haveFilterEG)
-        impl.egFilter_.reset(new ADSREnvelope(impl.resources_.getMidiState(), impl.resources_.getCurves()));
+        impl.egFilter_.reset(new ADSREnvelope(impl.resources_.getMidiState()));
     else
         impl.egFilter_.reset();
 }
@@ -2515,7 +2551,7 @@ bool Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
     const bool constantBend = events.size() == 1;
     const bool copied = bendSmoother_.process(pitchSpan, pitchSpan, constantBend);
 
-    ModMatrix& mm = resources_.getModMatrix();
+    ModMatrix& mm = instrument_->modMatrix;
 
     const Modulation mod = mm.getModulation(pitchTarget_);
     if (mod)
@@ -2532,7 +2568,7 @@ void Voice::Impl::resetSmoothers() noexcept
 
 void Voice::Impl::saveModulationTargets(const Region* region) noexcept
 {
-    ModMatrix& mm = resources_.getModMatrix();
+    ModMatrix& mm = instrument_->modMatrix;
     masterAmplitudeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::MasterAmplitude, region->getId()));
     amplitudeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Amplitude, region->getId()));
     volumeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Volume, region->getId()));
@@ -2597,6 +2633,12 @@ const Region* Voice::getRegion() const noexcept
 {
     Impl& impl = *impl_;
     return impl.region_;
+}
+
+Instrument* Voice::getInstrument() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.instrument_;
 }
 
 int Voice::getRemainingDelay() const noexcept

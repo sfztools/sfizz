@@ -17,14 +17,17 @@ sfz::EQHolder::EQHolder(Resources& resources)
 void sfz::EQHolder::reset()
 {
     eq->clear();
+    modMatrix = nullptr;
+    description = nullptr;
     prepared = false;
 }
 
-void sfz::EQHolder::setup(const Region& region, unsigned eqId, int noteNumber, float velocity)
+void sfz::EQHolder::setup(ModMatrix& modMatrix, const Region& region, unsigned eqId, int noteNumber, float velocity)
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
     ASSERT(eqId < region.equalizers.size());
 
+    this->modMatrix = &modMatrix;
     this->description = &region.equalizers[eqId];
     eq->setType(description->type);
     eq->setChannels(region.isStereo() ? 2 : 1);
@@ -36,10 +39,9 @@ void sfz::EQHolder::setup(const Region& region, unsigned eqId, int noteNumber, f
     baseBandwidth = description->bandwidth;
     baseGain = description->gain + velocity * description->vel2gain;
 
-    const ModMatrix& mm = resources.getModMatrix();
-    gainTarget = mm.findTarget(ModKey::createNXYZ(ModId::EqGain, region.id, eqId));
-    bandwidthTarget = mm.findTarget(ModKey::createNXYZ(ModId::EqBandwidth, region.id, eqId));
-    frequencyTarget = mm.findTarget(ModKey::createNXYZ(ModId::EqFrequency, region.id, eqId));
+    gainTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::EqGain, region.id, eqId));
+    bandwidthTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::EqBandwidth, region.id, eqId));
+    frequencyTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::EqFrequency, region.id, eqId));
 
     // Disables smoothing of the parameters on the first call
     prepared = false;
@@ -53,7 +55,7 @@ void sfz::EQHolder::process(const float** inputs, float** outputs, unsigned numF
         return;
     }
 
-    ModMatrix& mm = resources.getModMatrix();
+    ModMatrix& mm = *modMatrix;
 
     const Modulation frequencyMod = mm.getModulation(frequencyTarget);
     const Modulation bandwidthMod = mm.getModulation(bandwidthTarget);

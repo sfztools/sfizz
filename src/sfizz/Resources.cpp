@@ -10,12 +10,10 @@
 #include "FilePool.h"
 #include "BufferPool.h"
 #include "Wavetables.h"
-#include "Curve.h"
 #include "Tuning.h"
 #include "BeatClock.h"
 #include "Metronome.h"
 #include "Logger.h"
-#include "modulations/ModMatrix.h"
 
 namespace sfz {
 
@@ -24,12 +22,9 @@ struct Resources::Impl {
     SynthConfig synthConfig;
     BufferPool bufferPool;
     MidiState midiState;
-    CurveSet curves;
     std::shared_ptr<FilePool> filePool;
-    WavetablePool wavePool;
     Tuning tuning;
     absl::optional<StretchTuning> stretch;
-    ModMatrix modMatrix;
     BeatClock beatClock;
     Metronome metronome;
 };
@@ -45,7 +40,7 @@ Resources::Resources(std::shared_ptr<FilePool> filePool)
     impl_->filePool = filePool ? std::move(filePool) : std::make_shared<FilePool>();
     impl_->bufferPool.setLogger(impl_->logger.get());
     impl_->tuning.setLogger(impl_->logger.get());
-    impl_->wavePool.setLogger(impl_->logger.get());
+    WavetablePool::initPredefinedWaves();
 }
 
 Resources::~Resources()
@@ -58,7 +53,7 @@ void Resources::setSampleRate(float samplerate)
 {
     Impl& impl = *impl_;
     impl.midiState.setSampleRate(samplerate);
-    impl.modMatrix.setSampleRate(samplerate);
+
     impl.beatClock.setSampleRate(samplerate);
     impl.metronome.init(samplerate);
 }
@@ -68,7 +63,7 @@ void Resources::setSamplesPerBlock(int samplesPerBlock)
     Impl& impl = *impl_;
     impl.bufferPool.setBufferSize(samplesPerBlock * impl.synthConfig.oversampling);
     impl.midiState.setSamplesPerBlock(samplesPerBlock);
-    impl.modMatrix.setSamplesPerBlock(samplesPerBlock);
+
     impl.beatClock.setSamplesPerBlock(samplesPerBlock);
 }
 
@@ -90,9 +85,6 @@ bool Resources::setFreeWheeling(bool enabled) noexcept
 void Resources::clearNonState()
 {
     Impl& impl = *impl_;
-    impl.curves = CurveSet::createPredefined();
-    impl.wavePool.clearFileWaves();
-    impl.modMatrix.clear();
     impl.metronome.clear();
 }
 
@@ -120,19 +112,9 @@ const MidiState& Resources::getMidiState() const noexcept
 }
 
 
-const CurveSet& Resources::getCurves() const noexcept
-{
-    return impl_->curves;
-}
-
 const FilePool& Resources::getFilePool() const noexcept
 {
     return *impl_->filePool;
-}
-
-const WavetablePool& Resources::getWavePool() const noexcept
-{
-    return impl_->wavePool;
 }
 
 const Tuning& Resources::getTuning() const noexcept
@@ -143,11 +125,6 @@ const Tuning& Resources::getTuning() const noexcept
 const absl::optional<StretchTuning>& Resources::getStretch() const noexcept
 {
     return impl_->stretch;
-}
-
-const ModMatrix& Resources::getModMatrix() const noexcept
-{
-    return impl_->modMatrix;
 }
 
 const BeatClock& Resources::getBeatClock() const noexcept

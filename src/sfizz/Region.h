@@ -28,6 +28,7 @@
 namespace sfz {
 
 struct FileData;
+class WavetableMulti;
 class RegionSet;
 class MidiState;
 
@@ -222,6 +223,7 @@ struct Region {
     float oscillatorPhase { Default::oscillatorPhase };
     OscillatorEnabled oscillatorEnabled { Default::oscillator }; // oscillator
     bool hasWavetableSample { false }; // (set according to sample file)
+    std::shared_ptr<WavetableMulti> waveData; // Loaded wavetable for file-based oscillators
     int oscillatorMode { Default::oscillatorMode };
     int oscillatorMulti { Default::oscillatorMulti };
     float oscillatorDetune { Default::oscillatorDetune };

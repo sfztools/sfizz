@@ -268,13 +268,18 @@ struct WavetablePool : LoggerMixin {
      *
      * @param loader the file loader to use to load the file
      * @param filename the file name to load
-     * @return true if the wavetable was correctly created (or existed already)
+     * @return the wavetable, or nullptr if it could not be created
      */
-    bool createFileWave(FileLoader& loader, const std::string& filename);
+    std::shared_ptr<WavetableMulti> createFileWave(FileLoader& loader, const std::string& filename);
     /**
      * @brief Removes all the stored file waves from the wavetable pool.
      */
     void clearFileWaves();
+
+    /**
+     * @brief Construct the predefined harmonic wavetables off the real-time thread.
+     */
+    static void initPredefinedWaves();
 
     static const WavetableMulti* getWaveSin();
     static const WavetableMulti* getWaveTriangle();
