@@ -11,18 +11,17 @@
 #include "Region.h"
 #include "SIMDHelpers.h"
 #include "utility/Debug.h"
-#include <absl/memory/memory.h>
 #include <algorithm>
 
 namespace sfz {
 
 Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
-    : controllerSource(absl::make_unique<ControllerSource>(resources, voiceManager, curves))
-    , genLFO(absl::make_unique<LFOSource>(voiceManager))
-    , genFlexEnvelope(absl::make_unique<FlexEnvelopeSource>(voiceManager))
-    , genADSREnvelope(absl::make_unique<ADSREnvelopeSource>(voiceManager))
-    , genChannelAftertouch(absl::make_unique<ChannelAftertouchSource>(voiceManager, resources.getMidiState()))
-    , genPolyAftertouch(absl::make_unique<PolyAftertouchSource>(voiceManager, resources.getMidiState()))
+    : controllerSource(resources, voiceManager, curves)
+    , genLFO(voiceManager)
+    , genFlexEnvelope(voiceManager)
+    , genADSREnvelope(voiceManager)
+    , genChannelAftertouch(voiceManager, resources.getMidiState())
+    , genPolyAftertouch(voiceManager, resources.getMidiState())
 {
     voiceManager.setLogger(&resources.getLogger());
     resetVoices(resources, numVoices, sampleRate, samplesPerBlock);
@@ -70,17 +69,14 @@ void Instrument::applySettingsPerVoice()
 
 bool Instrument::stillSounds() const noexcept
 {
-    if (voiceManager.getNumActiveVoices() > 0)
-        return true;
+    return voiceManager.getNumActiveVoices() > 0 || effectsFed;
+}
 
-    for (const auto& outputBuses : effectBuses) {
-        for (const auto& bus : outputBuses) {
-            if (bus && bus->numEffects() > 0)
-                return true;
-        }
-    }
-
-    return false;
+void Instrument::startRetirement() noexcept
+{
+    retirement.playingOut = true;
+    retirement.silentFrames = 0;
+    retirement.tailFrames = 0;
 }
 
 void Instrument::updateRetirement(bool silentBlock, int numFrames, float sampleRate) noexcept
@@ -94,7 +90,7 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, float sampleR
     retirement.silentFrames = silentBlock ? retirement.silentFrames + numFrames : 0;
     retirement.tailFrames += numFrames;
 
-    if (!stillSounds()
+    if (!effectsFed
         || retirement.silentFrames >= static_cast<int>(config::retiringSilence * sampleRate)
         || retirement.tailFrames >= static_cast<int>(config::maxEffectTail * sampleRate))
         retirement.playingOut = false;
@@ -194,6 +190,8 @@ void Instrument::clearEffectBuses() noexcept
                 bus->clear();
         }
     }
+
+    effectsFed = false;
 }
 
 void Instrument::notifyEffectBusesCC(int ccNumber, float value) noexcept
@@ -399,27 +397,27 @@ void Instrument::setupModMatrix(Logger* logger)
             switch (sourceKey.id()) {
             case ModId::Controller:
             case ModId::PerVoiceController:
-                gen = controllerSource.get();
+                gen = &controllerSource;
                 break;
             case ModId::AmpLFO:
             case ModId::PitchLFO:
             case ModId::FilLFO:
             case ModId::LFO:
-                gen = genLFO.get();
+                gen = &genLFO;
                 break;
             case ModId::Envelope:
-                gen = genFlexEnvelope.get();
+                gen = &genFlexEnvelope;
                 break;
             case ModId::AmpEG:
             case ModId::PitchEG:
             case ModId::FilEG:
-                gen = genADSREnvelope.get();
+                gen = &genADSREnvelope;
                 break;
             case ModId::ChannelAftertouch:
-                gen = genChannelAftertouch.get();
+                gen = &genChannelAftertouch;
                 break;
             case ModId::PolyAftertouch:
-                gen = genPolyAftertouch.get();
+                gen = &genPolyAftertouch;
                 break;
             default:
                 if (logger)

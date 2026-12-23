@@ -77,7 +77,7 @@ Synth::Impl::Impl()
 Synth::Impl::~Impl()
 {
     resources_.getLogger().unsubscribeAll();
-    dropRetiringInstruments();
+    retiring_ = {};
     instrument_.reset();
 }
 
@@ -294,64 +294,15 @@ std::unique_ptr<Instrument> Synth::Impl::clear()
     return previous;
 }
 
-void Synth::Impl::freeEndedInstruments()
-{
-    for (auto& retiring : retiring_) {
-        if (retiring && !retiring->retirement.playingOut)
-            retiring.reset();
-    }
-}
-
 void Synth::Impl::stopRetiringInstruments() noexcept
 {
     for (auto& retiring : retiring_) {
-        if (!retiring)
+        if (!retiring || !retiring->retirement.playingOut)
             continue;
 
-        for (auto& voice : retiring->voiceManager)
-            voice.reset();
-
+        retiring->voiceManager.forEachActiveVoice([](Voice& voice) { voice.reset(); });
         retiring->retirement.playingOut = false;
     }
-}
-
-void Synth::Impl::dropRetiringInstruments()
-{
-    for (auto& retiring : retiring_)
-        retiring.reset();
-}
-
-bool Synth::Impl::canRetireCurrentInstrument()
-{
-    freeEndedInstruments();
-    if (!instrument_->stillSounds())
-        return true;
-
-    for (const auto& retiring : retiring_) {
-        if (!retiring)
-            return true;
-    }
-
-    return false;
-}
-
-void Synth::Impl::retire(std::unique_ptr<Instrument> instrument)
-{
-    if (!instrument || !instrument->stillSounds())
-        return;
-
-    for (auto& retiring : retiring_) {
-        if (!retiring) {
-            instrument->retirement.playingOut = true;
-            instrument->retirement.silentFrames = 0;
-            instrument->retirement.tailFrames = 0;
-            retiring = std::move(instrument);
-            return;
-        }
-    }
-
-    // canRetireCurrentInstrument() made room before the load
-    ASSERTFALSE;
 }
 
 void Synth::Impl::handleMasterOpcodes(const std::vector<Opcode>& members)
@@ -643,104 +594,88 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
         embeddedSamples_.insert_or_assign(id, std::move(fileData));
 }
 
-std::unique_ptr<Instrument> Synth::Impl::prepareSfzLoad(const fs::path& path)
+bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse)
 {
-    auto newPath_ = path.string();
-    reloading = (lastPath_ == newPath_);
+    // Before anything changes, find room for the current instrument to play
+    // out, if it would still be heard
+    std::unique_ptr<Instrument>* retiringSlot = nullptr;
+    if (instrument_->stillSounds()) {
+        for (auto& retiring : retiring_) {
+            if (retiring && !retiring->retirement.playingOut)
+                retiring.reset();
 
-    std::unique_ptr<Instrument> previous = clear();
+            if (!retiring && !retiringSlot)
+                retiringSlot = &retiring;
+        }
 
-    if (reloading) {
-        resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
-    } else {
-        // Store the new path
-        lastPath_ = std::move(newPath_);
+        if (!retiringSlot) {
+            resources_.getLogger().log(LogMessage::Error,
+                "Loading refused: too many replaced instruments are still playing");
+            return false;
+        }
     }
 
-    return previous;
+    std::string newPath = path.string();
+    if (lastPath_ == newPath)
+        resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
+    else
+        lastPath_ = std::move(newPath);
+
+    // The previous instrument keeps its samples loaded until the end of the
+    // load, so that the new one shares the files they have in common
+    std::unique_ptr<Instrument> previous = clear();
+    if (retiringSlot) {
+        previous->startRetirement();
+        *retiringSlot = std::move(previous);
+    }
+
+    parse(parser_);
+
+    // permissive parsing for compatibility
+    bool success = loaderParsesPermissively || parser_.getErrorCount() == 0;
+    success = success && !instrument_->layers.empty();
+
+    if (success) {
+        finalizeSfzLoad();
+    } else {
+        resources_.getLogger().log(LogMessage::Error, "Loading failed");
+        parser_.clear();
+        clear();
+    }
+
+    if (success)
+        sendLoadedEvent(path);
+
+    return success;
 }
 
 bool Synth::loadSfzFile(const fs::path& file)
 {
     Impl& impl = *impl_;
-    if (!impl.canRetireCurrentInstrument()) {
-        impl.resources_.getLogger().log(LogMessage::Error,
-            "Loading refused: too many replaced instruments are still playing");
-        return false;
-    }
-
-    auto previous = impl.prepareSfzLoad(file);
-
-    std::error_code ec;
-    fs::path realFile = fs::canonical(file, ec);
-    if (ec) {
+    return impl.loadSfz(file, [&file](Parser& parser) {
+        std::error_code ec;
+        fs::path realFile = fs::canonical(file, ec);
+        if (ec) {
 #if defined(_WIN32)
-        // On Windows, paths beyond MAX_PATH can only be resolved with the extended-length prefix
-        std::error_code prefixedEc;
-        realFile = fs::canonical(extendedLengthPath(file), prefixedEc);
-        if (prefixedEc)
-            realFile = file;
+            // On Windows, paths beyond MAX_PATH can only be resolved with the extended-length prefix
+            std::error_code prefixedEc;
+            realFile = fs::canonical(extendedLengthPath(file), prefixedEc);
+            if (prefixedEc)
+                realFile = file;
 #else
-        realFile = file;
+            realFile = file;
 #endif
-    }
-    bool success = true;
-    Parser& parser = impl.parser_;
-    parser.parseFile(realFile);
-
-    // permissive parsing for compatibility
-    if (!loaderParsesPermissively)
-        success = parser.getErrorCount() == 0;
-
-    success = success && !impl.instrument_->layers.empty();
-
-    if (!success) {
-        impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
-        parser.clear();
-        impl.clear();
-        impl.retire(std::move(previous));
-        return false;
-    }
-
-    impl.finalizeSfzLoad();
-    impl.retire(std::move(previous));
-    impl.sendLoadedEvent(file);
-    return true;
+        }
+        parser.parseFile(realFile);
+    });
 }
 
 bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
 {
     Impl& impl = *impl_;
-    if (!impl.canRetireCurrentInstrument()) {
-        impl.resources_.getLogger().log(LogMessage::Error,
-            "Loading refused: too many replaced instruments are still playing");
-        return false;
-    }
-
-    auto previous = impl.prepareSfzLoad(path);
-
-    bool success = true;
-    Parser& parser = impl.parser_;
-    parser.parseString(path, text);
-
-    // permissive parsing for compatibility
-    if (!loaderParsesPermissively)
-        success = parser.getErrorCount() == 0;
-
-    success = success && !impl.instrument_->layers.empty();
-
-    if (!success) {
-        impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
-        parser.clear();
-        impl.clear();
-        impl.retire(std::move(previous));
-        return false;
-    }
-
-    impl.finalizeSfzLoad();
-    impl.retire(std::move(previous));
-    impl.sendLoadedEvent(path);
-    return true;
+    return impl.loadSfz(path, [&path, text](Parser& parser) {
+        parser.parseString(path, text);
+    });
 }
 
 void Synth::Impl::sendLoadedEvent(const fs::path& path)
@@ -1094,6 +1029,10 @@ void Synth::Impl::finalizeSfzLoad()
     instrument_->applySettingsPerVoice();
     updateOversampling();
     instrument_->addEffectBusesIfNecessary(instrument_->numOutputs, sampleRate_, samplesPerBlock_);
+    for (const auto& outputBuses : instrument_->effectBuses) {
+        for (const auto& bus : outputBuses)
+            instrument_->hasEffects = instrument_->hasEffects || (bus && bus->numEffects() > 0);
+    }
     instrument_->syncEffectCCs(resources_.getMidiState(), ccChangedByHost_);
     instrument_->setupModMatrix(&resources_.getLogger());
 
@@ -1120,13 +1059,20 @@ void Synth::Impl::updateOversampling()
         factor *= 2;
 
     SynthConfig& synthConfig = resources_.getSynthConfig();
-    if (factor == synthConfig.oversampling)
-        return;
+    if (factor != synthConfig.oversampling)
+        resources_.getLogger().log(LogMessage::Info, "Oversampling sample playback by %d", factor);
 
+    instrument_->oversampling = factor;
     synthConfig.oversampling = factor;
-    // The voices read their samples into buffers of `factor` times the block size
-    resources_.getBufferPool().setBufferSize(samplesPerBlock_ * factor);
-    resources_.getLogger().log(LogMessage::Info, "Oversampling sample playback by %d", factor);
+
+    // The voices read their samples into buffers of `factor` times the block
+    // size; the voices of the replaced instruments keep their own factor
+    int bufferFactor = factor;
+    for (const auto& retiring : retiring_) {
+        if (retiring && retiring->retirement.playingOut)
+            bufferFactor = max(bufferFactor, retiring->oversampling);
+    }
+    resources_.getBufferPool().setBufferSize(samplesPerBlock_ * bufferFactor);
 }
 
 bool Synth::loadScalaFile(const fs::path& path)
@@ -1194,14 +1140,7 @@ int Synth::getNumActiveVoices() const noexcept
 {
     Impl& impl = *impl_;
 
-    int activeVoices = 0;
-    impl.forEachInstrument([&](Instrument& instrument) {
-        activeVoices += static_cast<int>(instrument.voiceManager.getNumActiveVoices());
-    });
-
-    // do not count overflow voices which are over limit
-    return (config::overflowVoiceMultiplier > 1) ?
-        std::min(impl.numVoices_, activeVoices) : activeVoices;
+    return impl.getNumActiveVoices();
 }
 
 std::vector<const Voice*> Synth::getActiveVoices() const noexcept
@@ -1221,7 +1160,7 @@ void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
     ASSERT(samplesPerBlock <= config::maxBlockSize);
 
     impl.samplesPerBlock_ = samplesPerBlock;
-    impl.dropRetiringInstruments();
+    impl.retiring_ = {};
 
     impl.resources_.setSamplesPerBlock(samplesPerBlock);
     impl.instrument_->setSamplesPerBlock(samplesPerBlock);
@@ -1238,7 +1177,7 @@ void Synth::setSampleRate(float sampleRate) noexcept
     Impl& impl = *impl_;
 
     impl.sampleRate_ = sampleRate;
-    impl.dropRetiringInstruments();
+    impl.retiring_ = {};
 
     impl.resources_.setSampleRate(sampleRate);
     impl.instrument_->setSampleRate(sampleRate);
@@ -1295,7 +1234,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
     impl.forEachInstrument([&](Instrument& instrument) {
         if (resetSmoothers)
-            instrument.controllerSource->resetSmoothers();
+            instrument.controllerSource.resetSmoothers();
 
         const bool silent = impl.renderInstrument(instrument, buffer, *tempSpan, *tempMixSpan);
         if (instrument.retirement.playingOut)
@@ -1347,6 +1286,9 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
     { // Main render block
         ScopedTiming logger { callbackBreakdown_.renderMethod, ScopedTiming::Operation::addToDuration };
 
+        if (instrument.hasEffects && instrument.voiceManager.getNumActiveVoices() > 0)
+            instrument.effectsFed = true;
+
         instrument.voiceManager.forEachActiveVoice([&](Voice& voice) {
             ASSERT(voice.getInstrument() == &instrument);
             const Region* region = voice.getRegion();
@@ -1375,6 +1317,10 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
         });
     }
 
+    // Only a replaced instrument whose voices have ended listens to its
+    // effect tails; the others mix straight into the output
+    const bool checkSilence = instrument.retirement.playingOut
+        && instrument.voiceManager.getNumActiveVoices() == 0;
     bool silent = true;
     { // Apply effect buses
         // -- note(jpc) there is always a "main" bus which is initially empty.
@@ -1383,15 +1329,18 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
 
         const int numChannels = static_cast<int>(buffer.getNumChannels());
         for (int i = 0; i < instrument.numOutputs; ++i) {
-            tempSpan.fill(0.0f);
-            tempMixSpan.fill(0.0f);
             const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
             auto outputSpan = buffer.getStereoSpan(outputStart);
+            AudioSpan<float> mainSpan = checkSilence ? tempSpan : AudioSpan<float>(outputSpan);
+            if (checkSilence)
+                tempSpan.fill(0.0f);
+
+            tempMixSpan.fill(0.0f);
             const auto effectBuses = instrument.getEffectBusesForOutput(static_cast<uint16_t>(i));
             for (auto& bus : effectBuses) {
                 if (bus) {
                     bus->process(numFrames);
-                    bus->mixOutputsTo(tempSpan, tempMixSpan, numFrames);
+                    bus->mixOutputsTo(mainSpan, tempMixSpan, numFrames);
                 }
             }
 
@@ -1399,16 +1348,15 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
             // -- note(jpc) the purpose of the Mix output is not known.
             //    perhaps it's designed as extension point for custom processing?
             //    as default behavior, it adds itself to the Main signal.
-            tempSpan.add(tempMixSpan);
+            mainSpan.add(tempMixSpan);
 
-            if (instrument.retirement.playingOut) {
+            if (checkSilence) {
                 for (size_t c = 0; c < tempSpan.getNumChannels(); ++c) {
                     silent = silent && allWithin(tempSpan.getConstSpan(c),
                         -config::retiringSilenceLevel, config::retiringSilenceLevel);
                 }
+                outputSpan.add(tempSpan);
             }
-
-            outputSpan.add(tempSpan);
         }
     }
 
@@ -1455,7 +1403,10 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     // auto replacedVelocity = (velocity == 0 ? getNoteVelocity(noteNumber) : velocity);
     MidiState& midiState = impl.resources_.getMidiState();
 
-    if (!impl.instrument_->hasActiveKeyswitch(noteNumber))
+    // A keyswitch note was not recorded as pressed. Check the key state
+    // rather than the keyswitches, which may have changed with a load
+    // since the key went down.
+    if (midiState.isNotePressed(noteNumber))
         midiState.noteOffEvent(delay, noteNumber, normalizedVelocity);
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
@@ -1740,6 +1691,7 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
         if (ccNumber == config::allNotesOffCC || ccNumber == config::allSoundOffCC) {
             for (auto& voice : instrument_->voiceManager)
                 voice.reset();
+
             stopRetiringInstruments();
             midiState.allNotesOff(delay);
             return;
@@ -2257,13 +2209,8 @@ void Synth::setNumVoices(int numVoices) noexcept
     if (numVoices == impl.numVoices_)
         return;
 
-    impl.resetVoices(numVoices);
-}
-
-void Synth::Impl::resetVoices(int numVoices)
-{
-    numVoices_ = numVoices;
-    instrument_->resetVoices(resources_, numVoices_, sampleRate_, samplesPerBlock_);
+    impl.numVoices_ = numVoices;
+    impl.instrument_->resetVoices(impl.resources_, numVoices, impl.sampleRate_, impl.samplesPerBlock_);
 }
 
 void Synth::Impl::resetCallbackBreakdown()

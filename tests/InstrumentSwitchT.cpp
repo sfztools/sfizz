@@ -6,6 +6,10 @@
 
 #include "sfizz/Synth.h"
 #include "sfizz/Instrument.h"
+#include "sfizz/MidiState.h"
+#include "sfizz/Resources.h"
+#include "sfizz/SynthConfig.h"
+#include "sfizz/Voice.h"
 #include "sfizz/AudioBuffer.h"
 #include "sfizz/Config.h"
 #include "TestHelpers.h"
@@ -264,5 +268,85 @@ TEST_CASE("[Instrument switch] Changing the sample rate stops the old instrument
 
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
     synth.setSampleRate(44100);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Instrument switch] Effects that were never fed take no room")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    const char* reverbFile = R"(
+        <effect> type=fverb reverb_wet=100 reverb_input=100
+        <region> sample=*sine ampeg_release=0.01 ampeg_sustain=100
+    )";
+
+    // Never played
+    for (unsigned i = 0; i < 2 * sfz::config::maxRetiringInstruments; ++i)
+        REQUIRE(synth.loadSfzString(testFile(absl::StrCat("switch_", i, ".sfz")), reverbFile));
+
+    // Played, then all sound off
+    for (unsigned i = 0; i < 2 * sfz::config::maxRetiringInstruments; ++i) {
+        synth.noteOn(0, 60, 100);
+        renderPeak(synth);
+        synth.allSoundOff();
+        REQUIRE(synth.loadSfzString(testFile(absl::StrCat("switch_", i, ".sfz")), reverbFile));
+    }
+}
+
+TEST_CASE("[Instrument switch] Each instrument's voices count up to its own polyphony")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    synth.setNumVoices(2);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.noteOn(0, 60, 100);
+    synth.noteOn(0, 62, 100);
+    renderPeak(synth);
+
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    synth.noteOn(0, 64, 100);
+    synth.noteOn(0, 65, 100);
+    renderPeak(synth);
+    REQUIRE(synth.getNumActiveVoices() == 4);
+}
+
+TEST_CASE("[Instrument switch] The old voices keep their oversampling")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    synth.setSampleRate(48000);
+    REQUIRE(synth.loadSfzString(testFile("switch_oversampled.sfz"), R"(
+        <control> hint_min_samplerate=96000
+        <region> sample=*sine ampeg_release=0.01 ampeg_sustain=100
+    )"));
+    REQUIRE(synth.getResources().getSynthConfig().oversampling == 2);
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    REQUIRE(synth.getResources().getSynthConfig().oversampling == 1);
+    const auto voices = synth.getActiveVoices();
+    REQUIRE(voices.size() == 1);
+    REQUIRE(voices[0]->getInstrument()->oversampling == 2);
+    REQUIRE(renderPeak(synth) > 0.0f);
+}
+
+TEST_CASE("[Instrument switch] Releasing a key that became a keyswitch ends the note")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), R"(
+        <region> sample=*sine lokey=0 hikey=127 ampeg_release=0.01 ampeg_sustain=100
+    )"));
+    synth.noteOn(0, 36, 100);
+    renderPeak(synth);
+    REQUIRE(synth.getResources().getMidiState().getActiveNotes() == 1);
+
+    REQUIRE(synth.loadSfzString(testFile("switch_keyswitch.sfz"), R"(
+        <region> sw_lokey=36 sw_hikey=37 sw_last=36 sample=*saw key=60
+    )"));
+    synth.noteOff(0, 36, 0);
+    REQUIRE(synth.getResources().getMidiState().getActiveNotes() == 0);
+    renderFor(synth, 0.1f);
     REQUIRE(synth.getNumActiveVoices() == 0);
 }

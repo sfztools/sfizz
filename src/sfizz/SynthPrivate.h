@@ -4,18 +4,13 @@
 #include "Effects.h"
 #include "SisterVoiceRing.h"
 #include "TriggerEvent.h"
-#include "VoiceManager.h"
 #include "Layer.h"
 #include "FilePool.h"
 #include "Instrument.h"
 #include "BitArray.h"
+#include <absl/functional/function_ref.h>
+#include <algorithm>
 #include <array>
-#include "modulations/sources/ADSREnvelope.h"
-#include "modulations/sources/Controller.h"
-#include "modulations/sources/FlexEnvelope.h"
-#include "modulations/sources/ChannelAftertouch.h"
-#include "modulations/sources/PolyAftertouch.h"
-#include "modulations/sources/LFO.h"
 #include "parser/Parser.h"
 #include "parser/ParserListener.h"
 #include "utility/FileWatch.h"
@@ -58,38 +53,15 @@ struct Synth::Impl final: public Parser::Listener {
      * @brief Replace the instrument with an empty one and clear the parsing
      * state, to bring back the synth in its original state.
      *
-     * @return the replaced instrument, whose voices may still play; pass it
-     * to retire() to let them play out.
+     * @return the replaced instrument, whose voices may still play
      */
     std::unique_ptr<Instrument> clear();
-
-    /**
-     * @brief Free the replaced instruments that have finished playing out.
-     */
-    void freeEndedInstruments();
 
     /**
      * @brief Stop the voices of the replaced instruments, on the audio
      * thread; the next load frees them.
      */
     void stopRetiringInstruments() noexcept;
-
-    /**
-     * @brief Stop and free all the replaced instruments.
-     */
-    void dropRetiringInstruments();
-
-    /**
-     * @brief Whether a load can replace the current instrument: either it
-     * would not be heard anymore, or there is room for it to play out.
-     */
-    bool canRetireCurrentInstrument();
-
-    /**
-     * @brief Let a replaced instrument play out its voices and effect tails,
-     * or free it if it is silent.
-     */
-    void retire(std::unique_ptr<Instrument> instrument);
 
     /**
      * @brief Call f on the current instrument, then on each replaced
@@ -170,13 +142,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param regionOpcodes the opcodes that are specific to the region
      */
     void buildRegion(const std::vector<Opcode>& regionOpcodes);
-    /**
-     * @brief Resets and possibly changes the number of voices (polyphony) in
-     * the synth.
-     *
-     * @param numVoices
-     */
-    void resetVoices(int numVoices);
 
     /**
      * @brief Check all regions and start voices for note on events
@@ -236,19 +201,34 @@ struct Synth::Impl final: public Parser::Listener {
     void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
-     * @brief Prepare before loading a new SFZ file: replace the instrument
-     * with an empty one to parse into.
+     * @brief Load an SFZ document: replace the instrument with a new one,
+     * let the previous one play out if it still sounds, parse with `parse`
+     * and finalize.
      *
-     * @param path
-     * @return the replaced instrument. Its samples stay loaded until it is
-     * gone, so that the new instrument shares the files they have in common.
+     * @param path the path of the document, real or virtual
+     * @param parse calls the parser on the document
+     * @return false if the load was refused or failed
      */
-    std::unique_ptr<Instrument> prepareSfzLoad(const fs::path& path);
+    bool loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse);
+
+    /**
+     * @brief The number of active voices, of the current instrument and of
+     * the replaced ones, not counting the overflow voices of each.
+     */
+    int getNumActiveVoices() noexcept
+    {
+        int activeVoices = 0;
+        forEachInstrument([&](Instrument& instrument) {
+            const VoiceManager& voices = instrument.voiceManager;
+            activeVoices += std::min(voices.getNumRequiredVoices(),
+                static_cast<int>(voices.getNumActiveVoices()));
+        });
+        return activeVoices;
+    }
 
     /**
      * @brief Finalize SFZ loading, following a successful execution of the
-     * parsing step. The behavior of this function is changed by the reloading
-     * state.
+     * parsing step.
      */
     void finalizeSfzLoad();
 
@@ -364,7 +344,6 @@ struct Synth::Impl final: public Parser::Listener {
     Parser parser_;
     std::string lastPath_;
     FileWatch sfzWatch_;
-    bool reloading { false };
 
     uint32_t preloadSize_ { config::preloadSize };
     // Set by setSustainCancelsRelease(); a file's hint_sustain_cancels_release

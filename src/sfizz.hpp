@@ -243,8 +243,8 @@ public:
      * @param path The virtual path of the SFZ file, as string.
      * @param text The contents of the virtual SFZ file.
      *
-     * @return @false if no regions were loaded,
-     *         @true otherwise.
+     * @return @false if no regions were loaded, or too many previous
+     *         instruments still play, @true otherwise.
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread

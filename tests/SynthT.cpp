@@ -2942,8 +2942,6 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         sfz::Synth synth;
         synth.setSampleRate(sampleRate);
         synth.setSamplesPerBlock(blockSize);
-        // A load lets the previous note play out; stop it to hear the new one alone
-        synth.allSoundOff();
         synth.loadSfzString(testFile("loop_cont_multiblock.sfz"), R"(
             <region> sample=ramp_wave.wav oscillator=off sample_quality=0
             pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
@@ -2978,8 +2976,6 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         synth.setSamplesPerBlock(blockSize);
         // loop_start=100, loop_end=199 -> loop.size=100
         // loop_crossfade=0.001 at 44100 Hz -> xfSize=44, xfOutStart=156, xfInStart=56
-        // A load lets the previous note play out; stop it to hear the new one alone
-        synth.allSoundOff();
         synth.loadSfzString(testFile("loop_cont_xfade.sfz"), R"(
             <region> sample=ramp_wave.wav oscillator=off sample_quality=0
             pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100

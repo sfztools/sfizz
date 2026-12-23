@@ -132,6 +132,10 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      * @return size_t
      */
     size_t getNumActiveVoices() const { return activeVoices_.size(); }
+    /**
+     * @brief The number of voices asked for, without the overflow voices
+     */
+    int getNumRequiredVoices() const noexcept { return numRequiredVoices_; }
 
     /**
      * @brief The first voice slot after `slot` whose voice is not free, or -1.

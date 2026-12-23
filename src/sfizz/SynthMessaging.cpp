@@ -29,7 +29,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/octave_offset", "") { m.reply(instrument.octaveOffset); } break;
         MATCH("/note_offset", "") { m.reply(instrument.noteOffset); } break;
         MATCH("/num_outputs", "") { m.reply(instrument.numOutputs); } break;
-        MATCH("/num_active_voices", "") { m.reply(uint32_t(instrument.voiceManager.getNumActiveVoices())); } break;
+        MATCH("/num_active_voices", "") { m.reply(uint32_t(impl.getNumActiveVoices())); } break;
         MATCH("/sustain_cancels_release", "") { m.reply(&SynthConfig::sustainCancelsRelease); } break;
         MATCH("/sample_quality", "") { m.reply(&SynthConfig::liveSampleQuality); } break;
         MATCH("/sustain_cancels_release", "s") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;

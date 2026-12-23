@@ -69,12 +69,12 @@ struct Instrument {
     // The controller source keeps a smoother for each CC modulation of the
     // regions. The other sources keep no per-file state, but find the voices
     // they modulate in this instrument's voice manager.
-    std::unique_ptr<ControllerSource> controllerSource;
-    std::unique_ptr<LFOSource> genLFO;
-    std::unique_ptr<FlexEnvelopeSource> genFlexEnvelope;
-    std::unique_ptr<ADSREnvelopeSource> genADSREnvelope;
-    std::unique_ptr<ChannelAftertouchSource> genChannelAftertouch;
-    std::unique_ptr<PolyAftertouchSource> genPolyAftertouch;
+    ControllerSource controllerSource;
+    LFOSource genLFO;
+    FlexEnvelopeSource genFlexEnvelope;
+    ADSREnvelopeSource genADSREnvelope;
+    ChannelAftertouchSource genChannelAftertouch;
+    PolyAftertouchSource genPolyAftertouch;
     ModMatrix modMatrix;
 
     // Regions and their hierarchy
@@ -117,6 +117,11 @@ struct Instrument {
     int octaveOffset { Default::octaveOffset };
     bool transposeKeyswitches { Default::transposeKeyswitches };
     float minSampleRate { Default::minSampleRate };
+    // How many times the voices oversample their sample playback, from
+    // minSampleRate and the sample rate; read by the voices of this
+    // instrument, so that it does not change under them when another file
+    // is loaded
+    int oversampling { 1 };
     bool ramBased { config::loadInRam };
     StealingAlgorithm stealingAlgorithm { StealingAlgorithm::Oldest };
     bool releaseVoicesYield { Default::releaseVoicesYield };
@@ -147,6 +152,11 @@ struct Instrument {
     BitArray<128> sustainOrSostenuto;
     BitArray<config::numCCs> ccDefinedInFile;
 
+    // Whether the file has <effect> processors, and whether voices fed them
+    // since the effect buses were last cleared
+    bool hasEffects { false };
+    bool effectsFed { false };
+
     // Set while a load replaced the instrument but its voices or effect
     // tails still play
     struct {
@@ -160,6 +170,11 @@ struct Instrument {
      * receiving notes now: it has voices playing, or effects that may ring.
      */
     bool stillSounds() const noexcept;
+
+    /**
+     * @brief Start playing out after a load replaced the instrument
+     */
+    void startRetirement() noexcept;
 
     /**
      * @brief Track the effect tail after the last voice ended, from the
