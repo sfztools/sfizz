@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Synth.h"
+#include "sfizz/SynthConfig.h"
 #include "sfizz/Instrument.h"
 #include "sfizz/Region.h"
 #include "sfizz/Layer.h"
@@ -3530,4 +3531,31 @@ TEST_CASE("[Synth] The buffer pool does not run dry with crossfades and an ampli
     synth.pumpLog(sink, &warnings);
     for (const auto& warning : warnings)
         REQUIRE( warning.find("No free buffers") == std::string::npos );
+}
+
+TEST_CASE("[Synth] hint_sustain_cancels_release only lasts for its file")
+{
+    sfz::Synth synth;
+    const sfz::SynthConfig& config = synth.getResources().getSynthConfig();
+    REQUIRE(!config.sustainCancelsRelease);
+
+    synth.loadSfzString(testFile("sustain_cancels_a.sfz"), R"(
+        <control> hint_sustain_cancels_release=1
+        <region> sample=*sine
+    )");
+    REQUIRE(config.sustainCancelsRelease);
+
+    // A file without the hint goes back to the default
+    synth.loadSfzString(testFile("sustain_cancels_b.sfz"), "<region> sample=*sine");
+    REQUIRE(!config.sustainCancelsRelease);
+
+    // ...or to what the host set
+    synth.setSustainCancelsRelease(true);
+    synth.loadSfzString(testFile("sustain_cancels_c.sfz"), R"(
+        <control> hint_sustain_cancels_release=0
+        <region> sample=*sine
+    )");
+    REQUIRE(!config.sustainCancelsRelease);
+    synth.loadSfzString(testFile("sustain_cancels_b.sfz"), "<region> sample=*sine");
+    REQUIRE(config.sustainCancelsRelease);
 }

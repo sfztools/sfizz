@@ -308,6 +308,9 @@ struct Synth::Impl final: public Parser::Listener {
     bool reloading { false };
 
     uint32_t preloadSize_ { config::preloadSize };
+    // Set by setSustainCancelsRelease(); a file's hint_sustain_cancels_release
+    // replaces it until the next load
+    bool hostSustainCancelsRelease_ { Default::sustainCancelsRelease };
 
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;

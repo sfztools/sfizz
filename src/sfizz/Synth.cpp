@@ -738,8 +738,9 @@ void Synth::Impl::finalizeSfzLoad()
 
     voiceManager_.setStealingAlgorithm(instrument_->stealingAlgorithm);
     voiceManager_.setReleaseVoicesYield(instrument_->releaseVoicesYield);
-    if (instrument_->sustainCancelsRelease)
-        resources_.getSynthConfig().sustainCancelsRelease = *instrument_->sustainCancelsRelease;
+    // A file without the hint goes back to the host's setting
+    resources_.getSynthConfig().sustainCancelsRelease =
+        instrument_->sustainCancelsRelease.value_or(hostSustainCancelsRelease_);
 
     size_t currentRegionIndex = 0;
     size_t currentRegionCount = instrument_->layers.size();
@@ -2112,7 +2113,9 @@ void Synth::setOscillatorQuality(ProcessMode mode, int quality)
 
 void Synth::setSustainCancelsRelease(bool value)
 {
-    impl_->resources_.getSynthConfig().sustainCancelsRelease = value;
+    Impl& impl = *impl_;
+    impl.hostSustainCancelsRelease_ = value;
+    impl.resources_.getSynthConfig().sustainCancelsRelease = value;
 }
 
 void Synth::setLegacyLevels(bool value)
