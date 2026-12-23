@@ -19,7 +19,6 @@
 #include "FilePool.h"
 #include "Region.h"
 #include "RegionSet.h"
-#include "SfzHelpers.h"
 #include "SynthConfig.h"
 #include "utility/U8Strings.h"
 #include <absl/algorithm/container.h>
@@ -194,9 +193,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     std::vector<Opcode> control;
     for (int cc = 0; cc < config::numCCs; ++cc) {
         float loadedDefault = 0.0f;
-        if (cc == 7)
-            loadedDefault = normalizeCC(100);
-        else if (cc == 10)
+        if (cc == 10)
             loadedDefault = 0.5f;
         else if (cc == 11)
             loadedDefault = 1.0f;

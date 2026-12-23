@@ -896,7 +896,7 @@ TEST_CASE("[Files] NewDrums: disappearing CCs (#1077)")
     auto used_ccs = synth.getUsedCCs().span();
     std::vector<int> used;
     std::vector<int> expected {
-        4, 7, 10, 130,
+        4, 10, 130,
         201, 221, 242, 262, 283,
         304, 325, 346, 367,
         451, 452, 453, 454, 455, 456, 457,

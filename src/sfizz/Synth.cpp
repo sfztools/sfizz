@@ -690,7 +690,6 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
 void Synth::Impl::resetDefaultCCValues() noexcept
 {
     fill(absl::MakeSpan(defaultCCValues_), 0.0f);
-    setDefaultHdcc(7, normalizeCC(100));
     setDefaultHdcc(10, 0.5f);
     setDefaultHdcc(11, 1.0f);
 
@@ -1101,11 +1100,6 @@ void Synth::Impl::finalizeSfzLoad()
     for (const LayerPtr& layerPtr : layers_) {
         Region& region = layerPtr->getRegion();
         constexpr unsigned defaultSmoothness = 10;
-        if (!usedCCs.test(7)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(7, 4, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
-        }
         if (!usedCCs.test(10)) {
             region.getOrCreateConnection(
                 ModKey::createCC(10, 1, defaultSmoothness, 0),

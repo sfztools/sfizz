@@ -1973,8 +1973,8 @@ TEST_CASE("[Synth] Initial values of CC")
 
     REQUIRE(synth.getHdcc(111) == 0.0f);
     REQUIRE(synth.getDefaultHdcc(111) == 0.0f);
-    REQUIRE(synth.getHdcc(7) == Approx(100.0f / 127)); // default volume
-    REQUIRE(synth.getDefaultHdcc(7) == Approx(100.0f / 127));
+    REQUIRE(synth.getHdcc(7) == 0.0f);
+    REQUIRE(synth.getDefaultHdcc(7) == 0.0f);
     REQUIRE(synth.getHdcc(10) == 0.5f); // default pan
     REQUIRE(synth.getDefaultHdcc(10) == 0.5f);
     REQUIRE(synth.getHdcc(11) == 1.0f); // default expression
@@ -1994,6 +1994,41 @@ TEST_CASE("[Synth] Initial values of CC")
     REQUIRE(synth.getDefaultHdcc(111) == Approx(0.1234f));
     REQUIRE(synth.getHdcc(112) == Approx(77.0f / 127));
     REQUIRE(synth.getDefaultHdcc(112) == Approx(77.0f / 127));
+}
+
+TEST_CASE("[Synth] CC7 requires an explicit amplitude mapping")
+{
+    const auto hasAudio = [](const std::vector<float>& output) {
+        return std::any_of(output.begin(), output.end(), [](float sample) { return sample != 0.0f; });
+    };
+
+    SECTION("An unset mapped CC7 starts at zero")
+    {
+        const auto output = renderNote(testFile("cc7_unset.sfz"), R"(
+            <global> amplitude_oncc7=100
+            <region> sample=*sine key=60
+        )", 48000, 256, 16384, 60);
+        REQUIRE_FALSE(hasAudio(output));
+    }
+
+    SECTION("An explicit initial value overrides the zero default")
+    {
+        const auto output = renderNote(testFile("cc7_set.sfz"), R"(
+            <control> set_cc7=100
+            <global> amplitude_oncc7=100
+            <region> sample=*sine key=60
+        )", 48000, 256, 16384, 60);
+        REQUIRE(hasAudio(output));
+    }
+
+    SECTION("CC7 does not attenuate an unmapped region")
+    {
+        const auto output = renderNote(testFile("cc7_unmapped.sfz"), R"(
+            <control> set_cc7=0
+            <region> sample=*sine key=60
+        )", 48000, 256, 16384, 60);
+        REQUIRE(hasAudio(output));
+    }
 }
 
 TEST_CASE("[Synth] Default ampeg_release")
@@ -2262,7 +2297,7 @@ TEST_CASE("[Synth] Default CC values")
     synth.dispatchMessage(client, 0, "/cc11/value", "", nullptr);
 
     std::vector<std::string> expected {
-        "/cc7/value,f : { 0.787402 }",
+        "/cc7/value,f : { 0 }",
         "/cc10/value,f : { 0.5 }",
         "/cc11/value,f : { 1 }",
     };

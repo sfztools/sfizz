@@ -288,7 +288,6 @@ TEST_CASE("[Modulations] FlexEG Ampeg target")
     const std::string graph = synth.getResources().getModMatrix().toDotGraph();
     REQUIRE(graph == createModulationDotGraph({
         R"("Controller 10 {curve=1, smooth=10, step=0}" -> "Pan {0}")",
-        R"("Controller 7 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")",
         R"("EG 1 {0}" -> "MasterAmplitude {0}")",
     }));
 }
@@ -312,7 +311,6 @@ TEST_CASE("[Modulations] FlexEG Ampeg target with 2 FlexEGs")
     const std::string graph = synth.getResources().getModMatrix().toDotGraph();
     REQUIRE(graph == createModulationDotGraph({
         R"("Controller 10 {curve=1, smooth=10, step=0}" -> "Pan {0}")",
-        R"("Controller 7 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")",
         R"("EG 2 {0}" -> "MasterAmplitude {0}")",
     }));
 }
@@ -338,12 +336,11 @@ TEST_CASE("[Modulations] FlexEG Ampeg target with multiple EGs targeting ampeg")
     const std::string graph = synth.getResources().getModMatrix().toDotGraph();
     REQUIRE(graph == createModulationDotGraph({
         R"("Controller 10 {curve=1, smooth=10, step=0}" -> "Pan {0}")",
-        R"("Controller 7 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")",
         R"("EG 1 {0}" -> "MasterAmplitude {0}")",
     }));
 }
 
-TEST_CASE("[Modulations] Override the default volume controller")
+TEST_CASE("[Modulations] CC7 can be mapped to another target")
 {
     sfz::Synth synth;
 
@@ -370,7 +367,6 @@ TEST_CASE("[Modulations] Override the default pan controller")
     const std::string graph = synth.getResources().getModMatrix().toDotGraph();
     REQUIRE(graph == createModulationDotGraph({
         R"("AmplitudeEG {0}" -> "MasterAmplitude {0}")",
-        R"("Controller 7 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")",
     }));
 }
 
@@ -603,7 +599,6 @@ TEST_CASE("[Modulations] CC11 expression is only connected with legacy levels")
         R"("AmplitudeEG {0}" -> "MasterAmplitude {0}")",
         R"("Controller 10 {curve=1, smooth=10, step=0}" -> "Pan {0}")",
         R"("Controller 11 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")",
-        R"("Controller 7 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")",
     });
 
     synth.loadSfzString(testFilesDir(), R"(<region> sample=*sine)");
@@ -618,7 +613,7 @@ TEST_CASE("[Modulations] CC11 expression is only connected with legacy levels")
     REQUIRE(synth.getResources().getModMatrix().toDotGraph() == createDefaultGraph({}));
 }
 
-TEST_CASE("[Modulations] Lone smoothcc7 without oncc7 preserves default CC7 amplitude connection")
+TEST_CASE("[Modulations] Lone smoothcc7 without oncc7 creates no amplitude connection")
 {
     sfz::Synth synth;
     synth.loadSfzString("/lone_smoothcc7.sfz", R"(
