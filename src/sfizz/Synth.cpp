@@ -597,22 +597,21 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
 bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse)
 {
     // Before anything changes, find room for the current instrument to play
-    // out, if it would still be heard
+    // out, if it would still be heard, and free the ones that have ended
+    const bool keepCurrent = instrument_->stillSounds();
     std::unique_ptr<Instrument>* retiringSlot = nullptr;
-    if (instrument_->stillSounds()) {
-        for (auto& retiring : retiring_) {
-            if (retiring && !retiring->retirement.playingOut)
-                retiring.reset();
+    for (auto& retiring : retiring_) {
+        if (retiring && !retiring->retirement.playingOut)
+            retiring.reset();
 
-            if (!retiring && !retiringSlot)
-                retiringSlot = &retiring;
-        }
+        if (keepCurrent && !retiring && !retiringSlot)
+            retiringSlot = &retiring;
+    }
 
-        if (!retiringSlot) {
-            resources_.getLogger().log(LogMessage::Error,
-                "Loading refused: too many replaced instruments are still playing");
-            return false;
-        }
+    if (keepCurrent && !retiringSlot) {
+        resources_.getLogger().log(LogMessage::Error,
+            "Loading refused: too many replaced instruments are still playing");
+        return false;
     }
 
     std::string newPath = path.string();
@@ -637,14 +636,12 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
 
     if (success) {
         finalizeSfzLoad();
+        sendLoadedEvent(path);
     } else {
         resources_.getLogger().log(LogMessage::Error, "Loading failed");
         parser_.clear();
         clear();
     }
-
-    if (success)
-        sendLoadedEvent(path);
 
     return success;
 }
@@ -2456,6 +2453,13 @@ const Instrument& Synth::getInstrument() const noexcept
 {
     Impl& impl = *impl_;
     return *impl.instrument_;
+}
+
+int Synth::getNumRetiringInstruments() const noexcept
+{
+    Impl& impl = *impl_;
+    return static_cast<int>(std::count_if(impl.retiring_.begin(), impl.retiring_.end(),
+        [](const std::unique_ptr<Instrument>& instrument) { return instrument != nullptr; }));
 }
 
 } // namespace sfz

@@ -45,10 +45,6 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      */
     Voice* getVoiceById(NumericId<Voice> id) noexcept;
 
-    /**
-     * @brief Reset all voices and clear the polyphony groups
-     */
-    void reset();
 
     /**
      * @brief Check if a compatible attack voice is playing for the release region.

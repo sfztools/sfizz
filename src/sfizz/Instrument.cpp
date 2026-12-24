@@ -34,7 +34,7 @@ Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBl
 Instrument::~Instrument()
 {
     // The voices hold views on the regions and the sample data
-    voiceManager.reset();
+    voiceManager.forEachActiveVoice([](Voice& voice) { voice.reset(); });
 }
 
 void Instrument::resetVoices(Resources& resources, int numVoices, double sampleRate, int samplesPerBlock)

@@ -409,7 +409,9 @@ SFIZZ_EXPORTED_API size_t sfizz_get_num_preloaded_samples(sfizz_synth_t* synth);
  *
  * Note that this function is a basic indicator and does not aim to be perfect.
  * In particular, it runs on the calling thread so voices may well start or stop
- * while the function is checking which voice is active.
+ * while the function is checking which voice is active. The count includes
+ * the voices of the previous instruments that still play out after a load,
+ * so it can exceed sfizz_get_num_voices().
  * @since 0.2.0
  *
  * @param synth  The synth.

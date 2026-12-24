@@ -71,17 +71,6 @@ VoiceManager::VoiceManager()
     polyphonyGroups_.emplace(0, PolyphonyGroup{});
 }
 
-void VoiceManager::reset()
-{
-    for (auto& voice : list_)
-        voice.reset();
-
-    polyphonyGroups_.clear();
-    polyphonyGroups_.emplace(0, PolyphonyGroup{});
-    setStealingAlgorithm(StealingAlgorithm::Oldest);
-    releaseVoicesYield_ = Default::releaseVoicesYield;
-}
-
 bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
 {
     const auto compatibleVoice = [releaseRegion](const Voice& v) -> bool {

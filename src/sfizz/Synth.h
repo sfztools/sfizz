@@ -673,7 +673,9 @@ public:
     void renderBlock(AudioSpan<float> buffer) noexcept;
 
     /**
-     * @brief Get the number of active voices
+     * @brief Get the number of active voices, including the voices of the
+     * previous instruments that still play out after a load; it can exceed
+     * getNumVoices().
      *
      * @return int
      */
@@ -758,6 +760,11 @@ public:
      */
     Instrument& getInstrument() noexcept;
     const Instrument& getInstrument() const noexcept;
+    /**
+     * @brief The number of replaced instruments that are not freed yet,
+     * whether they still play out or have ended. Used for testing.
+     */
+    int getNumRetiringInstruments() const noexcept;
 
     /**
      * @brief Check if the SFZ should be reloaded.

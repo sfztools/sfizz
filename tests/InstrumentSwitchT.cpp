@@ -317,7 +317,8 @@ TEST_CASE("[Instrument switch] The old voices keep their oversampling")
     synth.setSampleRate(48000);
     REQUIRE(synth.loadSfzString(testFile("switch_oversampled.sfz"), R"(
         <control> hint_min_samplerate=96000
-        <region> sample=*sine ampeg_release=0.01 ampeg_sustain=100
+        <region> sample=ramp_wave.wav oscillator=off loop_mode=loop_continuous
+        ampeg_release=0.01 ampeg_sustain=100
     )"));
     REQUIRE(synth.getResources().getSynthConfig().oversampling == 2);
     synth.noteOn(0, 60, 100);
@@ -328,7 +329,13 @@ TEST_CASE("[Instrument switch] The old voices keep their oversampling")
     const auto voices = synth.getActiveVoices();
     REQUIRE(voices.size() == 1);
     REQUIRE(voices[0]->getInstrument()->oversampling == 2);
-    REQUIRE(renderPeak(synth) > 0.0f);
+
+    // The old voice reads twice the block size from the buffer pool, which
+    // stays large enough for it
+    for (int i = 0; i < 8; ++i)
+        REQUIRE(renderPeak(synth) > 0.0f);
+
+    REQUIRE(synth.getNumActiveVoices() == 1);
 }
 
 TEST_CASE("[Instrument switch] Releasing a key that became a keyswitch ends the note")
@@ -349,4 +356,23 @@ TEST_CASE("[Instrument switch] Releasing a key that became a keyswitch ends the 
     REQUIRE(synth.getResources().getMidiState().getActiveNotes() == 0);
     renderFor(synth, 0.1f);
     REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Instrument switch] A load frees the replaced instruments that have ended")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+
+    synth.noteOff(0, 60, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+
+    // The current instrument is silent, and the ended one goes too
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    REQUIRE(synth.getNumRetiringInstruments() == 0);
 }

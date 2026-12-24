@@ -1028,6 +1028,9 @@ public:
 
     /**
      * @brief Return the number of active voices.
+     *
+     * The count includes the voices of the previous instruments that
+     * still play out after a load, so it can exceed getNumVoices().
      * @since 0.2.0
      */
     int getNumActiveVoices() const noexcept;
