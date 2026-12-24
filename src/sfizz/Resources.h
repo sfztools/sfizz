@@ -28,7 +28,13 @@ public:
     ~Resources();
 
     void setSampleRate(float samplerate);
-    void setSamplesPerBlock(int samplesPerBlock);
+    /**
+     * @brief Set the block size, and size the buffer pool for it.
+     *
+     * @param samplesPerBlock
+     * @param oversampling how many times the block size the pool buffers hold
+     */
+    void setSamplesPerBlock(int samplesPerBlock, int oversampling = 1);
     bool setFreeWheeling(bool enabled) noexcept;
     /**
      * @brief Clear resources that are related to a currently loaded SFZ file

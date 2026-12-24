@@ -58,10 +58,10 @@ void Resources::setSampleRate(float samplerate)
     impl.metronome.init(samplerate);
 }
 
-void Resources::setSamplesPerBlock(int samplesPerBlock)
+void Resources::setSamplesPerBlock(int samplesPerBlock, int oversampling)
 {
     Impl& impl = *impl_;
-    impl.bufferPool.setBufferSize(samplesPerBlock * impl.synthConfig.oversampling);
+    impl.bufferPool.setBufferSize(samplesPerBlock * oversampling);
     impl.midiState.setSamplesPerBlock(samplesPerBlock);
 
     impl.beatClock.setSamplesPerBlock(samplesPerBlock);
