@@ -236,10 +236,10 @@ struct Instrument {
     void syncEffectCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccChangedByHost);
 
     /**
-     * @brief Whether the CC controls the volume or the pan of the files which
-     * don't mention it. Once mentioned it is an ordinary CC, starting at 0.
+     * @brief The CCs which control the volume and the pan of the files which
+     * don't mention them. Once mentioned they are ordinary CCs, starting at 0.
      */
-    static constexpr bool hasImplicitTarget(int ccNumber) noexcept { return ccNumber == 7 || ccNumber == 10; }
+    static constexpr std::array<int, 2> implicitCCs { 7, 10 };
     void collectMentionedCCs(const std::vector<Opcode>& opcodes) noexcept;
 
     void resetDefaultCCValues();

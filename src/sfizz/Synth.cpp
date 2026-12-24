@@ -726,12 +726,12 @@ void Synth::Impl::finalizeSfzLoad()
 
     // The CCs with an implicit target start at 0 once the file mentions them
     const bool legacyLevels = resources_.getSynthConfig().legacyLevels;
-    if (!legacyLevels) {
-        for (int cc = 0; cc < config::numCCs; ++cc) {
-            if (Instrument::hasImplicitTarget(cc) && instrument_->ccMentionedInFile.test(cc)
-                && !instrument_->ccDefinedInFile.test(cc))
-                instrument_->setDefaultHdcc(cc, 0.0f);
-        }
+    BitArray<config::numCCs> ccsWithDefault = instrument_->ccDefinedInFile;
+    for (int cc : Instrument::implicitCCs) {
+        if (!legacyLevels && instrument_->ccMentionedInFile.test(cc) && !instrument_->ccDefinedInFile.test(cc))
+            instrument_->setDefaultHdcc(cc, 0.0f);
+
+        ccsWithDefault.set(cc);
     }
 
     // Apply file-defined set_ccN/set_hdccN values and <control> hints now that
@@ -742,9 +742,9 @@ void Synth::Impl::finalizeSfzLoad()
     // jump under the player's hands, and so do the voices still playing.
     {
         MidiState& midiState = resources_.getMidiState();
+        const BitArray<config::numCCs> ccsToSet = ccsWithDefault & ~ccChangedByHost_;
         for (int cc = 0; cc < config::numCCs; ++cc) {
-            const bool hasDefault = instrument_->ccDefinedInFile.test(cc) || Instrument::hasImplicitTarget(cc);
-            if (hasDefault && !ccChangedByHost_.test(cc))
+            if (ccsToSet.test(cc))
                 midiState.ccEvent(0, cc, instrument_->defaultCCValues[cc], false);
         }
     }

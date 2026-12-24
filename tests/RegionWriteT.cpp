@@ -37,8 +37,8 @@ std::string writeFlatSfz(const Synth& synth)
 
     // The regions depend on whether the file mentions these, even in <control>
     const Instrument& instrument = synth.getInstrument();
-    for (int cc = 0; cc < config::numCCs; ++cc) {
-        if (Instrument::hasImplicitTarget(cc) && instrument.ccMentionedInFile.test(cc))
+    for (int cc : Instrument::implicitCCs) {
+        if (instrument.ccMentionedInFile.test(cc))
             absl::StrAppend(&text, "<control> set_hdcc", cc, "=", instrument.defaultCCValues[cc], "\n");
     }
 
