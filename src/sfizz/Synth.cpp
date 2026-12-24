@@ -296,15 +296,15 @@ void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
 
 void Synth::Impl::freeReplacedInstruments()
 {
-    instrumentHandoff_.collect();
-    updateHandoff_.collect();
+    instrumentHandoff_.deleteReturned();
+    updateHandoff_.deleteReturned();
 }
 
 std::unique_ptr<Synth::Impl::InstrumentUpdate> Synth::Impl::startUpdate()
 {
     // Take back an update that the audio thread did not apply yet, and add to
     // it. An update for a replaced instrument goes.
-    std::unique_ptr<InstrumentUpdate> update = updateHandoff_.takeBack();
+    std::unique_ptr<InstrumentUpdate> update = updateHandoff_.withdraw();
     const uint64_t number = controlInstrument().number;
     if (!update || update->instrumentNumber != number) {
         update = absl::make_unique<InstrumentUpdate>();

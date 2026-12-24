@@ -16,17 +16,16 @@ namespace sfz {
  * @brief Hands objects over from the control thread to the audio thread, and
  * back to the control thread for deletion.
  *
- * The control thread makes an object and publishes it, and the audio thread
- * takes it at its next call. An object that is published again before that
- * replaces the previous one. The audio thread owns what it takes, and gives it
- * back when it no longer uses it. It never allocates, frees or waits.
+ * The control thread calls publish() with a new object. The audio thread calls
+ * take() to get it, owns it from then on, and calls giveBack() once it no longer
+ * uses it. An object published before the previous one was taken replaces it.
  *
- * The control thread has to call collect() before each object it publishes, so
- * that the objects given back do not pile up.
+ * The audio thread never allocates, frees or waits here. The objects that it
+ * gives back are deleted at the next publish().
  *
  * @tparam T the type of the objects
  * @tparam Capacity how many objects can wait for deletion. The audio thread
- *                  can take two objects between two calls to collect(), and
+ *                  can take two objects between two calls to publish(), and
  *                  give them back along with all the ones it kept before.
  */
 template <class T, unsigned Capacity = 8>
@@ -42,37 +41,41 @@ public:
      */
     ~Handoff()
     {
-        takeBack();
-        collect();
+        withdraw();
+        deleteReturned();
     }
 
     /**
      * @brief Publish an object, on the control thread. This deletes the
-     * previous one if the audio thread did not take it.
+     * previous one if the audio thread did not take it, and the objects that
+     * the audio thread gave back.
      */
     void publish(std::unique_ptr<T> next)
     {
+        deleteReturned();
         std::unique_ptr<T> unused { pending_.exchange(next.release(), std::memory_order_acq_rel) };
     }
 
     /**
-     * @brief Take back the published object, on the control thread.
+     * @brief Withdraw the published object, on the control thread, for example
+     * to change it and publish it again.
      *
      * @return the object, or null if there is none or the audio thread took it
      */
-    std::unique_ptr<T> takeBack() noexcept
+    std::unique_ptr<T> withdraw() noexcept
     {
         return std::unique_ptr<T> { pending_.exchange(nullptr, std::memory_order_acq_rel) };
     }
 
     /**
      * @brief Delete the objects that the audio thread gave back, on the
-     * control thread.
+     * control thread. publish() does it too, so this is only needed to free
+     * them earlier.
      */
-    void collect()
+    void deleteReturned()
     {
         T* object = nullptr;
-        while (used_.try_pop(object))
+        while (returned_.try_pop(object))
             delete object;
     }
 
@@ -97,14 +100,14 @@ public:
     void giveBack(T* object) noexcept
     {
         // Deleting the object here instead would free memory on the audio thread
-        const bool pushed = used_.try_push(object);
+        const bool pushed = returned_.try_push(object);
         ASSERT(pushed);
         (void)pushed;
     }
 
 private:
     std::atomic<T*> pending_ { nullptr };
-    atomic_queue::AtomicQueue2<T*, Capacity> used_;
+    atomic_queue::AtomicQueue2<T*, Capacity> returned_;
 };
 
 } // namespace sfz
