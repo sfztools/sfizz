@@ -6,8 +6,8 @@
 author: "Jean Pierre Cimalando"
 license: "BSD-2-Clause"
 name: "sfz_filters"
-Code generated with Faust 2.37.3 (https://faust.grame.fr)
-Compilation options: -lang cpp -inpl -es 1 -double -ftz 0
+Code generated with Faust 2.79.3 (https://faust.grame.fr)
+Compilation options: -lang cpp -inpl -ct 1 -cn faustPink -scn sfzFilterDsp -pn sfzPink -es 1 -mcd 16 -mdd 1024 -mdy 33 -double -ftz 0
 ------------------------------------------------------------ */
 
 #ifndef  __faustPink_H__
@@ -21,7 +21,6 @@ Compilation options: -lang cpp -inpl -es 1 -double -ftz 0
 #include <cmath>
 #include <cstdint>
 
-
 #ifndef FAUSTCLASS 
 #define FAUSTCLASS faustPink
 #endif
@@ -30,6 +29,13 @@ Compilation options: -lang cpp -inpl -es 1 -double -ftz 0
 #define exp10f __exp10f
 #define exp10 __exp10
 #endif
+
+#if defined(_WIN32)
+#define RESTRICT __restrict
+#else
+#define RESTRICT __restrict__
+#endif
+
 
 
 //[Before:class]
@@ -43,6 +49,8 @@ class faustPink : public sfzFilterDsp {
 	int fSampleRate;
 	
  public:
+	faustPink() {
+	}
 	
 
 	static constexpr int getNumInputs() {
@@ -70,7 +78,7 @@ class faustPink : public sfzFilterDsp {
 	
 	void instanceClear() {
 		//[Begin:instanceClear]
-		for (int l0 = 0; (l0 < 4); l0 = (l0 + 1)) {
+		for (int l0 = 0; l0 < 4; l0 = l0 + 1) {
 			fRec0[l0] = 0.0;
 		}
 		//[End:instanceClear]
@@ -82,6 +90,7 @@ class faustPink : public sfzFilterDsp {
 		instanceInit(sample_rate);
 		//[End:init]
 	}
+	
 	void instanceInit(int sample_rate) {
 		//[Begin:instanceInit]
 		instanceConstants(sample_rate);
@@ -100,12 +109,12 @@ class faustPink : public sfzFilterDsp {
 		//[Begin:compute]
 		FAUSTFLOAT const* input0 = inputs[0];
 		FAUSTFLOAT* output0 = outputs[0];
-		for (int i0 = 0; (i0 < count); i0 = (i0 + 1)) {
+		for (int i0 = 0; i0 < count; i0 = i0 + 1) {
 			double fTemp0 = double(input0[i0]);
-			fRec0[0] = ((fTemp0 + ((2.4949560019999999 * fRec0[1]) + (0.52218940000000003 * fRec0[3]))) - (2.0172658750000001 * fRec0[2]));
-			output0[i0] = FAUSTFLOAT((((0.049922034999999997 * fRec0[0]) + (0.050612698999999997 * fRec0[2])) - ((0.095993537000000004 * fRec0[1]) + (0.0044087859999999996 * fRec0[3]))));
-			for (int j0 = 3; (j0 > 0); j0 = (j0 - 1)) {
-				fRec0[j0] = fRec0[(j0 - 1)];
+			fRec0[0] = 0.5221894 * fRec0[3] + fTemp0 + 2.494956002 * fRec0[1] - 2.017265875 * fRec0[2];
+			output0[i0] = FAUSTFLOAT(0.049922035 * fRec0[0] + 0.050612699 * fRec0[2] - (0.095993537 * fRec0[1] + 0.004408786 * fRec0[3]));
+			for (int j0 = 3; j0 > 0; j0 = j0 - 1) {
+				fRec0[j0] = fRec0[j0 - 1];
 			}
 		}
 		//[End:compute]

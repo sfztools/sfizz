@@ -13,12 +13,9 @@ namespace sfz {
 struct SynthConfig;
 class BufferPool;
 class MidiState;
-class CurveSet;
 class FilePool;
-struct WavetablePool;
 class Tuning;
 class StretchTuning;
-class ModMatrix;
 class BeatClock;
 class Metronome;
 class Logger;
@@ -27,10 +24,12 @@ class Resources
 {
 public:
     Resources();
+    explicit Resources(std::shared_ptr<FilePool> filePool);
     ~Resources();
 
     void setSampleRate(float samplerate);
     void setSamplesPerBlock(int samplesPerBlock);
+    bool setFreeWheeling(bool enabled) noexcept;
     /**
      * @brief Clear resources that are related to a currently loaded SFZ file
      *
@@ -50,15 +49,15 @@ public:
     ACCESSOR_RW(getSynthConfig, SynthConfig);
     ACCESSOR_RW(getBufferPool, BufferPool);
     ACCESSOR_RW(getMidiState, MidiState);
-    ACCESSOR_RW(getCurves, CurveSet);
     ACCESSOR_RW(getFilePool, FilePool);
-    ACCESSOR_RW(getWavePool, WavetablePool);
     ACCESSOR_RW(getTuning, Tuning);
     ACCESSOR_RW(getStretch, absl::optional<StretchTuning>);
-    ACCESSOR_RW(getModMatrix, ModMatrix);
     ACCESSOR_RW(getBeatClock, BeatClock);
     ACCESSOR_RW(getMetronome, Metronome);
     ACCESSOR_RW(getLogger, Logger);
+
+    const std::shared_ptr<FilePool>& getFilePoolPtr() const noexcept;
+    const std::shared_ptr<Logger>& getLoggerPtr() const noexcept;
 
     #undef ACCESSOR_RW
 

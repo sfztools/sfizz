@@ -32,7 +32,11 @@ if(MSVC AND SFIZZ_MSVC_STATIC_RUNTIME)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-# Instrument in-tree dependencies as well when ASan is explicitly enabled
+if(SFIZZ_ASAN AND SFIZZ_TSAN)
+    message(FATAL_ERROR "SFIZZ_ASAN and SFIZZ_TSAN cannot be enabled at the same time")
+endif()
+
+# Instrument in-tree dependencies as well when ASan or TSan is explicitly enabled
 if(SFIZZ_ASAN)
     add_compile_options(
         "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address>"
@@ -40,6 +44,17 @@ if(SFIZZ_ASAN)
     )
     add_link_options(
         "$<$<LINK_LANGUAGE:C,CXX>:-fsanitize=address>"
+        "$<$<LINK_LANGUAGE:C,CXX>:-fno-omit-frame-pointer>"
+    )
+endif()
+
+if(SFIZZ_TSAN)
+    add_compile_options(
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=thread>"
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-fno-omit-frame-pointer>"
+    )
+    add_link_options(
+        "$<$<LINK_LANGUAGE:C,CXX>:-fsanitize=thread>"
         "$<$<LINK_LANGUAGE:C,CXX>:-fno-omit-frame-pointer>"
     )
 endif()
@@ -157,6 +172,7 @@ Build devtools:                ${SFIZZ_DEVTOOLS}
 
 Use sndfile:                   ${SFIZZ_USE_SNDFILE} (static: ${SFIZZ_SNDFILE_STATIC})
 Use ASAN:                      ${SFIZZ_ASAN}
+Use TSAN:                      ${SFIZZ_TSAN}
 Prefer system dependencies:    ${SFIZZ_USE_SYSTEM_DEPS} (CPM_USE_LOCAL_PACKAGES=${CPM_USE_LOCAL_PACKAGES})
 Use system abseil-cpp:         ${SFIZZ_USE_SYSTEM_ABSEIL}
 Use system catch2:             ${SFIZZ_USE_SYSTEM_CATCH}

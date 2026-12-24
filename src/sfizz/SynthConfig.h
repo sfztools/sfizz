@@ -9,6 +9,13 @@
 
 namespace sfz
 {
+/**
+ * How a self-choke group (`group=N off_by=N`) treats a retrigger of the same
+ * note: ARIA chokes the playing voice, Cakewalk/RGC exempts it (sfizz behavior
+ * since 863a08c4) while the region's CC switch conditions hold.
+ */
+enum class SelfChokeMode { Aria, Cakewalk };
+
 struct SynthConfig
 {
     bool freeWheeling { false };
@@ -42,6 +49,20 @@ struct SynthConfig
      * kept across file loads. 0 disables it.
      */
     float minimumNoteDuration { Default::minimumNoteDuration };
+    /**
+     * How a load lets the replaced instrument play out. Set by the host
+     * through OSC (/retiring/...), kept across file loads.
+     * - retiringInstruments: how many replaced instruments can play out at
+     *   once; a load is refused while they all still play. 0 stops the
+     *   notes on a load, as before.
+     * - once the voices of a replaced instrument have ended, it stops when
+     *   its effects stay under retiringSilenceLevel (dB) for
+     *   retiringSilenceTime seconds, or after retiringMaxTail seconds.
+     */
+    int retiringInstruments { Default::retiringInstruments };
+    float retiringSilenceLevel { Default::retiringSilenceLevel };
+    float retiringSilenceTime { Default::retiringSilenceTime };
+    float retiringMaxTail { Default::retiringMaxTail };
     /**
      * Factor by which voices oversample their sample playback, so that it
      * runs at least at the rate of `hint_min_samplerate`. 1 when the file

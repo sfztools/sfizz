@@ -578,11 +578,15 @@ TEST_CASE("[Polyphony] Choke same group and note if the region is switched off (
 {
     sfz::Synth synth;
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
-    synth.loadSfzString(testFile("polyphony.sfz"), R"(
+    const bool cakewalk = GENERATE(false, true);
+    CAPTURE(cakewalk);
+    synth.loadSfzString(testFile("polyphony.sfz"), absl::StrCat(
+        cakewalk ? "<control> hint_self_choke=cakewalk\n" : "",
+        R"(
         <global> group=1 off_by=1
         <region> locc1=0 hicc1=63 sample=*saw
         <region> locc1=64 hicc1=127 sample=*sine
-    )");
+    )"));
     synth.noteOn(0, 60, 63 );
     synth.renderBlock(buffer);
     REQUIRE( playingSamples(synth) == std::vector<std::string> { "*saw" } );
@@ -590,6 +594,30 @@ TEST_CASE("[Polyphony] Choke same group and note if the region is switched off (
     synth.noteOn(0, 60, 63 );
     synth.renderBlock(buffer);
     REQUIRE( playingSamples(synth) == std::vector<std::string> { "*sine" } );
+}
+
+TEST_CASE("[Polyphony] Same-note retrigger in a self-choke group chokes the previous voice, unless cakewalk")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    const bool cakewalk = GENERATE(false, true);
+    CAPTURE(cakewalk);
+    synth.loadSfzString(testFile("polyphony.sfz"), absl::StrCat(
+        cakewalk ? "<control> hint_self_choke=cakewalk\n" : "",
+        R"(
+        <region> group=3 off_by=3 sample=*sine key=35 off_mode=normal ampeg_release=10
+    )"));
+    synth.noteOn(0, 35, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+    synth.noteOn(0, 35, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( activeSamples(synth).size() == 2 );
+    REQUIRE( numPlayingVoices(synth) == (cakewalk ? 2 : 1) );
+    synth.noteOn(0, 35, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( activeSamples(synth).size() == 3 );
+    REQUIRE( numPlayingVoices(synth) == (cakewalk ? 3 : 1) );
 }
 
 TEST_CASE("[Polyphony] Choking on poly-aftertouch respects the note number")
@@ -668,7 +696,7 @@ std::map<std::string, std::vector<int>> heldKeys(const sfz::Synth& synth)
     std::map<std::string, std::vector<int>> keys;
     for (const sfz::Voice* voice : synth.getActiveVoices()) {
         if (!voice->released() && !voice->offedOrFree())
-            keys[voice->getRegion()->sampleId->filename()].push_back(voice->getTriggerEvent().number);
+            keys[voice->getRegion()->sampleId.filename()].push_back(voice->getTriggerEvent().number);
     }
 
     for (auto& k : keys)

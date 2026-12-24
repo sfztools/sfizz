@@ -76,6 +76,30 @@ public:
     bool all() const noexcept { return span().all(); }
     bool any() const noexcept { return span().any(); }
     bool none() const noexcept { return span().none(); }
+    BitArray& operator|=(const BitArray& other) noexcept
+    {
+        for (size_t i = 0; i < byte_size(); ++i)
+            data_[i] |= other.data_[i];
+
+        return *this;
+    }
+    friend BitArray operator|(BitArray lhs, const BitArray& rhs) noexcept { return lhs |= rhs; }
+    BitArray& operator&=(const BitArray& other) noexcept
+    {
+        for (size_t i = 0; i < byte_size(); ++i)
+            data_[i] &= other.data_[i];
+
+        return *this;
+    }
+    friend BitArray operator&(BitArray lhs, const BitArray& rhs) noexcept { return lhs &= rhs; }
+    BitArray operator~() const noexcept
+    {
+        BitArray result;
+        for (size_t i = 0; i < byte_size(); ++i)
+            result.data_[i] = static_cast<uint8_t>(~data_[i]);
+
+        return result;
+    }
 
 private:
     uint8_t data_[byte_size()] {};

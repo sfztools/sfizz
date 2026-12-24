@@ -19,6 +19,7 @@ enum InterpolatorModel : int;
 class LFO;
 class FlexEnvelope;
 struct Layer;
+struct Instrument;
 
 struct ExtendedCCValues {
     float unipolar {};
@@ -109,12 +110,14 @@ public:
     /**
      * @brief Start playing a region after a short delay for different triggers (note on, off, cc)
      *
+     * @param instrument the instrument of the layer; the voice uses its
+     *                   modulations and curves until it is reset
      * @param layer
      * @param delay
-     * @param evebt
+     * @param event
      * @return bool
      */
-    bool startVoice(Layer* layer, int delay, const TriggerEvent& event) noexcept;
+    bool startVoice(Instrument& instrument, Layer& layer, int delay, const TriggerEvent& event) noexcept;
 
     /**
      * @brief Get the sample quality determined by the active region.
@@ -299,6 +302,11 @@ public:
      * @return
      */
     const Region* getRegion() const noexcept;
+    /**
+     * @brief The instrument of the region being played, or nullptr if the
+     * voice is idle.
+     */
+    Instrument* getInstrument() const noexcept;
     /**
      * @brief Get the LFO designated by the given index
      *

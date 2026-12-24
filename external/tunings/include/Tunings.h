@@ -36,7 +36,7 @@
 #include <memory>
 #include <array>
 
-namespace Tunings
+namespace TuningsSfz
 {
     static constexpr double MIDI_0_FREQ = 8.17579891564371; // or 440.0 * pow( 2.0, - (69.0/12.0 ) )
 
@@ -257,4 +257,11 @@ namespace Tunings
         bool allowTuningCenterOnUnmapped = false;
     };
 
-} // namespace Tunings
+} // namespace TuningsSfz
+
+// sfizz vendors its own copy of the Surge tuning library, with a layout that
+// differs from newer upstream versions. Using a distinct namespace keeps the
+// symbols separate when sfizz is linked into the same binary as another copy
+// (e.g. Surge XT), which would otherwise be an ODR violation. The alias keeps
+// the sfizz sources unchanged.
+namespace Tunings = TuningsSfz;

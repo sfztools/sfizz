@@ -49,6 +49,7 @@ option_ex(SFIZZ_RENDER                     "Enable renderer of SMF files" _sfizz
 option_ex(SFIZZ_UNRANDOMIZE                "Enable the SFZ unrandomize tool" _sfizz_default_render)
 option_ex(SFIZZ_BENCHMARKS                 "Enable benchmarks build" OFF)
 option_ex(SFIZZ_TESTS                      "Enable tests build" OFF)
+option_ex(SFIZZ_TEST_SFZ_SUITE             "Download and run the sfz/tests regression suite (requires SFIZZ_TESTS)" OFF)
 option_ex(SFIZZ_DEMOS                      "Enable feature demos build" OFF)
 option_ex(SFIZZ_DEVTOOLS                   "Enable developer tools build" OFF)
 option_ex(SFIZZ_DEBUG_UI                   "Enable the ImGui-based debug UI client" OFF)
@@ -73,6 +74,7 @@ option_ex(SFIZZ_USE_SYSTEM_GHC_FS          "Deprecated (no-op; using C++17 std::
 option_ex(SFIZZ_RELEASE_ASSERTS            "Forced assertions in release builds" OFF)
 option_ex(SFIZZ_PROFILE_BUILD              "Profile the build time" OFF)
 option_ex(SFIZZ_ASAN                       "Use address sanitizer on all sfizz targets" OFF)
+option_ex(SFIZZ_TSAN                       "Use thread sanitizer on all sfizz targets" OFF)
 
 # Continuous Controller count (0 to 511)
 set(MIDI_CC_COUNT 512 CACHE STRING "Maximum number of managed Control Change messages")

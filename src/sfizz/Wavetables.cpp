@@ -484,6 +484,11 @@ private:
 
 WavetablePool::WavetablePool()
 {
+    initPredefinedWaves();
+}
+
+void WavetablePool::initPredefinedWaves()
+{
     getWaveSin();
     getWaveTriangle();
     getWaveSaw();
@@ -529,14 +534,15 @@ void WavetablePool::clearFileWaves()
     _fileWaves.clear();
 }
 
-bool WavetablePool::createFileWave(FilePool& filePool, const std::string& filename)
+std::shared_ptr<WavetableMulti> WavetablePool::createFileWave(FileLoader& loader, const std::string& filename)
 {
-    if (_fileWaves.contains(filename))
-        return true;
+    auto it = _fileWaves.find(filename);
+    if (it != _fileWaves.end())
+        return it->second;
 
-    auto fileHandle = filePool.loadFile(FileId(filename));
+    FileDataPtr fileHandle = loader.loadFile(FileId(filename), 0, true);
     if (!fileHandle)
-        return false;
+        return {};
 
     if (fileHandle->information.numChannels > 1)
         log(LogMessage::Warning, "Only the first channel of %s will be used to create the wavetable", filename.c_str());
@@ -575,7 +581,7 @@ bool WavetablePool::createFileWave(FilePool& filePool, const std::string& filena
         WavetableMulti::createForHarmonicProfile(hp, 1.0));
 
     _fileWaves[filename] = wave;
-    return true;
+    return wave;
 }
 
 } // namespace sfz

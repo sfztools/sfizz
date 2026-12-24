@@ -503,10 +503,10 @@ public:
     Region* getRegion(absl::optional<unsigned> index = {})
     {
         const auto idx = index.value_or(indices[0]);
-        if (idx >= impl.layers_.size())
+        if (idx >= impl.instrument_->layers.size())
             return {};
 
-        Layer& layer = *impl.layers_[idx];
+        Layer& layer = *impl.instrument_->layers[idx];
         return &layer.getRegion();
     }
 
@@ -586,7 +586,7 @@ public:
         if (static_cast<int>(idx) >= impl.numVoices_)
             return {};
 
-        auto& voice = impl.voiceManager_[idx];
+        auto& voice = impl.instrument_->voiceManager[idx];
         if (voice.isFree())
             return {};
 

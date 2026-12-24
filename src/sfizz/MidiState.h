@@ -348,7 +348,7 @@ private:
     float sampleRate { config::defaultSampleRate };
     int ccRampFrames { static_cast<int>(config::ccRampTime * config::defaultSampleRate + 0.5f) };
     int samplesPerBlock { config::defaultSamplesPerBlock };
-    float alternate { 0.0f };
+    float alternate { 1.0f };
     unsigned internalClock { 0 };
     fast_real_distribution<float> unipolarDist { 0.0f, 1.0f };
     fast_real_distribution<float> bipolarDist { -1.0f, 1.0f };

@@ -138,6 +138,14 @@ public:
     void log(int delay, LogMessage level, LogSource source, const char* text) noexcept;
 
     /**
+     * @brief Log a literal text message tagged with its source component, with no delay.
+     */
+    void log(LogMessage level, LogSource source, const char* text) noexcept
+    {
+        log(0, level, source, text);
+    }
+
+    /**
      * @brief Log a formatted text message (level must be one of Debug..Error).
      *
      * The format string and arguments are consumed with a bounded vsnprintf into
@@ -167,6 +175,15 @@ public:
     void log(int delay, LogMessage level, LogSource source, const char* fmt, Arg arg, Args... args) noexcept
     {
         logFormatted(delay, level, source, fmt, arg, args...);
+    }
+
+    /**
+     * @brief Log a formatted text message tagged with its source component, with no delay.
+     */
+    template <class Arg, class... Args>
+    void log(LogMessage level, LogSource source, const char* fmt, Arg arg, Args... args) noexcept
+    {
+        logFormatted(0, level, source, fmt, arg, args...);
     }
 
     /**

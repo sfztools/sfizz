@@ -5,6 +5,8 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Synth.h"
+#include "sfizz/SynthConfig.h"
+#include "sfizz/Instrument.h"
 #include "sfizz/Region.h"
 #include "sfizz/Layer.h"
 #include "sfizz/SisterVoiceRing.h"
@@ -501,12 +503,13 @@ TEST_CASE("[Synth] Effect on the second output, with two outputs")
 TEST_CASE("[Synth] Basic curves")
 {
     sfz::Synth synth;
-    const sfz::CurveSet& curves = synth.getResources().getCurves();
     synth.loadSfzString(testFile("curves.sfz"), R"(
         <region> sample=*sine
         <curve>curve_index=18 v000=0 v095=0.5 v127=1
         <curve>curve_index=17 v000=0 v095=0.5 v100=1
     )");
+    // The curves belong to the loaded instrument
+    const sfz::CurveSet& curves = synth.getInstrument().curves;
     REQUIRE( synth.getNumCurves() == 19 );
     REQUIRE( curves.getCurve(18).evalCC7(127) == 1.0f );
     REQUIRE( curves.getCurve(18).evalCC7(95) == 0.5f );
@@ -1591,21 +1594,24 @@ TEST_CASE("[Synth] locc/hicc on the alternate extended CC 137")
     synth.loadSfzString(testFilesDir(), R"(
         <region> locc137=127 hicc137=127 sample=*sine
     )");
-    synth.noteOn(0, 60, 100);
-    synth.renderBlock(buffer);
-    REQUIRE( synth.getNumActiveVoices() == 0 );
-    synth.noteOff(0, 60, 0);
-    for (int i = 0; i < 10; ++i)
-        synth.renderBlock(buffer);
+    // Alternate starts at 1, so the first note-on matches
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
     REQUIRE( synth.getNumActiveVoices() == 1 );
     synth.noteOff(0, 60, 0);
     for (int i = 0; i < 10; ++i)
         synth.renderBlock(buffer);
+    // Second note-on toggles alternate to 0, region does not match
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
     REQUIRE( synth.getNumActiveVoices() == 0 );
+    synth.noteOff(0, 60, 0);
+    for (int i = 0; i < 10; ++i)
+        synth.renderBlock(buffer);
+    // Third note-on toggles alternate back to 1, region matches again
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE( synth.getNumActiveVoices() == 1 );
 }
 
 TEST_CASE("[Synth] locc/hicc on the unipolar random extended CC 135 accepts any note")
@@ -1803,6 +1809,26 @@ TEST_CASE("[Synth] Off by alone and repeated")
     REQUIRE( numPlayingVoices(synth) == 1 );
     synth.noteOn(0, 60, 85);
     synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+    synth.noteOn(0, 60, 85);
+    synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+}
+
+TEST_CASE("[Synth] Off by alone and repeated with hint_self_choke=cakewalk")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    synth.loadSfzString(testFilesDir(), R"(
+        <control> hint_self_choke=cakewalk
+        <region> group=1 off_by=1 sample=*sine key=60
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+    synth.noteOn(0, 60, 85);
+    synth.renderBlock(buffer);
     REQUIRE( numPlayingVoices(synth) == 2 );
     synth.noteOn(0, 60, 85);
     synth.renderBlock(buffer);
@@ -1836,6 +1862,22 @@ TEST_CASE("[Synth] Off by same note and group")
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
 
     synth.loadSfzString(testFilesDir(), R"(
+        <region> group=1 off_by=1 sample=*saw transpose=12 key=60
+        <region> group=1 off_by=1 sample=*triangle key=60
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.renderBlock(buffer);
+    REQUIRE( numPlayingVoices(synth) == 1 );
+    REQUIRE( playingSamples(synth) == std::vector<std::string> { "*triangle" } );
+}
+
+TEST_CASE("[Synth] Off by same note and group with hint_self_choke=cakewalk")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+
+    synth.loadSfzString(testFilesDir(), R"(
+        <control> hint_self_choke=cakewalk
         <region> group=1 off_by=1 sample=*saw transpose=12 key=60
         <region> group=1 off_by=1 sample=*triangle key=60
     )");
@@ -1965,7 +2007,7 @@ TEST_CASE("[Synth] Default ampeg_release")
         <region> sample=*sine
     )");
 
-    REQUIRE(synth.getRegionView(0)->amplitudeEG.release > 0.0005f);
+    REQUIRE(synth.getRegionView(0)->amplitudeEG.release == 0.03f);
 }
 
 TEST_CASE("[Synth] Send CC vs. Automate CC")
@@ -2288,7 +2330,7 @@ TEST_CASE("[Synth] Loading a new file doesn't reset the midi state")
     REQUIRE(messageList == expected);
 }
 
-TEST_CASE("[Synth] Reloading a file ignores the `set_ccN` opcodes")
+TEST_CASE("[Synth] A load does not apply the `set_ccN` opcodes to the CCs the host set")
 {
     sfz::Synth synth;
     std::vector<std::string> messageList;
@@ -2323,10 +2365,60 @@ TEST_CASE("[Synth] Reloading a file ignores the `set_ccN` opcodes")
     std::vector<std::string> expected {
         "/cc1/value,f : { 0.4 }",
         "/cc1/value,f : { 0.4 }",
-        "/cc1/value,f : { 0 }",
+        "/cc1/value,f : { 0.4 }",
     };
 
     REQUIRE(messageList == expected);
+}
+
+TEST_CASE("[Synth] Reloading preserves default CC labels and updates defaultCCValues")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    REQUIRE(synth.loadSfzString(testFile("reload_defaults.sfz"), R"(
+        <control> set_hdcc20=0.25
+        <region> sample=*sine
+    )"));
+    REQUIRE(synth.getDefaultHdcc(20) == Approx(0.25f));
+    REQUIRE(synth.getHdcc(20) == Approx(0.25f));
+
+    synth.hdcc(0, 20, 0.7f);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getHdcc(20) == Approx(0.7f));
+
+    REQUIRE(synth.loadSfzString(testFile("reload_defaults.sfz"), R"(
+        <control> set_hdcc20=0.5
+        <region> sample=*sine
+    )"));
+    REQUIRE(synth.getDefaultHdcc(20) == Approx(0.5f));
+    REQUIRE(synth.getHdcc(20) == Approx(0.7f));
+
+    const auto& labels = synth.getCCLabels();
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 7, "Volume" }) != labels.end());
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 10, "Pan" }) != labels.end());
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 11, "Expression" }) != labels.end());
+}
+
+TEST_CASE("[Synth] Failed load clears half-parsed instrument state")
+{
+    sfz::Synth synth;
+    const auto predefinedCurves = sfz::CurveSet::createPredefined().getNumCurves();
+
+    REQUIRE(!synth.loadSfzString(testFile("failed_load.sfz"), R"(
+        <control> label_cc42=Cutoff
+        <curve> v000=0 v127=1
+        <master>
+        <group>
+    )"));
+
+    REQUIRE(synth.getNumRegions() == 0);
+    REQUIRE(synth.getNumGroups() == 0);
+    REQUIRE(synth.getNumMasters() == 0);
+    REQUIRE(synth.getUnknownOpcodes().empty());
+    REQUIRE(synth.getInstrument().curves.getNumCurves() == predefinedCurves);
+    REQUIRE(synth.getInstrument().ccLabels.get(42) == nullptr);
+    REQUIRE(synth.getInstrument().ccLabels.get(7) != nullptr);
+    REQUIRE(*synth.getInstrument().ccLabels.get(7) == "Volume");
 }
 
 TEST_CASE("[Synth] Reuse offed voices in the last case scenario for new notes")
@@ -2800,6 +2892,8 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
             REQUIRE(out1x[i] == Approx(ref[i % 100]).margin(1e-5f));
 
         // 2x rate (transpose=12), loop_start=0 loop_end=99
+        // A load lets the previous note play out; stop it to hear the new one alone
+        synth.allSoundOff();
         synth.loadSfzString(testFile("loop_cont_2x.sfz"), R"(
             <region> sample=ramp_wave.wav oscillator=off sample_quality=0
             pitch_keycenter=60 transpose=12 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
@@ -2812,6 +2906,8 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
             REQUIRE(out2x[i] == Approx(ref[(2 * i) % 100]).margin(1e-5f));
 
         // 0.5x rate (transpose=-12, linear interpolation), loop_start=0 loop_end=99
+        // A load lets the previous note play out; stop it to hear the new one alone
+        synth.allSoundOff();
         synth.loadSfzString(testFile("loop_cont_half.sfz"), R"(
             <region> sample=ramp_wave.wav oscillator=off sample_quality=1
             pitch_keycenter=60 transpose=-12 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
@@ -2826,6 +2922,8 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         }
 
         // 16x rate (transpose=48) over a 10-frame loop (multi-wrap every single sample)
+        // A load lets the previous note play out; stop it to hear the new one alone
+        synth.allSoundOff();
         synth.loadSfzString(testFile("loop_cont_16x.sfz"), R"(
             <region> sample=ramp_wave.wav oscillator=off sample_quality=0
             pitch_keycenter=60 transpose=48 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
@@ -3439,4 +3537,31 @@ TEST_CASE("[Synth] The buffer pool does not run dry with crossfades and an ampli
     synth.pumpLog(sink, &warnings);
     for (const auto& warning : warnings)
         REQUIRE( warning.find("No free buffers") == std::string::npos );
+}
+
+TEST_CASE("[Synth] hint_sustain_cancels_release only lasts for its file")
+{
+    sfz::Synth synth;
+    const sfz::SynthConfig& config = synth.getResources().getSynthConfig();
+    REQUIRE(!config.sustainCancelsRelease);
+
+    synth.loadSfzString(testFile("sustain_cancels_a.sfz"), R"(
+        <control> hint_sustain_cancels_release=1
+        <region> sample=*sine
+    )");
+    REQUIRE(config.sustainCancelsRelease);
+
+    // A file without the hint goes back to the default
+    synth.loadSfzString(testFile("sustain_cancels_b.sfz"), "<region> sample=*sine");
+    REQUIRE(!config.sustainCancelsRelease);
+
+    // ...or to what the host set
+    synth.setSustainCancelsRelease(true);
+    synth.loadSfzString(testFile("sustain_cancels_c.sfz"), R"(
+        <control> hint_sustain_cancels_release=0
+        <region> sample=*sine
+    )");
+    REQUIRE(!config.sustainCancelsRelease);
+    synth.loadSfzString(testFile("sustain_cancels_b.sfz"), "<region> sample=*sine");
+    REQUIRE(config.sustainCancelsRelease);
 }

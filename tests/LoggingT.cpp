@@ -593,7 +593,7 @@ TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logge
     synth.loadSfzString(testFile("Logging/diagnostics.sfz"), R"(
         orphan=1
         <bogus>
-        <control> hint_ram_based=maybe
+        <control> hint_ram_based=maybe hint_self_choke=maybe
         <effect> type=not_a_real_effect
         <group> loop_mode=bogus_loop
         <region> sample=*sine trigger=bogus_trigger fil_type=not_a_filter
@@ -615,6 +615,7 @@ TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logge
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Parse warning") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown header: bogus") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'maybe' for opcode 'hint_ram_based'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unsupported value for hint_self_choke: maybe") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unsupported effect type: not_a_real_effect") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_loop' for opcode 'loop_mode'") == 1);
     REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus_trigger' for opcode 'trigger'") == 1);
@@ -639,6 +640,34 @@ TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not war
         REQUIRE(sink.levels[i] != SFIZZ_LOG_WARNING);
         REQUIRE(sink.levels[i] != SFIZZ_LOG_ERROR);
     }
+}
+
+TEST_CASE("[Logging] Unparseable note names warn")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+
+    synth.loadSfzString(testFile("Logging/note_names.sfz"), R"(
+        <region> sample=*sine lokey=bogus hikey=also_bogus pitch_keycenter=nope
+        <region> sample=*saw lokey=-1 hikey=-1 key=-1
+    )");
+
+    LogSink sink;
+    synth.pumpLog(&LogSink::trampoline, &sink);
+
+    auto countMessages = [&](sfizz_log_level_t level, const char* needle) {
+        int count = 0;
+        for (size_t i = 0; i < sink.texts.size(); ++i) {
+            if (sink.levels[i] == level && sink.texts[i].find(needle) != std::string::npos)
+                ++count;
+        }
+        return count;
+    };
+
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'bogus' for opcode 'lokey'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'also_bogus' for opcode 'hikey'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "Unknown value 'nope' for opcode 'pitch_keycenter'") == 1);
+    REQUIRE(countMessages(SFIZZ_LOG_WARNING, "") == 3);
 }
 
 TEST_CASE("[Logging] Disabled region does not emit VoiceEnded without VoiceStarted")

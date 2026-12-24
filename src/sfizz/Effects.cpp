@@ -6,6 +6,8 @@
 
 #include "Effects.h"
 #include "AudioSpan.h"
+#include "BitArray.h"
+#include "MidiState.h"
 #include "Opcode.h"
 #include "SIMDHelpers.h"
 #include "Config.h"
@@ -23,6 +25,36 @@
 #include "effects/Rectify.h"
 #include "effects/Gain.h"
 #include "effects/Width.h"
+#include "effects/MdaEffect.h"
+#include "mda/MdaAmbience.h"
+#include "mda/MdaBandisto.h"
+#include "mda/MdaBeatBox.h"
+#include "mda/MdaCombo.h"
+#include "mda/MdaDegrade.h"
+#include "mda/MdaDelay.h"
+#include "mda/MdaDeEss.h"
+#include "mda/MdaDetune.h"
+#include "mda/MdaDither.h"
+#include "mda/MdaDubDelay.h"
+#include "mda/MdaDynamics.h"
+#include "mda/MdaEnvelope.h"
+#include "mda/MdaImage.h"
+#include "mda/MdaLeslie.h"
+#include "mda/MdaLimiter.h"
+#include "mda/MdaLoudness.h"
+#include "mda/MdaMultiBand.h"
+#include "mda/MdaOverdrive.h"
+#include "mda/MdaRePsycho.h"
+#include "mda/MdaRezFilter.h"
+#include "mda/MdaRingMod.h"
+#include "mda/MdaRoundPan.h"
+#include "mda/MdaShepard.h"
+#include "mda/MdaSplitter.h"
+#include "mda/MdaStereo.h"
+#include "mda/MdaSubSynth.h"
+#include "mda/MdaThruZero.h"
+#include "mda/MdaTracker.h"
+#include "mda/MdaTransient.h"
 #include <algorithm>
 
 namespace sfz {
@@ -45,6 +77,37 @@ void EffectFactory::registerStandardEffectTypes()
     registerEffectType("rectify", fx::Rectify::makeInstance);
     registerEffectType("gain", fx::Gain::makeInstance);
     registerEffectType("width", fx::Width::makeInstance);
+
+    // MDA effect family (com.mda.<Name>)
+    registerEffectType("com.mda.Ambience", fx::MdaEffect<mda::Ambience>::makeInstance);
+    registerEffectType("com.mda.Bandisto", fx::MdaEffect<mda::Bandisto>::makeInstance);
+    registerEffectType("com.mda.BeatBox", fx::MdaEffect<mda::BeatBox>::makeInstance);
+    registerEffectType("com.mda.Combo", fx::MdaEffect<mda::Combo>::makeInstance);
+    registerEffectType("com.mda.Degrade", fx::MdaEffect<mda::Degrade>::makeInstance);
+    registerEffectType("com.mda.Delay", fx::MdaEffect<mda::Delay>::makeInstance);
+    registerEffectType("com.mda.DeEss", fx::MdaEffect<mda::DeEss>::makeInstance);
+    registerEffectType("com.mda.Detune", fx::MdaEffect<mda::Detune>::makeInstance);
+    registerEffectType("com.mda.Dither", fx::MdaEffect<mda::Dither>::makeInstance);
+    registerEffectType("com.mda.DubDelay", fx::MdaEffect<mda::DubDelay>::makeInstance);
+    registerEffectType("com.mda.Dynamics", fx::MdaEffect<mda::Dynamics>::makeInstance);
+    registerEffectType("com.mda.Envelope", fx::MdaEffect<mda::Envelope>::makeInstance);
+    registerEffectType("com.mda.Image", fx::MdaEffect<mda::Image>::makeInstance);
+    registerEffectType("com.mda.Leslie", fx::MdaEffect<mda::Leslie>::makeInstance);
+    registerEffectType("com.mda.Limiter", fx::MdaEffect<mda::Limiter>::makeInstance);
+    registerEffectType("com.mda.Loudness", fx::MdaEffect<mda::Loudness>::makeInstance);
+    registerEffectType("com.mda.MultiBand", fx::MdaEffect<mda::MultiBand>::makeInstance);
+    registerEffectType("com.mda.Overdrive", fx::MdaEffect<mda::Overdrive>::makeInstance);
+    registerEffectType("com.mda.RePsycho", fx::MdaEffect<mda::RePsycho>::makeInstance);
+    registerEffectType("com.mda.RezFilter", fx::MdaEffect<mda::RezFilter>::makeInstance);
+    registerEffectType("com.mda.RingMod", fx::MdaEffect<mda::RingMod>::makeInstance);
+    registerEffectType("com.mda.RoundPan", fx::MdaEffect<mda::RoundPan>::makeInstance);
+    registerEffectType("com.mda.Shepard", fx::MdaEffect<mda::Shepard>::makeInstance);
+    registerEffectType("com.mda.Splitter", fx::MdaEffect<mda::Splitter>::makeInstance);
+    registerEffectType("com.mda.Stereo", fx::MdaEffect<mda::Stereo>::makeInstance);
+    registerEffectType("com.mda.SubSynth", fx::MdaEffect<mda::SubSynth>::makeInstance);
+    registerEffectType("com.mda.ThruZero", fx::MdaEffect<mda::ThruZero>::makeInstance);
+    registerEffectType("com.mda.Tracker", fx::MdaEffect<mda::Tracker>::makeInstance);
+    registerEffectType("com.mda.Transient", fx::MdaEffect<mda::Transient>::makeInstance);
 }
 
 void EffectFactory::registerEffectType(absl::string_view name, Effect::MakeInstance& make)
@@ -189,6 +252,36 @@ void EffectBus::setSamplesPerBlock(int samplesPerBlock) noexcept
 
     for (const auto& effectPtr : _effects)
         effectPtr->setSamplesPerBlock(samplesPerBlock);
+}
+
+void EffectBus::setCC(int ccNumber, float normValue)
+{
+    for (const auto& effectPtr : _effects)
+        effectPtr->setCC(ccNumber, normValue);
+}
+
+void EffectBus::syncInitialCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccsToSync)
+{
+    for (const auto& fx : _effects) {
+        const int paramOffset = fx->paramOffset();
+        const int numParams = fx->numParams();
+        if (paramOffset < 0 || numParams <= 0)
+            continue;
+
+        for (int i = 0; i < numParams; ++i) {
+            const int ccNumber = paramOffset + i;
+            if (ccNumber >= 0 && ccNumber < config::numCCs && ccsToSync.test(ccNumber))
+                fx->setCC(ccNumber, midiState.getCCValue(ccNumber));
+        }
+    }
+}
+
+int EffectBus::getLatency() const
+{
+    int latency = 0;
+    for (const auto& effectPtr : _effects)
+        latency += effectPtr->getLatency();
+    return latency;
 }
 
 } // namespace sfz

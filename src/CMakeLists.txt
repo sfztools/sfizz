@@ -62,6 +62,7 @@ set(SFIZZ_HEADERS
     sfizz/effects/Gate.h
     sfizz/effects/Limiter.h
     sfizz/effects/Lofi.h
+    sfizz/effects/MdaEffect.h
     sfizz/effects/Nothing.h
     sfizz/effects/Rectify.h
     sfizz/effects/Strings.h
@@ -117,6 +118,8 @@ set(SFIZZ_HEADERS
     sfizz/Synth.h
     sfizz/SynthConfig.h
     sfizz/SynthPrivate.h
+    sfizz/Instrument.h
+    sfizz/LabelTable.h
     sfizz/Tuning.h
     sfizz/Voice.h
     sfizz/VoiceManager.h
@@ -130,6 +133,7 @@ set(SFIZZ_HEADERS
 set(SFIZZ_SOURCES
     sfizz/Synth.cpp
     sfizz/SynthExport.cpp
+    sfizz/Instrument.cpp
     sfizz/FileId.cpp
     sfizz/FilePool.cpp
     sfizz/FileMetadata.cpp
@@ -269,6 +273,7 @@ target_include_directories(sfizz_core_includes INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/sfizz"
     "${CMAKE_CURRENT_SOURCE_DIR}/sfizz/utility/spin_mutex"
+    "${PROJECT_SOURCE_DIR}/external"
 )
 target_link_libraries(sfizz_core_includes INTERFACE
     absl::memory
@@ -496,6 +501,7 @@ target_include_directories(sfizz_internal INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/sfizz"
     "${CMAKE_CURRENT_SOURCE_DIR}/sfizz/utility/spin_mutex"
+    "${PROJECT_SOURCE_DIR}/external"
 )
 target_link_libraries(sfizz_internal INTERFACE
     sfizz_static

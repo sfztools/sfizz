@@ -10,48 +10,50 @@
 #include "FilePool.h"
 #include "BufferPool.h"
 #include "Wavetables.h"
-#include "Curve.h"
 #include "Tuning.h"
 #include "BeatClock.h"
 #include "Metronome.h"
 #include "Logger.h"
-#include "modulations/ModMatrix.h"
 
 namespace sfz {
 
 struct Resources::Impl {
-    Logger logger;
+    std::shared_ptr<Logger> logger { std::make_shared<Logger>() };
     SynthConfig synthConfig;
     BufferPool bufferPool;
     MidiState midiState;
-    CurveSet curves;
-    FilePool filePool;
-    WavetablePool wavePool;
+    std::shared_ptr<FilePool> filePool;
     Tuning tuning;
     absl::optional<StretchTuning> stretch;
-    ModMatrix modMatrix;
     BeatClock beatClock;
     Metronome metronome;
 };
 
 Resources::Resources()
+    : Resources(std::make_shared<FilePool>())
+{
+}
+
+Resources::Resources(std::shared_ptr<FilePool> filePool)
     : impl_(new Impl)
 {
-    impl_->filePool.setLogger(&impl_->logger);
-    impl_->bufferPool.setLogger(&impl_->logger);
-    impl_->tuning.setLogger(&impl_->logger);
-    impl_->wavePool.setLogger(&impl_->logger);
+    impl_->filePool = filePool ? std::move(filePool) : std::make_shared<FilePool>();
+    impl_->bufferPool.setLogger(impl_->logger.get());
+    impl_->tuning.setLogger(impl_->logger.get());
+    WavetablePool::initPredefinedWaves();
 }
 
 Resources::~Resources()
 {
+    if (impl_)
+        setFreeWheeling(false);
 }
 
 void Resources::setSampleRate(float samplerate)
 {
     Impl& impl = *impl_;
     impl.midiState.setSampleRate(samplerate);
-    impl.modMatrix.setSampleRate(samplerate);
+
     impl.beatClock.setSampleRate(samplerate);
     impl.metronome.init(samplerate);
 }
@@ -61,17 +63,28 @@ void Resources::setSamplesPerBlock(int samplesPerBlock)
     Impl& impl = *impl_;
     impl.bufferPool.setBufferSize(samplesPerBlock * impl.synthConfig.oversampling);
     impl.midiState.setSamplesPerBlock(samplesPerBlock);
-    impl.modMatrix.setSamplesPerBlock(samplesPerBlock);
+
     impl.beatClock.setSamplesPerBlock(samplesPerBlock);
+}
+
+bool Resources::setFreeWheeling(bool enabled) noexcept
+{
+    Impl& impl = *impl_;
+    if (impl.synthConfig.freeWheeling == enabled)
+        return false;
+
+    impl.synthConfig.freeWheeling = enabled;
+    if (enabled)
+        impl.filePool->beginFreeWheeling();
+    else
+        impl.filePool->endFreeWheeling();
+
+    return true;
 }
 
 void Resources::clearNonState()
 {
     Impl& impl = *impl_;
-    impl.curves = CurveSet::createPredefined();
-    impl.filePool.clear();
-    impl.wavePool.clearFileWaves();
-    impl.modMatrix.clear();
     impl.metronome.clear();
 }
 
@@ -99,19 +112,9 @@ const MidiState& Resources::getMidiState() const noexcept
 }
 
 
-const CurveSet& Resources::getCurves() const noexcept
-{
-    return impl_->curves;
-}
-
 const FilePool& Resources::getFilePool() const noexcept
 {
-    return impl_->filePool;
-}
-
-const WavetablePool& Resources::getWavePool() const noexcept
-{
-    return impl_->wavePool;
+    return *impl_->filePool;
 }
 
 const Tuning& Resources::getTuning() const noexcept
@@ -122,11 +125,6 @@ const Tuning& Resources::getTuning() const noexcept
 const absl::optional<StretchTuning>& Resources::getStretch() const noexcept
 {
     return impl_->stretch;
-}
-
-const ModMatrix& Resources::getModMatrix() const noexcept
-{
-    return impl_->modMatrix;
 }
 
 const BeatClock& Resources::getBeatClock() const noexcept
@@ -140,6 +138,16 @@ const Metronome& Resources::getMetronome() const noexcept
 }
 
 const Logger& Resources::getLogger() const noexcept
+{
+    return *impl_->logger;
+}
+
+const std::shared_ptr<FilePool>& Resources::getFilePoolPtr() const noexcept
+{
+    return impl_->filePool;
+}
+
+const std::shared_ptr<Logger>& Resources::getLoggerPtr() const noexcept
 {
     return impl_->logger;
 }

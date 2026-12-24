@@ -11,6 +11,7 @@
 #include "sfizz/Voice.h"
 #include "sfizz/SfzHelpers.h"
 #include "sfizz/FilePool.h"
+#include "sfizz/Wavetables.h"
 #include "sfizz/parser/Parser.h"
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
@@ -19,8 +20,10 @@
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
 #include <absl/strings/str_cat.h>
-#include <limits>
 #include <algorithm>
+#include <chrono>
+#include <limits>
+#include <thread>
 #include <catch2/generators/catch_generators.hpp>
 #if defined(__APPLE__)
 #include <unistd.h> // pathconf
@@ -34,7 +37,7 @@ TEST_CASE("[Files] Single region (regions_one.sfz)")
     Synth synth;
     synth.loadSfzFile(testFile("Regions/regions_one.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy.wav");
 }
 
 
@@ -43,9 +46,9 @@ TEST_CASE("[Files] Multiple regions (regions_many.sfz)")
     Synth synth;
     synth.loadSfzFile(testFile("Regions/regions_many.sfz"));
     REQUIRE(synth.getNumRegions() == 3);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy.wav");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == "dummy.1.wav");
-    REQUIRE(synth.getRegionView(2)->sampleId->filename() == "dummy.2.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "dummy.1.wav");
+    REQUIRE(synth.getRegionView(2)->sampleId.filename() == "dummy.2.wav");
 }
 
 TEST_CASE("[Files] Basic opcodes (regions_opcodes.sfz)")
@@ -69,8 +72,8 @@ TEST_CASE("[Files] (regions_bad.sfz)")
     Synth synth;
     synth.loadSfzFile(testFile("Regions/regions_bad.sfz"));
     REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy.wav");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == "dummy.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "dummy.wav");
 }
 
 TEST_CASE("[Files] Local include")
@@ -78,7 +81,7 @@ TEST_CASE("[Files] Local include")
     Synth synth;
     synth.loadSfzFile(testFile("Includes/root_local.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy.wav");
 }
 
 TEST_CASE("[Files] Multiple includes")
@@ -86,8 +89,8 @@ TEST_CASE("[Files] Multiple includes")
     Synth synth;
     synth.loadSfzFile(testFile("Includes/multiple_includes.sfz"));
     REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy.wav");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == "dummy2.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "dummy2.wav");
 }
 
 TEST_CASE("[Files] Multiple includes with comments")
@@ -95,8 +98,8 @@ TEST_CASE("[Files] Multiple includes with comments")
     Synth synth;
     synth.loadSfzFile(testFile("Includes/multiple_includes_with_comments.sfz"));
     REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy.wav");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == "dummy2.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "dummy2.wav");
 }
 
 TEST_CASE("[Files] Subdir include")
@@ -104,7 +107,7 @@ TEST_CASE("[Files] Subdir include")
     Synth synth;
     synth.loadSfzFile(testFile("Includes/root_subdir.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy_subdir.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy_subdir.wav");
 }
 
 TEST_CASE("[Files] Subdir include Win")
@@ -112,7 +115,7 @@ TEST_CASE("[Files] Subdir include Win")
     Synth synth;
     synth.loadSfzFile(testFile("Includes/root_subdir_win.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy_subdir.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy_subdir.wav");
 }
 
 TEST_CASE("[Files] Recursive include (with include guard)")
@@ -122,8 +125,8 @@ TEST_CASE("[Files] Recursive include (with include guard)")
     parser.setRecursiveIncludeGuardEnabled(true);
     synth.loadSfzFile(testFile("Includes/root_recursive.sfz"));
     REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy_recursive2.wav");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == "dummy_recursive1.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy_recursive2.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "dummy_recursive1.wav");
 }
 
 TEST_CASE("[Files] Include loops (with include guard)")
@@ -133,8 +136,8 @@ TEST_CASE("[Files] Include loops (with include guard)")
     parser.setRecursiveIncludeGuardEnabled(true);
     synth.loadSfzFile(testFile("Includes/root_loop.sfz"));
     REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy_loop2.wav");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == "dummy_loop1.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy_loop2.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "dummy_loop1.wav");
 }
 
 TEST_CASE("[Files] Define test")
@@ -221,28 +224,28 @@ TEST_CASE("[Files] Full hierarchy with antislashes")
         Synth synth;
         synth.loadSfzFile(testFile("basic_hierarchy.sfz"));
         REQUIRE(synth.getNumRegions() == 8);
-        REQUIRE(synth.getRegionView(0)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(1)->sampleId->filename() == "Regions/dummy.1.wav");
-        REQUIRE(synth.getRegionView(2)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(3)->sampleId->filename() == "Regions/dummy.1.wav");
-        REQUIRE(synth.getRegionView(4)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(5)->sampleId->filename() == "Regions/dummy.1.wav");
-        REQUIRE(synth.getRegionView(6)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(7)->sampleId->filename() == "Regions/dummy.1.wav");
+        REQUIRE(synth.getRegionView(0)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(1)->sampleId.filename() == "Regions/dummy.1.wav");
+        REQUIRE(synth.getRegionView(2)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(3)->sampleId.filename() == "Regions/dummy.1.wav");
+        REQUIRE(synth.getRegionView(4)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(5)->sampleId.filename() == "Regions/dummy.1.wav");
+        REQUIRE(synth.getRegionView(6)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(7)->sampleId.filename() == "Regions/dummy.1.wav");
     }
 
     {
         Synth synth;
         synth.loadSfzFile(testFile("basic_hierarchy_antislash.sfz"));
         REQUIRE(synth.getNumRegions() == 8);
-        REQUIRE(synth.getRegionView(0)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(1)->sampleId->filename() == "Regions/dummy.1.wav");
-        REQUIRE(synth.getRegionView(2)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(3)->sampleId->filename() == "Regions/dummy.1.wav");
-        REQUIRE(synth.getRegionView(4)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(5)->sampleId->filename() == "Regions/dummy.1.wav");
-        REQUIRE(synth.getRegionView(6)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(7)->sampleId->filename() == "Regions/dummy.1.wav");
+        REQUIRE(synth.getRegionView(0)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(1)->sampleId.filename() == "Regions/dummy.1.wav");
+        REQUIRE(synth.getRegionView(2)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(3)->sampleId.filename() == "Regions/dummy.1.wav");
+        REQUIRE(synth.getRegionView(4)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(5)->sampleId.filename() == "Regions/dummy.1.wav");
+        REQUIRE(synth.getRegionView(6)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(7)->sampleId.filename() == "Regions/dummy.1.wav");
     }
 }
 
@@ -262,10 +265,10 @@ TEST_CASE("[Files] Pizz basic")
     almostEqualRanges(synth.getRegionView(1)->randRange, { 0.25, 0.5 });
     almostEqualRanges(synth.getRegionView(2)->randRange, { 0.5, 0.75 });
     almostEqualRanges(synth.getRegionView(3)->randRange, { 0.75, 1.0 });
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == R"(../Samples/pizz/a0_vl4_rr1.wav)");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == R"(../Samples/pizz/a0_vl4_rr2.wav)");
-    REQUIRE(synth.getRegionView(2)->sampleId->filename() == R"(../Samples/pizz/a0_vl4_rr3.wav)");
-    REQUIRE(synth.getRegionView(3)->sampleId->filename() == R"(../Samples/pizz/a0_vl4_rr4.wav)");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == R"(../Samples/pizz/a0_vl4_rr1.wav)");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == R"(../Samples/pizz/a0_vl4_rr2.wav)");
+    REQUIRE(synth.getRegionView(2)->sampleId.filename() == R"(../Samples/pizz/a0_vl4_rr3.wav)");
+    REQUIRE(synth.getRegionView(3)->sampleId.filename() == R"(../Samples/pizz/a0_vl4_rr4.wav)");
 }
 
 TEST_CASE("[Files] Channels (channels.sfz)")
@@ -273,9 +276,9 @@ TEST_CASE("[Files] Channels (channels.sfz)")
     Synth synth;
     synth.loadSfzFile(testFile("channels.sfz"));
     REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "mono_sample.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "mono_sample.wav");
     REQUIRE(!synth.getRegionView(0)->isStereo());
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == "stereo_sample.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "stereo_sample.wav");
     REQUIRE(synth.getRegionView(1)->isStereo());
 }
 
@@ -290,7 +293,7 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // generator only
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "*sine");
+    REQUIRE(region->sampleId.filename() == "*sine");
     REQUIRE(!region->isStereo());
     REQUIRE(region->isGenerator());
     REQUIRE(region->isOscillator());
@@ -298,7 +301,7 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // generator with multi
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "*sine");
+    REQUIRE(region->sampleId.filename() == "*sine");
     REQUIRE(region->isStereo());
     REQUIRE(region->isGenerator());
     REQUIRE(region->isOscillator());
@@ -306,7 +309,7 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // explicit wavetable
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "ramp_wave.wav");
+    REQUIRE(region->sampleId.filename() == "ramp_wave.wav");
     REQUIRE(!region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(region->isOscillator());
@@ -314,7 +317,7 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // explicit wavetable with multi
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "ramp_wave.wav");
+    REQUIRE(region->sampleId.filename() == "ramp_wave.wav");
     REQUIRE(region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(region->isOscillator());
@@ -322,7 +325,7 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // explicit disabled wavetable
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "ramp_wave.wav");
+    REQUIRE(region->sampleId.filename() == "ramp_wave.wav");
     REQUIRE(!region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(!region->isOscillator());
@@ -330,7 +333,7 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // explicit disabled wavetable with multi
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "ramp_wave.wav");
+    REQUIRE(region->sampleId.filename() == "ramp_wave.wav");
     REQUIRE(!region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(!region->isOscillator());
@@ -338,28 +341,28 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // implicit wavetable (sound file < 3000 frames and wavetable tags)
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "wavetables/surge.wav");
+    REQUIRE(region->sampleId.filename() == "wavetables/surge.wav");
     REQUIRE(!region->isGenerator());
     REQUIRE(region->isOscillator());
     REQUIRE(region->oscillatorEnabled == OscillatorEnabled::Auto);
 
     // Parse oscillator=auto and same as above
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "wavetables/surge.wav");
+    REQUIRE(region->sampleId.filename() == "wavetables/surge.wav");
     REQUIRE(!region->isGenerator());
     REQUIRE(region->isOscillator());
     REQUIRE(region->oscillatorEnabled == OscillatorEnabled::Auto);
 
     // implicit non wavetable (sound file < 3000 frames but no wavetable tags)
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "short_non_wavetable.wav");
+    REQUIRE(region->sampleId.filename() == "short_non_wavetable.wav");
     REQUIRE(!region->isGenerator());
     REQUIRE(!region->isOscillator());
     REQUIRE(region->oscillatorEnabled == OscillatorEnabled::Auto);
 
     // implicit non-wavetable (sound file >= 3000 frames)
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "snare.wav");
+    REQUIRE(region->sampleId.filename() == "snare.wav");
     REQUIRE(!region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(!region->isOscillator());
@@ -367,7 +370,7 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // generator with multi=1 (single)
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "*sine");
+    REQUIRE(region->sampleId.filename() == "*sine");
     REQUIRE(!region->isStereo());
     REQUIRE(region->isGenerator());
     REQUIRE(region->isOscillator());
@@ -375,7 +378,7 @@ TEST_CASE("[Files] Generators and wavetables")
 
     // generator with multi=2 (ring modulation)
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "*sine");
+    REQUIRE(region->sampleId.filename() == "*sine");
     REQUIRE(!region->isStereo());
     REQUIRE(region->isGenerator());
     REQUIRE(region->isOscillator());
@@ -393,7 +396,7 @@ TEST_CASE("[Files] Embedded wavetables")
 
     // explicit wavetable
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "ramp_wave.wav");
+    REQUIRE(region->sampleId.filename() == "ramp_wave.wav");
     REQUIRE(!region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(region->isOscillator());
@@ -401,7 +404,7 @@ TEST_CASE("[Files] Embedded wavetables")
 
     // explicit wavetable with multi
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "ramp_wave.wav");
+    REQUIRE(region->sampleId.filename() == "ramp_wave.wav");
     REQUIRE(region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(region->isOscillator());
@@ -409,7 +412,7 @@ TEST_CASE("[Files] Embedded wavetables")
 
     // explicit disabled wavetable
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "ramp_wave.wav");
+    REQUIRE(region->sampleId.filename() == "ramp_wave.wav");
     REQUIRE(!region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(!region->isOscillator());
@@ -417,7 +420,7 @@ TEST_CASE("[Files] Embedded wavetables")
 
     // explicit disabled wavetable with multi
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "ramp_wave.wav");
+    REQUIRE(region->sampleId.filename() == "ramp_wave.wav");
     REQUIRE(!region->isStereo());
     REQUIRE(!region->isGenerator());
     REQUIRE(!region->isOscillator());
@@ -425,21 +428,21 @@ TEST_CASE("[Files] Embedded wavetables")
 
     // implicit wavetable (sound file < 3000 frames and wavetable tags)
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "wavetables/surge.wav");
+    REQUIRE(region->sampleId.filename() == "wavetables/surge.wav");
     REQUIRE(!region->isGenerator());
     REQUIRE(region->isOscillator());
     REQUIRE(region->oscillatorEnabled == OscillatorEnabled::Auto);
 
     // Parse oscillator=auto and same as above
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "wavetables/surge.wav");
+    REQUIRE(region->sampleId.filename() == "wavetables/surge.wav");
     REQUIRE(!region->isGenerator());
     REQUIRE(region->isOscillator());
     REQUIRE(region->oscillatorEnabled == OscillatorEnabled::Auto);
 
     // implicit non wavetable (sound file < 3000 frames but no wavetable tags)
     region = synth.getRegionView(regionNumber++);
-    REQUIRE(region->sampleId->filename() == "short_non_wavetable.wav");
+    REQUIRE(region->sampleId.filename() == "short_non_wavetable.wav");
     REQUIRE(!region->isGenerator());
     REQUIRE(!region->isOscillator());
     REQUIRE(region->oscillatorEnabled == OscillatorEnabled::Auto);
@@ -473,7 +476,7 @@ TEST_CASE("[Files] Specific bug: relative path with backslashes")
     Synth synth;
     synth.loadSfzFile(testFile("SpecificBugs/win_backslashes.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == R"(Xylo/Subfolder/closedhat.wav)");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == R"(Xylo/Subfolder/closedhat.wav)");
 }
 
 TEST_CASE("[Files] Default path")
@@ -481,10 +484,10 @@ TEST_CASE("[Files] Default path")
     Synth synth;
     synth.loadSfzFile(testFile("default_path.sfz"));
     REQUIRE(synth.getNumRegions() == 4);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == R"(DefaultPath/SubPath1/sample1.wav)");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == R"(DefaultPath/SubPath2/sample2.wav)");
-    REQUIRE(synth.getRegionView(2)->sampleId->filename() == R"(DefaultPath/SubPath1/sample1.wav)");
-    REQUIRE(synth.getRegionView(3)->sampleId->filename() == R"(DefaultPath/SubPath2/sample2.wav)");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == R"(DefaultPath/SubPath1/sample1.wav)");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == R"(DefaultPath/SubPath2/sample2.wav)");
+    REQUIRE(synth.getRegionView(2)->sampleId.filename() == R"(DefaultPath/SubPath1/sample1.wav)");
+    REQUIRE(synth.getRegionView(3)->sampleId.filename() == R"(DefaultPath/SubPath2/sample2.wav)");
 }
 
 TEST_CASE("[Files] Default path reset when calling loadSfzFile again")
@@ -494,7 +497,7 @@ TEST_CASE("[Files] Default path reset when calling loadSfzFile again")
     REQUIRE(synth.getNumRegions() == 4);
     synth.loadSfzFile(testFile("default_path_reset.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == R"(DefaultPath/SubPath2/sample2.wav)");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == R"(DefaultPath/SubPath2/sample2.wav)");
 }
 
 TEST_CASE("[Files] Default path is ignored for generators")
@@ -502,7 +505,7 @@ TEST_CASE("[Files] Default path is ignored for generators")
     Synth synth;
     synth.loadSfzFile(testFile("default_path_generator.sfz"));
     REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == R"(*sine)");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == R"(*sine)");
 }
 
 TEST_CASE("[Files] Default path overridden for each included mapping")
@@ -510,8 +513,8 @@ TEST_CASE("[Files] Default path overridden for each included mapping")
     Synth synth;
     synth.loadSfzFile(testFile("default_path_include.sfz"));
     REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == R"(DefaultPath/SubPath1/sample1.wav)");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == R"(DefaultPath/SubPath2/sample2.wav)");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == R"(DefaultPath/SubPath1/sample1.wav)");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == R"(DefaultPath/SubPath2/sample2.wav)");
 }
 
 TEST_CASE("[Files] Default path overridden for each included mapping with absolute paths")
@@ -529,8 +532,8 @@ TEST_CASE("[Files] Default path overridden for each included mapping with absolu
         "#include \"$USERPATH/Includes/default_path_map2.sfz\"\n");
     synth.loadSfzString(testFile("default_path_include_absolute.sfz"), sfz);
     REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == basePath + "/DefaultPath/SubPath1/sample1.wav");
-    REQUIRE(synth.getRegionView(1)->sampleId->filename() == basePath + "/DefaultPath/SubPath2/sample2.wav");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == basePath + "/DefaultPath/SubPath1/sample1.wav");
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == basePath + "/DefaultPath/SubPath2/sample2.wav");
 }
 
 TEST_CASE("[Files] Set CC applies properly")
@@ -709,10 +712,10 @@ TEST_CASE("[Files] Case sentitiveness")
         Synth synth;
         synth.loadSfzFile(sfzFilePath);
         REQUIRE(synth.getNumRegions() == 4);
-        REQUIRE(synth.getRegionView(0)->sampleId->filename() == "dummy1.wav");
-        REQUIRE(synth.getRegionView(1)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(2)->sampleId->filename() == "Regions/dummy.wav");
-        REQUIRE(synth.getRegionView(3)->sampleId->filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy1.wav");
+        REQUIRE(synth.getRegionView(1)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(2)->sampleId.filename() == "Regions/dummy.wav");
+        REQUIRE(synth.getRegionView(3)->sampleId.filename() == "Regions/dummy.wav");
     }
 }
 
@@ -891,15 +894,30 @@ TEST_CASE("[Files] NewDrums: disappearing CCs (#1077)")
     REQUIRE( used == expected );
 }
 
-TEST_CASE("[Files] FileData keeps fullyLoaded when moved")
+TEST_CASE("[Files] FileDataHolder move assignment releases previous file")
 {
-    sfz::FileData a;
-    a.fullyLoaded = true;
-    sfz::FileData b { std::move(a) };
-    REQUIRE(b.fullyLoaded);
-    sfz::FileData c;
-    c = std::move(b);
-    REQUIRE(c.fullyLoaded);
+    FilePool pool;
+    FileLoader loader { pool, testFilesDir(), 512, false };
+    FileDataPtr first = loader.loadFile(FileId("kick.wav"), 0);
+    FileDataPtr second = loader.loadFile(FileId("snare.wav"), 0);
+    REQUIRE(first);
+    REQUIRE(second);
+
+    {
+        FileDataHolder holderA { first.get() };
+        FileDataHolder holderB { second.get() };
+        REQUIRE(first->readerCount.load() == 1);
+        REQUIRE(second->readerCount.load() == 1);
+
+        holderA = std::move(holderB);
+        REQUIRE(first->readerCount.load() == 0);
+        REQUIRE(second->readerCount.load() == 1);
+        REQUIRE(&*holderA == second.get());
+        REQUIRE(!holderB);
+    }
+
+    REQUIRE(first->readerCount.load() == 0);
+    REQUIRE(second->readerCount.load() == 0);
 }
 
 TEST_CASE("[Files] Waiting for background loading includes files not yet dispatched")
@@ -909,17 +927,18 @@ TEST_CASE("[Files] Waiting for background loading includes files not yet dispatc
     // even if the dispatching thread has not picked it up yet; otherwise
     // offline renders (e.g. many sfizz_render processes running at once)
     // play only the preloaded part of the sample.
-    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    const FileId fileId { "looped_flute.wav" };
     for (int i = 0; i < 50; ++i) {
         FilePool pool;
-        pool.setRootDirectory(testFilesDir());
-        REQUIRE(pool.preloadFile(*fileId, 0));
-        auto promise = pool.getFilePromise(fileId);
+        FileLoader loader { pool, testFilesDir(), config::preloadSize, false };
+        FileDataPtr data = loader.loadFile(fileId, 0);
+        REQUIRE(data);
+        auto promise = pool.getFilePromise(data);
         REQUIRE(promise);
         const auto numFrames = static_cast<size_t>(promise->information.end) + 1;
         REQUIRE(promise->preloadedData.getNumFrames() < numFrames);
         pool.waitForBackgroundLoading();
-        REQUIRE(promise->status == FileData::Status::Done);
+        REQUIRE(promise->status.load() == FileData::Status::Done);
         REQUIRE(promise->getData().getNumFrames() == numFrames);
     }
 }
@@ -931,36 +950,40 @@ TEST_CASE("[Files] Files loaded when freewheeling are collected once live again"
     REQUIRE(synth.loadSfzString(testFile("freewheel_collection.sfz"),
         "<region> sample=looped_flute.wav loop_mode=no_loop"));
     FilePool& pool = synth.getResources().getFilePool();
-    const auto fileId = synth.getRegionView(0)->sampleId;
+    const FileDataPtr data = synth.getRegionView(0)->sampleData;
+    REQUIRE(data);
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
 
     synth.enableFreeWheeling();
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
-    FileData* data = nullptr;
-    {
-        auto promise = pool.getFilePromise(fileId);
-        data = &*promise;
-    }
-    REQUIRE(data->status == FileData::Status::Done);
-    REQUIRE(data->availableFrames == static_cast<size_t>(data->information.end) + 1);
+    REQUIRE(data->status.load() == FileData::Status::Done);
+    REQUIRE(data->availableFrames.load() == static_cast<size_t>(data->information.end) + 1);
 
     synth.allSoundOff();
     synth.renderBlock(buffer);
     REQUIRE(synth.getNumActiveVoices() == 0);
 
-    // Make the file look idle for long enough to be collected
-    data->lastViewerLeftAt = highResNow() - std::chrono::seconds(10 * config::fileClearingPeriod);
+    // Make the file look idle for long enough to be collected.
+    const auto oldNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count()
+        - static_cast<int64_t>(10 * config::fileClearingPeriod) * 1000000000LL;
+    data->lastViewerLeftNs.store(oldNs, std::memory_order_release);
 
-    // The synth collects nothing while freewheeling...
-    synth.renderBlock(buffer);
-    REQUIRE(data->status == FileData::Status::Done);
+    // Nothing is collected while freewheeling...
+    pool.collectGarbage();
+    REQUIRE(data->status.load() == FileData::Status::Done);
 
-    // ...and collects the idle files once running live again
+    // ...and the background garbage thread collects it promptly once live again.
     synth.disableFreeWheeling();
-    synth.renderBlock(buffer);
-    REQUIRE(data->status == FileData::Status::Preloaded);
-    REQUIRE(data->availableFrames == 0);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (data->status.load() != FileData::Status::Preloaded
+        && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    REQUIRE(data->status.load() == FileData::Status::Preloaded);
+    REQUIRE(data->availableFrames.load() == 0);
 }
 
 TEST_CASE("[Files] Regions of sample files without frames are dropped")
@@ -993,7 +1016,7 @@ TEST_CASE("[Files] Regions of sample files without frames are dropped")
     }
 
     REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(synth.getRegionView(0)->sampleId->filename() == "*sine");
+    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "*sine");
 
     synth.noteOn(0, 60, 100);
     for (int i = 0; i < 4; ++i)
@@ -1001,40 +1024,39 @@ TEST_CASE("[Files] Regions of sample files without frames are dropped")
     REQUIRE(synth.getNumActiveVoices() == 1);
 }
 
-
-TEST_CASE("[Files] A load reads each sample file's header once")
+TEST_CASE("[Files] FileLoader reuses cached FileData until the file changes")
 {
-    // The regions of a load which share a file all ask for its information,
-    // and its preload asks again: the header is read the first time only,
-    // until the load ends.
     TempDir tempDir { "sfizz_header_once" };
     const fs::path& dir = tempDir.path;
     REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(1000, 0.5f), 44100));
 
     const FileId fileId { "a.wav" };
     FilePool pool;
-    pool.setRootDirectory(dir);
-    auto information = pool.getFileInformation(fileId);
-    REQUIRE(information);
-    REQUIRE(information->end == 999);
+    {
+        FileLoader loader { pool, dir, config::preloadSize, false };
+        FileDataPtr data = loader.loadFile(fileId);
+        REQUIRE(data);
+        REQUIRE(data->information.end == 999);
 
-    // Asked again within the load, the header is not read again
-    REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(2000, 0.5f), 44100));
-    information = pool.getFileInformation(fileId);
-    REQUIRE(information);
-    REQUIRE(information->end == 999);
+        // Unchanged file on disk returns the exact same cached FileData.
+        FileDataPtr data2 = loader.loadFile(fileId);
+        REQUIRE(data2.get() == data.get());
 
-    // A new load reads it again
-    pool.forgetReadFileInformation();
-    information = pool.getFileInformation(fileId);
-    REQUIRE(information);
-    REQUIRE(information->end == 1999);
+        // Overwriting the file with a new size misses the cache.
+        REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(2000, 0.5f), 44100));
+        FileDataPtr updated = loader.loadFile(fileId);
+        REQUIRE(updated);
+        REQUIRE(updated->information.end == 1999);
+        REQUIRE(updated.get() != data.get());
+    }
 
-    pool.clear();
     REQUIRE(writeMonoFloatWav(dir / "a.wav", std::vector<float>(3000, 0.5f), 44100));
-    information = pool.getFileInformation(fileId);
-    REQUIRE(information);
-    REQUIRE(information->end == 2999);
+    {
+        FileLoader loader { pool, dir, config::preloadSize, false };
+        FileDataPtr data = loader.loadFile(fileId);
+        REQUIRE(data);
+        REQUIRE(data->information.end == 2999);
+    }
 }
 
 TEST_CASE("[Files] A new load reads the sample files' headers again")
@@ -1063,20 +1085,19 @@ TEST_CASE("[Files] A new load reads the sample files' headers again")
 TEST_CASE("[Files] Many promises for one file in a burst all get the file")
 {
     // A chord that plays the same file in many voices asks for its promise
-    // many times in one block. The background loading queue holds 256 files,
-    // and the dispatching thread takes them one at a time: a voice must not
-    // be refused because the queue is full, least of all of a file that is
-    // already queued or streaming.
-    const auto fileId = std::make_shared<FileId>("looped_flute.wav");
+    // many times in one block. A voice must not be refused because the queue
+    // is full, least of all for a file that is already queued or streaming.
+    const FileId fileId { "looped_flute.wav" };
     FilePool pool;
-    pool.setRootDirectory(testFilesDir());
-    REQUIRE(pool.preloadFile(*fileId, 0));
+    FileLoader loader { pool, testFilesDir(), config::preloadSize, false };
+    FileDataPtr data = loader.loadFile(fileId, 0);
+    REQUIRE(data);
 
     constexpr int numPromises = 4 * config::maxVoices;
     std::vector<FileDataHolder> promises;
     promises.reserve(numPromises);
     for (int i = 0; i < numPromises; ++i)
-        promises.push_back(pool.getFilePromise(fileId));
+        promises.push_back(pool.getFilePromise(data));
 
     const auto refused = std::count_if(promises.begin(), promises.end(),
         [](const FileDataHolder& promise) { return !promise; });
@@ -1086,7 +1107,6 @@ TEST_CASE("[Files] Many promises for one file in a burst all get the file")
     promises.clear();
     pool.waitForBackgroundLoading();
 }
-
 
 TEST_CASE("[Files] A voice reads only the frames streamed so far")
 {
@@ -1104,12 +1124,13 @@ TEST_CASE("[Files] A voice reads only the frames streamed so far")
         + std::to_string(quality));
 
     FilePool& pool = synth.getResources().getFilePool();
-    const auto fileId = synth.getRegionView(0)->sampleId;
+    const FileDataPtr data = synth.getRegionView(0)->sampleData;
+    REQUIRE(data);
     {
-        auto promise = pool.getFilePromise(fileId);
+        auto promise = pool.getFilePromise(data);
         REQUIRE(promise);
         pool.waitForBackgroundLoading();
-        REQUIRE(promise->status == FileData::Status::Done);
+        REQUIRE(promise->status.load() == FileData::Status::Done);
 
         const size_t published = promise->preloadedData.getNumFrames() + 256;
         REQUIRE(published < promise->fileData.getNumFrames());
@@ -1117,8 +1138,8 @@ TEST_CASE("[Files] A voice reads only the frames streamed so far")
             auto channel = promise->fileData.getSpan(c);
             std::fill(channel.begin() + published, channel.end(), std::numeric_limits<float>::quiet_NaN());
         }
-        promise->availableFrames = published;
-        promise->status = FileData::Status::Streaming;
+        promise->availableFrames.store(published, std::memory_order_release);
+        promise->status.store(FileData::Status::Streaming, std::memory_order_release);
     }
 
     synth.noteOn(0, 60, 100);
@@ -1132,4 +1153,242 @@ TEST_CASE("[Files] A voice reads only the frames streamed so far")
         }
     }
     REQUIRE(finite);
+}
+
+TEST_CASE("[Files] Two loaders sharing a FilePool reuse identical FileData")
+{
+    FilePool pool;
+    FileLoader first { pool, testFilesDir(), 512, false };
+    FileLoader second { pool, testFilesDir(), 512, false };
+
+    FileDataPtr a = first.loadFile(FileId("kick.wav"), 0);
+    FileDataPtr b = second.loadFile(FileId("kick.wav"), 0);
+    REQUIRE(a);
+    REQUIRE(b);
+    REQUIRE(a.get() == b.get());
+    REQUIRE(pool.getNumCachedFiles() == 1);
+}
+
+TEST_CASE("[Files] Loaders with different root directories do not collide")
+{
+    TempDir dirA { "sfizz_dir_a" };
+    TempDir dirB { "sfizz_dir_b" };
+    REQUIRE(writeMonoFloatWav(dirA.path / "kick.wav", std::vector<float>(1000, 0.25f), 44100));
+    REQUIRE(writeMonoFloatWav(dirB.path / "kick.wav", std::vector<float>(1000, -0.75f), 44100));
+
+    FilePool pool;
+    FileLoader loaderA { pool, dirA.path, 512, false };
+    FileLoader loaderB { pool, dirB.path, 512, false };
+
+    FileDataPtr a = loaderA.loadFile(FileId("kick.wav"), 0);
+    FileDataPtr b = loaderB.loadFile(FileId("kick.wav"), 0);
+    REQUIRE(a);
+    REQUIRE(b);
+    REQUIRE(a.get() != b.get());
+    REQUIRE(a->preloadedData.getConstSpan(0)[0] == Approx(0.25f));
+    REQUIRE(b->preloadedData.getConstSpan(0)[0] == Approx(-0.75f));
+    REQUIRE(pool.getNumCachedFiles() == 2);
+}
+
+TEST_CASE("[Files] Embedded samples with the same name do not collide across loaders")
+{
+    // Two valid minimal 16-bit mono PCM WAV payloads with different sample data.
+    const char* wavA = "UklGRjAAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQwAAAAAAABAAEAAQABAAEA=";
+    const char* wavB = "UklGRjAAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQwAAAAA////AAAAAAAA////";
+
+    sfz::Synth synthA;
+    sfz::Synth synthB;
+    REQUIRE(synthA.loadSfzString(testFile("embed_a.sfz"),
+        std::string("<region> key=60 sample=shared_name.wav\n<sample> name=shared_name.wav base64data=") + wavA));
+    REQUIRE(synthB.loadSfzString(testFile("embed_b.sfz"),
+        std::string("<region> key=60 sample=shared_name.wav\n<sample> name=shared_name.wav base64data=") + wavB));
+
+    FileDataPtr dataA = synthA.getRegionView(0)->sampleData;
+    FileDataPtr dataB = synthB.getRegionView(0)->sampleData;
+    REQUIRE(dataA);
+    REQUIRE(dataB);
+    REQUIRE(dataA.get() != dataB.get());
+    REQUIRE(dataA->preloadedData.getConstSpan(0)[2] != Approx(dataB->preloadedData.getConstSpan(0)[2]));
+}
+
+TEST_CASE("[Files] Longer preload or RAM loading never mutates existing FileData")
+{
+    FilePool pool;
+    FileLoader shortLoader { pool, testFilesDir(), 256, false };
+    FileDataPtr shortData = shortLoader.loadFile(FileId("looped_flute.wav"), 0);
+    REQUIRE(shortData);
+    const size_t initialFrames = shortData->preloadedData.getNumFrames();
+    REQUIRE(!shortData->fullyLoaded);
+
+    FileLoader longerLoader { pool, testFilesDir(), 256, false };
+    FileDataPtr longerData = longerLoader.loadFile(FileId("looped_flute.wav"), 1024);
+    REQUIRE(longerData);
+    REQUIRE(longerData.get() != shortData.get());
+    REQUIRE(longerData->preloadedData.getNumFrames() > initialFrames);
+    REQUIRE(shortData->preloadedData.getNumFrames() == initialFrames);
+
+    FileLoader ramLoader { pool, testFilesDir(), 256, true };
+    FileDataPtr ramData = ramLoader.loadFile(FileId("looped_flute.wav"), 0);
+    REQUIRE(ramData);
+    REQUIRE(ramData->fullyLoaded);
+    REQUIRE(ramData.get() != shortData.get());
+    REQUIRE(ramData.get() != longerData.get());
+    REQUIRE(shortData->preloadedData.getNumFrames() == initialFrames);
+}
+
+TEST_CASE("[Files] Editing a sample file on disk misses the cache without mutating old FileData")
+{
+    TempDir tempDir { "sfizz_cache_mtime" };
+    const fs::path wavPath = tempDir.path / "sample.wav";
+    REQUIRE(writeMonoFloatWav(wavPath, std::vector<float>(1000, 0.2f), 44100));
+
+    FilePool pool;
+    FileLoader first { pool, tempDir.path, 256, false };
+    FileDataPtr data1 = first.loadFile(FileId("sample.wav"), 0);
+    REQUIRE(data1);
+    REQUIRE(data1->preloadedData.getConstSpan(0)[0] == Approx(0.2f));
+
+    // Same file size, different content and explicitly bumped mtime.
+    REQUIRE(writeMonoFloatWav(wavPath, std::vector<float>(1000, 0.8f), 44100));
+    std::error_code ec;
+    const auto oldTime = fs::last_write_time(wavPath, ec);
+    REQUIRE(!ec);
+    fs::last_write_time(wavPath, oldTime + std::chrono::seconds(2), ec);
+    REQUIRE(!ec);
+
+    FileLoader second { pool, tempDir.path, 256, false };
+    FileDataPtr data2 = second.loadFile(FileId("sample.wav"), 0);
+    REQUIRE(data2);
+    REQUIRE(data2.get() != data1.get());
+    REQUIRE(data1->preloadedData.getConstSpan(0)[0] == Approx(0.2f));
+    REQUIRE(data2->preloadedData.getConstSpan(0)[0] == Approx(0.8f));
+}
+
+TEST_CASE("[Files] Dropping all FileDataPtrs and collecting garbage prunes the cache")
+{
+    FilePool pool;
+    {
+        FileLoader loader { pool, testFilesDir(), 512, false };
+        FileDataPtr data = loader.loadFile(FileId("kick.wav"), 0);
+        REQUIRE(data);
+        REQUIRE(pool.getNumCachedFiles() == 1);
+    }
+
+    pool.collectGarbage();
+    REQUIRE(pool.getNumCachedFiles() == 0);
+}
+
+TEST_CASE("[Files] Reloading an SFZ reuses unchanged samples, drops removed ones, and reloads edited ones")
+{
+    TempDir tempDir { "sfizz_reload_reuse" };
+    const fs::path keepWav = tempDir.path / "keep.wav";
+    const fs::path dropWav = tempDir.path / "drop.wav";
+    const fs::path editWav = tempDir.path / "edit.wav";
+    REQUIRE(writeMonoFloatWav(keepWav, std::vector<float>(1000, 0.1f), 44100));
+    REQUIRE(writeMonoFloatWav(dropWav, std::vector<float>(1000, 0.2f), 44100));
+    REQUIRE(writeMonoFloatWav(editWav, std::vector<float>(1000, 0.3f), 44100));
+
+    sfz::Synth synth;
+    const fs::path sfzPath = tempDir.path / "kit.sfz";
+    REQUIRE(synth.loadSfzString(sfzPath, R"(
+        <region> key=60 sample=keep.wav
+        <region> key=61 sample=drop.wav
+        <region> key=62 sample=edit.wav
+    )"));
+    REQUIRE(synth.getNumPreloadedSamples() == 3);
+    const FileData* keepPtrBefore = synth.getRegionView(0)->sampleData.get();
+    const FileData* editPtrBefore = synth.getRegionView(2)->sampleData.get();
+    REQUIRE(keepPtrBefore != nullptr);
+    REQUIRE(editPtrBefore != nullptr);
+
+    // Edit edit.wav with a bumped mtime so cache detects the change.
+    REQUIRE(writeMonoFloatWav(editWav, std::vector<float>(1000, 0.9f), 44100));
+    std::error_code ec;
+    const auto oldTime = fs::last_write_time(editWav, ec);
+    REQUIRE(!ec);
+    fs::last_write_time(editWav, oldTime + std::chrono::seconds(2), ec);
+    REQUIRE(!ec);
+
+    // Reload same path without drop.wav.
+    REQUIRE(synth.loadSfzString(sfzPath, R"(
+        <region> key=60 sample=keep.wav
+        <region> key=62 sample=edit.wav
+    )"));
+    REQUIRE(synth.getNumPreloadedSamples() == 2);
+    REQUIRE(synth.getRegionView(0)->sampleData.get() == keepPtrBefore);
+    REQUIRE(synth.getRegionView(1)->sampleData.get() != editPtrBefore);
+    REQUIRE(synth.getRegionView(1)->sampleData->preloadedData.getConstSpan(0)[0] == Approx(0.9f));
+
+    synth.getResources().getFilePool().collectGarbage();
+    REQUIRE(synth.getResources().getFilePool().getNumCachedFiles() == 2);
+}
+
+TEST_CASE("[Files] WavetablePool::createFileWave does not pin raw PCM in FilePool")
+{
+    FilePool pool;
+    WavetablePool wavePool;
+    {
+        FileLoader loader { pool, testFilesDir(), 512, false };
+        REQUIRE(wavePool.createFileWave(loader, "ramp_wave.wav"));
+        REQUIRE(wavePool.getFileWave("ramp_wave.wav") != nullptr);
+    }
+
+    pool.collectGarbage();
+    REQUIRE(pool.getNumCachedFiles() == 0);
+}
+
+TEST_CASE("[Files] Synth::setPreloadSize reloads already-loaded regions when growing or shrinking")
+{
+    sfz::Synth synth;
+    synth.setPreloadSize(512);
+    REQUIRE(synth.loadSfzString(testFile("preload_reload.sfz"), R"(
+        <region> key=60 sample=looped_flute.wav offset=100
+        <region> key=62 sample=looped_flute.wav
+    )"));
+    REQUIRE(synth.getNumPreloadedSamples() == 1);
+    REQUIRE(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 512 + 100);
+    REQUIRE(synth.getRegionView(0)->sampleData.get() == synth.getRegionView(1)->sampleData.get());
+
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+
+    synth.setPreloadSize(2048);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumPreloadedSamples() == 1);
+    REQUIRE(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 2048 + 100);
+    REQUIRE(synth.getRegionView(0)->sampleData.get() == synth.getRegionView(1)->sampleData.get());
+
+    synth.setPreloadSize(256);
+    REQUIRE(synth.getNumPreloadedSamples() == 1);
+    REQUIRE(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 256 + 100);
+    REQUIRE(synth.getRegionView(0)->sampleData.get() == synth.getRegionView(1)->sampleData.get());
+
+    synth.getResources().getFilePool().collectGarbage();
+    REQUIRE(synth.getResources().getFilePool().getNumCachedFiles() == 1);
+}
+
+TEST_CASE("[Files] File wavetables are stored and shared on Region::waveData")
+{
+    sfz::Synth synth;
+    REQUIRE(synth.loadSfzString(testFile("shared_wave.sfz"), R"(
+        <region> key=60 sample=ramp_wave.wav oscillator=on
+        <region> key=62 sample=ramp_wave.wav oscillator=on
+    )"));
+
+    const auto* r0 = synth.getRegionView(0);
+    const auto* r1 = synth.getRegionView(1);
+    REQUIRE(r0 != nullptr);
+    REQUIRE(r1 != nullptr);
+    REQUIRE(r0->waveData != nullptr);
+    REQUIRE(r0->waveData.get() == r1->waveData.get());
+
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    float peak = 0.0f;
+    for (float s : buffer.getConstSpan(0))
+        peak = std::max(peak, std::abs(s));
+
+    REQUIRE(peak > 0.01f);
 }

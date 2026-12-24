@@ -6,6 +6,7 @@
 
 #pragma once
 #include "AudioSpan.h"
+#include "LabelTable.h"
 #include "Resources.h"
 #include "Messaging.h"
 #include "utility/NumericId.h"
@@ -28,9 +29,7 @@ class EffectBus;
 struct Region;
 struct Layer;
 class Voice;
-
-using CCNamePair = std::pair<uint16_t, std::string>;
-using NoteNamePair = std::pair<uint8_t, std::string>;
+struct Instrument;
 
 /**
  * @brief How a saved SFZ file lays out its headers.
@@ -109,19 +108,24 @@ public:
     };
 
     /**
-     * @brief Empties the current regions and load a new SFZ file into the synth.
+     * @brief Replace the current instrument with a new SFZ file.
      *
-     * This function will disable all callbacks so it is safe to call from a
-     * UI thread for example, although it may generate a click. However it is
-     * not reentrant, so you should not call it from concurrent threads.
+     * The notes that play keep playing on the previous instrument until they
+     * end, and its effects ring out; new notes play on the new instrument.
+     * Up to SynthConfig::retiringInstruments previous instruments can play
+     * out at once; the load fails while they all still play.
+     *
+     * It is not reentrant, so you should not call it from concurrent threads,
+     * nor while rendering.
      *
      * @param file
      * @return true
-     * @return false if the file was not found or no regions were loaded.
+     * @return false if the file was not found, no regions were loaded, or too
+     *         many previous instruments still play.
      */
     bool loadSfzFile(const fs::path& file);
     /**
-     * @brief Empties the current regions and load a new SFZ document from memory.
+     * @brief Replace the current instrument with an SFZ document from memory.
      *
      * This is similar to loadSfzFile() in functionality.
      * This accepts a virtual path name for the imaginary sfz file, which is not
@@ -131,8 +135,8 @@ public:
      * @param path The virtual path of the SFZ file, as string.
      * @param text The contents of the virtual SFZ file.
      *
-     * @return @false if no regions were loaded,
-     *         @true otherwise.
+     * @return @false if no regions were loaded, or too many previous
+     *         instruments still play, @true otherwise.
      */
     bool loadSfzString(const fs::path& path, absl::string_view text);
 
@@ -665,7 +669,9 @@ public:
     void renderBlock(AudioSpan<float> buffer) noexcept;
 
     /**
-     * @brief Get the number of active voices
+     * @brief Get the number of active voices, including the voices of the
+     * previous instruments that still play out after a load; it can exceed
+     * getNumVoices().
      *
      * @return int
      */
@@ -743,6 +749,18 @@ public:
 
     Resources& getResources() noexcept;
     const Resources& getResources() const noexcept;
+
+    /**
+     * @brief Get the instrument currently loaded.
+     * The reference is invalidated by the next load or clear.
+     */
+    Instrument& getInstrument() noexcept;
+    const Instrument& getInstrument() const noexcept;
+    /**
+     * @brief The number of replaced instruments that are not freed yet,
+     * whether they still play out or have ended. Used for testing.
+     */
+    int getNumRetiringInstruments() const noexcept;
 
     /**
      * @brief Check if the SFZ should be reloaded.

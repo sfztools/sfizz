@@ -129,6 +129,11 @@ SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
  *
  * The file path can be absolute or relative. All file operations for this SFZ
  * file will be relative to the parent directory of the SFZ file.
+ *
+ * The notes that play keep playing on the previous instrument until they end,
+ * and its effects ring out; new notes play on the new instrument. The load
+ * fails while the allowed number of previous instruments still play (4 by
+ * default, OSC /retiring/instruments).
  * @since 0.2.0
  *
  * @param synth  The synth.
@@ -394,7 +399,9 @@ SFIZZ_EXPORTED_API size_t sfizz_get_num_preloaded_samples(sfizz_synth_t* synth);
  *
  * Note that this function is a basic indicator and does not aim to be perfect.
  * In particular, it runs on the calling thread so voices may well start or stop
- * while the function is checking which voice is active.
+ * while the function is checking which voice is active. The count includes
+ * the voices of the previous instruments that still play out after a load,
+ * so it can exceed sfizz_get_num_voices().
  * @since 0.2.0
  *
  * @param synth  The synth.

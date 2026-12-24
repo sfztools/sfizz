@@ -65,15 +65,10 @@ Voice* VoiceManager::getVoiceById(NumericId<Voice> id) noexcept
         const_cast<const VoiceManager*>(this)->getVoiceById(id));
 }
 
-void VoiceManager::reset()
+VoiceManager::VoiceManager()
 {
-    for (auto& voice : list_)
-        voice.reset();
-
-    polyphonyGroups_.clear();
+    // The group of the regions without a group= opcode
     polyphonyGroups_.emplace(0, PolyphonyGroup{});
-    setStealingAlgorithm(StealingAlgorithm::Oldest);
-    releaseVoicesYield_ = Default::releaseVoicesYield;
 }
 
 bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept

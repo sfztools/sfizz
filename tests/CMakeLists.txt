@@ -41,6 +41,7 @@ set(SFIZZ_TEST_SOURCES
     EventEnvelopesT.cpp
     MainT.cpp
     SynthT.cpp
+    InstrumentSwitchT.cpp
     CurveT.cpp
     RegionTriggersT.cpp
     FloatHelpersT.cpp
@@ -57,6 +58,7 @@ set(SFIZZ_TEST_SOURCES
     OversamplerT.cpp
     MemoryT.cpp
     AudioFilesT.cpp
+    MdaEffectsT.cpp
     DataHelpers.h
     DataHelpers.cpp
     Catch.h
@@ -78,6 +80,13 @@ if(TARGET sfizz_unrandomize)
     )
     add_dependencies(sfizz_tests sfizz_unrandomize)
 endif()
+if(SFIZZ_TEST_SFZ_SUITE AND sfz_tests_SOURCE_DIR)
+    target_sources(sfizz_tests PRIVATE SfzTestSuiteT.cpp)
+    target_compile_definitions(sfizz_tests PRIVATE
+        "SFIZZ_SFZ_TEST_SUITE_DIR=\"${sfz_tests_SOURCE_DIR}\""
+    )
+    target_include_directories(sfizz_tests PRIVATE "${PROJECT_SOURCE_DIR}/external/kiss_fft")
+endif()
 target_compile_definitions(sfizz_tests PRIVATE
     "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
@@ -95,3 +104,44 @@ target_link_libraries(sfizz_tests PRIVATE
 sfizz_enable_lto_if_needed(sfizz_tests)
 sfizz_enable_fast_math(sfizz_tests)
 catch_discover_tests(sfizz_tests)
+
+if(NOT SFIZZ_ASAN AND NOT SFIZZ_TSAN)
+    add_executable(sfizz_rt_tests
+        MainT.cpp
+        RTSafetyT.cpp
+        TestHelpers.h
+        TestHelpers.cpp
+        DataHelpers.h
+        DataHelpers.cpp
+        Catch.h
+    )
+    target_compile_definitions(sfizz_rt_tests PRIVATE
+        "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
+        "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
+    )
+    target_link_libraries(sfizz_rt_tests PRIVATE
+        Catch2::Catch2
+        sfizz::internal
+        sfizz::static
+        sfizz::spin_mutex
+        sfizz::jsl
+        sfizz::filesystem
+        st_audiofile
+        sfizz_compile_options
+        ${CMAKE_DL_LIBS}
+    )
+    sfizz_enable_fast_math(sfizz_rt_tests)
+    if(UNIX AND NOT APPLE)
+        set_target_properties(sfizz_rt_tests PROPERTIES ENABLE_EXPORTS ON)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(sfizz_rt_tests PRIVATE
+            -fno-builtin-malloc
+            -fno-builtin-calloc
+            -fno-builtin-realloc
+            -fno-builtin-free
+        )
+    endif()
+    add_dependencies(sfizz_tests sfizz_rt_tests)
+    catch_discover_tests(sfizz_rt_tests)
+endif()

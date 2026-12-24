@@ -278,6 +278,11 @@ cmake -S . -B build/asan -G "Ninja Multi-Config" -DSFIZZ_TESTS=ON -DSFIZZ_ASAN=O
 cmake --build build/asan --config RelWithDebInfo -j --target sfizz_tests
 ctest --test-dir build/asan --build-config RelWithDebInfo --output-on-failure -j
 
+# ThreadSanitizer
+cmake -S . -B build/tsan -G "Ninja Multi-Config" -DSFIZZ_TESTS=ON -DSFIZZ_TSAN=ON
+cmake --build build/tsan --config RelWithDebInfo -j --target sfizz_tests
+ctest --test-dir build/tsan --build-config RelWithDebInfo --output-on-failure -j
+
 # Clang-Tidy (uses CMake's generated compile_commands.json)
 ./scripts/run_clang_tidy.sh
 
@@ -300,6 +305,7 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_RENDER` | `ON` on top-level desktop OSes | Build `sfizz_render` SMF-to-WAV CLI renderer. |
 | `SFIZZ_DEBUG_UI` | `OFF` | Build `sfizz_ui`, a standalone ImGui/GLFW/miniaudio debug UI (fetches `imgui`, `glfw`, `miniaudio` via CPM). |
 | `SFIZZ_TESTS` | `OFF` | Build Catch2 v3 unit test suite (`sfizz_tests`). |
+| `SFIZZ_TEST_SFZ_SUITE` | `OFF` | Download [sfz/tests](https://github.com/sfz/tests) via CPM and run parse/load smoke tests over all 529 `.sfz` files (requires `SFIZZ_TESTS`). |
 | `SFIZZ_BENCHMARKS` | `OFF` | Build Google Benchmark suite (`sfizz_benchmarks`). |
 | `SFIZZ_DEMOS` | `OFF` | Build feature demos (CLI demos always; GUI demos when `Qt5`/`JACK` are available). |
 | `SFIZZ_USE_SNDFILE` | `OFF` | Use `libsndfile` instead of built-in `dr_libs`/`libaiff`/`WavPack` codecs. |
@@ -309,3 +315,4 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_MSVC_STATIC_RUNTIME` | `OFF` | Link static MSVC runtime (`/MT`, `/MTd`) on Windows instead of default `/MD`. |
 | `ENABLE_LTO` | `ON` | Enable Link-Time Optimization on Release binaries/shared libraries. |
 | `SFIZZ_ASAN` | `OFF` | Instrument targets with AddressSanitizer. |
+| `SFIZZ_TSAN` | `OFF` | Instrument targets with ThreadSanitizer. |

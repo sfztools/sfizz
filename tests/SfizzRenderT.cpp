@@ -7,6 +7,7 @@
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <st_audiofile_libs.h>
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -117,6 +118,39 @@ WavInfo inspectWav(const fs::path& path)
     return info;
 }
 
+struct FloatWavInfo {
+    bool valid { false };
+    unsigned channels { 0 };
+    uint64_t frames { 0 };
+    unsigned format { 0 };
+    unsigned bitsPerSample { 0 };
+    std::vector<float> samples;
+};
+
+FloatWavInfo inspectFloatWav(const fs::path& path)
+{
+    FloatWavInfo info;
+    drwav wav;
+#if !defined(_WIN32)
+    const drwav_bool32 initialized = drwav_init_file(&wav, path.c_str(), nullptr);
+#else
+    const drwav_bool32 initialized = drwav_init_file_w(&wav, path.c_str(), nullptr);
+#endif
+    if (!initialized)
+        return info;
+
+    info.valid = true;
+    info.channels = wav.channels;
+    info.format = wav.translatedFormatTag;
+    info.bitsPerSample = wav.bitsPerSample;
+    const drwav_uint64 framesToRead = wav.totalPCMFrameCount;
+    info.samples.resize(framesToRead * info.channels);
+    info.frames = drwav_read_pcm_frames_f32(&wav, framesToRead, info.samples.data());
+    info.samples.resize(info.frames * info.channels);
+    drwav_uninit(&wav);
+    return info;
+}
+
 std::string quote(const fs::path& p)
 {
     return "\"" + p.string() + "\"";
@@ -199,6 +233,47 @@ TEST_CASE("[sfizz_render] writes digital silence as zero samples", "[sfizz_rende
     REQUIRE(info.peak == 0);
 }
 
+TEST_CASE("[sfizz_render] writes float samples without 16-bit quantization", "[sfizz_render]")
+{
+    TempDir dir("sfizz_render_e2e");
+    writeSfzFile(dir.path / "main.sfz",
+        "<region> sample=*sine lokey=0 hikey=127 lovel=0 hivel=127 volume=-60 ampeg_attack=0.001\n");
+    writeMidiFile(dir.path / "in.mid", {
+        { 0, { 0x90, 60, 100 } },
+        { 240, { 0x80, 60, 0 } },
+        { 0, { 0xFF, 0x2F, 0 } },
+    });
+    const std::string base = "--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid")
+        + " -s 8000 --use-eot";
+    const auto pcmWav = dir.path / "pcm.wav";
+    const auto floatWav = dir.path / "float.wav";
+    REQUIRE(runRender(base + " --wav " + quote(pcmWav)) == 0);
+    REQUIRE(runRender(base + " --wav " + quote(floatWav) + " --float") == 0);
+
+    const auto pcm = inspectFloatWav(pcmWav);
+    const auto floating = inspectFloatWav(floatWav);
+    REQUIRE(pcm.valid);
+    REQUIRE(floating.valid);
+    REQUIRE(pcm.format == DR_WAVE_FORMAT_PCM);
+    REQUIRE(pcm.bitsPerSample == 16);
+    REQUIRE(floating.format == DR_WAVE_FORMAT_IEEE_FLOAT);
+    REQUIRE(floating.bitsPerSample == 32);
+    REQUIRE(pcm.channels == 2);
+    REQUIRE(floating.channels == 2);
+    REQUIRE(pcm.frames > 0);
+    REQUIRE(pcm.samples.size() == floating.samples.size());
+
+    bool hasUnquantizedSample = false;
+    for (size_t i = 0; i < pcm.samples.size(); ++i) {
+        if (pcm.samples[i] == 0.0f && std::abs(floating.samples[i]) < 1.0f / 32768.0f && floating.samples[i] != 0.0f) {
+            hasUnquantizedSample = true;
+            break;
+        }
+    }
+
+    REQUIRE(hasUnquantizedSample);
+}
+
 TEST_CASE("[sfizz_render] routes a channel to its own SFZ file", "[sfizz_render]")
 {
     TempDir dir("sfizz_render_e2e");
@@ -276,4 +351,57 @@ TEST_CASE("[sfizz_render] writes a callback log", "[sfizz_render]")
     std::string header;
     std::getline(stream, header);
     REQUIRE(header == "Dispatch,RenderMethod,Data,Amplitude,Filters,Panning,Effects,NumVoices,NumSamples");
+}
+
+TEST_CASE("[sfizz_render] enharmonic note names render like their canonical equivalent", "[sfizz_render]")
+{
+    TempDir dir("sfizz_render_e2e");
+
+    struct NotePair {
+        const char* enharmonic;
+        const char* canonical;
+        uint8_t note;
+    };
+    const NotePair pairs[] = {
+        { "b#4", "c5", 72 },
+        { "e#4", "f4", 65 },
+        { "cb4", "b3", 59 },
+        { "fb4", "e4", 64 },
+    };
+
+    for (const auto& pair : pairs) {
+        CAPTURE(pair.enharmonic);
+        writeSfzFile(dir.path / "enharmonic.sfz", absl::StrCat(
+            "<region> sample=*sine lokey=", pair.enharmonic, " hikey=", pair.enharmonic,
+            " pitch_keycenter=", pair.enharmonic, " lovel=0 hivel=127\n"));
+        writeSfzFile(dir.path / "canonical.sfz", absl::StrCat(
+            "<region> sample=*sine lokey=", pair.canonical, " hikey=", pair.canonical,
+            " pitch_keycenter=", pair.canonical, " lovel=0 hivel=127\n"));
+        writeMidiFile(dir.path / "in.mid", {
+            { 0, { 0x90, pair.note, 100 } },
+            { 240, { 0x80, pair.note, 0 } },
+            { 0, { 0xFF, 0x2F, 0 } },
+        });
+
+        const auto enharmonicWav = dir.path / "enharmonic.wav";
+        const auto canonicalWav = dir.path / "canonical.wav";
+        REQUIRE(runRender("--sfz " + quote(dir.path / "enharmonic.sfz") + " --midi " + quote(dir.path / "in.mid")
+            + " --wav " + quote(enharmonicWav) + " -s 8000 --float") == 0);
+        REQUIRE(runRender("--sfz " + quote(dir.path / "canonical.sfz") + " --midi " + quote(dir.path / "in.mid")
+            + " --wav " + quote(canonicalWav) + " -s 8000 --float") == 0);
+
+        const auto enharmonic = inspectFloatWav(enharmonicWav);
+        const auto canonical = inspectFloatWav(canonicalWav);
+        REQUIRE(enharmonic.valid);
+        REQUIRE(canonical.valid);
+        REQUIRE(enharmonic.samples.size() == canonical.samples.size());
+        REQUIRE(enharmonic.samples.size() > 0);
+
+        float peak = 0.0f;
+        for (size_t i = 0; i < enharmonic.samples.size(); ++i) {
+            peak = std::max(peak, std::abs(enharmonic.samples[i]));
+            REQUIRE(std::abs(enharmonic.samples[i] - canonical.samples[i]) < 1e-4f);
+        }
+        REQUIRE(peak > 0.1f);
+    }
 }
