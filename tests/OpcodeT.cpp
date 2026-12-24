@@ -265,6 +265,8 @@ TEST_CASE("[Opcode] Normalization")
         {"fileg_decaycc8", "fileg_decay_oncc8"},
         {"pitcheg_sustaincc9", "pitcheg_sustain_oncc9"},
         {"ampeg_releasecc10", "ampeg_release_oncc10"},
+        {"fileg_depthcc28", "fileg_depth_oncc28"},
+        {"pitcheg_depthcc29", "pitcheg_depth_oncc29"},
         // EQ SFZv1
         {"eq11_bwcc12", "eq11_bw_oncc12"},
         {"eq13_freqcc14", "eq13_freq_oncc14"},

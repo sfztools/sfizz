@@ -545,6 +545,23 @@ TEST_CASE("[Modulations] EG v1 CC connections")
     }, 2));
 }
 
+TEST_CASE("[Modulations] EG v1 depthcc connections")
+{
+    sfz::Synth synth;
+    synth.loadSfzString("/modulation.sfz", R"(
+        <region> sample=*sine pitcheg_depthcc2=1200
+        <region> sample=*sine fileg_depthcc3=-3600
+    )");
+
+    const std::string graph = synth.getInstrument().modMatrix.toDotGraph();
+    REQUIRE(graph == createDefaultGraph({
+        R"("Controller 2 {curve=0, smooth=0, step=0}" -> "PitchEGDepth {0}")",
+        R"("Controller 3 {curve=0, smooth=0, step=0}" -> "FilterEGDepth {1}")",
+        R"("PitchEG {0}" -> "Pitch {0}")",
+        R"("FilterEG {1}" -> "FilterCutoff {1, N=1}")",
+    }, 2));
+}
+
 TEST_CASE("[Modulations] LFO CC connections")
 {
     sfz::Synth synth;
