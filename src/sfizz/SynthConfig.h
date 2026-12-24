@@ -54,7 +54,7 @@ struct SynthConfig
      * How a load lets the replaced instrument play out. Set by the host
      * through OSC (/retiring/...), kept across file loads.
      * - retiringInstruments: how many replaced instruments can play out at
-     *   once; a load is refused while they all still play. 0 stops the
+     *   once; past that, a load stops the oldest one. 0 stops the
      *   notes on a load, as before.
      * - once the voices of a replaced instrument have ended, it stops when
      *   its effects stay under retiringSilenceLevel (dB) for

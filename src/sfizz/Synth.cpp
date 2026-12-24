@@ -304,6 +304,8 @@ void Synth::Impl::freeReplacedInstruments()
 
 void Synth::Impl::adoptPendingInstrument() noexcept
 {
+    applyHostSettings();
+
     if (pending_.load(std::memory_order_relaxed) == nullptr)
         return;
 
@@ -335,30 +337,54 @@ void Synth::Impl::resetInstruments()
 void Synth::Impl::publishLoadSettings() noexcept
 {
     const SynthConfig& synthConfig = resources_.getSynthConfig();
-    retiringLimit_.store(synthConfig.retiringInstruments, std::memory_order_relaxed);
     legacyLevels_.store(synthConfig.legacyLevels, std::memory_order_relaxed);
+}
+
+void Synth::Impl::applyHostSettings() noexcept
+{
+    if (!hostSettingsChanged_.exchange(false, std::memory_order_acquire))
+        return;
+
+    SynthConfig& synthConfig = resources_.getSynthConfig();
+    synthConfig.legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
+    synthConfig.sustainCancelsRelease = hostSustainCancelsRelease_.load(std::memory_order_relaxed);
 }
 
 void Synth::Impl::playOut(Instrument* previous) noexcept
 {
-    const auto numSlots = static_cast<size_t>(resources_.getSynthConfig().retiringInstruments);
-    if (numSlots > 0 && previous->stillSounds()) {
-        for (size_t i = 0; i < numSlots && i < retiring_.size(); ++i) {
-            if (retiring_[i] == nullptr) {
-                previous->startRetirement();
-                retiring_[i] = previous;
-                return;
-            }
-        }
-
-        // The control thread checks for room before a load, but the slots
-        // may have filled since
-        resources_.getLogger().log(LogMessage::Warning,
-            "No room to let the replaced instrument play out; stopping its notes");
+    const auto numSlots = min(static_cast<size_t>(resources_.getSynthConfig().retiringInstruments),
+        retiring_.size());
+    if (numSlots == 0 || !previous->stillSounds()) {
+        previous->forEachActiveVoice([](Voice& voice) { voice.reset(); });
+        freeLater(previous);
+        return;
     }
 
-    previous->forEachActiveVoice([](Voice& voice) { voice.reset(); });
-    freeLater(previous);
+    // Take a free slot, or the one of the instrument that has played out
+    // the longest
+    Instrument** slot = nullptr;
+    for (size_t i = 0; i < numSlots; ++i) {
+        if (retiring_[i] == nullptr) {
+            slot = &retiring_[i];
+            break;
+        }
+
+        if (slot == nullptr || retiring_[i]->retirement.order < (*slot)->retirement.order)
+            slot = &retiring_[i];
+    }
+
+    if (Instrument* oldest = *slot) {
+        if (oldest->retirement.playingOut) {
+            resources_.getLogger().log(LogMessage::Warning,
+                "Too many replaced instruments play out; stopping the notes of the oldest");
+        }
+
+        oldest->forEachActiveVoice([](Voice& voice) { voice.reset(); });
+        freeLater(oldest);
+    }
+
+    previous->startRetirement(++retirementCount_);
+    *slot = previous;
 }
 
 void Synth::Impl::freeLater(Instrument* instrument) noexcept
@@ -420,7 +446,6 @@ void Synth::Impl::updateRetirementStatus() noexcept
     }
 
     numPlayingOut_.store(playingOut, std::memory_order_relaxed);
-    currentSounds_.store(instrument_->stillSounds(), std::memory_order_relaxed);
 }
 
 void Synth::Impl::dropRetiringInstruments()
@@ -758,18 +783,9 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     // Runs on the control thread while the audio thread may render: build
     // the instrument aside, then hand it over for the audio thread to switch
     // to at its next call
+    // When the slots for the replaced instruments are full, the switch
+    // stops the oldest one
     freeReplacedInstruments();
-
-    // Refuse the load while the current instrument would need room to play
-    // out and the host-allowed slots are full. The settings the audio thread
-    // may change come from its snapshot.
-    const int numSlots = retiringLimit_.load(std::memory_order_relaxed);
-    if (numSlots > 0 && currentSounds_.load(std::memory_order_relaxed)
-        && numPlayingOut_.load(std::memory_order_relaxed) >= numSlots) {
-        resources_.getLogger().log(LogMessage::Error,
-            "Loading refused: too many replaced instruments are still playing");
-        return false;
-    }
 
     std::string newPath = path.string();
     if (lastPath_ == newPath)
@@ -2151,19 +2167,23 @@ void Synth::setOscillatorQuality(ProcessMode mode, int quality)
 void Synth::setSustainCancelsRelease(bool value)
 {
     Impl& impl = *impl_;
-    impl.hostSustainCancelsRelease_ = value;
-    impl.resources_.getSynthConfig().sustainCancelsRelease = value;
+    // The audio thread applies it at its next call
+    impl.hostSustainCancelsRelease_.store(value, std::memory_order_relaxed);
+    impl.hostSettingsChanged_.store(true, std::memory_order_release);
 }
 
 void Synth::setLegacyLevels(bool value)
 {
-    impl_->resources_.getSynthConfig().legacyLevels = value;
-    impl_->legacyLevels_.store(value, std::memory_order_relaxed);
+    // The audio thread applies it at its next call, and the next load
+    // reads it
+    Impl& impl = *impl_;
+    impl.legacyLevels_.store(value, std::memory_order_relaxed);
+    impl.hostSettingsChanged_.store(true, std::memory_order_release);
 }
 
 bool Synth::getLegacyLevels() const noexcept
 {
-    return impl_->resources_.getSynthConfig().legacyLevels;
+    return impl_->legacyLevels_.load(std::memory_order_relaxed);
 }
 
 void Synth::setMinimumNoteDuration(float duration) noexcept

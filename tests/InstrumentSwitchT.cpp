@@ -233,7 +233,7 @@ TEST_CASE("[Instrument switch] An effect that never goes quiet is stopped after 
     REQUIRE(renderPeak(synth) == 0.0f);
 }
 
-TEST_CASE("[Instrument switch] A load is refused while all the replaced instruments still play")
+TEST_CASE("[Instrument switch] A load past the last slot stops the oldest replaced instrument")
 {
     sfz::Synth synth;
     synth.setSamplesPerBlock(blockSize);
@@ -249,17 +249,21 @@ TEST_CASE("[Instrument switch] A load is refused while all the replaced instrume
     renderPeak(synth);
     const auto numVoices = synth.getNumActiveVoices();
     REQUIRE(numVoices == static_cast<int>(numSlots) + 1);
-    REQUIRE(!synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    renderOneBlock(synth);
 
-    // Nothing changed
-    REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(currentVoices(synth) == 1);
-    REQUIRE(synth.getNumActiveVoices() == numVoices);
+    // One replaced instrument stopped to make room for the last one
+    REQUIRE(synth.getNumRetiringInstruments() == static_cast<int>(numSlots));
+    REQUIRE(currentVoices(synth) == 0);
+    REQUIRE(synth.getNumActiveVoices() == numVoices - 1);
 
-    // Once an old instrument has ended, there is room again
+    // It was the oldest: its note 60 is gone, while note 61 still plays
     synth.noteOff(0, 60, 0);
     renderFor(synth, 0.1f);
-    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    REQUIRE(synth.getNumActiveVoices() == numVoices - 1);
+    synth.noteOff(0, 61, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == numVoices - 2);
 }
 
 TEST_CASE("[Instrument switch] Silent instruments take no room")
@@ -422,8 +426,14 @@ TEST_CASE("[Instrument switch] The host chooses how many instruments play out")
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
     synth.noteOn(0, 62, 100);
     renderPeak(synth);
-    REQUIRE(!synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
     REQUIRE(synth.getNumActiveVoices() == 2);
+
+    // One slot: the next load stops the first instrument
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    REQUIRE(currentVoices(synth) == 0);
 
     // None: a load stops the notes, as it used to
     setRetiring(synth, "/retiring/instruments", 0);
@@ -543,6 +553,10 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders")
         if (synth.loadSfzString(testFile(absl::StrCat("switch_threaded_", i % 3, ".sfz")), text))
             ++numLoaded;
 
+        // The host settings can change too
+        synth.setLegacyLevels(i % 4 < 2);
+        synth.setSustainCancelsRelease(i % 2 == 0);
+
         // The getters read the last loaded instrument
         REQUIRE(synth.getNumRegions() >= 1);
         REQUIRE(synth.getRegionView(0) != nullptr);
@@ -556,8 +570,8 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders")
     running.store(false);
     audio.join();
 
-    // A load is only refused when the replaced instruments fill every slot
-    REQUIRE(numLoaded > 0);
+    // A load stops the oldest replaced instrument when the slots are full
+    REQUIRE(numLoaded == 60);
     REQUIRE(synth.getNumActiveVoices() == 0);
 }
 namespace {
@@ -782,32 +796,30 @@ TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan"
     CHECK(renderAcrossLoad(file, { next }, sendCCs) == renderAcrossLoad(file, { silentRegion }, sendCCs));
 }
 
-TEST_CASE("[Instrument switch] A load works right after all sound off, with every slot taken")
+TEST_CASE("[Instrument switch] All sound off frees the slots at once")
 {
     sfz::Synth synth;
     synth.setSamplesPerBlock(blockSize);
-    setRetiring(synth, "/retiring/instruments", 1);
     REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
     synth.noteOn(0, 60, 100);
     renderPeak(synth);
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
     synth.noteOn(0, 62, 100);
     renderPeak(synth);
-    REQUIRE(!synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
 
     synth.allSoundOff();
     REQUIRE(synth.getNumRetiringInstruments() == 0);
-    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
 
     // Same through the all-notes-off CC
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
     synth.noteOn(0, 60, 100);
     renderPeak(synth);
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
-    synth.noteOn(0, 62, 100);
     renderPeak(synth);
-    REQUIRE(!synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
     synth.cc(0, 123, 0);
-    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    REQUIRE(synth.getNumRetiringInstruments() == 0);
 }
 
 TEST_CASE("[Instrument switch] The old notes keep their CC values across a failed load")
@@ -840,4 +852,27 @@ TEST_CASE("[Instrument switch] The old notes keep their CC values across a faile
     const auto after = channelPeaks();
     REQUIRE(after[0] == Approx(before[0]).epsilon(0.05));
     REQUIRE(after[1] == Approx(before[1]).epsilon(0.05));
+}
+
+TEST_CASE("[Instrument switch] Host settings apply at the next audio call")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    renderOneBlock(synth);
+
+    synth.setLegacyLevels(true);
+    synth.setSustainCancelsRelease(true);
+    REQUIRE(synth.getLegacyLevels());
+    REQUIRE(!synth.getResources().getSynthConfig().legacyLevels);
+    REQUIRE(!synth.getResources().getSynthConfig().sustainCancelsRelease);
+
+    renderOneBlock(synth);
+    REQUIRE(synth.getResources().getSynthConfig().legacyLevels);
+    REQUIRE(synth.getResources().getSynthConfig().sustainCancelsRelease);
+
+    synth.setLegacyLevels(false);
+    REQUIRE(!synth.getLegacyLevels());
+    synth.noteOn(0, 60, 100);
+    REQUIRE(!synth.getResources().getSynthConfig().legacyLevels);
 }

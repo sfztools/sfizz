@@ -76,9 +76,9 @@ struct Synth::Impl final: public Parser::Listener {
     void freeReplacedInstruments();
 
     /**
-     * @brief Switch to the published instrument if there is one, on the
-     * audio thread. The previous one plays out if there is room, and stops
-     * otherwise.
+     * @brief Apply the host settings, then switch to the published
+     * instrument if there is one, on the audio thread. The previous one
+     * plays out (see playOut()).
      *
      */
     void adoptPendingInstrument() noexcept;
@@ -97,8 +97,15 @@ struct Synth::Impl final: public Parser::Listener {
     void publishLoadSettings() noexcept;
 
     /**
-     * @brief Let a replaced instrument play out in a free slot, or stop its
-     * voices and hand it back to the control thread if there is none.
+     * @brief Apply the settings that the host changed from another thread
+     * (legacy levels, sustain cancels release), on the audio thread.
+     */
+    void applyHostSettings() noexcept;
+
+    /**
+     * @brief Let a replaced instrument play out in a free slot. When the
+     * slots are full, the oldest replaced instrument stops and gives up
+     * its slot. With no slots, the instrument stops.
      */
     void playOut(Instrument* previous) noexcept;
 
@@ -317,7 +324,7 @@ struct Synth::Impl final: public Parser::Listener {
      *
      * @param path the path of the document, real or virtual
      * @param parse calls the parser on the document
-     * @return false if the load was refused or failed
+     * @return false if the load failed
      */
     bool loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse);
 
@@ -435,12 +442,15 @@ struct Synth::Impl final: public Parser::Listener {
     static constexpr unsigned freeQueueCapacity = 4 * (config::maxRetiringInstruments + 2);
     atomic_queue::AtomicQueue2<Instrument*, freeQueueCapacity> toFree_;
 
-    // Status published by the audio thread for a load to check for room
+    // Status published by the audio thread for a load to size its reserves
     std::atomic<int> numPlayingOut_ { 0 };
-    std::atomic<bool> currentSounds_ { false };
-    // Snapshots of SynthConfig::retiringInstruments and legacyLevels
-    std::atomic<int> retiringLimit_ { 0 };
+    // Counts the instruments that started to play out, to find the oldest
+    uint64_t retirementCount_ { 0 };
+    // SynthConfig::legacyLevels for the control thread: set by
+    // setLegacyLevels(), or by the audio thread after a message
     std::atomic<bool> legacyLevels_ { false };
+    // Set by the host setters; the audio thread then applies the settings
+    std::atomic<bool> hostSettingsChanged_ { false };
 
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 
