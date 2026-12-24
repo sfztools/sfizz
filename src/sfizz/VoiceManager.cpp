@@ -104,6 +104,22 @@ void VoiceManager::setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept
 }
 
 
+void VoiceManager::changeGroup(const Region& region, int64_t previousGroup)
+{
+    ensureNumPolyphonyGroups(static_cast<int>(region.group));
+    if (region.group == previousGroup)
+        return;
+
+    PolyphonyGroup& previous = polyphonyGroups_[static_cast<int>(previousGroup)];
+    PolyphonyGroup& next = polyphonyGroups_[static_cast<int>(region.group)];
+    for (Voice* voice : activeVoices_) {
+        if (voice->getRegion() == &region) {
+            previous.removeVoice(voice);
+            next.registerVoice(voice);
+        }
+    }
+}
+
 const PolyphonyGroup* VoiceManager::getPolyphonyGroupView(int idx) noexcept
 {
     if (!polyphonyGroups_.contains(idx))

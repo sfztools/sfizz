@@ -75,6 +75,14 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     void setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept;
 
     /**
+     * @brief Move the voices of a region to its group, after it changed.
+     *
+     * @param region
+     * @param previousGroup the group it had when its voices started
+     */
+    void changeGroup(const Region& region, int64_t previousGroup);
+
+    /**
      * @brief Get a view into a given polyphony group
      *
      * @param idx

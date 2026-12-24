@@ -43,6 +43,7 @@ set(SFIZZ_TEST_SOURCES
     InstrumentSwitchT.cpp
     CurveT.cpp
     RegionTriggersT.cpp
+    RegionUpdateT.cpp
     FloatHelpersT.cpp
     RandomHelpersT.cpp
     WavetablesT.cpp

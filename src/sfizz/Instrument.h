@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "ActivationLists.h"
 #include "BitArray.h"
 #include "CCMap.h"
 #include "Config.h"
@@ -59,7 +60,6 @@ struct Region;
 struct Instrument {
     using LayerPtr = std::unique_ptr<Layer>;
     using RegionSetPtr = std::unique_ptr<RegionSet>;
-    using LayerViewVector = std::vector<Layer*>;
     using EffectBusPtr = std::unique_ptr<EffectBus>;
 
     Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices);
@@ -89,12 +89,7 @@ struct Instrument {
     int numMasters { 0 };
 
     // Layers to look at for each kind of event
-    std::array<LayerViewVector, 128> lastKeyswitchLists;
-    std::array<LayerViewVector, 128> downKeyswitchLists;
-    std::array<LayerViewVector, 128> upKeyswitchLists;
-    LayerViewVector previousKeyswitchLists;
-    std::array<LayerViewVector, 128> noteActivationLists;
-    std::array<LayerViewVector, config::numCCs> ccActivationLists;
+    ActivationLists activationLists;
 
     // Outputs and effect buses; the first index of the buses is the output,
     // then 0 is "main", 1-N are "fx1"-"fxN"
