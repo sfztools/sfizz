@@ -176,13 +176,13 @@ struct Instrument {
         enum class State {
             held, // Only this instrument has this value
             following, // The host sent the CC, and the ramp from the held value is not over
-            released, // Same value as the MIDI state; the next load frees it
+            released, // The MIDI state has the same value; only kept to free no memory on the audio thread
         };
         int cc;
         EventVector events;
         State state { State::held };
     };
-    std::vector<HeldCC> heldCCs;
+    std::vector<HeldCC> heldCCs; // At most one for each CC
 
     /**
      * @brief Keep the current value of a CC before a load changes it
@@ -190,15 +190,22 @@ struct Instrument {
     void holdCC(int cc, const MidiState& midiState);
 
     /**
-     * @brief Whether this instrument has its own value for a CC, which the
-     * host did not send since
+     * @brief The CCs for which this instrument has its own value, and which
+     * the host did not send since
      */
-    bool holdsCC(int cc) const noexcept;
+    BitArray<config::numCCs> getHeldCCs() const noexcept;
 
     /**
      * @brief Move a held CC toward the value sent by the host
      */
-    void releaseHeldCC(MidiState& midiState, int delay, int cc, float value) noexcept;
+    void releaseHeldCC(const MidiState& midiState, int delay, int cc, float value) noexcept;
+
+    /**
+     * @brief Move the CCs that the host sent, and which still ramp from their
+     * held value, toward the values of a controller reset
+     */
+    void resetFollowingCCs(const MidiState& midiState, int delay,
+        const std::array<float, config::numCCs>& values) noexcept;
 
     /**
      * @brief Exchange the held CCs with those of the MIDI state. Calling it

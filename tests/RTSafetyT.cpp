@@ -629,6 +629,7 @@ TEST_CASE("[RTSafety] Playing out a replaced instrument with its own CC values i
         synth.renderBlock(buffer);
         for (int delay = 0; delay < synth.getSamplesPerBlock(); ++delay)
             synth.hdcc(delay, 74, 0.001f * static_cast<float>(delay % 1000));
+
         synth.renderBlock(buffer);
         synth.renderBlock(buffer);
         synth.cc(0, 121, 0);

@@ -164,6 +164,11 @@ public:
     void ccEvent(int delay, int ccNumber, float ccValue, bool ramp = true) noexcept;
 
     /**
+     * @brief Same as above, for events outside of the state, made by copyCCValue()
+     */
+    void ccEvent(EventVector& events, int delay, int ccNumber, float ccValue, bool ramp = true) const noexcept;
+
+    /**
      * @brief Advances the internal clock of a given amount of samples.
      * You should call this at each callback. This will flush the events
      * in the midistate memory by calling flushEvents().
@@ -260,7 +265,7 @@ private:
      * @param delay
      * @param value
      */
-    void insertEventInVector(EventVector& events, int delay, float value);
+    void insertEventInVector(EventVector& events, int delay, float value) const;
 
     /**
      * @brief Index of each event vector in the list of vectors to flush.

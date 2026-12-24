@@ -112,29 +112,41 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
 void Instrument::holdCC(int cc, const MidiState& midiState)
 {
     const auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
-    if (it == heldCCs.end())
+    if (it == heldCCs.end()) {
         heldCCs.push_back({ cc, midiState.copyCCValue(cc), HeldCC::State::held });
-    else if (it->state != HeldCC::State::held)
-        *it = { cc, midiState.copyCCValue(cc), HeldCC::State::held };
+    } else if (it->state != HeldCC::State::held) {
+        it->events.assign(1, { 0, midiState.getCCValue(cc) });
+        it->state = HeldCC::State::held;
+    }
 }
 
-bool Instrument::holdsCC(int cc) const noexcept
+BitArray<config::numCCs> Instrument::getHeldCCs() const noexcept
 {
-    return absl::c_any_of(heldCCs, [cc](const HeldCC& held) {
-        return held.cc == cc && held.state == HeldCC::State::held;
-    });
+    BitArray<config::numCCs> ccs;
+    for (const HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::held)
+            ccs.set(held.cc);
+    }
+
+    return ccs;
 }
 
-void Instrument::releaseHeldCC(MidiState& midiState, int delay, int cc, float value) noexcept
+void Instrument::releaseHeldCC(const MidiState& midiState, int delay, int cc, float value) noexcept
+{
+    const auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
+    if (it == heldCCs.end() || it->state == HeldCC::State::released)
+        return;
+
+    it->state = HeldCC::State::following;
+    midiState.ccEvent(it->events, delay, cc, value);
+}
+
+void Instrument::resetFollowingCCs(const MidiState& midiState, int delay,
+    const std::array<float, config::numCCs>& values) noexcept
 {
     for (HeldCC& held : heldCCs) {
-        if (held.cc != cc || held.state == HeldCC::State::released)
-            continue;
-
-        held.state = HeldCC::State::following;
-        midiState.swapCCEvents(cc, held.events);
-        midiState.ccEvent(delay, cc, value);
-        midiState.swapCCEvents(cc, held.events);
+        if (held.state == HeldCC::State::following)
+            midiState.ccEvent(held.events, delay, held.cc, values[held.cc]);
     }
 }
 

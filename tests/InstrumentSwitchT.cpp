@@ -446,6 +446,22 @@ TEST_CASE("[Instrument switch] The silence time ends an effect tail")
 
 namespace {
 
+// Render 40 blocks, and call the events function before each one
+template <class F>
+std::vector<float> renderBlocks(sfz::Synth& synth, F&& events)
+{
+    std::vector<float> output;
+    sfz::AudioBuffer<float> buffer { 2, blockSize };
+    for (int block = 0; block < 40; ++block) {
+        events(synth, block);
+        synth.renderBlock(buffer);
+        for (size_t c = 0; c < 2; ++c)
+            output.insert(output.end(), buffer.getConstSpan(c).begin(), buffer.getConstSpan(c).end());
+    }
+
+    return output;
+}
+
 // Hold a note of a file, load another one, and return what follows. The events
 // function is called before each block. The next file has no sound of its own,
 // so that only the note which started before the load is heard.
@@ -459,17 +475,9 @@ std::vector<float> renderAcrossLoad(const std::string& file, const std::vector<s
     renderFor(synth, 0.1f);
     for (const std::string& next : nextFiles)
         REQUIRE(synth.loadSfzString("next.sfz", next));
-    REQUIRE(synth.getNumRetiringInstruments() == 1);
 
-    std::vector<float> output;
-    sfz::AudioBuffer<float> buffer { 2, blockSize };
-    for (int block = 0; block < 40; ++block) {
-        events(synth, block);
-        synth.renderBlock(buffer);
-        for (size_t c = 0; c < 2; ++c)
-            output.insert(output.end(), buffer.getConstSpan(c).begin(), buffer.getConstSpan(c).end());
-    }
-    return output;
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    return renderBlocks(synth, events);
 }
 
 const std::string silentRegion = "<region> sample=*silence";
@@ -554,6 +562,61 @@ TEST_CASE("[Instrument switch] Resetting the controllers does not give the next 
     };
     const auto output = renderAcrossLoad(file, { next }, sendAndReset);
     CHECK(std::all_of(output.end() - 2 * blockSize, output.end(), [](float x) { return std::abs(x) < 1e-5f; }));
+}
+
+TEST_CASE("[Instrument switch] Resetting the controllers does not release the old notes held by their file's pedal")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    const std::string file = "<control> set_cc64=127 <region> sample=*sine ampeg_release=0.01";
+    REQUIRE(synth.loadSfzString("first.sfz", file));
+    synth.noteOn(0, 60, 100);
+    renderFor(synth, 0.1f);
+    synth.noteOff(0, 60, 0);
+    REQUIRE(synth.loadSfzString("next.sfz", "<control> set_cc64=0 " + silentRegion));
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+
+    synth.cc(0, 121, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    REQUIRE(renderPeak(synth) > 0.01f);
+
+    synth.cc(0, 64, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Instrument switch] Each old instrument keeps its own value of a CC")
+{
+    // The notes have the same values whether their files use the same CC,
+    // which each load changes, or different ones, which no load changes
+    const auto render = [](int cc1, int cc2, const std::string& lastControl) {
+        const auto fileWithCC = [](int cc, int value) {
+            return absl::StrCat("<control> set_cc", cc, "=", value,
+                " <region> sample=*saw amplitude_oncc", cc, "=100");
+        };
+        sfz::Synth synth;
+        synth.setSamplesPerBlock(blockSize);
+        REQUIRE(synth.loadSfzString("first.sfz", fileWithCC(cc1, 100)));
+        synth.noteOn(0, 60, 100);
+        renderFor(synth, 0.1f);
+        REQUIRE(synth.loadSfzString("second.sfz", fileWithCC(cc2, 50)));
+        synth.noteOn(0, 67, 100);
+        renderFor(synth, 0.1f);
+        REQUIRE(synth.loadSfzString("last.sfz", lastControl + silentRegion));
+        REQUIRE(synth.getNumRetiringInstruments() == 2);
+        return renderBlocks(synth, [&](sfz::Synth&, int block) {
+            if (block != 10)
+                return;
+
+            synth.cc(blockSize - 60, cc1, 20);
+            if (cc2 != cc1)
+                synth.cc(blockSize - 60, cc2, 20);
+        });
+    };
+
+    CHECK(render(74, 74, "<control> set_cc74=0 ") == render(74, 75, ""));
 }
 
 TEST_CASE("[Instrument switch] The new notes and the host see the CC values of the new file")

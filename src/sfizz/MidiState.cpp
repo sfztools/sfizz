@@ -247,7 +247,7 @@ int sfz::MidiState::clampDelay(int delay) const noexcept
     return clamp(delay, 0, max(samplesPerBlock - 1, 0));
 }
 
-void sfz::MidiState::insertEventInVector(EventVector& events, int delay, float value)
+void sfz::MidiState::insertEventInVector(EventVector& events, int delay, float value) const
 {
     delay = clampDelay(delay);
     const auto insertionPoint = absl::c_lower_bound(events, delay, MidiEventDelayComparator {});
@@ -317,9 +317,14 @@ float sfz::MidiState::getPolyAftertouch(int noteNumber) const noexcept
 void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue, bool ramp) noexcept
 {
     auto& events = ccEvents[ccNumber];
+    ccEvent(events, delay, ccNumber, ccValue, ramp);
+    markForFlush(static_cast<size_t>(ccNumber), events);
+}
+
+void sfz::MidiState::ccEvent(EventVector& events, int delay, int ccNumber, float ccValue, bool ramp) const noexcept
+{
     if (!ramp || ccNumber >= 128 || ccRampFrames <= 0) {
         insertEventInVector(events, delay, ccValue);
-        markForFlush(static_cast<size_t>(ccNumber), events);
         return;
     }
 
@@ -330,7 +335,6 @@ void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue, bool ramp) 
     events.erase(absl::c_lower_bound(events, delay, MidiEventDelayComparator {}), events.end());
     events.push_back({ delay, current });
     events.push_back({ delay + ccRampFrames, ccValue });
-    markForFlush(static_cast<size_t>(ccNumber), events);
 }
 
 sfz::EventVector sfz::MidiState::copyCCValue(int ccNumber) const

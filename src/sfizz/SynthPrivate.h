@@ -68,11 +68,22 @@ struct Synth::Impl final: public Parser::Listener {
 
     /**
      * @brief Call f on the current instrument, then on each replaced
-     * instrument that still plays out. The MIDI state has the CC values of
-     * the instrument during its call. Calls to this do not nest.
+     * instrument that still plays out.
      */
     template <class F>
     void forEachInstrument(F&& f)
+    {
+        f(*instrument_);
+        forEachRetiringInstrument(f);
+    }
+
+    /**
+     * @brief Same as above, with the CC values of each instrument in the MIDI
+     * state during its call. Only for the audio thread, whenever f reads CCs.
+     * Calls to this do not nest.
+     */
+    template <class F>
+    void forEachInstrumentWithCCs(F&& f)
     {
         f(*instrument_);
         forEachRetiringInstrument([&](Instrument& retiring) {
@@ -84,8 +95,7 @@ struct Synth::Impl final: public Parser::Listener {
     }
 
     /**
-     * @brief Call f on each replaced instrument that still plays out, with
-     * the MIDI state of the current instrument.
+     * @brief Call f on each replaced instrument that still plays out.
      */
     template <class F>
     void forEachRetiringInstrument(F&& f)
@@ -104,7 +114,8 @@ struct Synth::Impl final: public Parser::Listener {
 
     /**
      * @brief Call f on each active voice, of the current instrument and of
-     * the replaced instruments that still play out.
+     * the replaced instruments that still play out. The MIDI state has the CC
+     * values of the current instrument.
      */
     template <class F>
     void forEachActiveVoice(F&& f)
@@ -242,10 +253,9 @@ struct Synth::Impl final: public Parser::Listener {
      */
     int getNumActiveVoices() noexcept
     {
-        // Hosts can ask from another thread: leave the MIDI state alone
-        int activeVoices = instrument_->getNumActiveVoices();
-        forEachRetiringInstrument([&](Instrument& retiring) {
-            activeVoices += retiring.getNumActiveVoices();
+        int activeVoices = 0;
+        forEachInstrument([&](Instrument& instrument) {
+            activeVoices += instrument.getNumActiveVoices();
         });
         return activeVoices;
     }
