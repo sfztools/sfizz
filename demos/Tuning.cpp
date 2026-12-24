@@ -68,6 +68,8 @@ int main(int argc, char* argv[])
 
     tuning.setScalaRootKey(*noteNumber);
     tuning.setTuningFrequency(result["frequency"].as<float>());
+    // Switch to the loaded scale before reading the keys
+    tuning.adoptPending();
 
     const int numRows = 3;
     const int numCols = 4;

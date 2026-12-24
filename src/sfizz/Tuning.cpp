@@ -20,7 +20,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
+#include <memory>
 
 namespace sfz {
 
@@ -30,32 +30,35 @@ constexpr int defaultRootKey = 60;
 constexpr float defaultTuningFrequency = 440.0f;
 
 /**
- * @brief A value with the number of times that the audio thread had changed
- * it, packed to be stored in an atomic.
+ * @brief A value with its generation, which the audio thread increments each
+ * time it changes the value.
  */
 template <class T>
-struct Counted {
-    static_assert(sizeof(T) == sizeof(uint32_t), "The value must fit in 32 bits");
-
+struct Versioned {
     T value;
-    uint32_t count;
-
-    uint64_t pack() const noexcept
-    {
-        uint32_t bits;
-        std::memcpy(&bits, &value, sizeof(bits));
-        return (static_cast<uint64_t>(count) << 32) | bits;
-    }
-
-    static Counted unpack(uint64_t packed) noexcept
-    {
-        Counted counted;
-        const auto bits = static_cast<uint32_t>(packed);
-        std::memcpy(&counted.value, &bits, sizeof(bits));
-        counted.count = static_cast<uint32_t>(packed >> 32);
-        return counted;
-    }
+    uint32_t generation;
 };
+
+// The platforms where these need libatomic are the ones where uint64_t does
+static_assert(std::atomic<Versioned<int32_t>>::is_always_lock_free == std::atomic<uint64_t>::is_always_lock_free
+        && std::atomic<Versioned<float>>::is_always_lock_free == std::atomic<uint64_t>::is_always_lock_free,
+    "A versioned value must be as lock-free as a 64-bit integer");
+
+/**
+ * @brief Take the value of the audio thread if its generation is another one.
+ *
+ * @return true if the value was taken
+ */
+template <class T>
+bool takeIfChanged(Versioned<T>& mine, const std::atomic<Versioned<T>>& host, std::memory_order order) noexcept
+{
+    const Versioned<T> hostValue = host.load(order);
+    if (hostValue.generation == mine.generation)
+        return false;
+
+    mine = hostValue;
+    return true;
+}
 
 Tunings::KeyboardMapping mappingFromParameters(int rootKey, float tuningFrequency)
 {
@@ -91,11 +94,16 @@ struct TuningTables {
         }
     }
 
+    float keyFractional12TET(int key) const noexcept
+    {
+        return keysFractional12TET[std::max(0, std::min(numKeys - 1, key + keyOffset))];
+    }
+
     Tunings::Tuning tuning;
     std::array<float, numKeys> keysFractional12TET;
     bool customMapping = false;
-    Counted<int32_t> rootKey { defaultRootKey, 0 };
-    Counted<float> tuningFrequency { defaultTuningFrequency, 0 };
+    Versioned<int32_t> rootKey { defaultRootKey, 0 };
+    Versioned<float> tuningFrequency { defaultTuningFrequency, 0 };
 };
 
 } // namespace
@@ -108,9 +116,8 @@ struct TuningTables {
 // through `toFree_` for the next load to delete.
 //
 // The audio thread can change the root key or the frequency while a load makes
-// its tables, which then have the previous value. Each of the two values goes
-// with the number of times that the audio thread changed it, so both sides
-// find such a change, and it applies on top of the load.
+// its tables, which then have the previous value. The generation of each value
+// lets both sides find such a change, and it applies on top of the load.
 struct Tuning::Impl : LoggerMixin {
 public:
     using LoggerMixin::log;
@@ -119,7 +126,7 @@ public:
     ~Impl();
 
     // Control thread
-    bool updateScale(const Tunings::Scale& scale, absl::optional<fs::path> sourceFile = {});
+    bool updateScale(Tunings::Scale scale, absl::optional<fs::path> sourceFile = {});
     bool updateMapping(const Tunings::KeyboardMapping& mapping, absl::optional<fs::path> sourceFile = {});
     void resetMapping();
     void loadEqualTemperament();
@@ -129,12 +136,20 @@ public:
     // Audio thread
     const TuningTables& tables() const noexcept { return *tables_; }
     void adoptPending() noexcept;
-    void updateRootKey(int rootKey) noexcept;
-    void updateTuningFrequency(float tuningFrequency) noexcept;
+    void updateRootKey(int rootKey) noexcept
+    {
+        ASSERT(rootKey >= 0);
+        updateParameter<int32_t>(&TuningTables::rootKey, hostRootKey_, std::max(0, rootKey));
+    }
+    void updateTuningFrequency(float tuningFrequency) noexcept
+    {
+        ASSERT(tuningFrequency >= 0);
+        updateParameter<float>(&TuningTables::tuningFrequency, hostTuningFrequency_, std::max(0.0f, tuningFrequency));
+    }
 
     // Any thread
-    int rootKey() const noexcept { return latest<int32_t>(loadedRootKey_, hostRootKey_); }
-    float tuningFrequency() const noexcept { return latest<float>(loadedTuningFrequency_, hostTuningFrequency_); }
+    int rootKey() const noexcept { return latest(loadedRootKey_, hostRootKey_); }
+    float tuningFrequency() const noexcept { return latest(loadedTuningFrequency_, hostTuningFrequency_); }
 
 private:
     /**
@@ -158,14 +173,21 @@ private:
      */
     void updateFromParameters() noexcept;
 
+    /**
+     * @brief Set the root key or the tuning frequency, which replaces the
+     * loaded mapping, on the audio thread.
+     */
     template <class T>
-    static T latest(const std::atomic<uint64_t>& loaded, const std::atomic<uint64_t>& host) noexcept
+    void updateParameter(Versioned<T> TuningTables::*parameter, std::atomic<Versioned<T>>& host, T value) noexcept;
+
+    template <class T>
+    static T latest(const std::atomic<Versioned<T>>& loaded, const std::atomic<Versioned<T>>& host) noexcept
     {
         // In this order, the host value is at least as recent as the one
         // that the load knew
-        const auto loadedValue = Counted<T>::unpack(loaded.load(std::memory_order_acquire));
-        const auto hostValue = Counted<T>::unpack(host.load(std::memory_order_acquire));
-        return (hostValue.count != loadedValue.count) ? hostValue.value : loadedValue.value;
+        Versioned<T> latest = loaded.load(std::memory_order_acquire);
+        takeIfChanged(latest, host, std::memory_order_acquire);
+        return latest.value;
     }
 
 private:
@@ -173,13 +195,13 @@ private:
     // thread that it knows
     Tunings::Scale scale_ { Tunings::evenTemperament12NoteScale() };
     absl::optional<Tunings::KeyboardMapping> customMapping_;
-    Counted<int32_t> rootKey_ { defaultRootKey, 0 };
-    Counted<float> tuningFrequency_ { defaultTuningFrequency, 0 };
+    Versioned<int32_t> rootKey_ { defaultRootKey, 0 };
+    Versioned<float> tuningFrequency_ { defaultTuningFrequency, 0 };
     FileWatch scalaWatch_;
     FileWatch kbmWatch_;
 
     // Audio thread: the tables it reads, which it owns
-    TuningTables* tables_ { nullptr };
+    std::unique_ptr<TuningTables> tables_ { absl::make_unique<TuningTables>() };
 
     // Published by a load and not adopted yet
     std::atomic<TuningTables*> pending_ { nullptr };
@@ -190,42 +212,30 @@ private:
     static constexpr unsigned freeQueueCapacity = 8;
     atomic_queue::AtomicQueue2<TuningTables*, freeQueueCapacity> toFree_;
 
-    // Packed values after the last load, and after the last change by the
-    // audio thread
-    std::atomic<uint64_t> loadedRootKey_ { rootKey_.pack() };
-    std::atomic<uint64_t> loadedTuningFrequency_ { tuningFrequency_.pack() };
-    std::atomic<uint64_t> hostRootKey_ { rootKey_.pack() };
-    std::atomic<uint64_t> hostTuningFrequency_ { tuningFrequency_.pack() };
+    // Values after the last load, and after the last change by the audio thread
+    std::atomic<Versioned<int32_t>> loadedRootKey_ { rootKey_ };
+    std::atomic<Versioned<float>> loadedTuningFrequency_ { tuningFrequency_ };
+    std::atomic<Versioned<int32_t>> hostRootKey_ { rootKey_ };
+    std::atomic<Versioned<float>> hostTuningFrequency_ { tuningFrequency_ };
 };
 
 Tuning::Impl::Impl()
 {
-    auto tables = absl::make_unique<TuningTables>();
-    tables->update(scale_, mappingFromParameters(defaultRootKey, defaultTuningFrequency));
-    tables_ = tables.release();
+    tables_->update(scale_, mappingFromParameters(defaultRootKey, defaultTuningFrequency));
 }
 
 Tuning::Impl::~Impl()
 {
     delete pending_.exchange(nullptr);
-    delete tables_;
     freeReplacedTables();
 }
 
 void Tuning::Impl::syncHostChanges()
 {
-    const auto rootKey = Counted<int32_t>::unpack(hostRootKey_.load(std::memory_order_acquire));
-    const auto tuningFrequency = Counted<float>::unpack(hostTuningFrequency_.load(std::memory_order_acquire));
-    const bool rootKeyChanged = rootKey.count != rootKey_.count;
-    const bool tuningFrequencyChanged = tuningFrequency.count != tuningFrequency_.count;
+    const bool rootKeyChanged = takeIfChanged(rootKey_, hostRootKey_, std::memory_order_acquire);
+    const bool tuningFrequencyChanged = takeIfChanged(tuningFrequency_, hostTuningFrequency_, std::memory_order_acquire);
     if (!rootKeyChanged && !tuningFrequencyChanged)
         return;
-
-    if (rootKeyChanged)
-        rootKey_ = rootKey;
-
-    if (tuningFrequencyChanged)
-        tuningFrequency_ = tuningFrequency;
 
     customMapping_.reset();
     kbmWatch_.clear();
@@ -253,8 +263,8 @@ bool Tuning::Impl::publish(const Tunings::Scale& scale, const absl::optional<Tun
     tables->customMapping = mapping.has_value();
     tables->rootKey = rootKey_;
     tables->tuningFrequency = tuningFrequency_;
-    loadedRootKey_.store(rootKey_.pack(), std::memory_order_release);
-    loadedTuningFrequency_.store(tuningFrequency_.pack(), std::memory_order_release);
+    loadedRootKey_.store(rootKey_, std::memory_order_release);
+    loadedTuningFrequency_.store(tuningFrequency_, std::memory_order_release);
 
     // Pending tables that the audio thread never adopted come back
     delete pending_.exchange(tables.release(), std::memory_order_acq_rel);
@@ -268,8 +278,11 @@ void Tuning::Impl::freeReplacedTables()
         delete tables;
 }
 
-bool Tuning::Impl::updateScale(const Tunings::Scale& scale, absl::optional<fs::path> sourceFile)
+bool Tuning::Impl::updateScale(Tunings::Scale scale, absl::optional<fs::path> sourceFile)
 {
+    // Not used, and the audio thread would allocate to copy it
+    scale.description = {};
+
     syncHostChanges();
     if (!publish(scale, customMapping_))
         return false;
@@ -338,27 +351,17 @@ void Tuning::Impl::adoptPending() noexcept
     if (next == nullptr)
         return;
 
-    TuningTables* previous = tables_;
-    tables_ = next;
-
-    // The changes that the load did not know apply on top of it. The counts
-    // of the host values are the latest, since only this thread changes them.
-    const auto rootKey = Counted<int32_t>::unpack(hostRootKey_.load(std::memory_order_relaxed));
-    const auto tuningFrequency = Counted<float>::unpack(hostTuningFrequency_.load(std::memory_order_relaxed));
-    const bool rootKeyChanged = rootKey.count != next->rootKey.count;
-    const bool tuningFrequencyChanged = tuningFrequency.count != next->tuningFrequency.count;
-    if (rootKeyChanged)
-        next->rootKey = rootKey;
-
-    if (tuningFrequencyChanged)
-        next->tuningFrequency = tuningFrequency;
-
-    if (rootKeyChanged || tuningFrequencyChanged)
-        updateFromParameters();
-
-    const bool pushed = toFree_.try_push(previous);
+    const bool pushed = toFree_.try_push(tables_.release());
     ASSERT(pushed);
     (void)pushed;
+    tables_.reset(next);
+
+    // The changes that the load did not know apply on top of it. Only this
+    // thread makes them, so it reads its own last values.
+    const bool rootKeyChanged = takeIfChanged(next->rootKey, hostRootKey_, std::memory_order_relaxed);
+    const bool tuningFrequencyChanged = takeIfChanged(next->tuningFrequency, hostTuningFrequency_, std::memory_order_relaxed);
+    if (rootKeyChanged || tuningFrequencyChanged)
+        updateFromParameters();
 }
 
 void Tuning::Impl::updateFromParameters() noexcept
@@ -368,39 +371,19 @@ void Tuning::Impl::updateFromParameters() noexcept
     tables.customMapping = false;
 }
 
-void Tuning::Impl::updateRootKey(int rootKey) noexcept
+template <class T>
+void Tuning::Impl::updateParameter(Versioned<T> TuningTables::*parameter, std::atomic<Versioned<T>>& host, T value) noexcept
 {
-    ASSERT(rootKey >= 0);
-    rootKey = std::max(0, rootKey);
-
-    // This call comes after the pending load
+    // Apply the pending load first, so that this change overrides it
     adoptPending();
 
-    TuningTables& tables = *tables_;
-    if (!tables.customMapping && tables.rootKey.value == rootKey)
+    Versioned<T>& current = (*tables_).*parameter;
+    if (!tables_->customMapping && current.value == value)
         return;
 
-    tables.rootKey.value = rootKey;
-    ++tables.rootKey.count;
-    hostRootKey_.store(tables.rootKey.pack(), std::memory_order_release);
-    updateFromParameters();
-}
-
-void Tuning::Impl::updateTuningFrequency(float tuningFrequency) noexcept
-{
-    ASSERT(tuningFrequency >= 0);
-    tuningFrequency = std::max(0.0f, tuningFrequency);
-
-    // This call comes after the pending load
-    adoptPending();
-
-    TuningTables& tables = *tables_;
-    if (!tables.customMapping && tables.tuningFrequency.value == tuningFrequency)
-        return;
-
-    tables.tuningFrequency.value = tuningFrequency;
-    ++tables.tuningFrequency.count;
-    hostTuningFrequency_.store(tables.tuningFrequency.pack(), std::memory_order_release);
+    current.value = value;
+    ++current.generation;
+    host.store(current, std::memory_order_release);
     updateFromParameters();
 }
 
@@ -436,8 +419,6 @@ bool Tuning::loadScalaFile(const fs::path& path)
 
     try {
         scl = Tunings::readSCLStream(stream);
-        // Not used, and the audio thread would allocate to copy it
-        scl.description = {};
     }
     catch (const Tunings::TuningError& error) {
         impl_->log(LogMessage::Error, "Tuning: %s", error.what());
@@ -466,8 +447,6 @@ bool Tuning::loadScalaString(const std::string& text)
 
     try {
         scl = Tunings::readSCLStream(stream);
-        // Not used, and the audio thread would allocate to copy it
-        scl.description = {};
     }
     catch (const Tunings::TuningError& error) {
         impl_->log(LogMessage::Error, "Tuning: %s", error.what());
@@ -577,8 +556,7 @@ bool Tuning::isKeyMapped(int midiKey) const
 
 float Tuning::getKeyFractional12TET(int midiKey) const
 {
-    const int index = midiKey + TuningTables::keyOffset;
-    return impl_->tables().keysFractional12TET[std::max(0, std::min(TuningTables::numKeys - 1, index))];
+    return impl_->tables().keyFractional12TET(midiKey);
 }
 
 bool Tuning::shouldReloadScala()

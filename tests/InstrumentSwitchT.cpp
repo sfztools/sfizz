@@ -527,6 +527,7 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders")
         while (running.load()) {
             const int note = 60 + (block % 4);
             synth.cc(0, 1, block % 128);
+            // Another value for each block, so that each one makes the tables again
             synth.setTuningFrequency(440.0f + static_cast<float>(block % 5));
             if (block % 3 == 0)
                 synth.noteOn(10, note, 100);

@@ -418,7 +418,6 @@ TEST_CASE("[Tuning] setTuningFrequency and setScalaRootKey override active KBM m
     REQUIRE(tuning.isKeyMapped(62));
 }
 
-
 namespace {
 
 const std::string twelveToneScale = "12 tones\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n";
