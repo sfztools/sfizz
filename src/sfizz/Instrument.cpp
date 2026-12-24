@@ -273,12 +273,7 @@ void Instrument::setCurrentSwitch(uint8_t noteValue) noexcept
 
 bool Instrument::hasActiveKeyswitch(int noteNumber) const noexcept
 {
-    for (const Layer* layer : lastKeyswitchLists[noteNumber]) {
-        if (!layer->isRemoved())
-            return true;
-    }
-
-    return false;
+    return !lastKeyswitchLists[noteNumber].empty();
 }
 
 Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept

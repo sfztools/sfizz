@@ -130,11 +130,6 @@ int sfz::Sfizz::getNumRegions() const noexcept
     return synth->synth.getNumRegions();
 }
 
-bool sfz::Sfizz::removeRegion(int index) noexcept
-{
-    return synth->synth.removeRegion(index);
-}
-
 int sfz::Sfizz::getNumGroups() const noexcept
 {
     return synth->synth.getNumGroups();

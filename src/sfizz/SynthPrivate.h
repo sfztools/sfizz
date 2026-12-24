@@ -279,16 +279,6 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false);
 
-    /**
-     * @brief Mark a layer as removed and notify the subscribers.
-     * Only sets an atomic flag on the layer; does not touch shared state
-     * read by the real-time thread. Safe to call from any thread.
-     *
-     * @param index
-     * @param delay
-     * @return true if the layer existed and was not removed yet
-     */
-    bool removeLayer(int index, int delay) noexcept;
 
     /**
      * @brief Resets the callback duration breakdown to 0
