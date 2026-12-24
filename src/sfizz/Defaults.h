@@ -388,6 +388,10 @@ namespace Default
     extern const OpcodeSpec<float> minSampleRate;
     extern const OpcodeSpec<bool> legacyLevels;
     extern const OpcodeSpec<float> minimumNoteDuration;
+    extern const OpcodeSpec<int32_t> retiringInstruments;
+    extern const OpcodeSpec<float> retiringSilenceLevel;
+    extern const OpcodeSpec<float> retiringSilenceTime;
+    extern const OpcodeSpec<float> retiringMaxTail;
 
     // Default/max count for objects
     constexpr int numEQs { 3 };

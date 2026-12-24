@@ -228,7 +228,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     if (instrument_->ramBased != config::loadInRam)
         control.emplace_back("hint_ram_based", Default::ramBased.toString(instrument_->ramBased));
 
-    switch (voiceManager_.getStealingAlgorithm()) {
+    switch (instrument_->voiceManager.getStealingAlgorithm()) {
     case StealingAlgorithm::First:
         control.emplace_back("hint_stealing", "first");
         break;
@@ -239,7 +239,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         break;
     }
 
-    const bool releaseVoicesYield = voiceManager_.getReleaseVoicesYield();
+    const bool releaseVoicesYield = instrument_->voiceManager.getReleaseVoicesYield();
     if (releaseVoicesYield != Default::releaseVoicesYield)
         control.emplace_back("hint_release_voices_yield", Default::releaseVoicesYield.toString(releaseVoicesYield));
 

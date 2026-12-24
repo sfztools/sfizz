@@ -64,30 +64,21 @@ Synth::~Synth()
 
 Synth::Impl::Impl()
 {
-    instrument_ = absl::make_unique<Instrument>(resources_, voiceManager_, sampleRate_, samplesPerBlock_);
     initializeSIMDDispatchers();
     initializeInterpolators();
 
     parser_.setListener(this);
     effectFactory_.registerStandardEffectTypes();
-    voiceManager_.setLogger(&resources_.getLogger());
     effectFactory_.setLogger(&resources_.getLogger());
-    resetVoices(config::numVoices);
+    instrument_ = absl::make_unique<Instrument>(resources_, sampleRate_, samplesPerBlock_, numVoices_);
     resetAllControllers(0);
-
-    // modulation sources
-    MidiState& midiState = resources_.getMidiState();
-    genLFO_.reset(new LFOSource(voiceManager_));
-    genFlexEnvelope_.reset(new FlexEnvelopeSource(voiceManager_));
-    genADSREnvelope_.reset(new ADSREnvelopeSource(voiceManager_));
-    genChannelAftertouch_.reset(new ChannelAftertouchSource(voiceManager_, midiState));
-    genPolyAftertouch_.reset(new PolyAftertouchSource(voiceManager_, midiState));
 }
 
 Synth::Impl::~Impl()
 {
     resources_.getLogger().unsubscribeAll();
-    voiceManager_.reset();
+    retiring_ = {};
+    instrument_.reset();
 }
 
 void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<Opcode>& members)
@@ -250,13 +241,13 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     if (lastRegion->defaultSwitch)
         instrument_->setCurrentSwitch(*lastRegion->defaultSwitch);
 
-    // There was a combination of group= and polyphony= on a region, so set the group polyphony
-    if (lastRegion->group != Default::group && lastRegion->polyphony != config::maxVoices) {
-        voiceManager_.setGroupPolyphony(lastRegion->group, lastRegion->polyphony);
-    } else {
-        // Just check that there are enough polyphony groups
-        voiceManager_.ensureNumPolyphonyGroups(lastRegion->group);
-    }
+    // A combination of group= and polyphony= on a region sets the group
+    // polyphony; polyphony= alone is the region's own limit
+    absl::optional<unsigned> groupPolyphony;
+    if (lastRegion->group != Default::group && lastRegion->polyphony != config::maxVoices)
+        groupPolyphony = lastRegion->polyphony;
+
+    instrument_->addPolyphonyGroup(lastRegion->group, groupPolyphony);
 
     if (currentSet_ != nullptr) {
         lastRegion->parent = currentSet_;
@@ -275,7 +266,7 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     lastLayer->initializeActivations();
 }
 
-void Synth::Impl::clear()
+std::unique_ptr<Instrument> Synth::Impl::retireInstrument(std::unique_ptr<Instrument>* retiringSlot)
 {
     FilePool& filePool = resources_.getFilePool();
     MidiState& midiState = resources_.getMidiState();
@@ -283,13 +274,15 @@ void Synth::Impl::clear()
     // Clear the background queues before removing everyone
     filePool.waitForBackgroundLoading();
 
-    voiceManager_.reset();
+    std::unique_ptr<Instrument> previous = std::move(instrument_);
+    instrument_ = absl::make_unique<Instrument>(resources_, sampleRate_, samplesPerBlock_, numVoices_);
+    if (retiringSlot) {
+        previous->startRetirement();
+        *retiringSlot = std::move(previous);
+    }
 
-    // The voices are reset, so nothing points into the instrument anymore.
-    instrument_ = absl::make_unique<Instrument>(resources_, voiceManager_, sampleRate_, samplesPerBlock_);
     currentSet_ = nullptr;
     resources_.clearNonState();
-    midiState.resetNoteStates();
     midiState.flushEvents();
     changedCCsThisCycle_.clear();
     changedCCsLastCycle_.clear();
@@ -303,6 +296,18 @@ void Synth::Impl::clear()
     embeddedSamples_.clear();
     sfzWatch_.clear();
     playheadMoved_ = false;
+    return previous;
+}
+
+void Synth::Impl::stopRetiringInstruments() noexcept
+{
+    for (auto& retiring : retiring_) {
+        if (!retiring || !retiring->retirement.playingOut)
+            continue;
+
+        retiring->forEachActiveVoice([](Voice& voice) { voice.reset(); });
+        retiring->retirement.playingOut = false;
+    }
 }
 
 void Synth::Impl::handleMasterOpcodes(const std::vector<Opcode>& members)
@@ -370,13 +375,13 @@ void Synth::Impl::handleGroupOpcodes(const std::vector<Opcode>& members, const s
     for (auto& member : members)
         parseOpcode(member);
 
-    if (groupIdx && maxPolyphony) {
-        voiceManager_.setGroupPolyphony(*groupIdx, *maxPolyphony);
+    // With group=, polyphony= limits the polyphony group; without it, the
+    // <group> header itself
+    if (groupIdx) {
+        instrument_->addPolyphonyGroup(*groupIdx, maxPolyphony);
     } else if (maxPolyphony) {
         ASSERT(currentSet_ != nullptr);
         currentSet_->setPolyphonyLimit(*maxPolyphony);
-    } else if (groupIdx) {
-        voiceManager_.ensureNumPolyphonyGroups(*groupIdx);
     }
 }
 
@@ -594,95 +599,86 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
         embeddedSamples_.insert_or_assign(id, std::move(fileData));
 }
 
-std::vector<Synth::Impl::LayerPtr> Synth::Impl::prepareSfzLoad(const fs::path& path)
+bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse)
 {
-    auto newPath_ = path.string();
-    reloading = (lastPath_ == newPath_);
+    // Before anything changes, find room for the current instrument to play
+    // out, if it would still be heard and the host allows it, and free the
+    // ones that have ended
+    const auto numSlots = static_cast<size_t>(resources_.getSynthConfig().retiringInstruments);
+    const bool keepCurrent = numSlots > 0 && instrument_->stillSounds();
+    std::unique_ptr<Instrument>* retiringSlot = nullptr;
+    for (size_t i = 0; i < retiring_.size(); ++i) {
+        auto& retiring = retiring_[i];
+        if (retiring && !retiring->retirement.playingOut)
+            retiring.reset();
 
-    std::vector<LayerPtr> previousLayers;
-    if (reloading) {
-        resources_.getFilePool().waitForBackgroundLoading();
-        voiceManager_.reset();
-        previousLayers = std::move(instrument_->layers);
+        if (keepCurrent && !retiring && !retiringSlot && i < numSlots)
+            retiringSlot = &retiring;
     }
 
-    clear();
+    if (keepCurrent && !retiringSlot) {
+        resources_.getLogger().log(LogMessage::Error,
+            "Loading refused: too many replaced instruments are still playing");
+        return false;
+    }
 
-    if (reloading) {
+    std::string newPath = path.string();
+    if (lastPath_ == newPath)
         resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
+    else
+        lastPath_ = std::move(newPath);
+
+    // If it does not play out, the previous instrument still keeps its
+    // samples loaded until the end of the load, so that the new one shares
+    // the files they have in common
+    std::unique_ptr<Instrument> previous = retireInstrument(retiringSlot);
+
+    parse(parser_);
+
+    // permissive parsing for compatibility
+    bool success = loaderParsesPermissively || parser_.getErrorCount() == 0;
+    success = success && !instrument_->layers.empty();
+
+    if (success) {
+        finalizeSfzLoad();
+        sendLoadedEvent(path);
     } else {
-        // Store the new path
-        lastPath_ = std::move(newPath_);
+        resources_.getLogger().log(LogMessage::Error, "Loading failed");
+        parser_.clear();
+        // Drop the half-built instrument
+        retireInstrument();
     }
 
-    return previousLayers;
+    return success;
 }
 
 bool Synth::loadSfzFile(const fs::path& file)
 {
     Impl& impl = *impl_;
-    auto previousLayers = impl.prepareSfzLoad(file);
-
-    std::error_code ec;
-    fs::path realFile = fs::canonical(file, ec);
-    if (ec) {
+    return impl.loadSfz(file, [&file](Parser& parser) {
+        std::error_code ec;
+        fs::path realFile = fs::canonical(file, ec);
+        if (ec) {
 #if defined(_WIN32)
-        // On Windows, paths beyond MAX_PATH can only be resolved with the extended-length prefix
-        std::error_code prefixedEc;
-        realFile = fs::canonical(extendedLengthPath(file), prefixedEc);
-        if (prefixedEc)
-            realFile = file;
+            // On Windows, paths beyond MAX_PATH can only be resolved with the extended-length prefix
+            std::error_code prefixedEc;
+            realFile = fs::canonical(extendedLengthPath(file), prefixedEc);
+            if (prefixedEc)
+                realFile = file;
 #else
-        realFile = file;
+            realFile = file;
 #endif
-    }
-    bool success = true;
-    Parser& parser = impl.parser_;
-    parser.parseFile(realFile);
-
-    // permissive parsing for compatibility
-    if (!loaderParsesPermissively)
-        success = parser.getErrorCount() == 0;
-
-    success = success && !impl.instrument_->layers.empty();
-
-    if (!success) {
-        impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
-        parser.clear();
-        impl.clear();
-        return false;
-    }
-
-    impl.finalizeSfzLoad();
-    impl.sendLoadedEvent(file);
-    return true;
+        }
+        parser.parseFile(realFile);
+    });
 }
 
 bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
 {
     Impl& impl = *impl_;
-    auto previousLayers = impl.prepareSfzLoad(path);
-
-    bool success = true;
-    Parser& parser = impl.parser_;
-    parser.parseString(path, text);
-
-    // permissive parsing for compatibility
-    if (!loaderParsesPermissively)
-        success = parser.getErrorCount() == 0;
-
-    success = success && !impl.instrument_->layers.empty();
-
-    if (!success) {
-        impl.resources_.getLogger().log(LogMessage::Error, "Loading failed");
-        parser.clear();
-        impl.clear();
-        return false;
-    }
-
-    impl.finalizeSfzLoad();
-    impl.sendLoadedEvent(path);
-    return true;
+    return impl.loadSfz(path, [&path, text](Parser& parser) {
+        parser.parseString(path, text);
+    });
 }
 
 void Synth::Impl::sendLoadedEvent(const fs::path& path)
@@ -740,18 +736,20 @@ void Synth::Impl::finalizeSfzLoad()
 
     // Apply file-defined set_ccN/set_hdccN values and <control> hints now that
     // parsing succeeded, before layer CC states and effect buses are synced.
-    // The CCs with an implicit target also follow the default of each file until
-    // the host sets them, or a file where they start at 0 would mute the next.
-    MidiState& midiState = resources_.getMidiState();
-    for (int cc = 0; cc < config::numCCs; ++cc) {
-        const bool defined = !reloading && instrument_->ccDefinedInFile.test(cc);
-        const bool implicit = Instrument::hasImplicitTarget(cc) && !ccChangedByHost_.test(cc);
-        if (defined || implicit)
-            midiState.ccEvent(0, cc, instrument_->defaultCCValues[cc], false);
+    // The CCs with an implicit target also follow the default of each file, or
+    // one where they start at 0 would mute the next.
+    // A CC that the host set keeps its value, so that the controls do not
+    // jump under the player's hands, and so do the voices still playing.
+    {
+        MidiState& midiState = resources_.getMidiState();
+        for (int cc = 0; cc < config::numCCs; ++cc) {
+            const bool hasDefault = instrument_->ccDefinedInFile.test(cc) || Instrument::hasImplicitTarget(cc);
+            if (hasDefault && !ccChangedByHost_.test(cc))
+                midiState.ccEvent(0, cc, instrument_->defaultCCValues[cc], false);
+        }
     }
 
-    voiceManager_.setStealingAlgorithm(instrument_->stealingAlgorithm);
-    voiceManager_.setReleaseVoicesYield(instrument_->releaseVoicesYield);
+    instrument_->applyVoiceHints();
     // A file without the hint goes back to the host's setting
     resources_.getSynthConfig().sustainCancelsRelease =
         instrument_->sustainCancelsRelease.value_or(hostSustainCancelsRelease_);
@@ -1043,17 +1041,15 @@ void Synth::Impl::finalizeSfzLoad()
     instrument_->settingsPerVoice.havePitchLFO = havePitchLFO;
     instrument_->settingsPerVoice.haveFilterLFO = haveFilterLFO;
 
-    applySettingsPerVoice();
+    instrument_->applySettingsPerVoice();
     updateOversampling();
     instrument_->addEffectBusesIfNecessary(instrument_->numOutputs, sampleRate_, samplesPerBlock_);
+    for (const auto& outputBuses : instrument_->effectBuses) {
+        for (const auto& bus : outputBuses)
+            instrument_->hasEffects = instrument_->hasEffects || (bus && bus->numEffects() > 0);
+    }
     instrument_->syncEffectCCs(resources_.getMidiState(), ccChangedByHost_);
-    instrument_->setupModMatrix(
-        *genLFO_,
-        *genFlexEnvelope_,
-        *genADSREnvelope_,
-        *genChannelAftertouch_,
-        *genPolyAftertouch_,
-        &resources_.getLogger());
+    instrument_->setupModMatrix(&resources_.getLogger());
 
     // cache the set of used CCs for future access
     instrument_->collectAllUsedCCs();
@@ -1078,13 +1074,20 @@ void Synth::Impl::updateOversampling()
         factor *= 2;
 
     SynthConfig& synthConfig = resources_.getSynthConfig();
-    if (factor == synthConfig.oversampling)
-        return;
+    if (factor != synthConfig.oversampling)
+        resources_.getLogger().log(LogMessage::Info, "Oversampling sample playback by %d", factor);
 
+    instrument_->oversampling = factor;
     synthConfig.oversampling = factor;
-    // The voices read their samples into buffers of `factor` times the block size
-    resources_.getBufferPool().setBufferSize(samplesPerBlock_ * factor);
-    resources_.getLogger().log(LogMessage::Info, "Oversampling sample playback by %d", factor);
+
+    // The voices read their samples into buffers of `factor` times the block
+    // size; the voices of the replaced instruments keep their own factor
+    int bufferFactor = factor;
+    for (const auto& retiring : retiring_) {
+        if (retiring && retiring->retirement.playingOut)
+            bufferFactor = max(bufferFactor, retiring->oversampling);
+    }
+    resources_.getBufferPool().setBufferSize(samplesPerBlock_ * bufferFactor);
 }
 
 bool Synth::loadScalaFile(const fs::path& path)
@@ -1152,17 +1155,18 @@ int Synth::getNumActiveVoices() const noexcept
 {
     Impl& impl = *impl_;
 
-    int activeVoices = static_cast<int>(impl.voiceManager_.getNumActiveVoices());
-
-    // do not count overflow voices which are over limit
-    return (config::overflowVoiceMultiplier > 1) ?
-        std::min(impl.numVoices_, activeVoices) : activeVoices;
+    return impl.getNumActiveVoices();
 }
 
 std::vector<const Voice*> Synth::getActiveVoices() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.voiceManager_.getActiveVoices();
+    std::vector<const Voice*> voices;
+    impl.forEachInstrument([&](Instrument& instrument) {
+        const auto instrumentVoices = instrument.voiceManager.getActiveVoices();
+        voices.insert(voices.end(), instrumentVoices.begin(), instrumentVoices.end());
+    });
+    return voices;
 }
 
 void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
@@ -1171,8 +1175,7 @@ void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
     ASSERT(samplesPerBlock <= config::maxBlockSize);
 
     impl.samplesPerBlock_ = samplesPerBlock;
-    for (auto& voice : impl.voiceManager_)
-        voice.setSamplesPerBlock(samplesPerBlock);
+    impl.retiring_ = {};
 
     impl.resources_.setSamplesPerBlock(samplesPerBlock);
     impl.instrument_->setSamplesPerBlock(samplesPerBlock);
@@ -1189,8 +1192,7 @@ void Synth::setSampleRate(float sampleRate) noexcept
     Impl& impl = *impl_;
 
     impl.sampleRate_ = sampleRate;
-    for (auto& voice : impl.voiceManager_)
-        voice.setSampleRate(sampleRate);
+    impl.retiring_ = {};
 
     impl.resources_.setSampleRate(sampleRate);
     impl.instrument_->setSampleRate(sampleRate);
@@ -1234,83 +1236,25 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
         return;
     }
 
-    ModMatrix& mm = impl.instrument_->modMatrix;
-    mm.beginCycle(numFrames);
-
     BeatClock& bc = impl.resources_.getBeatClock();
     bc.beginCycle(numFrames);
 
     MidiState& midiState = impl.resources_.getMidiState();
 
-    if (impl.playheadMoved_ && bc.isPlaying()) {
+    const bool resetSmoothers = impl.playheadMoved_ && bc.isPlaying();
+    if (resetSmoothers) {
         midiState.flushEvents();
-        impl.instrument_->controllerSource->resetSmoothers();
         impl.playheadMoved_ = false;
     }
 
-    { // Clear effect busses
-        ScopedTiming logger { callbackBreakdown.effects };
-        impl.instrument_->clearEffectBusInputs(numFrames);
-    }
+    impl.forEachInstrument([&](Instrument& instrument) {
+        if (resetSmoothers)
+            instrument.controllerSource.resetSmoothers();
 
-    { // Main render block
-        ScopedTiming logger { callbackBreakdown.renderMethod, ScopedTiming::Operation::addToDuration };
-
-        impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
-            Instrument* voiceInst = voice.getInstrument();
-            ASSERT(voiceInst != nullptr);
-            const Region* region = voice.getRegion();
-            ASSERT(region != nullptr);
-
-            ModMatrix& voiceMM = voiceInst->modMatrix;
-            voiceMM.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
-
-            const auto effectBuses = voiceInst->getEffectBusesForOutput(region->output);
-
-            voice.renderBlock(*tempSpan);
-            for (size_t i = 0, n = effectBuses.size(); i < n; ++i) {
-                if (auto& bus = effectBuses[i]) {
-                    float addGain = region->getGainToEffectBus(i);
-                    bus->addToInputs(*tempSpan, addGain, numFrames);
-                }
-            }
-            callbackBreakdown.data += voice.getLastDataDuration();
-            callbackBreakdown.amplitude += voice.getLastAmplitudeDuration();
-            callbackBreakdown.filters += voice.getLastFilterDuration();
-            callbackBreakdown.panning += voice.getLastPanningDuration();
-
-            voiceMM.endVoice();
-
-            if (voice.toBeCleanedUp())
-                voice.reset();
-        });
-    }
-
-    { // Apply effect buses
-        // -- note(jpc) there is always a "main" bus which is initially empty.
-        //    without any <effect>, the signal is just going to flow through it.
-        ScopedTiming logger { callbackBreakdown.effects, ScopedTiming::Operation::addToDuration };
-
-        const int numChannels = static_cast<int>(buffer.getNumChannels());
-        for (int i = 0; i < impl.instrument_->numOutputs; ++i) {
-            tempMixSpan->fill(0.0f);
-            const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
-            auto outputSpan = buffer.getStereoSpan(outputStart);
-            const auto effectBuses = impl.instrument_->getEffectBusesForOutput(static_cast<uint16_t>(i));
-            for (auto& bus : effectBuses) {
-                if (bus) {
-                    bus->process(numFrames);
-                    bus->mixOutputsTo(outputSpan, *tempMixSpan, numFrames);
-                }
-            }
-
-            // Add the Mix output (fxNtomix opcodes)
-            // -- note(jpc) the purpose of the Mix output is not known.
-            //    perhaps it's designed as extension point for custom processing?
-            //    as default behavior, it adds itself to the Main signal.
-            outputSpan.add(*tempMixSpan);
-        }
-    }
+        const bool silent = impl.renderInstrument(instrument, buffer, *tempSpan, *tempMixSpan);
+        if (instrument.retirement.playingOut)
+            instrument.updateRetirement(silent, static_cast<int>(numFrames), synthConfig);
+    });
 
     // Apply the master volume
     buffer.applyGain(db2mag(impl.volume_));
@@ -1323,9 +1267,6 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
             bc.getRunningBeatNumber().data(), bc.getRunningBeatsPerBar().data(),
             buffer.getChannel(0), buffer.getChannel(1), numFrames);
     }
-
-    // Perform any remaining modulators
-    mm.endCycle();
 
     // Advance the clock to the end of cycle
     bc.endCycle();
@@ -1343,6 +1284,103 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     ASSERT(!hasNanInf(buffer.getConstSpan(1)));
     SFIZZ_CHECK(isReasonableAudio(buffer.getConstSpan(0)));
     SFIZZ_CHECK(isReasonableAudio(buffer.getConstSpan(1)));
+}
+
+bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buffer,
+    AudioSpan<float> tempSpan, AudioSpan<float> tempMixSpan) noexcept
+{
+    const size_t numFrames = buffer.getNumFrames();
+    ModMatrix& mm = instrument.modMatrix;
+    mm.beginCycle(numFrames);
+
+    { // Clear effect busses
+        ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
+        instrument.clearEffectBusInputs(numFrames);
+    }
+
+    { // Main render block
+        ScopedTiming logger { callbackBreakdown_.renderMethod, ScopedTiming::Operation::addToDuration };
+
+        if (instrument.hasEffects && instrument.hasActiveVoices())
+            instrument.effectsFed = true;
+
+        instrument.forEachActiveVoice([&](Voice& voice) {
+            ASSERT(voice.getInstrument() == &instrument);
+            const Region* region = voice.getRegion();
+            ASSERT(region != nullptr);
+
+            mm.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
+
+            const auto effectBuses = instrument.getEffectBusesForOutput(region->output);
+
+            voice.renderBlock(tempSpan);
+            for (size_t i = 0, n = effectBuses.size(); i < n; ++i) {
+                if (auto& bus = effectBuses[i]) {
+                    float addGain = region->getGainToEffectBus(i);
+                    bus->addToInputs(tempSpan, addGain, numFrames);
+                }
+            }
+            callbackBreakdown_.data += voice.getLastDataDuration();
+            callbackBreakdown_.amplitude += voice.getLastAmplitudeDuration();
+            callbackBreakdown_.filters += voice.getLastFilterDuration();
+            callbackBreakdown_.panning += voice.getLastPanningDuration();
+
+            mm.endVoice();
+
+            if (voice.toBeCleanedUp())
+                voice.reset();
+        });
+    }
+
+    // Only a replaced instrument whose voices have ended listens to its
+    // effect tails; the others mix straight into the output
+    const bool checkSilence = instrument.retirement.playingOut
+        && !instrument.hasActiveVoices();
+    const float silenceLevel = checkSilence ?
+        db2mag(resources_.getSynthConfig().retiringSilenceLevel) : 0.0f;
+    bool silent = true;
+    { // Apply effect buses
+        // -- note(jpc) there is always a "main" bus which is initially empty.
+        //    without any <effect>, the signal is just going to flow through it.
+        ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
+
+        const int numChannels = static_cast<int>(buffer.getNumChannels());
+        for (int i = 0; i < instrument.numOutputs; ++i) {
+            const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
+            auto outputSpan = buffer.getStereoSpan(outputStart);
+            AudioSpan<float> mainSpan = checkSilence ? tempSpan : AudioSpan<float>(outputSpan);
+            if (checkSilence)
+                tempSpan.fill(0.0f);
+
+            tempMixSpan.fill(0.0f);
+            const auto effectBuses = instrument.getEffectBusesForOutput(static_cast<uint16_t>(i));
+            for (auto& bus : effectBuses) {
+                if (bus) {
+                    bus->process(numFrames);
+                    bus->mixOutputsTo(mainSpan, tempMixSpan, numFrames);
+                }
+            }
+
+            // Add the Mix output (fxNtomix opcodes)
+            // -- note(jpc) the purpose of the Mix output is not known.
+            //    perhaps it's designed as extension point for custom processing?
+            //    as default behavior, it adds itself to the Main signal.
+            mainSpan.add(tempMixSpan);
+
+            if (checkSilence) {
+                for (size_t c = 0; c < tempSpan.getNumChannels(); ++c) {
+                    silent = silent && allWithin(tempSpan.getConstSpan(c),
+                        -silenceLevel, silenceLevel);
+                }
+                outputSpan.add(tempSpan);
+            }
+        }
+    }
+
+    // Perform any remaining modulators
+    mm.endCycle();
+
+    return silent;
 }
 
 void Synth::noteOn(int delay, int noteNumber, int velocity) noexcept
@@ -1382,12 +1420,16 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     // auto replacedVelocity = (velocity == 0 ? getNoteVelocity(noteNumber) : velocity);
     MidiState& midiState = impl.resources_.getMidiState();
 
-    if (!impl.instrument_->hasActiveKeyswitch(noteNumber))
+    // A keyswitch note was not recorded as pressed. Check the key state
+    // rather than the keyswitches, which may have changed with a load
+    // since the key went down.
+    if (midiState.isNotePressed(noteNumber))
         midiState.noteOffEvent(delay, noteNumber, normalizedVelocity);
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
 
-    impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
+    // The voices of the replaced instruments get their note-offs too
+    impl.forEachActiveVoice([&](Voice& voice) {
         voice.registerNoteOff(delay, noteNumber, replacedVelocity);
     });
 
@@ -1398,10 +1440,10 @@ void Synth::Impl::startVoice(Layer* layer, int delay, const TriggerEvent& trigge
 {
     const Region& region = layer->getRegion();
 
-    if (!voiceManager_.checkPolyphony(&region, delay, triggerEvent))
+    if (!instrument_->voiceManager.checkPolyphony(&region, delay, triggerEvent))
         return;
 
-    Voice* selectedVoice = voiceManager_.findFreeVoice();
+    Voice* selectedVoice = instrument_->voiceManager.findFreeVoice();
     if (selectedVoice == nullptr)
         return;
 
@@ -1416,7 +1458,7 @@ void Synth::Impl::startVoice(Layer* layer, int delay, const TriggerEvent& trigge
 
 void Synth::Impl::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
 {
-    voiceManager_.forEachActiveVoice([&](Voice& voice) {
+    instrument_->forEachActiveVoice([&](Voice& voice) {
         if (voice.checkOffGroup(region, delay, number)) {
             const TriggerEvent& event = voice.getTriggerEvent();
             if (event.type == TriggerEventType::NoteOn && !chokedByCC)
@@ -1463,10 +1505,10 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
 
             const Region& region = layer->getRegion();
             if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
-                if (region.trigger == Trigger::release && !region.rtDead && !voiceManager_.playingAttackVoice(&region))
+                if (region.trigger == Trigger::release && !region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
                     continue;
 
-                if (region.useTimerRange && !voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
+                if (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
                     continue;
 
                 checkOffGroups(&region, delay, noteNumber);
@@ -1535,7 +1577,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
 
             if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
                 const Region& region = layer->getRegion();
-                if (region.useTimerRange && !voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
+                if (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
                     continue;
 
                 checkOffGroups(&region, delay, noteNumber);
@@ -1559,8 +1601,8 @@ void Synth::Impl::startDelayedSustainReleases(Layer* layer, int delay, SisterVoi
     const Region& region = layer->getRegion();
     const MidiState& midiState = resources_.getMidiState();
 
-    if ((!region.rtDead && !voiceManager_.playingAttackVoice(&region))
-        || (region.useTimerRange && !voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))) {
+    if ((!region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
+        || (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))) {
         layer->delayedSustainReleases_.clear();
         return;
     }
@@ -1578,8 +1620,8 @@ void Synth::Impl::startDelayedSostenutoReleases(Layer* layer, int delay, SisterV
     const Region& region = layer->getRegion();
     const MidiState& midiState = resources_.getMidiState();
 
-    if ((!region.rtDead && !voiceManager_.playingAttackVoice(&region))
-        || (region.useTimerRange && !voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))) {
+    if ((!region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
+        || (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))) {
         layer->delayedSostenutoReleases_.clear();
         return;
     }
@@ -1624,7 +1666,7 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
         }
 
         if (layer->registerCC(ccNumber, value, randValue, extendedArg)) {
-            if (region.useTimerRange && ! voiceManager_.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
+            if (region.useTimerRange && ! instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
                 continue;
 
             checkOffGroups(&region, delay, ccNumber, true);
@@ -1664,20 +1706,25 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
         }
 
         if (ccNumber == config::allNotesOffCC || ccNumber == config::allSoundOffCC) {
-            for (auto& voice : voiceManager_)
+            for (auto& voice : instrument_->voiceManager)
                 voice.reset();
+
+            stopRetiringInstruments();
             midiState.allNotesOff(delay);
             return;
         }
     }
 
-    voiceManager_.forEachActiveVoice([&](Voice& voice) {
-        voice.registerCC(delay, ccNumber, normValue);
+    // The voices and effects of the replaced instruments follow the CCs,
+    // the pedals included, but only the current instrument starts voices
+    forEachInstrument([&](Instrument& instrument) {
+        instrument.forEachActiveVoice([&](Voice& voice) {
+            voice.registerCC(delay, ccNumber, normValue);
+        });
+        instrument.notifyEffectBusesCC(ccNumber, normValue);
     });
 
     ccDispatch(delay, ccNumber, normValue, extendedArg);
-
-    instrument_->notifyEffectBusesCC(ccNumber, normValue);
 
     midiState.ccEvent(delay, ccNumber, normValue);
 }
@@ -1715,7 +1762,7 @@ void Synth::hdPitchWheel(int delay, float normalizedPitch) noexcept
         layer->registerPitchWheel(normalizedPitch);
     }
 
-    impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
+    impl.forEachActiveVoice([&](Voice& voice) {
         voice.registerPitchWheel(delay, normalizedPitch);
     });
 
@@ -1748,7 +1795,7 @@ void Synth::hdChannelAftertouch(int delay, float normAftertouch) noexcept
         layerPtr->registerAftertouch(normAftertouch);
     }
 
-    impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
+    impl.forEachActiveVoice([&](Voice& voice) {
         voice.registerAftertouch(delay, normAftertouch);
     });
 
@@ -1768,7 +1815,7 @@ void Synth::hdPolyAftertouch(int delay, int noteNumber, float normAftertouch) no
 
     impl.resources_.getMidiState().polyAftertouchEvent(delay, noteNumber, normAftertouch);
 
-    impl.voiceManager_.forEachActiveVoice([&](Voice& voice) {
+    impl.forEachActiveVoice([&](Voice& voice) {
         voice.registerPolyAftertouch(delay, noteNumber, normAftertouch);
     });
 
@@ -1979,7 +2026,7 @@ const RegionSet* Synth::getRegionSetView(int idx) const noexcept
 const PolyphonyGroup* Synth::getPolyphonyGroupView(int idx) const noexcept
 {
     Impl& impl = *impl_;
-    return impl.voiceManager_.getPolyphonyGroupView(idx);
+    return impl.instrument_->voiceManager.getPolyphonyGroupView(idx);
 }
 
 Layer* Synth::getLayerById(NumericId<Region> id) noexcept
@@ -2010,36 +2057,36 @@ bool Synth::isRegionRemoved(int index) const noexcept
 const Voice* Synth::getVoiceView(int idx) const noexcept
 {
     Impl& impl = *impl_;
-    return idx < impl.numVoices_ ? &impl.voiceManager_[idx] : nullptr;
+    return idx < impl.numVoices_ ? &impl.instrument_->voiceManager[idx] : nullptr;
 }
 
 bool Synth::getReleaseVoicesYield() const noexcept
 {
     const Impl& impl = *impl_;
-    return impl.voiceManager_.getReleaseVoicesYield();
+    return impl.instrument_->voiceManager.getReleaseVoicesYield();
 }
 
 int Synth::getNumVoiceSlots() const noexcept
 {
     const Impl& impl = *impl_;
-    return static_cast<int>(impl.voiceManager_.cend() - impl.voiceManager_.cbegin());
+    return static_cast<int>(impl.instrument_->voiceManager.cend() - impl.instrument_->voiceManager.cbegin());
 }
 
 const Voice* Synth::getVoiceSlotView(int slot) const noexcept
 {
     const Impl& impl = *impl_;
-    return slot >= 0 && slot < getNumVoiceSlots() ? &impl.voiceManager_[static_cast<size_t>(slot)] : nullptr;
+    return slot >= 0 && slot < getNumVoiceSlots() ? &impl.instrument_->voiceManager[static_cast<size_t>(slot)] : nullptr;
 }
 
 int Synth::nextActiveVoiceSlot(int slot) const noexcept
 {
-    return impl_->voiceManager_.nextActiveSlot(slot);
+    return impl_->instrument_->voiceManager.nextActiveSlot(slot);
 }
 
 unsigned Synth::getNumPolyphonyGroups() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.voiceManager_.getNumPolyphonyGroups();
+    return impl.instrument_->voiceManager.getNumPolyphonyGroups();
 }
 
 const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
@@ -2179,44 +2226,13 @@ void Synth::setNumVoices(int numVoices) noexcept
     if (numVoices == impl.numVoices_)
         return;
 
-    impl.resetVoices(numVoices);
-}
-
-void Synth::Impl::resetVoices(int numVoices)
-{
-    numVoices_ = numVoices;
-
-    for (auto& set : instrument_->sets)
-        set->removeAllVoices();
-
-    voiceManager_.requireNumVoices(numVoices_, resources_);
-
-    for (auto& voice : voiceManager_) {
-        voice.setSampleRate(this->sampleRate_);
-        voice.setSamplesPerBlock(this->samplesPerBlock_);
-    }
-
-    applySettingsPerVoice();
+    impl.numVoices_ = numVoices;
+    impl.instrument_->resetVoices(impl.resources_, numVoices);
 }
 
 void Synth::Impl::resetCallbackBreakdown()
 {
     callbackBreakdown_ = CallbackBreakdown();
-}
-
-void Synth::Impl::applySettingsPerVoice()
-{
-    for (auto& voice : voiceManager_) {
-        voice.setMaxFiltersPerVoice(instrument_->settingsPerVoice.maxFilters);
-        voice.setMaxEQsPerVoice(instrument_->settingsPerVoice.maxEQs);
-        voice.setMaxLFOsPerVoice(instrument_->settingsPerVoice.maxLFOs);
-        voice.setMaxFlexEGsPerVoice(instrument_->settingsPerVoice.maxFlexEGs);
-        voice.setPitchEGEnabledPerVoice(instrument_->settingsPerVoice.havePitchEG);
-        voice.setFilterEGEnabledPerVoice(instrument_->settingsPerVoice.haveFilterEG);
-        voice.setAmplitudeLFOEnabledPerVoice(instrument_->settingsPerVoice.haveAmplitudeLFO);
-        voice.setPitchLFOEnabledPerVoice(instrument_->settingsPerVoice.havePitchLFO);
-        voice.setFilterLFOEnabledPerVoice(instrument_->settingsPerVoice.haveFilterLFO);
-    }
 }
 
 void Synth::setPreloadSize(uint32_t preloadSize) noexcept
@@ -2232,7 +2248,7 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
 
     // Reset active voices before replacing region sampleData so no active
     // FileDataHolder can reference a retired FileData.
-    for (auto& voice : impl.voiceManager_)
+    for (auto& voice : impl.instrument_->voiceManager)
         voice.reset();
 
     for (auto& set : impl.instrument_->sets)
@@ -2309,7 +2325,7 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
     for (int cc = 0; cc < config::numCCs; ++cc)
         midiState.ccEvent(delay, cc, instrument_->defaultCCValues[cc]);
 
-    voiceManager_.forEachActiveVoice([&](Voice& voice) {
+    forEachActiveVoice([&](Voice& voice) {
         voice.registerPitchWheel(delay, 0);
         for (int cc = 0; cc < config::numCCs; ++cc)
             voice.registerCC(delay, cc, instrument_->defaultCCValues[cc]);
@@ -2321,8 +2337,10 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
             layer.updateCCState(cc, instrument_->defaultCCValues[cc]);
     }
 
-    for (int cc = 0; cc < config::numCCs; ++cc)
-        instrument_->notifyEffectBusesCC(cc, instrument_->defaultCCValues[cc]);
+    forEachInstrument([this](Instrument& instrument) {
+        for (int cc = 0; cc < config::numCCs; ++cc)
+            instrument.notifyEffectBusesCC(cc, instrument_->defaultCCValues[cc]);
+    });
 }
 
 bool Synth::shouldReloadFile()
@@ -2353,10 +2371,12 @@ const Synth::CallbackBreakdown& Synth::getCallbackBreakdown() const noexcept
 void Synth::allSoundOff() noexcept
 {
     Impl& impl = *impl_;
-    for (auto& voice : impl.voiceManager_)
+    for (auto& voice : impl.instrument_->voiceManager)
         voice.reset();
 
     impl.instrument_->clearEffectBuses();
+
+    impl.stopRetiringInstruments();
 }
 
 void Synth::addExternalDefinition(const std::string& id, const std::string& value)
@@ -2453,6 +2473,13 @@ const Instrument& Synth::getInstrument() const noexcept
 {
     Impl& impl = *impl_;
     return *impl.instrument_;
+}
+
+int Synth::getNumRetiringInstruments() const noexcept
+{
+    Impl& impl = *impl_;
+    return static_cast<int>(std::count_if(impl.retiring_.begin(), impl.retiring_.end(),
+        [](const std::unique_ptr<Instrument>& instrument) { return instrument != nullptr; }));
 }
 
 } // namespace sfz

@@ -4,17 +4,13 @@
 #include "Effects.h"
 #include "SisterVoiceRing.h"
 #include "TriggerEvent.h"
-#include "VoiceManager.h"
 #include "Layer.h"
 #include "FilePool.h"
 #include "Instrument.h"
 #include "BitArray.h"
-#include "modulations/sources/ADSREnvelope.h"
-#include "modulations/sources/Controller.h"
-#include "modulations/sources/FlexEnvelope.h"
-#include "modulations/sources/ChannelAftertouch.h"
-#include "modulations/sources/PolyAftertouch.h"
-#include "modulations/sources/LFO.h"
+#include <absl/functional/function_ref.h>
+#include <algorithm>
+#include <array>
 #include "parser/Parser.h"
 #include "parser/ParserListener.h"
 #include "utility/FileWatch.h"
@@ -54,12 +50,56 @@ struct Synth::Impl final: public Parser::Listener {
     void resetAllControllers(int delay) noexcept;
 
     /**
-     * @brief Remove all regions, resets all voices and clears everything
-     * to bring back the synth in its original state.
+     * @brief Replace the instrument with an empty one and clear the parsing
+     * state, to bring back the synth in its original state.
      *
-     * The callback mutex should be taken to call this function.
+     * @param retiringSlot if given, the replaced instrument starts playing
+     *                     out its voices and effect tails there
+     * @return the replaced instrument if it does not play out, for the
+     *         caller to free; its voices are still playing
      */
-    void clear();
+    std::unique_ptr<Instrument> retireInstrument(std::unique_ptr<Instrument>* retiringSlot = nullptr);
+
+    /**
+     * @brief Stop the voices of the replaced instruments, on the audio
+     * thread; the next load frees them.
+     */
+    void stopRetiringInstruments() noexcept;
+
+    /**
+     * @brief Call f on the current instrument, then on each replaced
+     * instrument that still plays out.
+     */
+    template <class F>
+    void forEachInstrument(F&& f)
+    {
+        f(*instrument_);
+        for (auto& retiring : retiring_) {
+            if (retiring && retiring->retirement.playingOut)
+                f(*retiring);
+        }
+    }
+
+    /**
+     * @brief Call f on each active voice, of the current instrument and of
+     * the replaced instruments that still play out.
+     */
+    template <class F>
+    void forEachActiveVoice(F&& f)
+    {
+        forEachInstrument([&f](Instrument& instrument) {
+            instrument.forEachActiveVoice(f);
+        });
+    }
+
+    /**
+     * @brief Render the voices and effects of an instrument, adding them to
+     * the output buffer.
+     *
+     * @return true if the instrument added nothing above the silence level
+     */
+    bool renderInstrument(Instrument& instrument, AudioSpan<float> buffer,
+        AudioSpan<float> tempSpan, AudioSpan<float> tempMixSpan) noexcept;
 
     /**
      * @brief Helper function to dispatch <global> opcodes
@@ -105,17 +145,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param regionOpcodes the opcodes that are specific to the region
      */
     void buildRegion(const std::vector<Opcode>& regionOpcodes);
-    /**
-     * @brief Resets and possibly changes the number of voices (polyphony) in
-     * the synth.
-     *
-     * @param numVoices
-     */
-    void resetVoices(int numVoices);
-    /**
-     * @brief Make the stored settings take effect in all the voices
-     */
-    void applySettingsPerVoice();
 
     /**
      * @brief Check all regions and start voices for note on events
@@ -175,17 +204,32 @@ struct Synth::Impl final: public Parser::Listener {
     void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
-     * @brief Prepare before loading a new SFZ file. The behavior of this function
-     * is changed by the reloading state.
+     * @brief Load an SFZ document: replace the instrument with a new one,
+     * let the previous one play out if it still sounds, parse with `parse`
+     * and finalize.
      *
-     * @param path
+     * @param path the path of the document, real or virtual
+     * @param parse calls the parser on the document
+     * @return false if the load was refused or failed
      */
-    std::vector<std::unique_ptr<Layer>> prepareSfzLoad(const fs::path& path);
+    bool loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse);
+
+    /**
+     * @brief The number of active voices, of the current instrument and of
+     * the replaced ones, not counting the overflow voices of each.
+     */
+    int getNumActiveVoices() noexcept
+    {
+        int activeVoices = 0;
+        forEachInstrument([&](Instrument& instrument) {
+            activeVoices += instrument.getNumActiveVoices();
+        });
+        return activeVoices;
+    }
 
     /**
      * @brief Finalize SFZ loading, following a successful execution of the
-     * parsing step. The behavior of this function is changed by the reloading
-     * state.
+     * parsing step.
      */
     void finalizeSfzLoad();
 
@@ -267,10 +311,9 @@ struct Synth::Impl final: public Parser::Listener {
     using LayerPtr = std::unique_ptr<Layer>;
     using RegionPtr = std::unique_ptr<Region>;
     using RegionSetPtr = std::unique_ptr<RegionSet>;
-    // Singletons passed as references to the voices (declared before voiceManager_ and effectFactory_ so Logger outlives them)
+    // Singletons passed as references to the voices (declared before the
+    // instrument and effectFactory_ so Logger outlives them)
     Resources resources_;
-
-    VoiceManager voiceManager_;
 
     // These are more general "groups" than sfz and encapsulates the full hierarchy
     RegionSet* currentSet_ { nullptr };
@@ -282,6 +325,10 @@ struct Synth::Impl final: public Parser::Listener {
     // outlives its effect buses)
     std::unique_ptr<Instrument> instrument_;
 
+    // Instruments that a load replaced while they still sounded; the render
+    // goes on playing their voices and effect tails until they end.
+    std::array<std::unique_ptr<Instrument>, config::maxRetiringInstruments> retiring_;
+
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 
     int samplesPerBlock_ { config::defaultSamplesPerBlock };
@@ -292,20 +339,12 @@ struct Synth::Impl final: public Parser::Listener {
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
 
-    // Modulation source generators
-    std::unique_ptr<LFOSource> genLFO_;
-    std::unique_ptr<FlexEnvelopeSource> genFlexEnvelope_;
-    std::unique_ptr<ADSREnvelopeSource> genADSREnvelope_;
-    std::unique_ptr<ChannelAftertouchSource> genChannelAftertouch_;
-    std::unique_ptr<PolyAftertouchSource> genPolyAftertouch_;
-
     CallbackBreakdown callbackBreakdown_;
     double dispatchDuration_ { 0 };
 
     Parser parser_;
     std::string lastPath_;
     FileWatch sfzWatch_;
-    bool reloading { false };
 
     uint32_t preloadSize_ { config::preloadSize };
     // Set by setSustainCancelsRelease(); a file's hint_sustain_cancels_release

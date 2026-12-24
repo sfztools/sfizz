@@ -177,6 +177,12 @@ namespace config {
      *
      */
     constexpr unsigned delayedReleaseVoices { 16 };
+    /**
+     * @brief Room for replaced instruments that still play out their voices
+     * and effect tails after a load. The host chooses how many of them it
+     * allows, up to this (SynthConfig::retiringInstruments).
+     */
+    constexpr unsigned maxRetiringInstruments { 8 };
 } // namespace config
 
 } // namespace sfz
