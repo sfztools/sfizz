@@ -176,7 +176,7 @@ struct Instrument {
 
     // Counts the loads which replaced a file by another one: the instruments of
     // a file and its reloads have the same number
-    int fileNumber { 0 };
+    uint64_t fileNumber { 0 };
 
     // CCs which a later load changed while this instrument plays out. It
     // keeps the values it was playing with until the host sends these CCs.
@@ -195,10 +195,9 @@ struct Instrument {
     std::vector<HeldCC> heldCCs;
 
     /**
-     * @brief Make the held CCs, all released, once the file is loaded. Call it
-     * again when the block size changes, while the audio thread does not run.
+     * @brief Make the held CCs, all released, once the used CCs are known
      */
-    void makeHeldCCs(const MidiState& midiState);
+    void makeHeldCCs();
 
     /**
      * @brief Keep the current value of a CC, and its ramp in progress, before

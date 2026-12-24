@@ -474,7 +474,7 @@ struct Synth::Impl final: public Parser::Listener {
     Parser parser_;
     absl::optional<std::string> lastPath_;
     // Instrument::fileNumber of the last load
-    int lastFileNumber_ { 0 };
+    uint64_t lastFileNumber_ { 0 };
     FileWatch sfzWatch_;
 
     uint32_t preloadSize_ { config::preloadSize };

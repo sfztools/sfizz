@@ -318,7 +318,6 @@ void Synth::Impl::adoptPendingInstrument() noexcept
     playOut(instrument_);
     instrument_ = next;
     activateInstrument(sameFile);
-    handBackEndedInstruments();
 }
 
 void Synth::Impl::resetInstruments()
@@ -460,7 +459,10 @@ void Synth::Impl::dropRetiringInstruments()
 void Synth::Impl::setCCFromFile(int cc, float value) noexcept
 {
     MidiState& midiState = resources_.getMidiState();
-    if (midiState.getCCValue(cc) == value)
+    // A CC can be on its way to this value, with a ramp or an event later in
+    // the block
+    const EventVector& events = midiState.getCCEvents(cc);
+    if (events.size() == 1 && events.front().value == value)
         return;
 
     forEachRetiringInstrument([&](Instrument& retiring) { retiring.holdCC(cc, midiState); });
@@ -469,16 +471,14 @@ void Synth::Impl::setCCFromFile(int cc, float value) noexcept
 
 void Synth::Impl::stopRetiringInstruments() noexcept
 {
-    for (auto& retiring : retiring_) {
-        if (!retiring || !retiring->retirement.playingOut)
+    for (Instrument*& retiring : retiring_) {
+        if (retiring == nullptr)
             continue;
 
         retiring->forEachActiveVoice([](Voice& voice) { voice.reset(); });
-        retiring->retirement.playingOut = false;
+        freeLater(retiring);
+        retiring = nullptr;
     }
-
-    // They leave their slot at once
-    handBackEndedInstruments();
 }
 
 void Synth::Impl::handleMasterOpcodes(const std::vector<Opcode>& members)
@@ -1182,7 +1182,7 @@ void Synth::Impl::finalizeSfzLoad()
 
     // cache the set of used CCs for future access
     building_->collectAllUsedCCs();
-    building_->makeHeldCCs(resources_.getMidiState());
+    building_->makeHeldCCs();
 }
 
 void Synth::Impl::updateOversampling(Instrument& instrument)
@@ -1288,7 +1288,6 @@ void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
 
     impl.resources_.setSamplesPerBlock(samplesPerBlock);
     impl.instrument_->setSamplesPerBlock(samplesPerBlock);
-    impl.instrument_->makeHeldCCs(impl.resources_.getMidiState());
 }
 
 int Synth::getSamplesPerBlock() const noexcept
@@ -2217,7 +2216,6 @@ void Synth::setNumVoices(int numVoices) noexcept
     impl.numVoices_ = numVoices;
     impl.adoptPendingInstrument();
     impl.instrument_->resetVoices(impl.resources_, numVoices);
-    impl.handBackEndedInstruments();
 }
 
 void Synth::Impl::resetCallbackBreakdown()
@@ -2244,7 +2242,6 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
 
     for (auto& set : impl.instrument_->sets)
         set->removeAllVoices();
-    impl.handBackEndedInstruments();
 
     struct PendingReload {
         uint32_t maxOffset { 0 };

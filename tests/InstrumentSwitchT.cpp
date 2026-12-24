@@ -841,13 +841,41 @@ TEST_CASE("[Instrument switch] Another file starts from its own CC values")
         CHECK(synth.getHdcc(22) == 1.0f);
     }
 
-    SECTION("A CC which still ramps is set at once")
+    SECTION("A CC with events in progress is set at once")
+    {
+        const sfz::MidiState& midiState = synth.getResources().getMidiState();
+        const auto isSettled = [&midiState](int cc, float value) {
+            const sfz::EventVector& events = midiState.getCCEvents(cc);
+            return events.size() == 1 && events.front().delay == 0 && events.front().value == value;
+        };
+        const std::string next = second + " <control> set_hdcc200=0.5";
+
+        // The last value is another one than the default of the next file, or
+        // the same. CC 200 does not ramp, but has an event later in the block.
+        for (float value : { 0.25f, 1.0f }) {
+            INFO(value);
+            REQUIRE(load("first.sfz", first));
+            synth.hdcc(blockSize - 10, 20, 1.0f - value);
+            synth.hdcc(blockSize - 10, 22, value);
+            synth.hdcc(blockSize - 10, 200, 0.5f * value);
+            REQUIRE(synth.loadSfzString("second.sfz", next));
+            synth.noteOn(0, 60, 100); // switches
+            CHECK(isSettled(20, 0.0f));
+            CHECK(isSettled(22, 1.0f));
+            CHECK(isSettled(200, 0.5f));
+        }
+    }
+
+    SECTION("A load right after a controller reset")
     {
         REQUIRE(load("first.sfz", first));
-        synth.hdcc(blockSize - 10, 22, 0.25f);
-        REQUIRE(synth.loadSfzString("second.sfz", second));
+        synth.hdcc(0, 1, 1.0f);
         renderFor(synth, 0.1f);
-        CHECK(synth.getHdcc(22) == 1.0f);
+        synth.cc(blockSize - 10, 121, 0);
+        REQUIRE(synth.loadSfzString("second.sfz", second));
+        synth.noteOn(0, 60, 100);
+        CHECK(synth.getResources().getMidiState().getCCEvents(1).size() == 1);
+        CHECK(synth.getHdcc(1) == 0.0f);
     }
 
     SECTION("The pitch wheel and the aftertouch stay")

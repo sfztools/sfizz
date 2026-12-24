@@ -110,13 +110,14 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
         retirement.playingOut = false;
 }
 
-void Instrument::makeHeldCCs(const MidiState& midiState)
+void Instrument::makeHeldCCs()
 {
     BitArray<config::numCCs> ccs = usedCCs;
-    for (const LayerPtr& layer : layers) {
-        ccs.set(layer->getRegion().sustainCC);
-        ccs.set(layer->getRegion().sostenutoCC);
+    for (size_t cc = 0; cc < sustainOrSostenuto.bit_size(); ++cc) {
+        if (sustainOrSostenuto.test(cc))
+            ccs.set(cc);
     }
+
     for (const auto& outputBuses : effectBuses) {
         for (const auto& bus : outputBuses) {
             if (bus)
@@ -127,13 +128,13 @@ void Instrument::makeHeldCCs(const MidiState& midiState)
     heldCCs.clear();
     for (int cc = 0; cc < config::numCCs; ++cc) {
         if (ccs.test(cc))
-            heldCCs.push_back({ cc, midiState.makeEventVector(), HeldCC::State::released });
+            heldCCs.push_back({ cc, MidiState::makeEventVector(settingsPerVoice.samplesPerBlock), HeldCC::State::released });
     }
 }
 
 Instrument::HeldCC* Instrument::findHeldCC(int cc) noexcept
 {
-    const auto it = absl::c_lower_bound(heldCCs, cc, [](const HeldCC& held, int cc) { return held.cc < cc; });
+    const auto it = absl::c_lower_bound(heldCCs, cc, [](const HeldCC& held, int number) { return held.cc < number; });
     return it != heldCCs.end() && it->cc == cc ? &*it : nullptr;
 }
 
@@ -235,6 +236,9 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
         voice.setSamplesPerBlock(samplesPerBlock);
 
     modMatrix.setSamplesPerBlock(samplesPerBlock);
+    for (HeldCC& held : heldCCs)
+        held.events = MidiState::makeEventVector(samplesPerBlock);
+
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
             if (bus)

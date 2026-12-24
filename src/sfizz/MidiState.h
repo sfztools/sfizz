@@ -208,11 +208,10 @@ public:
     static bool flushEvents(EventVector& events, int numSamples) noexcept;
 
     /**
-     * @brief Make an empty event vector with the room that the state needs
-     * to add events without allocating. It reads no CC value, so a load
-     * can call it on the control thread.
+     * @brief Make an empty event vector with the room that the state needs to
+     * add events without allocating, for blocks of the given size
      */
-    EventVector makeEventVector() const;
+    static EventVector makeEventVector(int samplesPerBlock);
 
     /**
      * @brief Exchange the events of a CC with others, made by makeEventVector().

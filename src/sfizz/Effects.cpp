@@ -264,7 +264,7 @@ void EffectBus::collectUsedCCs(BitArray<config::numCCs>& usedCCs) const noexcept
 {
     for (const auto& fx : _effects) {
         const int paramOffset = fx->paramOffset();
-        if (paramOffset < 0)
+        if (paramOffset < 0 || paramOffset >= config::numCCs)
             continue;
 
         for (int i = 0; i < fx->numParams() && paramOffset + i < config::numCCs; ++i)
@@ -277,7 +277,7 @@ void EffectBus::syncInitialCCs(const MidiState& midiState, const BitArray<config
     for (const auto& fx : _effects) {
         const int paramOffset = fx->paramOffset();
         const int numParams = fx->numParams();
-        if (paramOffset < 0 || numParams <= 0)
+        if (paramOffset < 0 || paramOffset >= config::numCCs || numParams <= 0)
             continue;
 
         for (int i = 0; i < numParams; ++i) {
