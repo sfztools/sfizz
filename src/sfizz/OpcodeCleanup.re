@@ -92,7 +92,7 @@ end_region_oncc:
         opcode = absl::StrCat(group(1), "_", group(2), "_oncc", group(3));
         goto end_region;
     }
-    (egV1) "_" ("delay"|"start"|"attack"|"hold"|"decay"|"sustain"|"release") "cc" (number) END {
+    (egV1) "_" ("delay"|"start"|"attack"|"hold"|"decay"|"sustain"|"release"|"depth") "cc" (number) END {
         opcode = absl::StrCat(group(1), "_", group(2), "_oncc", group(3));
         goto end_region;
     }
