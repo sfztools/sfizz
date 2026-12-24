@@ -109,7 +109,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         //----------------------------------------------------------------------
         MATCH("/mem/buffers", "") { m.reply(BufferCounter::counter().getTotalBytes()); } break;
         //----------------------------------------------------------------------
-        MATCH("/region&/removed", "") { if (auto idx = m.sindex(0)) if (m.getRegion()) m.reply(isRegionRemoved(*idx)); } break;
+        MATCH("/region&/removed", "") { if (auto idx = m.sindex(0)) if (m.getRegion()) m.reply(instrument.layers[*idx]->isRemoved()); } break;
         MATCH("/region&/removed", "T") { if (auto idx = m.sindex(0)) impl.removeLayer(instrument, *idx, delay); } break;
         //----------------------------------------------------------------------
         MATCH("/region&/delay", "") { m.reply(&Region::delay); } break;
@@ -645,6 +645,9 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/voice&/source_position", "") { m.reply(&Voice::getSourcePosition); } break;
         #undef MATCH
     }
+
+    // For a load on the control thread to read
+    impl.publishLoadSettings();
 }
 
 } // namespace sfz

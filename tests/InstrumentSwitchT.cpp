@@ -513,12 +513,12 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders")
         int block = 0;
         while (running.load()) {
             const int note = 60 + (block % 4);
+            synth.cc(0, 1, block % 128);
             if (block % 3 == 0)
-                synth.noteOn(0, note, 100);
+                synth.noteOn(10, note, 100);
             else
                 synth.noteOff(blockSize / 2, note - 1, 0);
 
-            synth.cc(10, 1, block % 128);
             synth.renderBlock(buffer);
             ++block;
             numBlocks.store(block);
@@ -556,4 +556,32 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders")
     // A load is only refused when the replaced instruments fill every slot
     REQUIRE(numLoaded > 0);
     REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Instrument switch] A load works right after all sound off, with every slot taken")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    setRetiring(synth, "/retiring/instruments", 1);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    synth.noteOn(0, 62, 100);
+    renderPeak(synth);
+    REQUIRE(!synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+
+    synth.allSoundOff();
+    REQUIRE(synth.getNumRetiringInstruments() == 0);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+
+    // Same through the all-notes-off CC
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    synth.noteOn(0, 62, 100);
+    renderPeak(synth);
+    REQUIRE(!synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.cc(0, 123, 0);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
 }

@@ -80,9 +80,21 @@ struct Synth::Impl final: public Parser::Listener {
      * audio thread. The previous one plays out if there is room, and stops
      * otherwise.
      *
-     * @return true if the instrument changed
      */
-    bool adoptPendingInstrument() noexcept;
+    void adoptPendingInstrument() noexcept;
+
+    /**
+     * @brief Drop the replaced instruments and switch to the published one
+     * without playing out the current one; only while the audio thread does
+     * not run, for the sample rate and block size changes.
+     */
+    void resetInstruments();
+
+    /**
+     * @brief Publish the settings that a load reads and the audio thread
+     * may change, on the audio thread.
+     */
+    void publishLoadSettings() noexcept;
 
     /**
      * @brief Let a replaced instrument play out in a free slot, or stop its
@@ -404,6 +416,9 @@ struct Synth::Impl final: public Parser::Listener {
     // Status published by the audio thread for a load to check for room
     std::atomic<int> numPlayingOut_ { 0 };
     std::atomic<bool> currentSounds_ { false };
+    // Snapshots of SynthConfig::retiringInstruments and legacyLevels
+    std::atomic<int> retiringLimit_ { 0 };
+    std::atomic<bool> legacyLevels_ { false };
 
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 

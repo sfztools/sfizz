@@ -1037,6 +1037,10 @@ public:
      * The count includes the voices of the previous instruments that
      * still play out after a load, so it can exceed getNumVoices().
      * @since 0.2.0
+     *
+     * @par Thread-safety constraints
+     * - @b RT: the function must be invoked from the Real-time thread, or
+     *   while no thread calls @b RT functions
      */
     int getNumActiveVoices() const noexcept;
 

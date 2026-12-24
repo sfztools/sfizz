@@ -675,14 +675,16 @@ public:
     /**
      * @brief Get the number of active voices, including the voices of the
      * previous instruments that still play out after a load; it can exceed
-     * getNumVoices().
+     * getNumVoices(). Call it on the audio thread, or while it does not run:
+     * the audio thread switches and frees instruments.
      *
      * @return int
      */
     int getNumActiveVoices() const noexcept;
 
     /**
-     * @brief Get the active voices as a view
+     * @brief Get the active voices as a view, on the audio thread or while
+     * it does not run
      *
      * @return std::vector<const Voice*>
      */
@@ -761,8 +763,9 @@ public:
     Instrument& getInstrument() noexcept;
     const Instrument& getInstrument() const noexcept;
     /**
-     * @brief The number of replaced instruments that are not freed yet,
-     * whether they still play out or have ended. Used for testing.
+     * @brief The number of replaced instruments that still play out; the
+     * ended ones leave at the end of a block. Used for testing, on the audio
+     * thread or while it does not run.
      */
     int getNumRetiringInstruments() const noexcept;
 

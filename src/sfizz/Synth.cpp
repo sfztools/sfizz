@@ -71,6 +71,9 @@ Synth::Impl::Impl()
     instrument_ = new Instrument(resources_, sampleRate_, samplesPerBlock_, numVoices_);
     controlInstrument_.store(instrument_);
     resetAllControllers(0);
+    // Start from settled controllers rather than ramps toward the defaults
+    resources_.getMidiState().flushEvents();
+    publishLoadSettings();
 }
 
 Synth::Impl::~Impl()
@@ -300,20 +303,41 @@ void Synth::Impl::freeReplacedInstruments()
         delete instrument;
 }
 
-bool Synth::Impl::adoptPendingInstrument() noexcept
+void Synth::Impl::adoptPendingInstrument() noexcept
 {
     if (pending_.load(std::memory_order_relaxed) == nullptr)
-        return false;
+        return;
 
     Instrument* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
     if (next == nullptr)
-        return false;
+        return;
 
     playOut(instrument_);
     instrument_ = next;
     activateInstrument();
     updateRetirementStatus();
-    return true;
+}
+
+void Synth::Impl::resetInstruments()
+{
+    dropRetiringInstruments();
+    freeReplacedInstruments();
+
+    Instrument* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
+    if (next != nullptr) {
+        delete instrument_;
+        instrument_ = next;
+        activateInstrument();
+    }
+
+    updateRetirementStatus();
+}
+
+void Synth::Impl::publishLoadSettings() noexcept
+{
+    const SynthConfig& synthConfig = resources_.getSynthConfig();
+    retiringLimit_.store(synthConfig.retiringInstruments, std::memory_order_relaxed);
+    legacyLevels_.store(synthConfig.legacyLevels, std::memory_order_relaxed);
 }
 
 void Synth::Impl::playOut(Instrument* previous) noexcept
@@ -352,13 +376,9 @@ void Synth::Impl::activateInstrument() noexcept
     MidiState& midiState = resources_.getMidiState();
     SynthConfig& synthConfig = resources_.getSynthConfig();
 
-    // Start from settled controllers, as a load did before it could run
-    // while the audio thread plays
-    resources_.clearNonState();
-    midiState.flushEvents();
-    changedCCsThisCycle_.clear();
-    changedCCsLastCycle_.clear();
-    playheadMoved_ = false;
+    // The switch can happen between two events of a block: the events, the
+    // ramps and the cycle state carry on as they are. The CCs set below are
+    // only those the host never sent, so none of them ramps.
 
     // Apply the file-defined set_ccN/set_hdccN values. The CCs with an
     // implicit target also follow the default of each file, or one where they
@@ -427,6 +447,9 @@ void Synth::Impl::stopRetiringInstruments() noexcept
         retiring->forEachActiveVoice([](Voice& voice) { voice.reset(); });
         retiring->retirement.playingOut = false;
     }
+
+    // They leave their slot at once, so that a load does not count them
+    updateRetirementStatus();
 }
 
 void Synth::Impl::handleMasterOpcodes(const std::vector<Opcode>& members)
@@ -727,8 +750,9 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     stalePending_.reset();
 
     // Refuse the load while the current instrument would need room to play
-    // out and the host-allowed slots are full
-    const int numSlots = resources_.getSynthConfig().retiringInstruments;
+    // out and the host-allowed slots are full. The settings the audio thread
+    // may change come from its snapshot.
+    const int numSlots = retiringLimit_.load(std::memory_order_relaxed);
     if (numSlots > 0 && currentSounds_.load(std::memory_order_relaxed)
         && numPlayingOut_.load(std::memory_order_relaxed) >= numSlots) {
         resources_.getLogger().log(LogMessage::Error,
@@ -753,12 +777,6 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
 
     if (success) {
         finalizeSfzLoad();
-        Logger& logger = resources_.getLogger();
-        if (logger.hasSubscribers(LogMessage::Loaded)) {
-            const std::string pathString = u8EncodedString(path);
-            logger.send(LogMessage::Loaded, pathString.c_str(),
-                static_cast<int32_t>(building_->layers.size()));
-        }
     } else {
         resources_.getLogger().log(LogMessage::Error, "Loading failed");
         parser_.clear();
@@ -767,6 +785,15 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     }
 
     publish(std::move(building_));
+
+    // The subscribers that query the synth see the new instrument
+    Logger& logger = resources_.getLogger();
+    if (success && logger.hasSubscribers(LogMessage::Loaded)) {
+        const std::string pathString = u8EncodedString(path);
+        logger.send(LogMessage::Loaded, pathString.c_str(),
+            static_cast<int32_t>(controlInstrument().layers.size()));
+    }
+
     return success;
 }
 
@@ -833,7 +860,7 @@ void Synth::Impl::finalizeSfzLoad()
     building_->rootPath = u8EncodedString(rootDirectory);
 
     // The CCs with an implicit target start at 0 once the file mentions them
-    const bool legacyLevels = resources_.getSynthConfig().legacyLevels;
+    const bool legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
     for (int cc : Instrument::implicitCCs) {
         if (!legacyLevels && building_->ccMentionedInFile.test(cc) && !building_->ccDefinedInFile.test(cc))
             building_->setDefaultHdcc(cc, 0.0f);
@@ -1244,8 +1271,7 @@ void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
     ASSERT(samplesPerBlock <= config::maxBlockSize);
 
     impl.samplesPerBlock_ = samplesPerBlock;
-    impl.adoptPendingInstrument();
-    impl.dropRetiringInstruments();
+    impl.resetInstruments();
 
     impl.resources_.setSamplesPerBlock(samplesPerBlock);
     impl.instrument_->setSamplesPerBlock(samplesPerBlock);
@@ -1262,8 +1288,7 @@ void Synth::setSampleRate(float sampleRate) noexcept
     Impl& impl = *impl_;
 
     impl.sampleRate_ = sampleRate;
-    impl.adoptPendingInstrument();
-    impl.dropRetiringInstruments();
+    impl.resetInstruments();
 
     impl.resources_.setSampleRate(sampleRate);
     impl.instrument_->setSampleRate(sampleRate);
@@ -1984,7 +2009,8 @@ int Synth::getNumCurves() const noexcept
 const Layer* Synth::getLayerView(int idx) const noexcept
 {
     Impl& impl = *impl_;
-    return (size_t)idx < impl.controlInstrument().layers.size() ? impl.controlInstrument().layers[idx].get() : nullptr;
+    const Instrument& instrument = impl.controlInstrument();
+    return (size_t)idx < instrument.layers.size() ? instrument.layers[idx].get() : nullptr;
 }
 
 const Region* Synth::getRegionView(int idx) const noexcept
@@ -1996,13 +2022,15 @@ const Region* Synth::getRegionView(int idx) const noexcept
 const EffectBus* Synth::getEffectBusView(int idx, int output) const noexcept
 {
     Impl& impl = *impl_;
-    return (size_t)idx < impl.controlInstrument().effectBuses[output].size() ? impl.controlInstrument().effectBuses[output][idx].get() : nullptr;
+    const Instrument& instrument = impl.controlInstrument();
+    return (size_t)idx < instrument.effectBuses[output].size() ? instrument.effectBuses[output][idx].get() : nullptr;
 }
 
 const RegionSet* Synth::getRegionSetView(int idx) const noexcept
 {
     Impl& impl = *impl_;
-    return (size_t)idx < impl.controlInstrument().sets.size() ? impl.controlInstrument().sets[idx].get() : nullptr;
+    const Instrument& instrument = impl.controlInstrument();
+    return (size_t)idx < instrument.sets.size() ? instrument.sets[idx].get() : nullptr;
 }
 
 const PolyphonyGroup* Synth::getPolyphonyGroupView(int idx) const noexcept
@@ -2164,6 +2192,7 @@ void Synth::setSustainCancelsRelease(bool value)
 void Synth::setLegacyLevels(bool value)
 {
     impl_->resources_.getSynthConfig().legacyLevels = value;
+    impl_->legacyLevels_.store(value, std::memory_order_relaxed);
 }
 
 bool Synth::getLegacyLevels() const noexcept
@@ -2211,6 +2240,7 @@ void Synth::setNumVoices(int numVoices) noexcept
     impl.numVoices_ = numVoices;
     impl.adoptPendingInstrument();
     impl.instrument_->resetVoices(impl.resources_, numVoices);
+    impl.updateRetirementStatus();
 }
 
 void Synth::Impl::resetCallbackBreakdown()
@@ -2237,6 +2267,7 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
 
     for (auto& set : impl.instrument_->sets)
         set->removeAllVoices();
+    impl.updateRetirementStatus();
 
     struct PendingReload {
         uint32_t maxOffset { 0 };
@@ -2355,12 +2386,13 @@ const Synth::CallbackBreakdown& Synth::getCallbackBreakdown() const noexcept
 void Synth::allSoundOff() noexcept
 {
     Impl& impl = *impl_;
+    // Silence first, so that an instrument switch now has nothing to play out
     for (auto& voice : impl.instrument_->voiceManager)
         voice.reset();
 
     impl.instrument_->clearEffectBuses();
-
     impl.stopRetiringInstruments();
+    impl.adoptPendingInstrument();
 }
 
 void Synth::addExternalDefinition(const std::string& id, const std::string& value)
