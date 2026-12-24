@@ -102,6 +102,12 @@ struct Region {
     bool shouldLoop() const noexcept { return (loopMode == LoopMode::loop_continuous || loopMode == LoopMode::loop_sustain); }
 
     /**
+     * @brief The furthest frame at which a voice can start in the sample file,
+     * with the random and CC offsets
+     */
+    uint32_t getMaxOffset() const noexcept;
+
+    /**
      * @brief Get the base gain of the region.
      *
      * @return float

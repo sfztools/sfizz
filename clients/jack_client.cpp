@@ -299,14 +299,12 @@ void cliThreadProc()
             }
         } else if (kw == "set_preload_size") {
             try {
-                std::lock_guard<SpinMutex> lock { processMutex };
                 synth.setPreloadSize(stoi(args));
             } catch (...) {
                 std::cout << "ERROR: Can't set preload size!\n";
             }
         } else if (kw == "set_voices") {
             try {
-                std::lock_guard<SpinMutex> lock { processMutex };
                 synth.setNumVoices(stoi(args));
             } catch (...) {
                 std::cout << "ERROR: Can't set num of voices!\n";

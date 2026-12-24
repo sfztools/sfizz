@@ -683,24 +683,22 @@ public:
      */
     int getNumVoices() const noexcept;
     /**
-     * @brief Change the number of voices (the polyphony).
-     * This function takes a lock and disables the callback; prefer calling
-     * it out of the RT thread. It can also take a long time to return.
-     * If the new number of voices is the same as the current one, it will
-     * release the lock immediately and exit.
+     * @brief Change the number of voices (the polyphony), on the control
+     * thread. The audio thread can render meanwhile, and applies the change at
+     * its next call. The notes that play go on: with a lower number, they can
+     * exceed it until they end.
      *
      * @param numVoices
      */
     void setNumVoices(int numVoices) noexcept;
 
     /**
-     * @brief Set the preloaded file size.
-     * This function takes a lock and disables the callback; prefer calling
-     * it out of the RT thread. It can also take a long time to return.
-     * If the new preload size is the same as the current one, it will
-     * release the lock immediately and exit.
+     * @brief Set the preloaded file size, on the control thread. This reads
+     * the start of the samples again and can take a long time to return. The
+     * audio thread can render meanwhile, and gives the new data to the regions
+     * at its next call. The notes that play keep the data they have.
      *
-     * @param factor
+     * @param preloadSize
      */
     void setPreloadSize(uint32_t preloadSize) noexcept;
 

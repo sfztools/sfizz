@@ -88,11 +88,11 @@ void VoiceWaterfall::receiveTrampoline(void* data, int delay, const char* path, 
     self->pushEvent(event);
 }
 
-void VoiceWaterfall::pushVoicesReset(bool newInstrument) noexcept
+void VoiceWaterfall::pushInstrumentReset() noexcept
 {
     Event event {};
     event.time = clock_.load(std::memory_order_relaxed);
-    event.type = newInstrument ? EventType::InstrumentReset : EventType::VoicesReset;
+    event.type = EventType::InstrumentReset;
     pushEvent(event);
 }
 
@@ -158,13 +158,10 @@ void VoiceWaterfall::update(double deltaTime, double sampleRate)
 
 void VoiceWaterfall::handleEvent(const Event& event)
 {
-    if (event.type == EventType::VoicesReset || event.type == EventType::InstrumentReset) {
+    if (event.type == EventType::InstrumentReset) {
         endAllSpans(event.time, false);
-        if (event.type == EventType::InstrumentReset) {
-            ++instrument_;
-            forgetAttacks();
-        }
-
+        ++instrument_;
+        forgetAttacks();
         return;
     }
 

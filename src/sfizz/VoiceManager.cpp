@@ -179,18 +179,30 @@ bool VoiceManager::checkPolyphony(const Region* region, int delay, const Trigger
 
 Voice* VoiceManager::findFreeVoice() noexcept
 {
+    int numBusy = 0;
+    for (const uint64_t bits : activeSlots_)
+        numBusy += absl::popcount(bits);
+
+    // After the polyphony was lowered there are more voices than it needs:
+    // they only play if the held notes take all the others
+    const bool allInUse = numBusy >= getNumSlots(numRequiredVoices_);
     Voice* freeVoice = nullptr;
+    Voice* offedVoice = nullptr;
     for (auto& v: list_) {
         if (v.isFree()) {
-            freeVoice = &v;
-            break;
-        }
+            if (!allInUse)
+                return &v;
 
-        if (v.offedOrFree()) {
-            if (freeVoice == nullptr || v.getAge() > freeVoice->getAge())
+            if (freeVoice == nullptr)
                 freeVoice = &v;
+        } else if (v.offedOrFree()) {
+            if (offedVoice == nullptr || v.getAge() > offedVoice->getAge())
+                offedVoice = &v;
         }
-    };
+    }
+
+    if (offedVoice != nullptr)
+        return offedVoice;
 
     if (freeVoice != nullptr)
         return freeVoice;
@@ -199,21 +211,45 @@ Voice* VoiceManager::findFreeVoice() noexcept
     return {};
 }
 
+int VoiceManager::getNumSlots(int numVoices) noexcept
+{
+    return std::min(int(config::maxVoices), numVoices +
+            std::max(int(numVoices * config::overflowVoiceMultiplier), config::minOverflowVoices));
+}
+
 void VoiceManager::requireNumVoices(int numVoices, Resources& resources)
 {
-    numRequiredVoices_ = numVoices;
-    const int numEffectiveVoices = std::min(int(config::maxVoices), numVoices +
-            std::max(int(numVoices * config::overflowVoiceMultiplier), config::minOverflowVoices));
-
     clear();
-    list_.reserve(numEffectiveVoices);
-    temp_.reserve(numEffectiveVoices);
-    activeVoices_.reserve(numEffectiveVoices);
+    list_.reserve(config::maxVoices);
+    temp_.reserve(config::maxVoices);
+    activeVoices_.reserve(config::maxVoices);
 
-    for (int i = 0; i < numEffectiveVoices; ++i) {
-        list_.emplace_back(i, resources);
-        Voice& lastVoice = list_.back();
-        lastVoice.setStateListener(this);
+    std::vector<Voice> voices = makeVoices(0, getNumSlots(numVoices), resources);
+    changeNumVoices(numVoices, absl::MakeSpan(voices));
+}
+
+std::vector<Voice> VoiceManager::makeVoices(int first, int last, Resources& resources)
+{
+    std::vector<Voice> voices;
+    voices.reserve(static_cast<size_t>(std::max(0, last - first)));
+    for (int i = first; i < last; ++i) {
+        voices.emplace_back(i, resources);
+        Voice& voice = voices.back();
+        voice.setStateListener(this);
+        if (stealingAlgorithm_ == StealingAlgorithm::EnvelopeAndAge)
+            voice.enablePowerFollower();
+    }
+
+    return voices;
+}
+
+void VoiceManager::changeNumVoices(int numVoices, absl::Span<Voice> added) noexcept
+{
+    numRequiredVoices_ = numVoices;
+    ASSERT(list_.size() + added.size() <= list_.capacity());
+    for (Voice& voice : added) {
+        ASSERT(voice.getId().number() == static_cast<int>(list_.size()));
+        list_.push_back(std::move(voice));
     }
 }
 

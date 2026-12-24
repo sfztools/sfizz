@@ -325,7 +325,7 @@ void App::loadSfzFile(const std::string& path)
     log_.add(LogLevel::Info, "Loading SFZ file: " + path);
     mutex_.lock();
     const bool ok = synth_.loadSfzFile(path);
-    waterfall_.pushVoicesReset(true);
+    waterfall_.pushInstrumentReset();
     const int regions = synth_.getNumRegions();
     const auto& unknown = synth_.getUnknownOpcodes();
     mutex_.unlock();
@@ -357,7 +357,7 @@ void App::loadDefaultInstrument()
                                     "ampeg_attack=0.01 ampeg_decay=0.3 ampeg_sustain=70 ampeg_release=0.2\n";
     mutex_.lock();
     const bool ok = synth_.loadSfzString("default.sfz", text);
-    waterfall_.pushVoicesReset(true);
+    waterfall_.pushInstrumentReset();
     const int regions = synth_.getNumRegions();
     mutex_.unlock();
 
@@ -719,12 +719,9 @@ void App::drawSynthSection()
         pendingVolume_.store(volume);
         volumeDirty_.store(true);
     }
-    if (ImGui::SliderInt("Max voices", &numVoices_, 1, 256)) {
-        mutex_.lock();
+    if (ImGui::SliderInt("Max voices", &numVoices_, 1, 256))
         synth_.setNumVoices(numVoices_);
-        waterfall_.pushVoicesReset(false);
-        mutex_.unlock();
-    }
+
     if (ImGui::Button("All sound off"))
         allSoundOffRequested_.store(true);
 

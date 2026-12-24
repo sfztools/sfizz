@@ -69,7 +69,8 @@ TEST_CASE("[Synth] Change the number of voice while playing")
     synth.renderBlock(buffer);
     REQUIRE(synth.getNumActiveVoices() == 2);
     synth.setNumVoices(8);
-    REQUIRE(synth.getNumActiveVoices() == 0);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 2);
     REQUIRE(synth.getNumVoices() == 8);
 }
 
@@ -84,6 +85,7 @@ TEST_CASE("[Synth] Check that the sample per block and sample rate are actually 
         REQUIRE( synth.getVoiceView(i)->getSampleRate() == 96000.0f );
     }
     synth.setNumVoices(8);
+    renderOneBlock(synth);
     for (int i = 0; i < synth.getNumVoices(); ++i)
     {
         REQUIRE( synth.getVoiceView(i)->getSamplesPerBlock() == 256 );
@@ -96,7 +98,8 @@ TEST_CASE("[Synth] Check that the sample per block and sample rate are actually 
         REQUIRE( synth.getVoiceView(i)->getSamplesPerBlock() == 128 );
         REQUIRE( synth.getVoiceView(i)->getSampleRate() == 48000.0f );
     }
-    synth.setNumVoices(64);
+    synth.setNumVoices(100);
+    renderOneBlock(synth);
     for (int i = 0; i < synth.getNumVoices(); ++i)
     {
         REQUIRE( synth.getVoiceView(i)->getSamplesPerBlock() == 128 );

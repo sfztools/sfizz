@@ -65,8 +65,8 @@ public:
     bool recording() const noexcept { return recording_.load(std::memory_order_relaxed); }
 
     //! With the synth locked: every voice was cut without an event, by a change
-    //! of the number of voices, or of instrument if `newInstrument`.
-    void pushVoicesReset(bool newInstrument) noexcept;
+    //! of instrument.
+    void pushInstrumentReset() noexcept;
 
     //! UI thread, once per frame even when hidden: record the pending events.
     void update(double deltaTime, double sampleRate);
@@ -86,7 +86,6 @@ private:
         ReleaseCancelled,
         Stolen,
         Params,
-        VoicesReset,
         InstrumentReset,
     };
     //! As sent with the voice started event.

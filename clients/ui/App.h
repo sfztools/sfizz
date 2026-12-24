@@ -114,7 +114,7 @@ private:
     sfz::Sfizz::ClientPtr waterfallClient_; // receives the voice lifecycle for the voices pane
     static constexpr const char* voiceTracePath = "/trace/voice/*";
     AudioDevice audio_;
-    SpinMutex mutex_; // guards loadSfzFile/setNumVoices vs renderBlock
+    SpinMutex mutex_; // guards loadSfzFile vs renderBlock
     SpscRing<MidiEvent, 2048> uiEvents_;
     SpscRing<QueryMsg, 64> queryQueue_;
     SpscRing<ReplyMsg, 256> replyQueue_;

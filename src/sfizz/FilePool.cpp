@@ -276,7 +276,7 @@ size_t FilePool::getNumCachedFiles() const noexcept
     return count;
 }
 
-FileDataPtr FilePool::findCached(const FileCacheKey& key, uint32_t minFrames, bool requireFull) const
+FileDataPtr FilePool::findCached(const FileCacheKey& key, uint32_t minFrames, bool requireFull, bool exactSize) const
 {
     std::lock_guard<std::mutex> guard { cacheMutex_ };
     const auto it = cache_.find(key);
@@ -287,13 +287,17 @@ FileDataPtr FilePool::findCached(const FileCacheKey& key, uint32_t minFrames, bo
     if (!data)
         return {};
 
-    if (!data->fullyLoaded && (requireFull || data->preloadedData.getNumFrames() < minFrames))
+    const size_t numFrames = data->preloadedData.getNumFrames();
+    if (!data->fullyLoaded && (requireFull || numFrames < minFrames))
+        return {};
+
+    if (exactSize && !requireFull && numFrames > minFrames)
         return {};
 
     return data;
 }
 
-FileDataPtr FilePool::publishCached(FileDataPtr data)
+FileDataPtr FilePool::publishCached(FileDataPtr data, bool exactSize)
 {
     if (!data)
         return {};
@@ -304,8 +308,10 @@ FileDataPtr FilePool::publishCached(FileDataPtr data)
     const auto it = cache_.find(key);
     if (it != cache_.end()) {
         if (FileDataPtr existing = it->second.lock()) {
-            if (existing->fullyLoaded
-                || (!data->fullyLoaded && existing->preloadedData.getNumFrames() >= newFrames))
+            const size_t numFrames = existing->preloadedData.getNumFrames();
+            const bool enough = existing->fullyLoaded
+                || (!data->fullyLoaded && numFrames >= newFrames);
+            if (enough && (!exactSize || numFrames <= newFrames))
                 return existing;
         }
         it->second = data;
@@ -554,6 +560,24 @@ void FilePool::collectGarbage() noexcept
         });
     }
 
+    {
+        std::lock_guard<std::mutex> guard { replacedMutex_ };
+        swapAndPopAll(replacedFiles_, [&](FileDataPtr& data) {
+            // The voices get their readers from the regions: once the regions
+            // have dropped their references, no new reader can come. The fence
+            // orders the count of the references before that of the readers.
+            if (data.use_count() != 1)
+                return false;
+
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (data->readerCount.load(std::memory_order_acquire) != 0)
+                return false;
+
+            toDropData.push_back(std::move(data));
+            return true;
+        });
+    }
+
     // Destroy freed audio buffers and any final FileData references outside mutexes.
     toFreeBuffers.clear();
     toDropData.clear();
@@ -565,6 +589,15 @@ void FilePool::collectGarbage() noexcept
         if (copyIt->second.expired())
             cache_.erase(copyIt);
     }
+}
+
+void FilePool::releaseWhenUnused(FileDataPtr data)
+{
+    if (!data)
+        return;
+
+    std::lock_guard<std::mutex> guard { replacedMutex_ };
+    replacedFiles_.push_back(std::move(data));
 }
 
 void FilePool::raiseCurrentThreadPriority() noexcept
@@ -778,7 +811,7 @@ absl::optional<FileCacheKey> FileLoader::resolveKey(const FileId& fileId) const 
     return key;
 }
 
-FileDataPtr FileLoader::loadFile(const FileId& fileId, uint32_t maxOffset, bool forceFull) noexcept
+FileDataPtr FileLoader::loadFile(const FileId& fileId, uint32_t maxOffset, bool forceFull, bool exactSize) noexcept
 {
     const auto embedded = embeddedSamples_.find(fileId);
     if (embedded != embeddedSamples_.end())
@@ -793,7 +826,7 @@ FileDataPtr FileLoader::loadFile(const FileId& fileId, uint32_t maxOffset, bool 
     const uint32_t minFrames = loadFull
         ? 0u
         : static_cast<uint32_t>(std::min<uint64_t>(requestedFrames, std::numeric_limits<uint32_t>::max()));
-    if (FileDataPtr pooled = pool_.findCached(*key, minFrames, loadFull))
+    if (FileDataPtr pooled = pool_.findCached(*key, minFrames, loadFull, exactSize))
         return pooled;
 
     AudioReaderPtr reader = createAudioReader(key->path, key->reverse);
@@ -810,7 +843,7 @@ FileDataPtr FileLoader::loadFile(const FileId& fileId, uint32_t maxOffset, bool 
 
     auto created = std::make_shared<FileData>(
         *key, readFromFile(*reader, framesToLoad), *information, fullyLoaded);
-    return pool_.publishCached(std::move(created));
+    return pool_.publishCached(std::move(created), exactSize);
 }
 
 } // namespace sfz
