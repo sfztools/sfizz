@@ -13,7 +13,6 @@
 #include "modulations/ModKey.h"
 #include "modulations/ModMatrix.h"
 #include "PolyphonyGroup.h"
-#include "pugixml.hpp"
 #include "Region.h"
 #include "RegionSet.h"
 #include "Resources.h"
@@ -29,7 +28,6 @@
 #include "utility/Base64.h"
 #include "utility/StringViewHelpers.h"
 #include "utility/Timing.h"
-#include "utility/XmlHelpers.h"
 #include "Voice.h"
 #include "Interpolators.h"
 #include "parser/Parser.h"
@@ -91,6 +89,8 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         instrument_->sets.emplace_back(new RegionSet(parent, level));
         currentSet_ = instrument_->sets.back().get();
     };
+
+    instrument_->collectMentionedCCs(members);
 
     switch (hash(header)) {
     case hash("global"):
@@ -733,12 +733,24 @@ void Synth::Impl::finalizeSfzLoad()
     // a string representation used for OSC purposes
     instrument_->rootPath = u8EncodedString(rootDirectory);
 
+    // The CCs with an implicit target start at 0 once the file mentions them
+    const bool legacyLevels = resources_.getSynthConfig().legacyLevels;
+    BitArray<config::numCCs> ccsWithDefault = instrument_->ccDefinedInFile;
+    for (int cc : Instrument::implicitCCs) {
+        if (!legacyLevels && instrument_->ccMentionedInFile.test(cc) && !instrument_->ccDefinedInFile.test(cc))
+            instrument_->setDefaultHdcc(cc, 0.0f);
+
+        ccsWithDefault.set(cc);
+    }
+
     // Apply file-defined set_ccN/set_hdccN values and <control> hints now that
     // parsing succeeded, before layer CC states and effect buses are synced.
+    // The CCs with an implicit target also follow the default of each file, or
+    // one where they start at 0 would mute the next.
     // A CC that the host set keeps its value, so that the controls do not
     // jump under the player's hands.
     {
-        const BitArray<config::numCCs> ccsToSet = instrument_->ccDefinedInFile & ~ccChangedByHost_;
+        const BitArray<config::numCCs> ccsToSet = ccsWithDefault & ~ccChangedByHost_;
         for (int cc = 0; cc < config::numCCs; ++cc) {
             if (ccsToSet.test(cc))
                 setCCFromFile(cc, instrument_->defaultCCValues[cc]);
@@ -1004,25 +1016,25 @@ void Synth::Impl::finalizeSfzLoad()
                 usedCCs.set(connection.source.parameters().cc);
         }
     }
-    // connect default controllers, except if these CC are already used
+    // connect default controllers, except if the file has these CC. The legacy
+    // levels only look at the ones used by the regions.
+    const auto connectImplicitCC = [](Region& region, const ModKey& source, ModId target) {
+        Region::Connection& connection = region.getOrCreateConnection(source, ModKey::createNXYZ(target, region.id));
+        connection.sourceDepth = 1.0f;
+        connection.implicitCC = true;
+    };
+    const BitArray<config::numCCs>& takenCCs = legacyLevels ? usedCCs : instrument_->ccMentionedInFile;
     for (const LayerPtr& layerPtr : instrument_->layers) {
         Region& region = layerPtr->getRegion();
         constexpr unsigned defaultSmoothness = 10;
-        if (!usedCCs.test(7)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(7, 4, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
-        }
-        if (!usedCCs.test(10)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(10, 1, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Pan, region.id)).sourceDepth = 1.0f;
-        }
-        if (resources_.getSynthConfig().legacyLevels && !usedCCs.test(11)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(11, 4, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
-        }
+        if (!takenCCs.test(7))
+            connectImplicitCC(region, ModKey::createCC(7, 4, defaultSmoothness, 0), ModId::Amplitude);
+
+        if (!takenCCs.test(10))
+            connectImplicitCC(region, ModKey::createCC(10, 1, defaultSmoothness, 0), ModId::Pan);
+
+        if (legacyLevels && !takenCCs.test(11))
+            connectImplicitCC(region, ModKey::createCC(11, 4, defaultSmoothness, 0), ModId::Amplitude);
     }
 
     sfzWatch_.watchAll(parser_.getIncludedFiles());
@@ -1069,20 +1081,17 @@ void Synth::Impl::updateOversampling()
     while (factor < config::maxOversampling && sampleRate_ * factor < instrument_->minSampleRate)
         factor *= 2;
 
-    SynthConfig& synthConfig = resources_.getSynthConfig();
-    if (factor != synthConfig.oversampling)
+    if (factor != instrument_->oversampling)
         resources_.getLogger().log(LogMessage::Info, "Oversampling sample playback by %d", factor);
 
     instrument_->oversampling = factor;
-    synthConfig.oversampling = factor;
 
     // The voices read their samples into buffers of `factor` times the block
     // size; the voices of the replaced instruments keep their own factor
-    int bufferFactor = factor;
-    for (const auto& retiring : retiring_) {
-        if (retiring && retiring->retirement.playingOut)
-            bufferFactor = max(bufferFactor, retiring->oversampling);
-    }
+    int bufferFactor = 1;
+    forEachInstrument([&](const Instrument& instrument) {
+        bufferFactor = max(bufferFactor, instrument.oversampling);
+    });
     resources_.getBufferPool().setBufferSize(samplesPerBlock_ * bufferFactor);
 }
 
@@ -1173,7 +1182,7 @@ void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
     impl.samplesPerBlock_ = samplesPerBlock;
     impl.retiring_ = {};
 
-    impl.resources_.setSamplesPerBlock(samplesPerBlock);
+    impl.resources_.setSamplesPerBlock(samplesPerBlock, impl.instrument_->oversampling);
     impl.instrument_->setSamplesPerBlock(samplesPerBlock);
 }
 
@@ -1896,110 +1905,6 @@ int Synth::getNumCurves() const noexcept
 {
     Impl& impl = *impl_;
     return static_cast<int>(impl.instrument_->curves.getNumCurves());
-}
-
-std::string Synth::exportMidnam(absl::string_view model) const
-{
-    Impl& impl = *impl_;
-    pugi::xml_document doc;
-    absl::string_view manufacturer = config::midnamManufacturer;
-
-    if (model.empty())
-        model = config::midnamModel;
-
-    doc.append_child(pugi::node_doctype).set_value("MIDINameDocument PUBLIC"
-                                                   " \"-//MIDI Manufacturers Association//DTD MIDINameDocument 1.0//EN\""
-                                                   " \"http://www.midi.org/dtds/MIDINameDocument10.dtd\"");
-
-    pugi::xml_node root = doc.append_child("MIDINameDocument");
-
-    root.append_child(pugi::node_comment)
-        .set_value("Generated by Sfizz for the current instrument");
-
-    root.append_child("Author");
-
-    pugi::xml_node device = root.append_child("MasterDeviceNames");
-    device.append_child("Manufacturer")
-        .append_child(pugi::node_pcdata)
-        .set_value(std::string(manufacturer).c_str());
-    device.append_child("Model")
-        .append_child(pugi::node_pcdata)
-        .set_value(std::string(model).c_str());
-
-    {
-        pugi::xml_node devmode = device.append_child("CustomDeviceMode");
-        devmode.append_attribute("Name").set_value("Default");
-
-        pugi::xml_node nsas = devmode.append_child("ChannelNameSetAssignments");
-        for (unsigned c = 0; c < 16; ++c) {
-            pugi::xml_node nsa = nsas.append_child("ChannelNameSetAssign");
-            nsa.append_attribute("Channel").set_value(std::to_string(c + 1).c_str());
-            nsa.append_attribute("NameSet").set_value("Play");
-        }
-    }
-
-    {
-        pugi::xml_node chns = device.append_child("ChannelNameSet");
-        chns.append_attribute("Name").set_value("Play");
-
-        pugi::xml_node acs = chns.append_child("AvailableForChannels");
-        for (unsigned c = 0; c < 16; ++c) {
-            pugi::xml_node ac = acs.append_child("AvailableChannel");
-            ac.append_attribute("Channel").set_value(std::to_string(c + 1).c_str());
-            ac.append_attribute("Available").set_value("true");
-        }
-
-        chns.append_child("UsesControlNameList")
-            .append_attribute("Name")
-            .set_value("Controls");
-        chns.append_child("UsesNoteNameList")
-            .append_attribute("Name")
-            .set_value("Notes");
-    }
-
-    {
-        auto anonymousCCs = getUsedCCs();
-
-        pugi::xml_node cns = device.append_child("ControlNameList");
-        cns.append_attribute("Name").set_value("Controls");
-        for (const auto& pair : impl.instrument_->ccLabels.entries()) {
-            anonymousCCs.set(pair.first, false);
-            if (pair.first < 128) {
-                pugi::xml_node cn = cns.append_child("Control");
-                cn.append_attribute("Type").set_value("7bit");
-                cn.append_attribute("Number").set_value(std::to_string(pair.first).c_str());
-                cn.append_attribute("Name").set_value(pair.second.c_str());
-            }
-        }
-
-        for (unsigned i = 0, n = std::min<unsigned>(128, anonymousCCs.bit_size()); i < n; ++i) {
-            if (anonymousCCs.test(i)) {
-                pugi::xml_node cn = cns.append_child("Control");
-                cn.append_attribute("Type").set_value("7bit");
-                cn.append_attribute("Number").set_value(std::to_string(i).c_str());
-                cn.append_attribute("Name").set_value(("Unnamed CC " + std::to_string(i)).c_str());
-            }
-        }
-    }
-
-    {
-        pugi::xml_node nnl = device.append_child("NoteNameList");
-        nnl.append_attribute("Name").set_value("Notes");
-        for (const auto& pair : impl.instrument_->keyswitchLabels.entries()) {
-            pugi::xml_node nn = nnl.append_child("Note");
-            nn.append_attribute("Number").set_value(std::to_string(pair.first).c_str());
-            nn.append_attribute("Name").set_value(pair.second.c_str());
-        }
-        for (const auto& pair : impl.instrument_->keyLabels.entries()) {
-            pugi::xml_node nn = nnl.append_child("Note");
-            nn.append_attribute("Number").set_value(std::to_string(pair.first).c_str());
-            nn.append_attribute("Name").set_value(pair.second.c_str());
-        }
-    }
-
-    string_xml_writer writer;
-    doc.save(writer);
-    return std::move(writer.str());
 }
 
 const Layer* Synth::getLayerView(int idx) const noexcept

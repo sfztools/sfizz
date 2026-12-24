@@ -1999,6 +1999,106 @@ TEST_CASE("[Synth] Initial values of CC")
     REQUIRE(synth.getDefaultHdcc(112) == Approx(77.0f / 127));
 }
 
+TEST_CASE("[Synth] CC7 and CC10 start at 0 once the file mentions them")
+{
+    sfz::Synth synth;
+    const auto load = [&synth](const char* name, const std::string& sfz) {
+        INFO(sfz);
+        REQUIRE(synth.loadSfzString(testFile(name), sfz));
+    };
+    const auto requireCCs = [&synth](float cc7, float cc10) {
+        REQUIRE(synth.getDefaultHdcc(7) == Approx(cc7));
+        REQUIRE(synth.getHdcc(7) == Approx(cc7));
+        REQUIRE(synth.getDefaultHdcc(10) == Approx(cc10));
+        REQUIRE(synth.getHdcc(10) == Approx(cc10));
+    };
+    const std::string plain = "<region> sample=*sine";
+    const std::string mapped = "<region> sample=*sine amplitude_oncc7=100 pan_oncc10=100";
+
+    SECTION("Default values")
+    {
+        load("plain.sfz", plain);
+        requireCCs(100_norm, 0.5f);
+        load("mapped.sfz", mapped);
+        requireCCs(0.0f, 0.0f);
+        load("set.sfz", "<control> set_cc7=32 set_hdcc10=0.25 " + mapped);
+        requireCCs(32_norm, 0.25f);
+        // The last file must not mute this one
+        load("plain.sfz", plain);
+        requireCCs(100_norm, 0.5f);
+    }
+
+    SECTION("CC conditions")
+    {
+        load("condition.sfz", "<region> sample=*sine locc7=1 hicc7=127 <region> sample=*saw locc7=0 hicc7=0");
+        synth.noteOn(0, 60, 100);
+        REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
+    }
+
+    SECTION("The values from the host stay")
+    {
+        load("plain.sfz", plain);
+        synth.hdcc(0, 7, 0.75f);
+        synth.automateHdcc(0, 10, 0.125f);
+        load("mapped.sfz", mapped);
+        REQUIRE(synth.getHdcc(7) == 0.75f);
+        REQUIRE(synth.getHdcc(10) == 0.125f);
+        load("mapped.sfz", mapped); // reloaded
+        REQUIRE(synth.getHdcc(7) == 0.75f);
+        REQUIRE(synth.getHdcc(10) == 0.125f);
+    }
+
+    SECTION("Legacy levels")
+    {
+        // The host may only set them after the load, and then load the file again
+        load("label.sfz", "<control> label_cc7=Volume label_cc10=Pan <region> sample=*sine");
+        requireCCs(0.0f, 0.0f);
+        synth.setLegacyLevels(true);
+        load("label.sfz", "<control> label_cc7=Volume label_cc10=Pan <region> sample=*sine");
+        requireCCs(100_norm, 0.5f);
+        load("mapped.sfz", mapped);
+        requireCCs(100_norm, 0.5f);
+    }
+}
+
+TEST_CASE("[Synth] Levels with CC7")
+{
+    const auto peak = [](const std::string& sfz, int cc7 = -1) {
+        INFO(sfz);
+        sfz::Synth synth;
+        REQUIRE(synth.loadSfzString(testFile("cc7_levels.sfz"), sfz));
+        if (cc7 >= 0)
+            synth.cc(0, 7, cc7);
+        renderLeftChannel(synth, 24000); // CC7 is smoothed
+        synth.noteOn(0, 69, 127);
+        const std::vector<float> output = renderLeftChannel(synth, 24000);
+        return *std::max_element(output.begin(), output.end());
+    };
+    const auto curve = [](int cc7) { return (cc7 / 127.0f) * (cc7 / 127.0f); };
+
+    const std::string region = "<region> sample=*sine key=69 ";
+    const float full = peak(region, 127);
+    REQUIRE(full > 0.1f);
+
+    // Volume
+    REQUIRE(peak(region) == Approx(full * curve(100)).epsilon(0.01));
+    REQUIRE(peak(region, 32) == Approx(full * curve(32)).epsilon(0.01));
+    REQUIRE(peak(region, 0) == Approx(0.0f).margin(1e-6));
+
+    // Mentioned without any mapping
+    for (int cc7 : { -1, 0, 32, 127 }) {
+        REQUIRE(peak("<control> set_cc7=0 " + region, cc7) == Approx(full).epsilon(0.01));
+        REQUIRE(peak("<control> set_cc7=100 " + region, cc7) == Approx(full).epsilon(0.01));
+        REQUIRE(peak("<control> label_cc7=Foo " + region, cc7) == Approx(full).epsilon(0.01));
+    }
+
+    // Mapped
+    REQUIRE(peak(region + "amplitude_oncc7=100") == Approx(0.0f).margin(1e-6));
+    REQUIRE(peak(region + "amplitude_oncc7=100", 32) == Approx(full * 32 / 127.0f).epsilon(0.01));
+    REQUIRE(peak("<control> set_cc7=100 " + region + "amplitude_oncc7=100") == Approx(full * 100 / 127.0f).epsilon(0.01));
+    REQUIRE(peak(region + "volume_oncc7=-12") == Approx(full).epsilon(0.01));
+}
+
 TEST_CASE("[Synth] Default ampeg_release")
 {
     sfz::Synth synth;

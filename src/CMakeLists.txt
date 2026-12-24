@@ -35,7 +35,6 @@ set(SFIZZ_HEADERS
     sfizz/utility/StringViewHelpers.h
     sfizz/utility/SwapAndPop.h
     sfizz/utility/Timing.h
-    sfizz/utility/XmlHelpers.h
     sfizz/modulations/ModId.h
     sfizz/modulations/ModKey.h
     sfizz/modulations/ModKeyHash.h
@@ -301,7 +300,6 @@ target_link_libraries(sfizz_core_objects
         absl::flat_hash_map
         Threads::Threads
         st_audiofile
-        pugixml::pugixml
         sfizz::spline
         sfizz::tunings
         sfizz::kissfft
@@ -402,7 +400,6 @@ set(_sfizz_third_party_deps
     absl::strings
     absl::span
     absl::flat_hash_map
-    pugixml::pugixml
 )
 if(NOT SFIZZ_USE_SNDFILE)
     list(APPEND _sfizz_third_party_deps st_audiofile_formats)

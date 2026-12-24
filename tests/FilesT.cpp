@@ -797,21 +797,6 @@ TEST_CASE("[Files] Labels")
     REQUIRE( ccLabels.size() >= 2);
     REQUIRE( absl::c_find(ccLabels, CCNamePair { 54, "Gain" }) != ccLabels.end() );
     REQUIRE( absl::c_find(ccLabels, CCNamePair { 2, "Other" }) != ccLabels.end() );
-    const std::string xmlMidnam = synth.exportMidnam();
-    REQUIRE(xmlMidnam.find("<Note Number=\"12\" Name=\"Cymbals\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Note Number=\"65\" Name=\"Crash\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Control Type=\"7bit\" Number=\"54\" Name=\"Gain\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Control Type=\"7bit\" Number=\"2\" Name=\"Other\" />") != xmlMidnam.npos);
-}
-
-TEST_CASE("[Files] Switch labels")
-{
-    sfz::Synth synth;
-    synth.loadSfzFile(testFile("labels_sw.sfz"));
-    const std::string xmlMidnam = synth.exportMidnam();
-    REQUIRE(xmlMidnam.find("<Note Number=\"36\" Name=\"Sine\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Note Number=\"38\" Name=\"Triangle\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Note Number=\"40\" Name=\"Saw\" />") != xmlMidnam.npos);
 }
 
 TEST_CASE("[Files] Duplicate labels")
@@ -830,9 +815,6 @@ TEST_CASE("[Files] Duplicate labels")
     REQUIRE( keyLabels[0].second == "Quux" );
     REQUIRE( ccLabels.size() >= 1);
     REQUIRE( absl::c_find(ccLabels, CCNamePair { 20, "Bar" }) != ccLabels.end() );
-    const std::string xmlMidnam = synth.exportMidnam();
-    REQUIRE(xmlMidnam.find("<Note Number=\"60\" Name=\"Quux\" />") != xmlMidnam.npos);
-    REQUIRE(xmlMidnam.find("<Control Type=\"7bit\" Number=\"20\" Name=\"Bar\" />") != xmlMidnam.npos);
 }
 
 TEST_CASE("[Files] Key center from audio file")

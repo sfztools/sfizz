@@ -15,6 +15,7 @@
 #include "RoundTripHelpers.h"
 #include "TestHelpers.h"
 #include "sfizz/Effects.h"
+#include "sfizz/Instrument.h"
 #include "sfizz/PolyphonyGroup.h"
 #include "sfizz/Region.h"
 #include "sfizz/RegionSet.h"
@@ -237,6 +238,34 @@ TEST_CASE("[SfzExport] Control hints")
             "<control> hint_stealing=first hint_release_voices_yield=off hint_sustain_cancels_release=on hint_self_choke=cakewalk hint_min_samplerate=96000\n"
             "<region> sample=*sine\n");
     }
+}
+
+TEST_CASE("[SfzExport] Implicit volume and pan controllers")
+{
+    const auto graphAndDefaults = [](absl::string_view sfz) {
+        INFO(std::string(sfz));
+        Synth synth;
+        REQUIRE(synth.loadSfzString("/implicit.sfz", sfz));
+        return absl::StrCat(synth.getInstrument().modMatrix.toDotGraph(),
+            synth.getDefaultHdcc(7), " ", synth.getDefaultHdcc(10));
+    };
+
+    for (absl::string_view sfz : {
+             R"(<region> sample=*sine)",
+             R"(<control> set_cc7=0 <region> sample=*sine)",
+             R"(<control> set_cc7=100 set_hdcc10=0.5 <region> sample=*sine)",
+             R"(<control> label_cc7=Volume label_cc10=Pan <region> sample=*sine)",
+             R"(<region> sample=*sine <region> sample=missing.wav tune_oncc7=1 tune_oncc10=1)",
+             R"(<region> sample=*sine amplitude_oncc7=100 pan_oncc10=100)",
+             // Same as the implicit connections, but in the file
+             R"(<region> sample=*sine amplitude_oncc7=100 amplitude_curvecc7=4 amplitude_smoothcc7=10
+                pan_oncc10=100 pan_curvecc10=1 pan_smoothcc10=10)",
+         }) {
+        for (SfzExportMode mode : allModes)
+            REQUIRE(graphAndDefaults(exportString(sfz, mode)) == graphAndDefaults(sfz));
+    }
+
+    REQUIRE(exportString("<region> sample=*sine", SfzExportMode::Flat) == "<region> sample=*sine\n");
 }
 
 TEST_CASE("[SfzExport] Polyphony limits")

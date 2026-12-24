@@ -387,17 +387,6 @@ SFIZZ_EXPORTED_API int sfizz_get_num_masters(sfizz_synth_t* synth);
 SFIZZ_EXPORTED_API int sfizz_get_num_curves(sfizz_synth_t* synth);
 
 /**
- * @brief Export a MIDI Name document describing the currently loaded SFZ file.
- * @since 0.3.1
- *
- * @param synth  The synth.
- * @param model  The model name used if a non-empty string, otherwise generated.
- *
- * @return A newly allocated XML string, which must be freed after use using sfizz_free_memory().
- */
-SFIZZ_EXPORTED_API char* sfizz_export_midnam(sfizz_synth_t* synth, const char* model);
-
-/**
  * @brief Return the number of preloaded samples for the current SFZ file.
  * @since 0.2.0
  *
@@ -980,9 +969,10 @@ SFIZZ_EXPORTED_API void sfizz_set_sustain_cancels_release(sfizz_synth_t* synth, 
 
 /**
  * @brief Use the levels of sfizz 1.2 and earlier: +3dB make-up gain per pan
- * stage, equal-power width, and CC11 connected to amplitude by default.
- * The CC11 connection changes on the next file load. Hosts can turn it on for
- * projects saved with older versions.
+ * stage, equal-power width, CC11 connected to amplitude by default, and CC7 and
+ * CC10 controlling the volume and the pan unless a region uses them. The CC
+ * connections change on the next file load. Hosts can turn it on for projects
+ * saved with older versions.
  * @since 1.3.0
  *
  * @param      synth    The synth.

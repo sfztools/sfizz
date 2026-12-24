@@ -15,7 +15,6 @@ endif()
 
 if(@SFIZZ_CONFIG_NEED_SYSTEM_STATIC_DEPS@)
     find_dependency(absl CONFIG)
-    find_dependency(pugixml)
     if(NOT @SFIZZ_CONFIG_NEED_SNDFILE@)
         find_package(PkgConfig QUIET)
         if(PKG_CONFIG_FOUND)

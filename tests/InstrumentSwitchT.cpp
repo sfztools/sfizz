@@ -8,7 +8,6 @@
 #include "sfizz/Instrument.h"
 #include "sfizz/MidiState.h"
 #include "sfizz/Resources.h"
-#include "sfizz/SynthConfig.h"
 #include "sfizz/Voice.h"
 #include "sfizz/AudioBuffer.h"
 #include "sfizz/Config.h"
@@ -344,12 +343,12 @@ TEST_CASE("[Instrument switch] The old voices keep their oversampling")
         <region> sample=ramp_wave.wav oscillator=off loop_mode=loop_continuous
         ampeg_release=0.01 ampeg_sustain=100
     )"));
-    REQUIRE(synth.getResources().getSynthConfig().oversampling == 2);
+    REQUIRE(synth.getInstrument().oversampling == 2);
     synth.noteOn(0, 60, 100);
     renderPeak(synth);
 
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
-    REQUIRE(synth.getResources().getSynthConfig().oversampling == 1);
+    REQUIRE(synth.getInstrument().oversampling == 1);
     const auto voices = synth.getActiveVoices();
     REQUIRE(voices.size() == 1);
     REQUIRE(voices[0]->getInstrument()->oversampling == 2);
@@ -585,6 +584,25 @@ TEST_CASE("[Instrument switch] Resetting the controllers does not release the ol
     synth.cc(0, 64, 0);
     renderFor(synth, 0.1f);
     REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan")
+{
+    // CC7 and CC10 start at 0 in the next file, which only mentions them
+    const std::string file = "<region> sample=*saw";
+    const std::string next = "<control> label_cc7=Foo label_cc10=Bar " + silentRegion;
+    const auto nothing = [](sfz::Synth&, int) {};
+    const auto expected = renderAcrossLoad(file, { silentRegion }, nothing);
+    REQUIRE(*std::max_element(expected.end() - 2 * blockSize, expected.end()) > 0.01f);
+    CHECK(renderAcrossLoad(file, { next }, nothing) == expected);
+
+    const auto sendCCs = [](sfz::Synth& synth, int block) {
+        if (block == 5)
+            synth.cc(20, 7, 60);
+        if (block == 10)
+            synth.cc(20, 10, 100);
+    };
+    CHECK(renderAcrossLoad(file, { next }, sendCCs) == renderAcrossLoad(file, { silentRegion }, sendCCs));
 }
 
 TEST_CASE("[Instrument switch] Each old instrument keeps its own value of a CC")

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+#include <absl/strings/str_replace.h>
 
 TEST_CASE("[Modulations] Identifiers")
 {
@@ -619,15 +620,53 @@ TEST_CASE("[Modulations] CC11 expression is only connected with legacy levels")
     REQUIRE(synth.getInstrument().modMatrix.toDotGraph() == createDefaultGraph({}));
 }
 
-TEST_CASE("[Modulations] Lone smoothcc7 without oncc7 preserves default CC7 amplitude connection")
+TEST_CASE("[Modulations] CC7 and CC10 have an implicit target unless the file mentions them")
 {
-    sfz::Synth synth;
-    synth.loadSfzString("/lone_smoothcc7.sfz", R"(
-        <region> sample=*sine amplitude_smoothcc7=100
-    )");
+    const std::string volume = R"("Controller 7 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")";
+    const std::string pan = R"("Controller 10 {curve=1, smooth=10, step=0}" -> "Pan {0}")";
+    const std::string envelope = R"("AmplitudeEG {0}" -> "MasterAmplitude {0}")";
 
-    const std::string graph = synth.getInstrument().modMatrix.toDotGraph();
-    REQUIRE(graph == createDefaultGraph({}, 1));
+    sfz::Synth synth;
+    const auto graphOf = [&synth](const std::string& sfz) {
+        INFO(sfz);
+        REQUIRE(synth.loadSfzString(testFilesDir(), sfz));
+        return synth.getInstrument().modMatrix.toDotGraph();
+    };
+
+    for (const std::string& sfz : {
+             "<region> sample=*sine",
+             "<control> set_cc8=64 label_cc70=Foo <region> sample=*sine",
+             "<region> sample=*sine sustain_cc=7 sostenuto_cc=10",
+             "<curve> curve_index=17 v007=0.5 <region> sample=*sine",
+             "// cutoff_oncc7=1 cutoff_oncc10=1\n<region> sample=*sine",
+         })
+        REQUIRE(graphOf(sfz) == createModulationDotGraph({ envelope, volume, pan }));
+
+    // None of these connects the CC to anything
+    for (const std::string& mention : {
+             "<control> set_ccN=100 <region> sample=*sine",
+             "<control> set_hdccN=0.5 <region> sample=*sine",
+             "<control> label_ccN=Foo <region> sample=*sine",
+             "<control> unknown_ccN=1 <region> sample=*sine",
+             "<region> sample=*sine loccN=0 hiccN=127",
+             "<region> sample=*sine amplitude_smoothccN=100",
+             "<region> sample=*sine unknown_onccN=1",
+             "<region> sample=*sine <group> tune_onccN=1",
+             "<region> sample=*sine <region> sample=missing.wav tune_onccN=1",
+             "<region> sample=*sine <effect> type=eq bus=main eq1_gain_onccN=1",
+             "<unknown> tune_onccN=1 <region> sample=*sine",
+         }) {
+        REQUIRE(graphOf(absl::StrReplaceAll(mention, { { "ccN", "cc7" } })) == createModulationDotGraph({ envelope, pan }));
+        REQUIRE(graphOf(absl::StrReplaceAll(mention, { { "ccN", "cc10" } })) == createModulationDotGraph({ envelope, volume }));
+    }
+
+    // Only the regions matter with legacy levels
+    synth.setLegacyLevels(true);
+    const std::string expression = R"("Controller 11 {curve=4, smooth=10, step=0}" -> "Amplitude {0}")";
+    REQUIRE(graphOf("<control> set_cc7=100 label_cc10=Foo <region> sample=*sine")
+        == createModulationDotGraph({ envelope, volume, pan, expression }));
+    REQUIRE(graphOf("<region> sample=*sine locc7=1 on_locc10=1 on_hicc10=2")
+        == createModulationDotGraph({ envelope, expression }));
 }
 
 TEST_CASE("[Modulations] Synths sum the sources of a target in the same order")
