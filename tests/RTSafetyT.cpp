@@ -653,6 +653,38 @@ TEST_CASE("[RTSafety] Playing out a replaced instrument with its own CC values i
     REQUIRE(numRetiring == 1);
 }
 
+TEST_CASE("[RTSafety] Switching to a loaded tuning and changing it is RT-safe")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    REQUIRE(synth.loadSfzString("tuning.sfz", "<region> sample=*sine"));
+    synth.renderBlock(buffer);
+
+    // A description too long for the small string optimization
+    REQUIRE(synth.loadScalaString("An equal temperament with only five tones in each octave\n5\n240.0\n480.0\n720.0\n960.0\n2/1\n"));
+    REQUIRE(synth.loadKbmString("0\n0\n127\n60\n69\n432.0\n0\n"));
+
+    int rtViolations = 0;
+    const char* rtTag = "";
+    {
+        ScopedRTGuard guard;
+        synth.noteOn(0, 60, 100);
+        synth.renderBlock(buffer);
+        synth.setTuningFrequency(442.0f);
+        synth.setScalaRootKey(62);
+        synth.loadStretchTuningByRatio(0.5f);
+        synth.noteOn(0, 64, 100);
+        synth.renderBlock(buffer);
+        rtViolations = ScopedRTGuard::violations();
+        rtTag = ScopedRTGuard::lastTag();
+    }
+
+    INFO("Last RT violation: " << rtTag);
+    REQUIRE(rtViolations == 0);
+    REQUIRE(synth.getTuningFrequency() == 442.0f);
+}
+
 TEST_CASE("[RTSafety] Applying a new number of voices and preload size is RT-safe")
 {
     sfz::Synth synth;

@@ -224,6 +224,9 @@ SFIZZ_EXPORTED_API char* sfizz_export_string(sfizz_synth_t* synth, const char* p
 
 /**
  * @brief Sets the tuning from a Scala file loaded from the file system.
+ *
+ * It can run while the audio thread renders. The new notes use the tuning
+ * from the next @b RT call, and the notes that play keep their pitch.
  * @since 0.4.0
  *
  * @param synth  The synth.
@@ -234,12 +237,14 @@ SFIZZ_EXPORTED_API char* sfizz_export_string(sfizz_synth_t* synth, const char* p
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API bool sfizz_load_scala_file(sfizz_synth_t* synth, const char* path);
 
 /**
  * @brief Sets the tuning from a Scala file loaded from memory.
+ *
+ * It can run while the audio thread renders. The new notes use the tuning
+ * from the next @b RT call, and the notes that play keep their pitch.
  * @since 0.4.0
  *
  * @param synth  The synth.
@@ -250,12 +255,14 @@ SFIZZ_EXPORTED_API bool sfizz_load_scala_file(sfizz_synth_t* synth, const char* 
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API bool sfizz_load_scala_string(sfizz_synth_t* synth, const char* text);
 
 /**
  * @brief Sets the keyboard mapping from a KBM file loaded from the file system.
+ *
+ * It can run while the audio thread renders. The new notes use the tuning
+ * from the next @b RT call, and the notes that play keep their pitch.
  *
  * @param synth  The synth.
  * @param path   The path to the file in KBM format.
@@ -265,12 +272,14 @@ SFIZZ_EXPORTED_API bool sfizz_load_scala_string(sfizz_synth_t* synth, const char
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* path);
 
 /**
  * @brief Sets the keyboard mapping from a KBM file loaded from memory.
+ *
+ * It can run while the audio thread renders. The new notes use the tuning
+ * from the next @b RT call, and the notes that play keep their pitch.
  *
  * @param synth  The synth.
  * @param text   The contents of the file in KBM format.
@@ -280,7 +289,6 @@ SFIZZ_EXPORTED_API bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* pa
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text);
 

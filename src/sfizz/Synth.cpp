@@ -82,10 +82,7 @@ Synth::Impl::~Impl()
 {
     resources_.getLogger().unsubscribeAll();
     dropRetiringInstruments();
-    delete pendingInstrument_.exchange(nullptr);
-    delete pendingUpdate_.exchange(nullptr);
     delete instrument_;
-    freeReplacedInstruments();
 }
 
 void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<Opcode>& members)
@@ -291,32 +288,23 @@ void Synth::Impl::startBuilding()
 
 void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
 {
-    Instrument* published = instrument.release();
-    published->number = ++publishedCount_;
-    controlInstrument_ = published;
+    instrument->number = ++publishedCount_;
+    controlInstrument_ = instrument.get();
     controlVoiceSlots_ = VoiceManager::getNumSlots(numVoices_);
-
-    // A pending instrument that the audio thread never picked up comes back;
-    // it never played, so it goes at once
-    delete pendingInstrument_.exchange(published, std::memory_order_acq_rel);
+    instrumentHandoff_.publish(std::move(instrument));
 }
 
 void Synth::Impl::freeReplacedInstruments()
 {
-    Instrument* instrument = nullptr;
-    while (toFree_.try_pop(instrument))
-        delete instrument;
-
-    InstrumentUpdate* update = nullptr;
-    while (usedUpdates_.try_pop(update))
-        delete update;
+    instrumentHandoff_.deleteReturned();
+    updateHandoff_.deleteReturned();
 }
 
 std::unique_ptr<Synth::Impl::InstrumentUpdate> Synth::Impl::startUpdate()
 {
     // Take back an update that the audio thread did not apply yet, and add to
     // it. An update for a replaced instrument goes.
-    std::unique_ptr<InstrumentUpdate> update { pendingUpdate_.exchange(nullptr, std::memory_order_acq_rel) };
+    std::unique_ptr<InstrumentUpdate> update = updateHandoff_.withdraw();
     const uint64_t number = controlInstrument().number;
     if (!update || update->instrumentNumber != number) {
         update = absl::make_unique<InstrumentUpdate>();
@@ -326,53 +314,42 @@ std::unique_ptr<Synth::Impl::InstrumentUpdate> Synth::Impl::startUpdate()
     return update;
 }
 
-void Synth::Impl::publishUpdate(std::unique_ptr<InstrumentUpdate> update)
+void Synth::Impl::applyUpdate(InstrumentUpdate& update) noexcept
 {
-    // startUpdate() emptied the slot
-    pendingUpdate_.store(update.release(), std::memory_order_release);
-}
-
-void Synth::Impl::applyUpdate(InstrumentUpdate* update) noexcept
-{
-    if (update == nullptr)
-        return;
-
     // A load can replace the instrument before its update gets here; the new
     // one was built with the new settings
-    if (update->instrumentNumber == instrument_->number) {
-        if (update->numVoices)
-            instrument_->voiceManager.changeNumVoices(*update->numVoices, absl::MakeSpan(update->voices));
+    if (update.instrumentNumber != instrument_->number)
+        return;
 
-        // This drops the references of the regions on their previous data,
-        // while the file pool still has one
-        for (auto& sample : update->samples)
-            sample.first->sampleData = std::move(sample.second);
-    }
+    if (update.numVoices)
+        instrument_->voiceManager.changeNumVoices(*update.numVoices, absl::MakeSpan(update.voices));
 
-    // The queue has more room than there can be updates. Deleting the update
-    // here instead would free memory on the audio thread.
-    const bool pushed = usedUpdates_.try_push(update);
-    ASSERT(pushed);
-    (void)pushed;
+    // This drops the references of the regions on their previous data,
+    // while the file pool still has one
+    for (auto& sample : update.samples)
+        sample.first->sampleData = std::move(sample.second);
 }
 
 void Synth::Impl::adoptPendingInstrument() noexcept
 {
     applyHostSettings();
+    resources_.getTuning().adoptPending();
 
     // Take the update first: its instrument was published before it, so it is
     // either the current one or in the pending slot by now
-    InstrumentUpdate* update = takePending(pendingUpdate_);
+    InstrumentUpdate* update = updateHandoff_.take();
 
-    Instrument* next = takePending(pendingInstrument_);
-    if (next != nullptr) {
+    if (Instrument* next = instrumentHandoff_.take()) {
         const bool sameFile = next->fileNumber == instrument_->fileNumber;
         playOut(instrument_);
         instrument_ = next;
         activateInstrument(sameFile);
     }
 
-    applyUpdate(update);
+    if (update != nullptr) {
+        applyUpdate(*update);
+        updateHandoff_.giveBack(update);
+    }
 }
 
 void Synth::Impl::resetInstruments()
@@ -380,15 +357,17 @@ void Synth::Impl::resetInstruments()
     dropRetiringInstruments();
     freeReplacedInstruments();
 
-    Instrument* next = pendingInstrument_.exchange(nullptr, std::memory_order_acq_rel);
-    if (next != nullptr) {
+    if (Instrument* next = instrumentHandoff_.take()) {
         const bool sameFile = next->fileNumber == instrument_->fileNumber;
         delete instrument_;
         instrument_ = next;
         activateInstrument(sameFile);
     }
 
-    applyUpdate(takePending(pendingUpdate_));
+    if (InstrumentUpdate* update = updateHandoff_.take()) {
+        applyUpdate(*update);
+        updateHandoff_.giveBack(update);
+    }
 }
 
 void Synth::Impl::publishLoadSettings() noexcept
@@ -418,7 +397,7 @@ void Synth::Impl::playOut(Instrument* previous) noexcept
         retiring_.size());
     if (numSlots == 0 || !previous->stillSounds()) {
         previous->forEachActiveVoice([](Voice& voice) { voice.reset(); });
-        freeLater(previous);
+        instrumentHandoff_.giveBack(previous);
         return;
     }
 
@@ -438,21 +417,13 @@ void Synth::Impl::playOut(Instrument* previous) noexcept
         resources_.getLogger().log(LogMessage::Warning,
             "Too many replaced instruments play out; stopping the notes of the oldest");
         (*oldest)->forEachActiveVoice([](Voice& voice) { voice.reset(); });
-        freeLater(*oldest);
+        instrumentHandoff_.giveBack(*oldest);
         *oldest = nullptr;
     }
 
     const auto slot = std::find(retiring_.begin(), retiring_.end(), nullptr);
     previous->startRetirement(++retirementCount_);
     *slot = previous;
-}
-
-void Synth::Impl::freeLater(Instrument* instrument) noexcept
-{
-    // The queue holds more instruments than can be alive at once
-    const bool pushed = toFree_.try_push(instrument);
-    ASSERT(pushed);
-    (void)pushed;
 }
 
 void Synth::Impl::activateInstrument(bool sameFile) noexcept
@@ -499,7 +470,7 @@ void Synth::Impl::handBackEndedInstruments() noexcept
 {
     for (Instrument*& retiring : retiring_) {
         if (retiring != nullptr && !retiring->retirement.playingOut) {
-            freeLater(retiring);
+            instrumentHandoff_.giveBack(retiring);
             retiring = nullptr;
         }
     }
@@ -533,7 +504,7 @@ void Synth::Impl::stopRetiringInstruments() noexcept
             continue;
 
         retiring->forEachActiveVoice([](Voice& voice) { voice.reset(); });
-        freeLater(retiring);
+        instrumentHandoff_.giveBack(retiring);
         retiring = nullptr;
     }
 }
@@ -2279,7 +2250,7 @@ void Synth::setNumVoices(int numVoices) noexcept
         impl.controlVoiceSlots_ = numSlots;
     }
 
-    impl.publishUpdate(std::move(update));
+    impl.updateHandoff_.publish(std::move(update));
 }
 
 void Synth::Impl::resetCallbackBreakdown()
@@ -2341,7 +2312,7 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
     for (FileDataPtr& data : replaced)
         filePool.releaseWhenUnused(std::move(data));
 
-    impl.publishUpdate(std::move(update));
+    impl.updateHandoff_.publish(std::move(update));
 }
 
 uint32_t Synth::getPreloadSize() const noexcept
