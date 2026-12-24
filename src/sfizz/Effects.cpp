@@ -6,6 +6,8 @@
 
 #include "Effects.h"
 #include "AudioSpan.h"
+#include "BitArray.h"
+#include "MidiState.h"
 #include "Opcode.h"
 #include "SIMDHelpers.h"
 #include "Config.h"
@@ -256,6 +258,22 @@ void EffectBus::setCC(int ccNumber, float normValue)
 {
     for (const auto& effectPtr : _effects)
         effectPtr->setCC(ccNumber, normValue);
+}
+
+void EffectBus::syncInitialCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccsToSync)
+{
+    for (const auto& fx : _effects) {
+        const int paramOffset = fx->paramOffset();
+        const int numParams = fx->numParams();
+        if (paramOffset < 0 || numParams <= 0)
+            continue;
+
+        for (int i = 0; i < numParams; ++i) {
+            const int ccNumber = paramOffset + i;
+            if (ccNumber >= 0 && ccNumber < config::numCCs && ccsToSync.test(ccNumber))
+                fx->setCC(ccNumber, midiState.getCCValue(ccNumber));
+        }
+    }
 }
 
 int EffectBus::getLatency() const

@@ -7,6 +7,7 @@
 #include "Controller.h"
 #include "../ModKey.h"
 #include "../../Smoothers.h"
+#include "../../Curve.h"
 #include "../../ModifierHelpers.h"
 #include "../../Resources.h"
 #include "../../Config.h"
@@ -19,14 +20,17 @@ struct ControllerSource::Impl {
     float getLastTransformedValue(uint16_t cc, uint8_t curve) const noexcept;
     double sampleRate_ = config::defaultSampleRate;
     Resources* res_ = nullptr;
+    // Those of the instrument that owns this source
+    const CurveSet* curves_ = nullptr;
     VoiceManager* voiceManager_ = nullptr;
     absl::flat_hash_map<ModKey, Smoother> smoother_;
 };
 
-ControllerSource::ControllerSource(Resources& res, VoiceManager& manager)
+ControllerSource::ControllerSource(Resources& res, VoiceManager& manager, const CurveSet& curves)
     : impl_(new Impl)
 {
     impl_->res_ = &res;
+    impl_->curves_ = &curves;
     impl_->voiceManager_ = &manager;
 }
 
@@ -37,7 +41,7 @@ ControllerSource::~ControllerSource()
 float ControllerSource::Impl::getLastTransformedValue(uint16_t cc, uint8_t curveIndex) const noexcept
 {
     ASSERT(res_);
-    const Curve& curve = res_->getCurves().getCurve(curveIndex);
+    const Curve& curve = curves_->getCurve(curveIndex);
     const auto lastCCValue = res_->getMidiState().getCCValue(cc);
     return curve.evalNormalized(lastCCValue);
 }
@@ -89,7 +93,7 @@ bool ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceI
 {
     const ModKey::Parameters p = sourceKey.parameters();
     const Resources& res = *impl_->res_;
-    const Curve& curve = res.getCurves().getCurve(p.curve);
+    const Curve& curve = impl_->curves_->getCurve(p.curve);
     const MidiState& ms = res.getMidiState();
     bool canShortcut = false;
 

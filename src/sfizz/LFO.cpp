@@ -31,6 +31,7 @@ struct LFO::Impl {
     }
 
     Resources& resources_;
+    ModMatrix* modMatrix_ { nullptr };
     float sampleRate_ = 0;
 
     // control
@@ -62,14 +63,27 @@ void LFO::setSampleRate(double sampleRate)
     impl_->sampleRate_ = sampleRate;
 }
 
-void LFO::configure(const LFODescription* desc)
+void LFO::configure(const LFODescription* desc, ModMatrix& modMatrix)
 {
     Impl& impl = *impl_;
-    ModMatrix& modMatrix = impl.resources_.getModMatrix();
+    impl.modMatrix_ = &modMatrix;
     impl.desc_ = desc ? desc : &LFODescription::getDefault();
     impl.beatsKeyId = modMatrix.findTarget(desc->beatsKey);
     impl.freqKeyId = modMatrix.findTarget(desc->freqKey);
     impl.phaseKeyId = modMatrix.findTarget(desc->phaseKey);
+}
+
+void LFO::clear() noexcept
+{
+    Impl& impl = *impl_;
+    impl.modMatrix_ = nullptr;
+    impl.desc_ = nullptr;
+    impl.beatsKeyId = {};
+    impl.freqKeyId = {};
+    impl.phaseKeyId = {};
+    impl.delayFramesLeft_ = 0;
+    impl.fadeTime_ = 0;
+    impl.fadePosition_ = 0;
 }
 
 void LFO::start(unsigned triggerDelay)
@@ -307,7 +321,7 @@ bool LFO::advance(size_t numFrames)
 {
     Impl& impl = *impl_;
     const LFODescription& desc = *impl.desc_;
-    ModMatrix& modMatrix = impl.resources_.getModMatrix();
+    ModMatrix& modMatrix = *impl.modMatrix_;
 
     if (impl.resources_.getBeatClock().isPlaying() && desc.beats > 0)
         return false;
@@ -390,7 +404,7 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
     Impl& impl = *impl_;
     BufferPool& bufferPool = impl.resources_.getBufferPool();
     BeatClock& beatClock = impl.resources_.getBeatClock();
-    ModMatrix& modMatrix = impl.resources_.getModMatrix();
+    ModMatrix& modMatrix = *impl.modMatrix_;
     const LFODescription& desc = *impl.desc_;
     const LFODescription::Sub& sub = desc.sub[nth];
     const float samplePeriod = 1.0f / impl.sampleRate_;

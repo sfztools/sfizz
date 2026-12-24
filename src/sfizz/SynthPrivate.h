@@ -7,6 +7,7 @@
 #include "VoiceManager.h"
 #include "Layer.h"
 #include "FilePool.h"
+#include "Instrument.h"
 #include "BitArray.h"
 #include "modulations/sources/ADSREnvelope.h"
 #include "modulations/sources/Controller.h"
@@ -117,11 +118,6 @@ struct Synth::Impl final: public Parser::Listener {
     void applySettingsPerVoice();
 
     /**
-     * @brief Establish all connections of the modulation matrix.
-     */
-    void setupModMatrix();
-
-    /**
      * @brief Check all regions and start voices for note on events
      *
      * @param delay
@@ -148,15 +144,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param extendedArg used for some extendedCC (eg. polyaftertouch note num, etc)
      */
     void ccDispatch(int delay, int ccNumber, float value, int extendedArg=-1) noexcept;
-
-    /**
-     * @brief Notify all effect buses of a CC value change, so ARIA-style
-     * effects with a param_offset can update their parameters.
-     *
-     * @param ccNumber the MIDI CC number
-     * @param value the normalized value in [0, 1]
-     */
-    void notifyEffectBusesCC(int ccNumber, float value) noexcept;
 
     /**
      * @brief Start a voice for a specific region.
@@ -186,12 +173,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param ring
      */
     void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
-
-    /**
-     * @brief Reset the default CCs
-     *
-     */
-    void resetDefaultCCValues() noexcept;
 
     /**
      * @brief Prepare before loading a new SFZ file. The behavior of this function
@@ -227,41 +208,11 @@ struct Synth::Impl final: public Parser::Listener {
     std::string exportSfz(const fs::path& directory, SfzExportMode mode);
 
     /**
-     * @brief Set the current keyswitch. Keyswitches are not affected by
-     * octave/note offsets unless hint_transpose_keyswitches is set.
-     *
-     * @param noteValue
-     */
-    void setCurrentSwitch(uint8_t noteValue);
-
-    /**
      * @brief Notify the subscribers of SFIZZ_PATH_EVENT_LOADED that a file was loaded
      *
      * @param path the path of the loaded file
      */
     void sendLoadedEvent(const fs::path& path);
-
-    template<class T>
-    static void collectUsedCCsFromCCMap(BitArray<config::numCCs>& usedCCs, const CCMap<T> map) noexcept
-    {
-        for (auto& mod : map)
-            usedCCs.set(mod.cc);
-    }
-
-    static void collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region);
-    static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
-
-    BitArray<config::numCCs> collectAllUsedCCs();
-
-    const std::string* getKeyLabel(int keyNumber) const;
-    void setKeyLabel(int keyNumber, std::string name);
-    void clearKeyLabels();
-    const std::string* getCCLabel(int ccNumber) const;
-    void setCCLabel(int ccNumber, std::string name);
-    void clearCCLabels();
-    const std::string* getKeyswitchLabel(int swNumber) const;
-    void setKeyswitchLabel(int swNumber, std::string name);
-    void clearKeyswitchLabels();
 
     /**
      * @brief Perform a CC event
@@ -273,24 +224,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param extendedArg for some extendedCC (eg. polyaftertouch: note num, etc)
      */
     void performHdcc(int delay, int ccNumber, float normValue, bool asMidi, int extendedArg=-1) noexcept;
-
-    /**
-     * @brief Set the default value for a CC
-     *
-     * @param ccNumber
-     * @param value
-     */
-    void setDefaultHdcc(int ccNumber, float value);
-
-    /**
-     * @brief Define a CC in the loaded file (set_ccN/set_hdccN): set its
-     *      default value and mark it as file-defined so effect parameters
-     *      mapped to it are initialized from it.
-     *
-     * @param ccNumber
-     * @param value
-     */
-    void defineFileCC(int ccNumber, float value);
 
     /**
      * @brief Check if we have to kill any voice when starting a new one
@@ -314,45 +247,20 @@ struct Synth::Impl final: public Parser::Listener {
     bool removeLayer(int index, int delay) noexcept;
 
     /**
-     * @brief Whether any non-removed layer uses this note as a sw_last
-     * keyswitch. Real-time safe; reads the atomic removed flag on each layer.
-     */
-    bool hasActiveKeyswitch(int noteNumber) const noexcept;
-
-    /**
      * @brief Resets the callback duration breakdown to 0
      */
     void resetCallbackBreakdown();
 
-    int numGroups_ { 0 };
-    int numMasters_ { 0 };
-    int numOutputs_ { 1 };
-
-    // Opcode memory; these are used to build regions, as a new region
-    // will integrate opcodes from the group, master and global block
+    // Parse-time working state (not part of the loaded Instrument)
     std::vector<Opcode> globalOpcodes_;
     std::vector<Opcode> masterOpcodes_;
     std::vector<Opcode> groupOpcodes_;
     bool globalOpcodesLogged_ { false };
     bool masterOpcodesLogged_ { false };
     bool groupOpcodesLogged_ { false };
+    std::string defaultPath_;
+    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
 
-    // The <effect> and <sample> headers as they were read, to save them back
-    std::vector<std::vector<Opcode>> effectHeaders_;
-    std::vector<std::vector<Opcode>> sampleHeaders_;
-
-    // Names for the CC and notes as set by label_cc and label_key
-    std::vector<CCNamePair> ccLabels_;
-    std::map<int, size_t> ccLabelsMap_;
-    std::vector<NoteNamePair> keyLabels_;
-    std::map<int, size_t> keyLabelsMap_;
-    BitArray<128> sustainOrSostenuto_;
-    std::vector<NoteNamePair> keyswitchLabels_;
-    std::map<int, size_t> keyswitchLabelsMap_;
-
-    // Set as sw_default if present in the file
-    absl::optional<uint8_t> currentSwitch_;
-    std::vector<std::string> unknownOpcodes_;
     using RegionViewVector = std::vector<Region*>;
     using LayerViewVector = std::vector<Layer*>;
     using VoiceViewVector = std::vector<Voice*>;
@@ -362,27 +270,19 @@ struct Synth::Impl final: public Parser::Listener {
     // Singletons passed as references to the voices (declared before voiceManager_ and effectFactory_ so Logger outlives them)
     Resources resources_;
 
-    std::vector<LayerPtr> layers_;
     VoiceManager voiceManager_;
 
     // These are more general "groups" than sfz and encapsulates the full hierarchy
     RegionSet* currentSet_ { nullptr };
-    std::vector<RegionSetPtr> sets_;
-
-    std::array<LayerViewVector, 128> lastKeyswitchLists_;
-    std::array<LayerViewVector, 128> downKeyswitchLists_;
-    std::array<LayerViewVector, 128> upKeyswitchLists_;
-    LayerViewVector previousKeyswitchLists_;
-    std::array<LayerViewVector, 128> noteActivationLists_;
-    std::array<LayerViewVector, config::numCCs> ccActivationLists_;
 
     // Effect factory and buses
     EffectFactory effectFactory_;
+
+    // The loaded instrument (declared after the effect factory, which
+    // outlives its effect buses)
+    std::unique_ptr<Instrument> instrument_;
+
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
-    std::vector<std::vector<EffectBusPtr>> effectBuses_; // first index is the output, then 0 is "main", 1-N are "fx1"-"fxN"
-    const std::vector<EffectBusPtr>& getEffectBusesForOutput(uint16_t numOutput) { return effectBuses_[numOutput]; }
-    void initEffectBuses();
-    void addEffectBusesIfNecessary(uint16_t output);
 
     int samplesPerBlock_ { config::defaultSamplesPerBlock };
     float sampleRate_ { config::defaultSampleRate };
@@ -392,38 +292,12 @@ struct Synth::Impl final: public Parser::Listener {
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
 
-    // Root path
-    std::string rootPath_;
-
-    // Control opcodes
-    std::string defaultPath_ { "" };
-    std::string image_ { "" };
-    std::string image_controls_ { "" };
-    int noteOffset_ { Default::noteOffset };
-    int octaveOffset_ { Default::octaveOffset };
-    bool transposeKeyswitches_ { Default::transposeKeyswitches };
-    float minSampleRate_ { Default::minSampleRate };
-
     // Modulation source generators
-    std::unique_ptr<ControllerSource> genController_;
     std::unique_ptr<LFOSource> genLFO_;
     std::unique_ptr<FlexEnvelopeSource> genFlexEnvelope_;
     std::unique_ptr<ADSREnvelopeSource> genADSREnvelope_;
     std::unique_ptr<ChannelAftertouchSource> genChannelAftertouch_;
     std::unique_ptr<PolyAftertouchSource> genPolyAftertouch_;
-
-    // Settings per voice
-    struct {
-        size_t maxFilters { 0 };
-        size_t maxEQs { 0 };
-        size_t maxLFOs { 0 };
-        size_t maxFlexEGs { 0 };
-        bool havePitchEG { false };
-        bool haveFilterEG { false };
-        bool haveAmplitudeLFO { false };
-        bool havePitchLFO { false };
-        bool haveFilterLFO { false };
-    } settingsPerVoice_;
 
     CallbackBreakdown callbackBreakdown_;
     double dispatchDuration_ { 0 };
@@ -434,18 +308,14 @@ struct Synth::Impl final: public Parser::Listener {
     bool reloading { false };
 
     uint32_t preloadSize_ { config::preloadSize };
-    bool ramBased_ { config::loadInRam };
-    size_t numPreloadedSamples_ { 0 };
-    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
+    // Set by setSustainCancelsRelease(); a file's hint_sustain_cancels_release
+    // replaces it until the next load
+    bool hostSustainCancelsRelease_ { Default::sustainCancelsRelease };
 
-    std::array<float, config::numCCs> defaultCCValues_ { };
-    BitArray<config::numCCs> currentUsedCCs_;
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;
-    // Effect-parameter CC presence, so omitted CCs keep processor defaults.
-    // ccDefinedInFile_ is set by set_ccN/set_hdccN and cleared on each load;
-    // ccChangedByHost_ is set by host CC events and persists across loads.
-    BitArray<config::numCCs> ccDefinedInFile_;
+    // Set by host CC events, persists across loads, so that the effect CCs
+    // that the file does not set keep the processor defaults
     BitArray<config::numCCs> ccChangedByHost_;
 
     bool playheadMoved_ { false };

@@ -25,7 +25,7 @@
 #include "FlexEGDescription.h"
 #include "Curve.h"
 #include "MidiState.h"
-#include "Resources.h"
+#include "MidiState.h"
 #include "Config.h"
 #include "SIMDHelpers.h"
 #include <absl/types/optional.h>
@@ -33,8 +33,9 @@
 namespace sfz {
 
 struct FlexEnvelope::Impl {
-    const Resources* resources_ { nullptr };
+    const MidiState* midiState_ { nullptr };
     const FlexEGDescription* desc_ { nullptr };
+    const CurveSet* curves_ { nullptr };
     float samplePeriod_ { 1.0 / config::defaultSampleRate };
     size_t delayFramesLeft_ { 0 };
 
@@ -61,11 +62,11 @@ struct FlexEnvelope::Impl {
     void updateCurrentTimeAndLevel(int delay = 0);
 };
 
-FlexEnvelope::FlexEnvelope(Resources &resources)
+FlexEnvelope::FlexEnvelope(const MidiState& midiState)
     : impl_(new Impl)
 {
     Impl& impl = *impl_;
-    impl.resources_ = &resources;
+    impl.midiState_ = &midiState;
 }
 
 FlexEnvelope::~FlexEnvelope()
@@ -78,10 +79,11 @@ void FlexEnvelope::setSampleRate(double sampleRate)
     impl.samplePeriod_ = 1.0 / sampleRate;
 }
 
-void FlexEnvelope::configure(const FlexEGDescription* desc)
+void FlexEnvelope::configure(const FlexEGDescription* desc, const CurveSet& curves)
 {
     Impl& impl = *impl_;
     impl.desc_ = desc;
+    impl.curves_ = &curves;
 
     //
     impl.freeRunning_ = false;
@@ -91,6 +93,22 @@ void FlexEnvelope::configure(const FlexEGDescription* desc)
     impl.currentStageNumber_ = 0;
     impl.currentLevel_ = 0.0;
     impl.currentTime_ = 0.0;
+}
+
+void FlexEnvelope::clear() noexcept
+{
+    Impl& impl = *impl_;
+    impl.desc_ = nullptr;
+    impl.curves_ = nullptr;
+    impl.stageCurve_ = nullptr;
+    impl.stageSustained_ = false;
+    impl.delayFramesLeft_ = 0;
+    impl.currentStageNumber_ = 0;
+    impl.currentLevel_ = 0.0f;
+    impl.currentTime_ = 0.0f;
+    impl.currentFramesUntilRelease_ = absl::nullopt;
+    impl.isReleased_ = false;
+    impl.freeRunning_ = false;
 }
 
 void FlexEnvelope::start(unsigned triggerDelay)
@@ -148,8 +166,10 @@ bool FlexEnvelope::isReleased() const noexcept
 bool FlexEnvelope::isFinished() const noexcept
 {
     const Impl& impl = *impl_;
-    const FlexEGDescription& desc = *impl.desc_;
-    return impl.currentStageNumber_ >= desc.points.size();
+    if (!impl.desc_)
+        return true;
+
+    return impl.currentStageNumber_ >= impl.desc_->points.size();
 }
 
 void FlexEnvelope::process(absl::Span<float> out)
@@ -359,7 +379,7 @@ bool FlexEnvelope::Impl::advanceToStage(unsigned stageNumber)
     currentTime_ = 0.0f;
     updateCurrentTimeAndLevel();
     stageSustained_ = int(stageNumber) == desc.sustain;
-    stageCurve_ = &point.curve(resources_->getCurves());
+    stageCurve_ = &point.curve(*curves_);
 
     return true;
 };
@@ -376,7 +396,7 @@ void FlexEnvelope::Impl::updateCurrentTimeAndLevel(int delay)
         return;
 
     const FlexEGPoint& point = desc.points[currentStageNumber_];
-    const MidiState& midiState = resources_->getMidiState();
+    const MidiState& midiState = *midiState_;
     stageTargetLevel_ = point.getLevel(midiState, delay);
     stageTime_ = point.getTime(midiState, delay);
 }

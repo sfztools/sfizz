@@ -170,6 +170,11 @@ std::string createDefaultGraph(std::vector<std::string> lines, int numRegions)
             R"("AmplitudeEG {)", regionIdx, R"(}" -> "MasterAmplitude {)", regionIdx, R"(}")"
         ));
         lines.push_back(absl::StrCat(
+            R"("Controller 7 {curve=4, smooth=10, step=0}" -> "Amplitude {)",
+            regionIdx,
+            R"(}")"
+        ));
+        lines.push_back(absl::StrCat(
             R"("Controller 10 {curve=1, smooth=10, step=0}" -> "Pan {)",
             regionIdx,
             R"(}")"

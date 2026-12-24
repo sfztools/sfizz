@@ -5,6 +5,8 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Synth.h"
+#include "sfizz/SynthConfig.h"
+#include "sfizz/Instrument.h"
 #include "sfizz/Region.h"
 #include "sfizz/Layer.h"
 #include "sfizz/SisterVoiceRing.h"
@@ -501,12 +503,13 @@ TEST_CASE("[Synth] Effect on the second output, with two outputs")
 TEST_CASE("[Synth] Basic curves")
 {
     sfz::Synth synth;
-    const sfz::CurveSet& curves = synth.getResources().getCurves();
     synth.loadSfzString(testFile("curves.sfz"), R"(
         <region> sample=*sine
         <curve>curve_index=18 v000=0 v095=0.5 v127=1
         <curve>curve_index=17 v000=0 v095=0.5 v100=1
     )");
+    // The curves belong to the loaded instrument
+    const sfz::CurveSet& curves = synth.getInstrument().curves;
     REQUIRE( synth.getNumCurves() == 19 );
     REQUIRE( curves.getCurve(18).evalCC7(127) == 1.0f );
     REQUIRE( curves.getCurve(18).evalCC7(95) == 0.5f );
@@ -1973,8 +1976,8 @@ TEST_CASE("[Synth] Initial values of CC")
 
     REQUIRE(synth.getHdcc(111) == 0.0f);
     REQUIRE(synth.getDefaultHdcc(111) == 0.0f);
-    REQUIRE(synth.getHdcc(7) == 0.0f);
-    REQUIRE(synth.getDefaultHdcc(7) == 0.0f);
+    REQUIRE(synth.getHdcc(7) == Approx(100.0f / 127)); // default volume
+    REQUIRE(synth.getDefaultHdcc(7) == Approx(100.0f / 127));
     REQUIRE(synth.getHdcc(10) == 0.5f); // default pan
     REQUIRE(synth.getDefaultHdcc(10) == 0.5f);
     REQUIRE(synth.getHdcc(11) == 1.0f); // default expression
@@ -1994,41 +1997,6 @@ TEST_CASE("[Synth] Initial values of CC")
     REQUIRE(synth.getDefaultHdcc(111) == Approx(0.1234f));
     REQUIRE(synth.getHdcc(112) == Approx(77.0f / 127));
     REQUIRE(synth.getDefaultHdcc(112) == Approx(77.0f / 127));
-}
-
-TEST_CASE("[Synth] CC7 requires an explicit amplitude mapping")
-{
-    const auto hasAudio = [](const std::vector<float>& output) {
-        return std::any_of(output.begin(), output.end(), [](float sample) { return sample != 0.0f; });
-    };
-
-    SECTION("An unset mapped CC7 starts at zero")
-    {
-        const auto output = renderNote(testFile("cc7_unset.sfz"), R"(
-            <global> amplitude_oncc7=100
-            <region> sample=*sine key=60
-        )", 48000, 256, 16384, 60);
-        REQUIRE_FALSE(hasAudio(output));
-    }
-
-    SECTION("An explicit initial value overrides the zero default")
-    {
-        const auto output = renderNote(testFile("cc7_set.sfz"), R"(
-            <control> set_cc7=100
-            <global> amplitude_oncc7=100
-            <region> sample=*sine key=60
-        )", 48000, 256, 16384, 60);
-        REQUIRE(hasAudio(output));
-    }
-
-    SECTION("CC7 does not attenuate an unmapped region")
-    {
-        const auto output = renderNote(testFile("cc7_unmapped.sfz"), R"(
-            <control> set_cc7=0
-            <region> sample=*sine key=60
-        )", 48000, 256, 16384, 60);
-        REQUIRE(hasAudio(output));
-    }
 }
 
 TEST_CASE("[Synth] Default ampeg_release")
@@ -2297,7 +2265,7 @@ TEST_CASE("[Synth] Default CC values")
     synth.dispatchMessage(client, 0, "/cc11/value", "", nullptr);
 
     std::vector<std::string> expected {
-        "/cc7/value,f : { 0 }",
+        "/cc7/value,f : { 0.787402 }",
         "/cc10/value,f : { 0.5 }",
         "/cc11/value,f : { 1 }",
     };
@@ -2401,6 +2369,56 @@ TEST_CASE("[Synth] Reloading a file ignores the `set_ccN` opcodes")
     };
 
     REQUIRE(messageList == expected);
+}
+
+TEST_CASE("[Synth] Reloading preserves default CC labels and updates defaultCCValues")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    REQUIRE(synth.loadSfzString(testFile("reload_defaults.sfz"), R"(
+        <control> set_hdcc20=0.25
+        <region> sample=*sine
+    )"));
+    REQUIRE(synth.getDefaultHdcc(20) == Approx(0.25f));
+    REQUIRE(synth.getHdcc(20) == Approx(0.25f));
+
+    synth.hdcc(0, 20, 0.7f);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getHdcc(20) == Approx(0.7f));
+
+    REQUIRE(synth.loadSfzString(testFile("reload_defaults.sfz"), R"(
+        <control> set_hdcc20=0.5
+        <region> sample=*sine
+    )"));
+    REQUIRE(synth.getDefaultHdcc(20) == Approx(0.5f));
+    REQUIRE(synth.getHdcc(20) == Approx(0.7f));
+
+    const auto& labels = synth.getCCLabels();
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 7, "Volume" }) != labels.end());
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 10, "Pan" }) != labels.end());
+    REQUIRE(std::find(labels.begin(), labels.end(), sfz::CCNamePair{ 11, "Expression" }) != labels.end());
+}
+
+TEST_CASE("[Synth] Failed load clears half-parsed instrument state")
+{
+    sfz::Synth synth;
+    const auto predefinedCurves = sfz::CurveSet::createPredefined().getNumCurves();
+
+    REQUIRE(!synth.loadSfzString(testFile("failed_load.sfz"), R"(
+        <control> label_cc42=Cutoff
+        <curve> v000=0 v127=1
+        <master>
+        <group>
+    )"));
+
+    REQUIRE(synth.getNumRegions() == 0);
+    REQUIRE(synth.getNumGroups() == 0);
+    REQUIRE(synth.getNumMasters() == 0);
+    REQUIRE(synth.getUnknownOpcodes().empty());
+    REQUIRE(synth.getInstrument().curves.getNumCurves() == predefinedCurves);
+    REQUIRE(synth.getInstrument().ccLabels.get(42) == nullptr);
+    REQUIRE(synth.getInstrument().ccLabels.get(7) != nullptr);
+    REQUIRE(*synth.getInstrument().ccLabels.get(7) == "Volume");
 }
 
 TEST_CASE("[Synth] Reuse offed voices in the last case scenario for new notes")
@@ -3513,4 +3531,31 @@ TEST_CASE("[Synth] The buffer pool does not run dry with crossfades and an ampli
     synth.pumpLog(sink, &warnings);
     for (const auto& warning : warnings)
         REQUIRE( warning.find("No free buffers") == std::string::npos );
+}
+
+TEST_CASE("[Synth] hint_sustain_cancels_release only lasts for its file")
+{
+    sfz::Synth synth;
+    const sfz::SynthConfig& config = synth.getResources().getSynthConfig();
+    REQUIRE(!config.sustainCancelsRelease);
+
+    synth.loadSfzString(testFile("sustain_cancels_a.sfz"), R"(
+        <control> hint_sustain_cancels_release=1
+        <region> sample=*sine
+    )");
+    REQUIRE(config.sustainCancelsRelease);
+
+    // A file without the hint goes back to the default
+    synth.loadSfzString(testFile("sustain_cancels_b.sfz"), "<region> sample=*sine");
+    REQUIRE(!config.sustainCancelsRelease);
+
+    // ...or to what the host set
+    synth.setSustainCancelsRelease(true);
+    synth.loadSfzString(testFile("sustain_cancels_c.sfz"), R"(
+        <control> hint_sustain_cancels_release=0
+        <region> sample=*sine
+    )");
+    REQUIRE(!config.sustainCancelsRelease);
+    synth.loadSfzString(testFile("sustain_cancels_b.sfz"), "<region> sample=*sine");
+    REQUIRE(config.sustainCancelsRelease);
 }

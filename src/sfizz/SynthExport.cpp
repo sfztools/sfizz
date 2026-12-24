@@ -19,6 +19,7 @@
 #include "FilePool.h"
 #include "Region.h"
 #include "RegionSet.h"
+#include "SfzHelpers.h"
 #include "SynthConfig.h"
 #include "utility/U8Strings.h"
 #include <absl/algorithm/container.h>
@@ -175,7 +176,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
 
     // Paths are written relative to the saved file when possible
     const fs::path outputDirectory = resolvedPath(directory);
-    const fs::path rootDirectory = resolvedPath(parser_.originalDirectory());
+    const fs::path rootDirectory = resolvedPath(instrument_->rootDirectory);
     const auto exportPath = [&](absl::string_view path) {
         // Only the directories are resolved, as resolving the file would
         // also change the case of its name on case-insensitive systems
@@ -193,16 +194,18 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     std::vector<Opcode> control;
     for (int cc = 0; cc < config::numCCs; ++cc) {
         float loadedDefault = 0.0f;
-        if (cc == 10)
+        if (cc == 7)
+            loadedDefault = normalizeCC(100);
+        else if (cc == 10)
             loadedDefault = 0.5f;
         else if (cc == 11)
             loadedDefault = 1.0f;
 
-        if (defaultCCValues_[cc] != loadedDefault)
-            control.emplace_back(absl::StrCat("set_hdcc", cc), Default::loNormalized.toString(defaultCCValues_[cc]));
+        if (instrument_->defaultCCValues[cc] != loadedDefault)
+            control.emplace_back(absl::StrCat("set_hdcc", cc), Default::loNormalized.toString(instrument_->defaultCCValues[cc]));
     }
 
-    for (const CCNamePair& label : ccLabels_) {
+    for (const CCNamePair& label : instrument_->ccLabels.entries()) {
         const bool loadedDefault = (label.first == 7 && label.second == "Volume")
             || (label.first == 10 && label.second == "Pan")
             || (label.first == 11 && label.second == "Expression");
@@ -210,17 +213,17 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
             control.emplace_back(absl::StrCat("label_cc", label.first), label.second);
     }
 
-    for (const NoteNamePair& label : keyLabels_)
+    for (const NoteNamePair& label : instrument_->keyLabels.entries())
         control.emplace_back(absl::StrCat("label_key", +label.first), label.second);
 
-    if (!image_.empty())
-        control.emplace_back("image", exportPath(image_));
+    if (!instrument_->image.empty())
+        control.emplace_back("image", exportPath(instrument_->image));
 
-    if (!image_controls_.empty())
-        control.emplace_back("image_controls", exportPath(image_controls_));
+    if (!instrument_->imageControls.empty())
+        control.emplace_back("image_controls", exportPath(instrument_->imageControls));
 
-    if (ramBased_ != config::loadInRam)
-        control.emplace_back("hint_ram_based", Default::ramBased.toString(ramBased_));
+    if (instrument_->ramBased != config::loadInRam)
+        control.emplace_back("hint_ram_based", Default::ramBased.toString(instrument_->ramBased));
 
     switch (voiceManager_.getStealingAlgorithm()) {
     case StealingAlgorithm::First:
@@ -241,7 +244,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     if (sustainCancelsRelease != Default::sustainCancelsRelease)
         control.emplace_back("hint_sustain_cancels_release", Default::sustainCancelsRelease.toString(sustainCancelsRelease));
 
-    switch (resources_.getSynthConfig().selfChokeMode) {
+    switch (instrument_->selfChokeMode) {
     case SelfChokeMode::Aria:
         break;
     case SelfChokeMode::Cakewalk:
@@ -249,8 +252,8 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         break;
     }
 
-    if (minSampleRate_ != Default::minSampleRate)
-        control.emplace_back("hint_min_samplerate", Default::minSampleRate.toString(minSampleRate_));
+    if (instrument_->minSampleRate != Default::minSampleRate)
+        control.emplace_back("hint_min_samplerate", Default::minSampleRate.toString(instrument_->minSampleRate));
 
     // note_offset and octave_offset are not written: the keys of the regions
     // already include them.
@@ -259,7 +262,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
 
     // <sample>, <curve> and <effect>
     absl::flat_hash_set<std::string> embeddedSamples;
-    for (const std::vector<Opcode>& sample : sampleHeaders_) {
+    for (const std::vector<Opcode>& sample : instrument_->sampleHeaders) {
         appendLine(text, "<sample>", sample);
         for (const Opcode& opcode : sample) {
             if (opcode.name == "name")
@@ -267,7 +270,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         }
     }
 
-    const CurveSet& curves = resources_.getCurves();
+    const CurveSet& curves = instrument_->curves;
     for (unsigned i = Curve::NumPredefinedCurves; i < curves.getNumCurves(); ++i) {
         if (const Curve* curve = curves.getRawCurve(i)) {
             std::vector<Opcode> opcodes { Opcode("curve_index", absl::StrCat(i)) };
@@ -276,14 +279,14 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         }
     }
 
-    for (const std::vector<Opcode>& effect : effectHeaders_)
+    for (const std::vector<Opcode>& effect : instrument_->effectHeaders)
         appendLine(text, "<effect>", effect);
 
     // The opcodes of each region
-    const size_t numRegions = layers_.size();
+    const size_t numRegions = instrument_->layers.size();
     std::vector<std::vector<Opcode>> allOpcodes(numRegions);
     for (size_t i = 0; i < numRegions; ++i) {
-        const Region& region = layers_[i]->getRegion();
+        const Region& region = instrument_->layers[i]->getRegion();
         region.generateOpcodes(allOpcodes[i]);
         for (Opcode& opcode : allOpcodes[i]) {
             const bool samplePath = opcode.name == "sample" && !absl::StartsWith(opcode.value, "*")
@@ -309,7 +312,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     // In GroupsOnly mode, <global> and <master> keep their polyphony limits
     bool keepUpperHeaders = false;
     bool droppedPolyphony = false;
-    for (const auto& set : sets_) {
+    for (const auto& set : instrument_->sets) {
         if (set->getPolyphonyLimit() == config::maxVoices)
             continue;
 
@@ -329,7 +332,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
 
     for (size_t i = 0; i < numRegions; ++i) {
         std::vector<const RegionSet*> sets;
-        for (const RegionSet* set = layers_[i]->getRegion().parent; set; set = set->getParent()) {
+        for (const RegionSet* set = instrument_->layers[i]->getRegion().parent; set; set = set->getParent()) {
             if (writeHeader(set->getLevel(), keepUpperHeaders))
                 sets.insert(sets.begin(), set);
         }
@@ -390,7 +393,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         if (regionHeaders[i].empty())
             continue;
 
-        const Region& region = layers_[i]->getRegion();
+        const Region& region = instrument_->layers[i]->getRegion();
         std::vector<Opcode> inherited;
         for (const Header* header : regionHeaders[i]) {
             const std::vector<Opcode> opcodes = headerOpcodes(*header);

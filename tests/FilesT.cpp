@@ -896,7 +896,7 @@ TEST_CASE("[Files] NewDrums: disappearing CCs (#1077)")
     auto used_ccs = synth.getUsedCCs().span();
     std::vector<int> used;
     std::vector<int> expected {
-        4, 10, 130,
+        4, 7, 10, 130,
         201, 221, 242, 262, 283,
         304, 325, 346, 367,
         451, 452, 453, 454, 455, 456, 457,
@@ -1384,4 +1384,29 @@ TEST_CASE("[Files] Synth::setPreloadSize reloads already-loaded regions when gro
 
     synth.getResources().getFilePool().collectGarbage();
     REQUIRE(synth.getResources().getFilePool().getNumCachedFiles() == 1);
+}
+
+TEST_CASE("[Files] File wavetables are stored and shared on Region::waveData")
+{
+    sfz::Synth synth;
+    REQUIRE(synth.loadSfzString(testFile("shared_wave.sfz"), R"(
+        <region> key=60 sample=ramp_wave.wav oscillator=on
+        <region> key=62 sample=ramp_wave.wav oscillator=on
+    )"));
+
+    const auto* r0 = synth.getRegionView(0);
+    const auto* r1 = synth.getRegionView(1);
+    REQUIRE(r0 != nullptr);
+    REQUIRE(r1 != nullptr);
+    REQUIRE(r0->waveData != nullptr);
+    REQUIRE(r0->waveData.get() == r1->waveData.get());
+
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    float peak = 0.0f;
+    for (float s : buffer.getConstSpan(0))
+        peak = std::max(peak, std::abs(s));
+
+    REQUIRE(peak > 0.01f);
 }

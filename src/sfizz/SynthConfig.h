@@ -38,12 +38,6 @@ struct SynthConfig
 
     bool sustainCancelsRelease { Default::sustainCancelsRelease };
     /**
-     * Same-note retriggers in a self-choke group choke the playing voice
-     * (ARIA, the default) or leave it playing (Cakewalk/RGC).
-     * Set by the `hint_self_choke` control opcode, reset on each file load.
-     */
-    SelfChokeMode selfChokeMode { SelfChokeMode::Aria };
-    /**
      * Levels of sfizz 1.2 and earlier: +3dB make-up gain per pan stage,
      * equal-power width and CC11 connected to amplitude by default.
      * Set by the host, kept across file loads.
