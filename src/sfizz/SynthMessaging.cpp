@@ -40,6 +40,14 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/legacy_levels", "F") { m.set(&SynthConfig::legacyLevels, Default::legacyLevels); } break;
         MATCH("/minimum_note_duration", "") { m.reply(&SynthConfig::minimumNoteDuration); } break;
         MATCH("/minimum_note_duration", "f") { m.set(&SynthConfig::minimumNoteDuration, Default::minimumNoteDuration); } break;
+        MATCH("/retiring/instruments", "") { m.reply(&SynthConfig::retiringInstruments); } break;
+        MATCH("/retiring/instruments", "i") { m.set(&SynthConfig::retiringInstruments, Default::retiringInstruments); } break;
+        MATCH("/retiring/silence_level", "") { m.reply(&SynthConfig::retiringSilenceLevel); } break;
+        MATCH("/retiring/silence_level", "f") { m.set(&SynthConfig::retiringSilenceLevel, Default::retiringSilenceLevel); } break;
+        MATCH("/retiring/silence_time", "") { m.reply(&SynthConfig::retiringSilenceTime); } break;
+        MATCH("/retiring/silence_time", "f") { m.set(&SynthConfig::retiringSilenceTime, Default::retiringSilenceTime); } break;
+        MATCH("/retiring/max_tail", "") { m.reply(&SynthConfig::retiringMaxTail); } break;
+        MATCH("/retiring/max_tail", "f") { m.set(&SynthConfig::retiringMaxTail, Default::retiringMaxTail); } break;
         MATCH("/sample_quality", "i") { m.set(&SynthConfig::liveSampleQuality, Default::sampleQuality); } break;
         MATCH("/oscillator_quality", "") { m.reply(&SynthConfig::liveOscillatorQuality); } break;
         MATCH("/oscillator_quality", "i") { m.set(&SynthConfig::liveOscillatorQuality, Default::oscillatorQuality); } break;

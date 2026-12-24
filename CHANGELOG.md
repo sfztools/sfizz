@@ -54,7 +54,10 @@ This project tries to adhere to [Semantic Versioning][2].
   ring out, while new notes play on the new one. Note-offs, pedals and CCs
   still reach the old notes, but release triggers only start on the new
   instrument. Up to 4 previous instruments can play out at once, and a load
-  is refused while they all still play. A load no longer applies `set_ccN`
+  is refused while they all still play. OSC `/retiring/instruments` (0 to 8,
+  0 cuts the notes as before), `/retiring/silence_level` (dB),
+  `/retiring/silence_time` and `/retiring/max_tail` (seconds) set how they
+  play out. A load no longer applies `set_ccN`
   to the CCs that the host set, so the controls keep their values.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
   the playing voice, matching ARIA: banks that use self-choke groups to keep

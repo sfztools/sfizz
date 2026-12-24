@@ -12,6 +12,8 @@
 #include "sfizz/Voice.h"
 #include "sfizz/AudioBuffer.h"
 #include "sfizz/Config.h"
+#include "sfizz/Defaults.h"
+#include "sfizz/Messaging.h"
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <absl/strings/str_cat.h>
@@ -45,6 +47,25 @@ void renderFor(sfz::Synth& synth, float seconds)
 int currentVoices(sfz::Synth& synth)
 {
     return static_cast<int>(synth.getInstrument().voiceManager.getNumActiveVoices());
+}
+
+// The default number of replaced instruments that can play out at once
+const unsigned numSlots = static_cast<unsigned>(sfz::Default::retiringInstruments.defaultInputValue);
+
+void setRetiring(sfz::Synth& synth, const char* path, int value)
+{
+    sfz::Client client(nullptr);
+    sfizz_arg_t args[1];
+    args[0].i = value;
+    synth.dispatchMessage(client, 0, path, "i", args);
+}
+
+void setRetiring(sfz::Synth& synth, const char* path, float value)
+{
+    sfz::Client client(nullptr);
+    sfizz_arg_t args[1];
+    args[0].f = value;
+    synth.dispatchMessage(client, 0, path, "f", args);
 }
 
 const char* sineFile = R"(
@@ -199,11 +220,12 @@ TEST_CASE("[Instrument switch] An effect that never goes quiet is stopped after 
     renderFor(synth, 0.1f);
     REQUIRE(synth.getNumActiveVoices() == 0);
 
+    setRetiring(synth, "/retiring/max_tail", 2.0f);
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
     renderFor(synth, 1.5f);
     REQUIRE(renderPeak(synth) > 0.0f);
 
-    renderFor(synth, sfz::config::maxEffectTail);
+    renderFor(synth, 1.0f);
     REQUIRE(renderPeak(synth) == 0.0f);
 }
 
@@ -213,7 +235,7 @@ TEST_CASE("[Instrument switch] A load is refused while all the replaced instrume
     synth.setSamplesPerBlock(blockSize);
     REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
 
-    for (unsigned i = 0; i < sfz::config::maxRetiringInstruments; ++i) {
+    for (unsigned i = 0; i < numSlots; ++i) {
         synth.noteOn(0, 60 + static_cast<int>(i), 100);
         renderPeak(synth);
         REQUIRE(synth.loadSfzString(testFile(absl::StrCat("switch_", i, ".sfz")), sineFile));
@@ -222,7 +244,7 @@ TEST_CASE("[Instrument switch] A load is refused while all the replaced instrume
     synth.noteOn(0, 70, 100);
     renderPeak(synth);
     const auto numVoices = synth.getNumActiveVoices();
-    REQUIRE(numVoices == static_cast<int>(sfz::config::maxRetiringInstruments) + 1);
+    REQUIRE(numVoices == static_cast<int>(numSlots) + 1);
     REQUIRE(!synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
 
     // Nothing changed
@@ -240,7 +262,7 @@ TEST_CASE("[Instrument switch] Silent instruments take no room")
 {
     sfz::Synth synth;
     synth.setSamplesPerBlock(blockSize);
-    for (unsigned i = 0; i < 2 * sfz::config::maxRetiringInstruments; ++i)
+    for (unsigned i = 0; i < 2 * numSlots; ++i)
         REQUIRE(synth.loadSfzString(testFile(absl::StrCat("switch_", i, ".sfz")), sineFile));
 }
 
@@ -281,11 +303,11 @@ TEST_CASE("[Instrument switch] Effects that were never fed take no room")
     )";
 
     // Never played
-    for (unsigned i = 0; i < 2 * sfz::config::maxRetiringInstruments; ++i)
+    for (unsigned i = 0; i < 2 * numSlots; ++i)
         REQUIRE(synth.loadSfzString(testFile(absl::StrCat("switch_", i, ".sfz")), reverbFile));
 
     // Played, then all sound off
-    for (unsigned i = 0; i < 2 * sfz::config::maxRetiringInstruments; ++i) {
+    for (unsigned i = 0; i < 2 * numSlots; ++i) {
         synth.noteOn(0, 60, 100);
         renderPeak(synth);
         synth.allSoundOff();
@@ -375,4 +397,47 @@ TEST_CASE("[Instrument switch] A load frees the replaced instruments that have e
     // The current instrument is silent, and the ended one goes too
     REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
     REQUIRE(synth.getNumRetiringInstruments() == 0);
+}
+
+TEST_CASE("[Instrument switch] The host chooses how many instruments play out")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    setRetiring(synth, "/retiring/instruments", 1);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    synth.noteOn(0, 62, 100);
+    renderPeak(synth);
+    REQUIRE(!synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    REQUIRE(synth.getNumActiveVoices() == 2);
+
+    // None: a load stops the notes, as it used to
+    setRetiring(synth, "/retiring/instruments", 0);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    REQUIRE(currentVoices(synth) == 0);
+}
+
+TEST_CASE("[Instrument switch] The silence time ends an effect tail")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_reverb.sfz"), R"(
+        <effect> type=fverb reverb_dry=0 reverb_wet=100 reverb_input=100 reverb_size=100
+        <region> sample=*sine ampeg_release=0.01 ampeg_sustain=100
+    )"));
+    synth.noteOn(0, 60, 100);
+    renderFor(synth, 0.2f);
+    synth.noteOff(0, 60, 0);
+    renderFor(synth, 0.1f);
+
+    // Everything under 0 dB is silence, so the tail stops after the time
+    setRetiring(synth, "/retiring/silence_level", 0.0f);
+    setRetiring(synth, "/retiring/silence_time", 0.2f);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    REQUIRE(renderPeak(synth) > 0.0f);
+    renderFor(synth, 0.3f);
+    REQUIRE(renderPeak(synth) == 0.0f);
 }

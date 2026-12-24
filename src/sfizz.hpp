@@ -215,7 +215,8 @@ public:
      *
      * The notes that play keep playing on the previous instrument until they
      * end, and its effects ring out; new notes play on the new instrument.
-     * The load fails while 4 previous instruments still play.
+     * The load fails while the allowed number of previous instruments still
+     * play (4 by default, OSC /retiring/instruments).
      *
      * @since 0.2.0
      *

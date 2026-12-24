@@ -112,8 +112,8 @@ public:
      *
      * The notes that play keep playing on the previous instrument until they
      * end, and its effects ring out; new notes play on the new instrument.
-     * Up to config::maxRetiringInstruments previous instruments can play out
-     * at once; the load fails while they all still play.
+     * Up to SynthConfig::retiringInstruments previous instruments can play
+     * out at once; the load fails while they all still play.
      *
      * It is not reentrant, so you should not call it from concurrent threads,
      * nor while rendering.

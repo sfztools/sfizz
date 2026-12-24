@@ -24,7 +24,9 @@ Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBl
     , genPolyAftertouch(voiceManager, resources.getMidiState())
 {
     voiceManager.setLogger(&resources.getLogger());
-    resetVoices(resources, numVoices, sampleRate, samplesPerBlock);
+    settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
+    settingsPerVoice.samplesPerBlock = samplesPerBlock;
+    resetVoices(resources, numVoices);
     modMatrix.setSampleRate(sampleRate);
     modMatrix.setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
@@ -34,27 +36,38 @@ Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBl
 Instrument::~Instrument()
 {
     // The voices hold views on the regions and the sample data
-    voiceManager.forEachActiveVoice([](Voice& voice) { voice.reset(); });
+    forEachActiveVoice([](Voice& voice) { voice.reset(); });
 }
 
-void Instrument::resetVoices(Resources& resources, int numVoices, double sampleRate, int samplesPerBlock)
+void Instrument::resetVoices(Resources& resources, int numVoices)
 {
     for (auto& set : sets)
         set->removeAllVoices();
 
     voiceManager.requireNumVoices(numVoices, resources);
-
-    for (auto& voice : voiceManager) {
-        voice.setSampleRate(static_cast<float>(sampleRate));
-        voice.setSamplesPerBlock(samplesPerBlock);
-    }
-
     applySettingsPerVoice();
+}
+
+void Instrument::addPolyphonyGroup(int group, absl::optional<unsigned> polyphony)
+{
+    if (polyphony)
+        voiceManager.setGroupPolyphony(group, *polyphony);
+    else
+        voiceManager.ensureNumPolyphonyGroups(group);
+}
+
+void Instrument::applyVoiceHints()
+{
+    voiceManager.setStealingAlgorithm(stealingAlgorithm);
+    voiceManager.setReleaseVoicesYield(releaseVoicesYield);
 }
 
 void Instrument::applySettingsPerVoice()
 {
     for (auto& voice : voiceManager) {
+        // Before the LFOs and envelopes, which take the voice's sample rate
+        voice.setSampleRate(settingsPerVoice.sampleRate);
+        voice.setSamplesPerBlock(settingsPerVoice.samplesPerBlock);
         voice.setMaxFiltersPerVoice(settingsPerVoice.maxFilters);
         voice.setMaxEQsPerVoice(settingsPerVoice.maxEQs);
         voice.setMaxLFOsPerVoice(settingsPerVoice.maxLFOs);
@@ -69,7 +82,7 @@ void Instrument::applySettingsPerVoice()
 
 bool Instrument::stillSounds() const noexcept
 {
-    return voiceManager.getNumActiveVoices() > 0 || effectsFed;
+    return hasActiveVoices() || effectsFed;
 }
 
 void Instrument::startRetirement() noexcept
@@ -79,9 +92,9 @@ void Instrument::startRetirement() noexcept
     retirement.tailFrames = 0;
 }
 
-void Instrument::updateRetirement(bool silentBlock, int numFrames, float sampleRate) noexcept
+void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthConfig& config) noexcept
 {
-    if (voiceManager.getNumActiveVoices() > 0) {
+    if (hasActiveVoices()) {
         retirement.silentFrames = 0;
         retirement.tailFrames = 0;
         return;
@@ -91,13 +104,14 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, float sampleR
     retirement.tailFrames += numFrames;
 
     if (!effectsFed
-        || retirement.silentFrames >= static_cast<int>(config::retiringSilence * sampleRate)
-        || retirement.tailFrames >= static_cast<int>(config::maxEffectTail * sampleRate))
+        || retirement.silentFrames >= static_cast<int>(config.retiringSilenceTime * settingsPerVoice.sampleRate)
+        || retirement.tailFrames >= static_cast<int>(config.retiringMaxTail * settingsPerVoice.sampleRate))
         retirement.playingOut = false;
 }
 
 void Instrument::setSampleRate(double sampleRate)
 {
+    settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
     for (auto& voice : voiceManager)
         voice.setSampleRate(static_cast<float>(sampleRate));
 
@@ -112,6 +126,7 @@ void Instrument::setSampleRate(double sampleRate)
 
 void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
 {
+    settingsPerVoice.samplesPerBlock = samplesPerBlock;
     for (auto& voice : voiceManager)
         voice.setSamplesPerBlock(samplesPerBlock);
 

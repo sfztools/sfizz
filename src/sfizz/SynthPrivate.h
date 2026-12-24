@@ -53,9 +53,12 @@ struct Synth::Impl final: public Parser::Listener {
      * @brief Replace the instrument with an empty one and clear the parsing
      * state, to bring back the synth in its original state.
      *
-     * @return the replaced instrument, whose voices may still play
+     * @param retiringSlot if given, the replaced instrument starts playing
+     *                     out its voices and effect tails there
+     * @return the replaced instrument if it does not play out, for the
+     *         caller to free; its voices are still playing
      */
-    std::unique_ptr<Instrument> clear();
+    std::unique_ptr<Instrument> retireInstrument(std::unique_ptr<Instrument>* retiringSlot = nullptr);
 
     /**
      * @brief Stop the voices of the replaced instruments, on the audio
@@ -85,7 +88,7 @@ struct Synth::Impl final: public Parser::Listener {
     void forEachActiveVoice(F&& f)
     {
         forEachInstrument([&f](Instrument& instrument) {
-            instrument.voiceManager.forEachActiveVoice(f);
+            instrument.forEachActiveVoice(f);
         });
     }
 
@@ -219,9 +222,7 @@ struct Synth::Impl final: public Parser::Listener {
     {
         int activeVoices = 0;
         forEachInstrument([&](Instrument& instrument) {
-            const VoiceManager& voices = instrument.voiceManager;
-            activeVoices += std::min(voices.getNumRequiredVoices(),
-                static_cast<int>(voices.getNumActiveVoices()));
+            activeVoices += instrument.getNumActiveVoices();
         });
         return activeVoices;
     }

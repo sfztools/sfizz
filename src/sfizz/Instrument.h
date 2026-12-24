@@ -18,6 +18,7 @@
 #include "Opcode.h"
 #include "RegionSet.h"
 #include "SynthConfig.h"
+#include "Voice.h"
 #include "VoiceManager.h"
 #include "VoiceStealing.h"
 #include "modulations/ModMatrix.h"
@@ -30,9 +31,11 @@
 #include "utility/NumericId.h"
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sfz {
@@ -134,6 +137,8 @@ struct Instrument {
 
     // What the voices need to play the regions
     struct {
+        float sampleRate { config::defaultSampleRate };
+        int samplesPerBlock { config::defaultSamplesPerBlock };
         size_t maxFilters { 0 };
         size_t maxEQs { 0 };
         size_t maxLFOs { 0 };
@@ -181,7 +186,40 @@ struct Instrument {
      * output of the instrument in this block; stops the play-out once the
      * tail is silent or too long.
      */
-    void updateRetirement(bool silentBlock, int numFrames, float sampleRate) noexcept;
+    void updateRetirement(bool silentBlock, int numFrames, const SynthConfig& config) noexcept;
+
+    /**
+     * @brief Call f on each active voice of the instrument
+     */
+    template <class F>
+    void forEachActiveVoice(F&& f)
+    {
+        voiceManager.forEachActiveVoice(std::forward<F>(f));
+    }
+
+    bool hasActiveVoices() const noexcept { return voiceManager.getNumActiveVoices() > 0; }
+
+    /**
+     * @brief The number of active voices, not counting the overflow voices
+     * beyond the polyphony
+     */
+    int getNumActiveVoices() const noexcept
+    {
+        return std::min(voiceManager.getNumRequiredVoices(),
+            static_cast<int>(voiceManager.getNumActiveVoices()));
+    }
+
+    /**
+     * @brief Declare a polyphony group used by the regions, with its
+     * polyphony if the file sets one
+     */
+    void addPolyphonyGroup(int group, absl::optional<unsigned> polyphony = absl::nullopt);
+
+    /**
+     * @brief Hand the <control> voice hints (stealing, release voices
+     * yielding) to the voice manager
+     */
+    void applyVoiceHints();
 
     void setSampleRate(double sampleRate);
     void setSamplesPerBlock(int samplesPerBlock) noexcept;
@@ -221,9 +259,10 @@ struct Instrument {
      * @brief Replace the voices with numVoices voices (plus the overflow
      * ones), set up for the sample rate, the block size and the regions.
      */
-    void resetVoices(Resources& resources, int numVoices, double sampleRate, int samplesPerBlock);
+    void resetVoices(Resources& resources, int numVoices);
     /**
-     * @brief Size the voices' filters, EQs, LFOs and envelopes for the regions
+     * @brief Set the voices up for the sample rate and the block size, and
+     * size their filters, EQs, LFOs and envelopes for the regions
      */
     void applySettingsPerVoice();
 };
