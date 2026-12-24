@@ -78,6 +78,8 @@ This project tries to adhere to [Semantic Versioning][2].
   no longer stop the notes that play. The change applies at the next real-time
   call. After lowering the number of voices, the playing notes can exceed it
   until they end.
+- `sfizz_ui` and `sfizz_jack` keep playing while they load a file or change the
+  number of voices or the preload size, instead of going silent.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
   the playing voice, matching ARIA: banks that use self-choke groups to keep
   retriggers from accumulating (e.g. drum libraries) no longer stack tails.
