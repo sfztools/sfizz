@@ -236,7 +236,8 @@ struct Synth::Impl final: public Parser::Listener {
     /**
      * @brief Set the oversampling factor of the voices from the sample rate
      * and `hint_min_samplerate`. Voices only oversample if the file asks for
-     * a minimum sample rate above the current one.
+     * a minimum sample rate above the current one. This also sizes the buffer
+     * pool for the block size and this factor.
      */
     void updateOversampling();
 

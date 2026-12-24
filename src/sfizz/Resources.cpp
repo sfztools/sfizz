@@ -61,7 +61,6 @@ void Resources::setSampleRate(float samplerate)
 void Resources::setSamplesPerBlock(int samplesPerBlock)
 {
     Impl& impl = *impl_;
-    impl.bufferPool.setBufferSize(samplesPerBlock * impl.synthConfig.oversampling);
     impl.midiState.setSamplesPerBlock(samplesPerBlock);
 
     impl.beatClock.setSamplesPerBlock(samplesPerBlock);

@@ -8,7 +8,6 @@
 #include "sfizz/Instrument.h"
 #include "sfizz/MidiState.h"
 #include "sfizz/Resources.h"
-#include "sfizz/SynthConfig.h"
 #include "sfizz/Voice.h"
 #include "sfizz/AudioBuffer.h"
 #include "sfizz/Config.h"
@@ -342,12 +341,12 @@ TEST_CASE("[Instrument switch] The old voices keep their oversampling")
         <region> sample=ramp_wave.wav oscillator=off loop_mode=loop_continuous
         ampeg_release=0.01 ampeg_sustain=100
     )"));
-    REQUIRE(synth.getResources().getSynthConfig().oversampling == 2);
+    REQUIRE(synth.getInstrument().oversampling == 2);
     synth.noteOn(0, 60, 100);
     renderPeak(synth);
 
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
-    REQUIRE(synth.getResources().getSynthConfig().oversampling == 1);
+    REQUIRE(synth.getInstrument().oversampling == 1);
     const auto voices = synth.getActiveVoices();
     REQUIRE(voices.size() == 1);
     REQUIRE(voices[0]->getInstrument()->oversampling == 2);

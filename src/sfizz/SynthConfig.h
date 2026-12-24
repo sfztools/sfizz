@@ -63,11 +63,5 @@ struct SynthConfig
     float retiringSilenceLevel { Default::retiringSilenceLevel };
     float retiringSilenceTime { Default::retiringSilenceTime };
     float retiringMaxTail { Default::retiringMaxTail };
-    /**
-     * Factor by which voices oversample their sample playback, so that it
-     * runs at least at the rate of `hint_min_samplerate`. 1 when the file
-     * does not ask for it, in which case nothing is oversampled.
-     */
-    int oversampling { 1 };
 };
 }

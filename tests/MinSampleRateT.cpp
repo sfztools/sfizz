@@ -9,7 +9,9 @@
 // filtered out instead of folding back into the audible range.
 
 #include "sfizz/Synth.h"
-#include "sfizz/SynthConfig.h"
+#include "sfizz/Instrument.h"
+#include "sfizz/AudioBuffer.h"
+#include "sfizz/SIMDHelpers.h"
 #include "sfizz/Filesystem.h"
 #include "TestHelpers.h"
 #include "Catch.h"
@@ -23,7 +25,7 @@ constexpr int kSampleRate = 48000;
 
 int oversampling(sfz::Synth& synth)
 {
-    return synth.getResources().getSynthConfig().oversampling;
+    return synth.getInstrument().oversampling;
 }
 
 // A looped sine at 15 kHz: 16 frames hold exactly 5 periods
@@ -84,6 +86,26 @@ TEST_CASE("[Min sample rate] The factor is the smallest power of 2 reaching the 
         <region> sample=*sine
     )");
     REQUIRE(oversampling(synth) == 1);
+}
+
+TEST_CASE("[Min sample rate] The buffers follow a block size change after the load")
+{
+    constexpr int blockSize = 2048;
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(256);
+    synth.setSampleRate(kSampleRate);
+    synth.loadSfzString(testFile("min_samplerate.sfz"), R"(
+        <control> hint_min_samplerate=96000
+        <region> sample=ramp_wave.wav oscillator=off loop_mode=loop_continuous
+    )");
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(oversampling(synth) == 2);
+
+    // The voice reads twice the new block size from the buffer pool
+    sfz::AudioBuffer<float> buffer { 2, blockSize };
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(sfz::meanSquared<float>(buffer.getConstSpan(0)) > 0.0f);
 }
 
 TEST_CASE("[Min sample rate] Oversampling filters out what pitching up folds back")
