@@ -210,11 +210,6 @@ std::vector<float> renderBlocks(sfz::Synth& synth, int numBlocks)
     return output;
 }
 
-std::string testFile(const char* name)
-{
-    return (fs::current_path() / "tests/TestFiles" / name).string();
-}
-
 } // namespace
 
 TEST_CASE("[Region update] Adding, replacing and removing regions leaves the other notes as they are")
