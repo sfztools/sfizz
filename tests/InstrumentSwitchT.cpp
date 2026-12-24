@@ -539,7 +539,10 @@ TEST_CASE("[Instrument switch] Resetting the controllers does not give the next 
     };
     const auto expected = renderAcrossLoad(file, { next }, nothing);
     REQUIRE(std::abs(*std::max_element(expected.end() - 2 * blockSize, expected.end())) > 0.01f);
-    CHECK(renderAcrossLoad(file, { next }, reset) == expected);
+    // The reset repeats the values of the other CCs, whose gains are then
+    // computed for each sample, with another rounding
+    const auto withReset = renderAcrossLoad(file, { next }, reset);
+    CHECK(approxEqual<float>(withReset, expected, 1e-6f));
 
     // Once the host sent the CC, the old notes follow the reset too, even
     // while the ramp from the held value goes on
