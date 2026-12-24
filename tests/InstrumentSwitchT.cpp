@@ -17,6 +17,7 @@
 #include "Catch.h"
 #include <absl/strings/str_cat.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <thread>
@@ -762,22 +763,23 @@ TEST_CASE("[Instrument switch] The new notes and the host see the CC values of t
     REQUIRE(synth.getHdcc(74) == 0.0f);
 }
 
-TEST_CASE("[Instrument switch] The old notes keep their volume when the new file mentions CC7")
+TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan")
 {
-    sfz::Synth synth;
-    synth.setSamplesPerBlock(blockSize);
-    REQUIRE(synth.loadSfzString("first.sfz", "<region> sample=*saw ampeg_sustain=100"));
-    synth.noteOn(0, 60, 100);
-    renderFor(synth, 0.1f);
-    const float before = renderPeak(synth);
-    REQUIRE(before > 0.01f);
+    // CC7 and CC10 start at 0 in the next file, which only mentions them
+    const std::string file = "<region> sample=*saw";
+    const std::string next = "<control> label_cc7=Foo label_cc10=Bar " + silentRegion;
+    const auto nothing = [](sfz::Synth&, int) {};
+    const auto expected = renderAcrossLoad(file, { silentRegion }, nothing);
+    REQUIRE(*std::max_element(expected.end() - 2 * blockSize, expected.end()) > 0.01f);
+    CHECK(renderAcrossLoad(file, { next }, nothing) == expected);
 
-    // The new file starts CC7 at 0; the old note holds the value it had
-    REQUIRE(synth.loadSfzString("next.sfz", "<region> sample=*silence amplitude_oncc7=100"));
-    renderFor(synth, 0.1f);
-    REQUIRE(synth.getHdcc(7) == 0.0f);
-    REQUIRE(synth.getNumRetiringInstruments() == 1);
-    REQUIRE(renderPeak(synth) == Approx(before).epsilon(0.05));
+    const auto sendCCs = [](sfz::Synth& synth, int block) {
+        if (block == 5)
+            synth.cc(20, 7, 60);
+        if (block == 10)
+            synth.cc(20, 10, 100);
+    };
+    CHECK(renderAcrossLoad(file, { next }, sendCCs) == renderAcrossLoad(file, { silentRegion }, sendCCs));
 }
 
 TEST_CASE("[Instrument switch] A load works right after all sound off, with every slot taken")
@@ -806,4 +808,36 @@ TEST_CASE("[Instrument switch] A load works right after all sound off, with ever
     REQUIRE(!synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
     synth.cc(0, 123, 0);
     REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+}
+
+TEST_CASE("[Instrument switch] The old notes keep their CC values across a failed load")
+{
+    // The first file mentions CC10, which starts at 0; the empty instrument
+    // of a failed load brings back its default
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString("first.sfz", "<region> sample=*saw ampeg_sustain=100 pan_oncc10=100"));
+    synth.noteOn(0, 60, 100);
+    renderFor(synth, 0.1f);
+
+    const auto channelPeaks = [&synth]() {
+        sfz::AudioBuffer<float> buffer { 2, blockSize };
+        synth.renderBlock(buffer);
+        std::array<float, 2> peaks {};
+        for (size_t c = 0; c < 2; ++c) {
+            for (float x : buffer.getConstSpan(c))
+                peaks[c] = std::max(peaks[c], std::abs(x));
+        }
+        return peaks;
+    };
+    const auto before = channelPeaks();
+    REQUIRE(before[0] > 0.01f);
+    REQUIRE(before[1] == Approx(before[0]).epsilon(0.05));
+
+    REQUIRE(!synth.loadSfzString("empty.sfz", "<control> label_cc1=Foo"));
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    const auto after = channelPeaks();
+    REQUIRE(after[0] == Approx(before[0]).epsilon(0.05));
+    REQUIRE(after[1] == Approx(before[1]).epsilon(0.05));
 }

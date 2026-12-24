@@ -69,7 +69,7 @@ Synth::Impl::Impl()
     effectFactory_.registerStandardEffectTypes();
     effectFactory_.setLogger(&resources_.getLogger());
     instrument_ = new Instrument(resources_, sampleRate_, samplesPerBlock_, numVoices_);
-    controlInstrument_.store(instrument_);
+    controlInstrument_ = instrument_;
     resetAllControllers(0);
     // Start from settled controllers rather than ramps toward the defaults
     resources_.getMidiState().flushEvents();
@@ -288,7 +288,7 @@ void Synth::Impl::startBuilding()
 void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
 {
     Instrument* published = instrument.release();
-    controlInstrument_.store(published, std::memory_order_release);
+    controlInstrument_ = published;
 
     // A pending instrument that the audio thread never picked up comes back;
     // it never played, so it goes at once
@@ -384,11 +384,7 @@ void Synth::Impl::activateInstrument() noexcept
     // start at 0 would mute the next. A CC that the host set keeps its value,
     // so that the controls do not jump under the player's hands. The
     // replaced instruments that play out keep theirs.
-    BitArray<config::numCCs> ccsWithDefault = instrument.ccDefinedInFile;
-    for (int cc : Instrument::implicitCCs)
-        ccsWithDefault.set(cc);
-
-    const BitArray<config::numCCs> ccsToSet = ccsWithDefault & ~ccChangedByHost_;
+    const BitArray<config::numCCs> ccsToSet = instrument.getCCsWithDefault() & ~ccChangedByHost_;
     for (int cc = 0; cc < config::numCCs; ++cc) {
         if (ccsToSet.test(cc))
             setCCFromFile(cc, instrument.defaultCCValues[cc]);
@@ -792,16 +788,21 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
 
     if (success) {
         finalizeSfzLoad();
-        // Every replaced instrument that plays out at the switch may hold
-        // the CCs the file sets: those playing out now, and the current one
-        building_->reserveHeldCCs(resources_.getMidiState(),
-            min(numSlots, numPlayingOut_.load(std::memory_order_relaxed) + 1));
     } else {
         resources_.getLogger().log(LogMessage::Error, "Loading failed");
         parser_.clear();
         // A failed load leaves an empty instrument, as before
         startBuilding();
     }
+
+    // Every replaced instrument that plays out at the switch may hold the
+    // CCs the instrument sets, an empty one included: those playing out now,
+    // the current one, and a pending one that the audio thread may still
+    // switch to first. The slots only grow at a switch.
+    const int numSwitches = pending_.load(std::memory_order_acquire) != nullptr ? 2 : 1;
+    building_->reserveHeldCCs(resources_.getMidiState(),
+        min(static_cast<int>(config::maxRetiringInstruments),
+            numPlayingOut_.load(std::memory_order_relaxed) + numSwitches));
 
     publish(std::move(building_));
 

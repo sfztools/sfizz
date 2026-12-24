@@ -111,14 +111,18 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
         retirement.playingOut = false;
 }
 
+BitArray<config::numCCs> Instrument::getCCsWithDefault() const noexcept
+{
+    BitArray<config::numCCs> ccs = ccDefinedInFile;
+    for (int cc : implicitCCs)
+        ccs.set(cc);
+
+    return ccs;
+}
+
 void Instrument::reserveHeldCCs(const MidiState& midiState, int numInstruments)
 {
-    // The CCs which the switch may set: the file's, and those with an
-    // implicit target
-    BitArray<config::numCCs> ccsWithDefault = ccDefinedInFile;
-    for (int cc : implicitCCs)
-        ccsWithDefault.set(cc);
-
+    const BitArray<config::numCCs> ccsWithDefault = getCCsWithDefault();
     size_t numSetCCs = 0;
     for (int cc = 0; cc < config::numCCs; ++cc)
         numSetCCs += ccsWithDefault.test(cc) ? 1 : 0;

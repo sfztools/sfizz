@@ -190,6 +190,13 @@ struct Instrument {
     std::vector<HeldCC> spareHeldCCs;
 
     /**
+     * @brief The CCs that the switch to this instrument sets to its
+     * defaults, unless the host sent them: those the file sets, and those
+     * with an implicit target
+     */
+    BitArray<config::numCCs> getCCsWithDefault() const noexcept;
+
+    /**
      * @brief Make the spare held CCs, on the control thread, before the
      * instrument is published: one for each CC the switch may set (the
      * set_ccN of the file, and the implicit CCs) and each instrument it may

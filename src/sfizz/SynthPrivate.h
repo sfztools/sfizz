@@ -130,12 +130,12 @@ struct Synth::Impl final: public Parser::Listener {
      * control thread. The audio thread does not change it, and only a load
      * replaces it.
      */
-    Instrument& controlInstrument() noexcept { return *controlInstrument_.load(std::memory_order_acquire); }
-    const Instrument& controlInstrument() const noexcept { return *controlInstrument_.load(std::memory_order_acquire); }
+    Instrument& controlInstrument() noexcept { return *controlInstrument_; }
+    const Instrument& controlInstrument() const noexcept { return *controlInstrument_; }
 
     /**
      * @brief Stop the voices of the replaced instruments, on the audio
-     * thread; they are freed at the end of the block.
+     * thread; they leave their slots at once, and the next load frees them.
      */
     void stopRetiringInstruments() noexcept;
 
@@ -424,8 +424,8 @@ struct Synth::Impl final: public Parser::Listener {
 
     // Published by a load and not adopted yet
     std::atomic<Instrument*> pending_ { nullptr };
-    // The newest published instrument, read by the control thread getters
-    std::atomic<Instrument*> controlInstrument_ { nullptr };
+    // The newest published instrument, for the control thread getters only
+    Instrument* controlInstrument_ { nullptr };
     // The instrument a load is building, on the control thread
     std::unique_ptr<Instrument> building_;
 
