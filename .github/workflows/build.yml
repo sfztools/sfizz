@@ -474,124 +474,11 @@ jobs:
 
   # The programs for the users, which run without installing anything else. The
   # jobs above build the library, with the libraries and the runtime of their system.
-  build_portable_programs:
-    name: Portable programs (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # For the distributions with glibc 2.28 or later (2018)
-          - name: Linux
-            os: ubuntu-26.04
-            container: almalinux:8
-            preset: linux-portable
-            max_system: '2.28'
-          - name: macOS
-            os: macos-26
-            preset: macos-portable
-            max_system: '10.15'
-          - name: Windows x86
-            os: windows-2025
-            preset: windows-x86-portable
-            msvc_arch: amd64_x86
-          - name: Windows x64
-            os: windows-2025
-            preset: windows-x64-portable
-            msvc_arch: amd64
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Install dependencies (Linux) # git is for the checkout
-        if: runner.os == 'Linux'
-        run: |
-          packages=(
-            cmake
-            gcc-toolset-14-gcc-c++
-            git
-            libX11-devel
-            libXcursor-devel
-            libXi-devel
-            libXinerama-devel
-            libXrandr-devel
-            libxkbcommon-devel
-            mesa-libGL-devel
-            ninja-build
-            wayland-devel
-          )
-          dnf -y install dnf-plugins-core
-          dnf config-manager --set-enabled powertools
-          dnf -y install ${packages[@]}
-          echo "BASH_ENV=/opt/rh/gcc-toolset-14/enable" >> "$GITHUB_ENV" # for the next steps
-      - name: Install Ninja (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja
-      - name: Configure MSVC developer prompt
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Trust the checkout # which belongs to another user than the one of the container
-        if: runner.os == 'Linux'
-        run: git config --global --add safe.directory '*'
-      - name: Set CPM cache path
-        run: echo "CPM_SOURCE_CACHE=$RUNNER_TEMP/cpm-cache" >> "$GITHUB_ENV"
-      - name: Cache CPM dependencies
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.CPM_SOURCE_CACHE }}
-          key: cpm-v2-portable-${{ runner.os }}-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
-      - name: Configure CMake
-        run: cmake --preset ${{ matrix.preset }}
-      - name: Build
-        run: cmake --build --preset ${{ matrix.preset }}-release --parallel 2
-      - name: Install
-        run: |
-          for component in render unrandomize debug-ui devtools; do
-            cmake --install build/${{ matrix.preset }} --config ${{ env.build_type }} \
-              --component $component --prefix sfizz-programs
-          done
-          cp LICENSE sfizz-programs
-      - name: Check the dependencies
-        env:
-          MAX_SYSTEM: ${{ matrix.max_system }}
-        run: scripts/check-dependencies.sh sfizz-programs/bin
-      - name: Check the programs
-        run: scripts/check-programs.sh sfizz-programs/bin
-      - name: Create tarball # artifacts don't keep the permissions
-        if: runner.os != 'Windows'
-        run: tar czf sfizz-programs.tar.gz sfizz-programs
-      - name: Upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: sfizz programs (${{ matrix.name }})
-          path: ${{ runner.os == 'Windows' && 'sfizz-programs' || 'sfizz-programs.tar.gz' }}
-
-  check_portable_programs:
-    name: Portable programs on Ubuntu 22.04
-    runs-on: ubuntu-22.04
-    needs: build_portable_programs
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Install a display and an OpenGL driver
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 libgl1 xvfb
-      - name: Download the programs
-        uses: actions/download-artifact@v8
-        with:
-          name: sfizz programs (Linux)
-      - name: Check the programs
-        env:
-          CHECK_UI: '1'
-        run: |
-          tar xzf sfizz-programs.tar.gz
-          xvfb-run scripts/check-programs.sh sfizz-programs/bin
+  build_programs:
+    name: Portable programs
+    uses: ./.github/workflows/programs.yml
+    with:
+      version: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
 
   archive_source_code:
     if: github.ref_type == 'tag' || github.ref_name == 'release-test'
@@ -641,6 +528,7 @@ jobs:
       - build_for_linux
       - build_for_macos
       - build_for_windows
+      - build_programs
       - archive_source_code
     steps:
       - name: Download release artifacts
@@ -657,7 +545,8 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }} # such as 1.3.0-rc1
           files: |
+            sfizz-programs-${{ github.ref_name }}-*
             sfizz-${{ github.ref_name }}-*
             sfizz-${{ github.ref_name }}.*

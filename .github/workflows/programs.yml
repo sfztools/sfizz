@@ -1,0 +1,145 @@
+# Build the programs for the users, which run without installing anything else.
+# The library and the releases (build.yml) and the nightly builds (nightly.yml)
+# call it, and get one artifact for each package.
+name: Portable programs
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version in the names of the packages
+        type: string
+        required: true
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # For the distributions with glibc 2.28 or later (2018)
+          - name: Linux
+            os: ubuntu-26.04
+            container: almalinux:8
+            preset: linux-portable
+            package: linux.tar.gz
+            max_system: '2.28'
+          - name: macOS
+            os: macos-26
+            preset: macos-portable
+            package: macos.tar.gz
+            max_system: '10.15'
+          - name: Windows x86
+            os: windows-2025
+            preset: windows-x86-portable
+            package: win32.zip
+            msvc_arch: amd64_x86
+          - name: Windows x64
+            os: windows-2025
+            preset: windows-x64-portable
+            package: win64.zip
+            msvc_arch: amd64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install dependencies (Linux) # git is for the checkout
+        if: runner.os == 'Linux'
+        run: |
+          packages=(
+            cmake
+            gcc-toolset-14-gcc-c++
+            git
+            libX11-devel
+            libXcursor-devel
+            libXi-devel
+            libXinerama-devel
+            libXrandr-devel
+            libxkbcommon-devel
+            mesa-libGL-devel
+            ninja-build
+            wayland-devel
+          )
+          dnf -y install dnf-plugins-core
+          dnf config-manager --set-enabled powertools
+          dnf -y install ${packages[@]}
+          echo "BASH_ENV=/opt/rh/gcc-toolset-14/enable" >> "$GITHUB_ENV" # for the next steps
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+      - name: Configure MSVC developer prompt
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Trust the checkout # which belongs to another user than the one of the container
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory '*'
+      - name: Set CPM cache path
+        run: echo "CPM_SOURCE_CACHE=$RUNNER_TEMP/cpm-cache" >> "$GITHUB_ENV"
+      - name: Cache CPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-v2-portable-${{ runner.os }}-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
+      - name: Configure CMake
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}-release --parallel 2
+      - name: Install
+        run: |
+          package="${{ matrix.package }}"
+          name="sfizz-programs-$VERSION-${package%%.*}"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          for component in render unrandomize debug-ui devtools; do
+            cmake --install build/${{ matrix.preset }} --config Release \
+              --component $component --prefix "$name"
+          done
+          cp LICENSE "$name"
+      - name: Check the dependencies
+        env:
+          MAX_SYSTEM: ${{ matrix.max_system }}
+        run: scripts/check-dependencies.sh "$NAME/bin"
+      - name: Check the programs
+        run: scripts/check-programs.sh "$NAME/bin"
+      - name: Create package
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "$NAME.zip" "$NAME"
+          else
+            tar czf "$NAME.tar.gz" "$NAME"
+          fi
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: sfizz-programs-${{ matrix.package }}
+          path: sfizz-programs-${{ inputs.version }}-${{ matrix.package }}
+
+  check:
+    name: Linux on Ubuntu 22.04
+    runs-on: ubuntu-22.04
+    needs: build
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Install a display and an OpenGL driver
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 libgl1 xvfb
+      - name: Download the programs
+        uses: actions/download-artifact@v8
+        with:
+          name: sfizz-programs-linux.tar.gz
+      - name: Check the programs
+        env:
+          CHECK_UI: '1'
+        run: |
+          tar xzf "sfizz-programs-$VERSION-linux.tar.gz"
+          xvfb-run scripts/check-programs.sh "sfizz-programs-$VERSION-linux/bin"

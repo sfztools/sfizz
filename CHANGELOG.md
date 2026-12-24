@@ -26,7 +26,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,
   `sfizz_unrandomize`, `sfizz_importer` and `sfizz_preprocessor` so that they run
   without installing anything else. The CI builds them for Linux (glibc 2.28 or
-  later), macOS and Windows.
+  later), macOS and Windows, and publishes them in the releases and in a
+  nightly prerelease.
 - C++20 Support (#1235 by @KKQ-KKQ)
 - `hint_min_samplerate` (`<control>`): when the host runs below this rate, sample
   playback is oversampled by the next power of 2 (at most 8x) and decimated, so
