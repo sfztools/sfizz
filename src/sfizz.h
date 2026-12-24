@@ -131,9 +131,9 @@ SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
  * file will be relative to the parent directory of the SFZ file.
  *
  * The notes that play keep playing on the previous instrument until they end,
- * and its effects ring out; new notes play on the new instrument. The load
- * fails while the allowed number of previous instruments still play (4 by
- * default, OSC /retiring/instruments).
+ * and its effects ring out; new notes play on the new instrument. Up to 4
+ * previous instruments play out at once by default (OSC
+ * /retiring/instruments); past that, the switch stops the oldest one.
  *
  * The load runs while the audio thread plays: the synth switches to the new
  * instrument at the next @b RT call, and the getters show it at once. The MIDI

@@ -449,8 +449,13 @@ struct Synth::Impl final: public Parser::Listener {
     // SynthConfig::legacyLevels for the control thread: set by
     // setLegacyLevels(), or by the audio thread after a message
     std::atomic<bool> legacyLevels_ { false };
-    // Set by the host setters; the audio thread then applies the settings
-    std::atomic<bool> hostSettingsChanged_ { false };
+    // Set by the host setters, one bit per setting; the audio thread then
+    // applies the settings that changed
+    enum : unsigned {
+        kLegacyLevelsChanged = 1 << 0,
+        kSustainCancelsReleaseChanged = 1 << 1,
+    };
+    std::atomic<unsigned> hostSettingsChanged_ { 0 };
 
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 
