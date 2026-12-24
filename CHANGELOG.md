@@ -58,7 +58,9 @@ This project tries to adhere to [Semantic Versioning][2].
   0 cuts the notes as before), `/retiring/silence_level` (dB),
   `/retiring/silence_time` and `/retiring/max_tail` (seconds) set how they
   play out. A load no longer applies `set_ccN`
-  to the CCs that the host set, so the controls keep their values.
+  to the CCs that the host set, so the controls keep their values. The old
+  notes keep the CC values they were playing with, whatever the new file sets,
+  until the host sends these CCs.
 - `sfizz_load_file()` and `sfizz_load_string()` (and the C++ equivalents)
   can run on the control thread while the audio thread renders. The file is
   parsed and its samples preloaded aside, and the synth switches to the new

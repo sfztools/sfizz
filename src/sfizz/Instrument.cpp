@@ -31,6 +31,8 @@ Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBl
     modMatrix.setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
     addEffectBusesIfNecessary(0, sampleRate, samplesPerBlock);
+    // At most one held value for each CC, added on the audio thread
+    heldCCs.reserve(config::numCCs);
 }
 
 Instrument::~Instrument()
@@ -107,6 +109,99 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
         || retirement.silentFrames >= static_cast<int>(config.retiringSilenceTime * settingsPerVoice.sampleRate)
         || retirement.tailFrames >= static_cast<int>(config.retiringMaxTail * settingsPerVoice.sampleRate))
         retirement.playingOut = false;
+}
+
+void Instrument::reserveHeldCCs(const MidiState& midiState, int numInstruments)
+{
+    // The CCs which the switch may set: the file's, and those with an
+    // implicit target
+    BitArray<config::numCCs> ccsWithDefault = ccDefinedInFile;
+    for (int cc : implicitCCs)
+        ccsWithDefault.set(cc);
+
+    size_t numSetCCs = 0;
+    for (int cc = 0; cc < config::numCCs; ++cc)
+        numSetCCs += ccsWithDefault.test(cc) ? 1 : 0;
+
+    const size_t numSpares = numSetCCs * static_cast<size_t>(max(numInstruments, 0));
+    spareHeldCCs.reserve(numSpares);
+    while (spareHeldCCs.size() < numSpares)
+        spareHeldCCs.push_back({ 0, midiState.makeEventVector(), HeldCC::State::released });
+}
+
+bool Instrument::holdCC(int cc, const MidiState& midiState, std::vector<HeldCC>& spares) noexcept
+{
+    auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
+    if (it == heldCCs.end()) {
+        // Both vectors have their room already: nothing allocates
+        if (spares.empty() || heldCCs.size() == heldCCs.capacity())
+            return false;
+
+        heldCCs.push_back(std::move(spares.back()));
+        spares.pop_back();
+        it = heldCCs.end() - 1;
+        it->cc = cc;
+    } else if (it->state == HeldCC::State::held) {
+        return true;
+    }
+
+    it->events.assign(1, { 0, midiState.getCCValue(cc) });
+    it->state = HeldCC::State::held;
+    return true;
+}
+
+BitArray<config::numCCs> Instrument::getHeldCCs() const noexcept
+{
+    BitArray<config::numCCs> ccs;
+    for (const HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::held)
+            ccs.set(held.cc);
+    }
+
+    return ccs;
+}
+
+void Instrument::releaseHeldCC(const MidiState& midiState, int delay, int cc, float value) noexcept
+{
+    const auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
+    if (it == heldCCs.end() || it->state == HeldCC::State::released)
+        return;
+
+    it->state = HeldCC::State::following;
+    midiState.ccEvent(it->events, delay, cc, value);
+}
+
+void Instrument::resetFollowingCCs(const MidiState& midiState, int delay,
+    const std::array<float, config::numCCs>& values) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::following)
+            midiState.ccEvent(held.events, delay, held.cc, values[held.cc]);
+    }
+}
+
+void Instrument::swapHeldCCs(MidiState& midiState) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state != HeldCC::State::released)
+            midiState.swapCCEvents(held.cc, held.events);
+    }
+}
+
+void Instrument::flushHeldCCs(int numFrames) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::following && !MidiState::flushEvents(held.events, numFrames))
+            held.state = HeldCC::State::released;
+    }
+}
+
+void Instrument::finishHeldCCRamps() noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::following)
+            held.state = HeldCC::State::released;
+    }
 }
 
 void Instrument::setSampleRate(double sampleRate)

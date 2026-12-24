@@ -147,15 +147,49 @@ struct Synth::Impl final: public Parser::Listener {
     void forEachInstrument(F&& f)
     {
         f(*instrument_);
-        for (Instrument* retiring : retiring_) {
+        forEachRetiringInstrument(f);
+    }
+
+    /**
+     * @brief Same as above, with the CC values of each instrument in the MIDI
+     * state during its call. Only for the audio thread, whenever f reads CCs.
+     * Calls to this do not nest.
+     */
+    template <class F>
+    void forEachInstrumentWithCCs(F&& f)
+    {
+        f(*instrument_);
+        forEachRetiringInstrument([&](Instrument& retiring) {
+            MidiState& midiState = resources_.getMidiState();
+            retiring.swapHeldCCs(midiState);
+            f(retiring);
+            retiring.swapHeldCCs(midiState);
+        });
+    }
+
+    /**
+     * @brief Call f on each replaced instrument that still plays out.
+     */
+    template <class F>
+    void forEachRetiringInstrument(F&& f)
+    {
+        for (auto& retiring : retiring_) {
             if (retiring && retiring->retirement.playingOut)
                 f(*retiring);
         }
     }
 
     /**
+     * @brief Set a CC to the default of the instrument the audio thread
+     * switches to. The replaced instruments that still play out keep their
+     * value, in held CCs taken from the spares the load made.
+     */
+    void setCCFromFile(int cc, float value) noexcept;
+
+    /**
      * @brief Call f on each active voice, of the current instrument and of
-     * the replaced instruments that still play out.
+     * the replaced instruments that still play out. The MIDI state has the CC
+     * values of the current instrument.
      */
     template <class F>
     void forEachActiveVoice(F&& f)

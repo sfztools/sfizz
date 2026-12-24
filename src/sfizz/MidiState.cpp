@@ -115,6 +115,34 @@ void flushEventVector(sfz::EventVector& events) noexcept
     events.front().delay = 0;
     events.resize(1);
 }
+
+/**
+ * @brief Room for one event per frame, and the end point of a CC ramp past
+ * the block
+ */
+size_t eventCapacity(int samplesPerBlock) noexcept
+{
+    return static_cast<size_t>(samplesPerBlock) + 2;
+}
+}
+
+bool sfz::MidiState::flushEvents(EventVector& events, int numSamples) noexcept
+{
+    if (events.back().delay <= numSamples) {
+        flushEventVector(events);
+        return false;
+    }
+
+    // A ramp goes on past this block: restart it from its current value
+    const float current = valueAt(events, numSamples);
+    const auto next = absl::c_upper_bound(events, numSamples,
+        [](int d, const MidiEvent& e) { return d < e.delay; });
+    auto out = events.begin();
+    *out++ = { 0, current };
+    for (auto it = next; it != events.end(); ++it)
+        *out++ = { it->delay - numSamples, it->value };
+    events.erase(out, events.end());
+    return true;
 }
 
 void sfz::MidiState::flushEvents(int numSamples) noexcept
@@ -127,21 +155,10 @@ void sfz::MidiState::flushEvents(int numSamples) noexcept
         const size_t index = toFlush[i];
         markedForFlush.reset(index);
         EventVector& events = eventVectorAt(index);
-        if (index >= polyAftertouchFlushIndex || events.back().delay <= numSamples) {
+        if (index >= polyAftertouchFlushIndex)
             flushEventVector(events);
-            continue;
-        }
-
-        // A ramp goes on past this block: restart it from its current value
-        const float current = valueAt(events, numSamples);
-        const auto next = absl::c_upper_bound(events, numSamples,
-            [](int d, const MidiEvent& e) { return d < e.delay; });
-        auto out = events.begin();
-        *out++ = { 0, current };
-        for (auto it = next; it != events.end(); ++it)
-            *out++ = { it->delay - numSamples, it->value };
-        events.erase(out, events.end());
-        markForFlush(index, events);
+        else if (flushEvents(events, numSamples))
+            markForFlush(index, events);
     }
 }
 
@@ -183,8 +200,7 @@ void sfz::MidiState::setSamplesPerBlock(int samplesPerBlock) noexcept
 {
     auto updateEventBufferSize = [=] (EventVector& events) {
         events.shrink_to_fit();
-        // One event per frame, and the end point of a CC ramp past the block
-        events.reserve(static_cast<size_t>(samplesPerBlock) + 2);
+        events.reserve(eventCapacity(samplesPerBlock));
     };
     this->samplesPerBlock = samplesPerBlock;
     for (auto& events: ccEvents)
@@ -231,7 +247,7 @@ int sfz::MidiState::clampDelay(int delay) const noexcept
     return clamp(delay, 0, max(samplesPerBlock - 1, 0));
 }
 
-void sfz::MidiState::insertEventInVector(EventVector& events, int delay, float value)
+void sfz::MidiState::insertEventInVector(EventVector& events, int delay, float value) const
 {
     delay = clampDelay(delay);
     const auto insertionPoint = absl::c_lower_bound(events, delay, MidiEventDelayComparator {});
@@ -301,9 +317,14 @@ float sfz::MidiState::getPolyAftertouch(int noteNumber) const noexcept
 void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue, bool ramp) noexcept
 {
     auto& events = ccEvents[ccNumber];
+    ccEvent(events, delay, ccNumber, ccValue, ramp);
+    markForFlush(static_cast<size_t>(ccNumber), events);
+}
+
+void sfz::MidiState::ccEvent(EventVector& events, int delay, int ccNumber, float ccValue, bool ramp) const noexcept
+{
     if (!ramp || ccNumber >= 128 || ccRampFrames <= 0) {
         insertEventInVector(events, delay, ccValue);
-        markForFlush(static_cast<size_t>(ccNumber), events);
         return;
     }
 
@@ -314,7 +335,20 @@ void sfz::MidiState::ccEvent(int delay, int ccNumber, float ccValue, bool ramp) 
     events.erase(absl::c_lower_bound(events, delay, MidiEventDelayComparator {}), events.end());
     events.push_back({ delay, current });
     events.push_back({ delay + ccRampFrames, ccValue });
-    markForFlush(static_cast<size_t>(ccNumber), events);
+}
+
+sfz::EventVector sfz::MidiState::makeEventVector() const
+{
+    EventVector events;
+    events.reserve(eventCapacity(samplesPerBlock));
+    return events;
+}
+
+void sfz::MidiState::swapCCEvents(int ccNumber, EventVector& events) noexcept
+{
+    ASSERT(ccNumber >= 0 && ccNumber < config::numCCs);
+    ASSERT(!events.empty());
+    ccEvents[ccNumber].swap(events);
 }
 
 float sfz::MidiState::getCCValue(int ccNumber) const noexcept
