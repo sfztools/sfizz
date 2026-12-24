@@ -34,7 +34,6 @@ set(SFIZZ_TEST_SOURCES
     SmoothersT.cpp
     PolyphonyT.cpp
     RegionActivationT.cpp
-    RegionRemovalT.cpp
     RegionValueComputationsT.cpp
     SfzHelpersT.cpp
     FlexEGT.cpp

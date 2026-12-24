@@ -5,7 +5,6 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
-#include <atomic>
 #include "Region.h"
 #include "Config.h"
 #include "utility/NumericId.h"
@@ -52,17 +51,6 @@ public:
      * @brief Set the 0-based index of this layer/region in Synth after compaction.
      */
     void setIndex(int index) noexcept { index_ = index; }
-    /**
-     * @brief Whether the layer was removed at runtime. A removed layer never
-     * triggers new voices, but the voices it already started play on.
-     */
-    bool isRemoved() const noexcept { return removed_.load(std::memory_order_relaxed); }
-    /**
-     * @brief Mark the layer as removed.
-     *
-     * @return true if the layer was not removed before
-     */
-    bool markRemoved() noexcept { return !removed_.exchange(true, std::memory_order_relaxed); }
 
     /**
      * @brief Reset the activations to their initial states.
@@ -171,7 +159,6 @@ public:
 
     int sequenceCounter_ { 0 };
     int index_ { 0 };
-    std::atomic<bool> removed_ { false };
 
     Region region_;
 
