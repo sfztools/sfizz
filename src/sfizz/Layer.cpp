@@ -157,6 +157,25 @@ void Layer::updateCCState(int ccNumber, float ccValue) noexcept
     ccSwitched_.set(ccNumber, conditions->containsWithEnd(ccValue));
 }
 
+void Layer::syncWithMidiState(float tempo) noexcept
+{
+    // Only these CCs change the state of the layer
+    const Region& region = region_;
+    updateCCState(region.sustainCC, midiState_.getCCValue(region.sustainCC));
+    if (region.sostenutoCC != region.sustainCC)
+        updateCCState(region.sostenutoCC, midiState_.getCCValue(region.sostenutoCC));
+
+    for (const auto& condition : region.ccConditions) {
+        if (condition.cc != region.sustainCC && condition.cc != region.sostenutoCC)
+            updateCCState(condition.cc, midiState_.getCCValue(condition.cc));
+    }
+
+    registerPitchWheel(midiState_.getPitchBend());
+    registerAftertouch(midiState_.getChannelAftertouch());
+    registerTempo(tempo);
+    registerProgramChange(midiState_.getProgram());
+}
+
 bool Layer::registerCC(int ccNumber, float ccValue, float randValue, int extendedArg) noexcept
 {
     const Region& region = region_;

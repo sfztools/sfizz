@@ -1992,6 +1992,7 @@ TEST_CASE("[Synth] Initial values of CC")
         <control> set_hdcc111=0.1234 set_cc112=77
         <region> sample=*sine
     )");
+    synth.renderBlock(buffer);
 
     REQUIRE(synth.getHdcc(111) == Approx(0.1234f));
     REQUIRE(synth.getDefaultHdcc(111) == Approx(0.1234f));
@@ -2181,6 +2182,7 @@ TEST_CASE("[Synth] Resets all controllers to default values")
         <control> set_cc56=64
         <region> sample=*sine
     )");
+    synth.renderBlock(buffer);
     REQUIRE( synth.getHdcc(56) == 64_norm );
     REQUIRE( synth.getHdcc(78) == 0.0f );
     synth.cc(0, 56, 10);
@@ -2379,6 +2381,7 @@ TEST_CASE("[Synth] Reloading preserves default CC labels and updates defaultCCVa
         <control> set_hdcc20=0.25
         <region> sample=*sine
     )"));
+    synth.renderBlock(buffer);
     REQUIRE(synth.getDefaultHdcc(20) == Approx(0.25f));
     REQUIRE(synth.getHdcc(20) == Approx(0.25f));
 
@@ -2390,6 +2393,7 @@ TEST_CASE("[Synth] Reloading preserves default CC labels and updates defaultCCVa
         <control> set_hdcc20=0.5
         <region> sample=*sine
     )"));
+    synth.renderBlock(buffer);
     REQUIRE(synth.getDefaultHdcc(20) == Approx(0.5f));
     REQUIRE(synth.getHdcc(20) == Approx(0.7f));
 
@@ -3549,10 +3553,12 @@ TEST_CASE("[Synth] hint_sustain_cancels_release only lasts for its file")
         <control> hint_sustain_cancels_release=1
         <region> sample=*sine
     )");
+    renderOneBlock(synth);
     REQUIRE(config.sustainCancelsRelease);
 
     // A file without the hint goes back to the default
     synth.loadSfzString(testFile("sustain_cancels_b.sfz"), "<region> sample=*sine");
+    renderOneBlock(synth);
     REQUIRE(!config.sustainCancelsRelease);
 
     // ...or to what the host set
@@ -3561,7 +3567,9 @@ TEST_CASE("[Synth] hint_sustain_cancels_release only lasts for its file")
         <control> hint_sustain_cancels_release=0
         <region> sample=*sine
     )");
+    renderOneBlock(synth);
     REQUIRE(!config.sustainCancelsRelease);
     synth.loadSfzString(testFile("sustain_cancels_b.sfz"), "<region> sample=*sine");
+    renderOneBlock(synth);
     REQUIRE(config.sustainCancelsRelease);
 }

@@ -210,6 +210,7 @@ TEST_CASE("[LFO] Advancing an LFO with constant rate and phase modulation")
         lfo3_freq=2.9 lfo3_wave=5 lfo3_freq_oncc112=7
     )"));
     REQUIRE(synth.getNumRegions() == 1);
+    renderOneBlock(synth);
 
     sfz::MidiState& midiState = resources.getMidiState();
     REQUIRE(midiState.getCCValue(112) == 25_norm);

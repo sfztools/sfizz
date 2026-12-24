@@ -59,6 +59,13 @@ This project tries to adhere to [Semantic Versioning][2].
   `/retiring/silence_time` and `/retiring/max_tail` (seconds) set how they
   play out. A load no longer applies `set_ccN`
   to the CCs that the host set, so the controls keep their values.
+- `sfizz_load_file()` and `sfizz_load_string()` (and the C++ equivalents)
+  can run on the control thread while the audio thread renders. The file is
+  parsed and its samples preloaded aside, and the synth switches to the new
+  instrument at the next real-time call; the getters show it as soon as the
+  load returns. The `set_ccN` values and the hints of the file take effect
+  at the switch. The replaced instruments are freed by the next load. The
+  buffer pool is now sized for the largest oversampling factor.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
   the playing voice, matching ARIA: banks that use self-choke groups to keep
   retriggers from accumulating (e.g. drum libraries) no longer stack tails.

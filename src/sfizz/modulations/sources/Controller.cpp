@@ -81,7 +81,11 @@ void ControllerSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, u
     if (p.smooth > 0) {
         Smoother s;
         s.setSmoothing(p.smooth, impl_->sampleRate_);
-        s.reset(impl_->getLastTransformedValue(p.cc, p.curve));
+        // The modulation matrix initializes the controllers while the
+        // instrument is built, on the control thread, so this does not read
+        // the MIDI state; resetSmoothers() sets the current values when the
+        // instrument starts playing
+        s.reset(0.0f);
         impl_->smoother_[sourceKey] = s;
     }
     else {

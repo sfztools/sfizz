@@ -13,6 +13,7 @@ namespace sfz {
 void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 {
     Impl& impl = *impl_;
+    impl.adoptPendingInstrument();
     MessagingHelper m {client, delay, path, sig, args, impl};
     Instrument& instrument = *impl.instrument_;
     using ModParam = MessagingHelper::ModParam;
@@ -109,7 +110,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/mem/buffers", "") { m.reply(BufferCounter::counter().getTotalBytes()); } break;
         //----------------------------------------------------------------------
         MATCH("/region&/removed", "") { if (auto idx = m.sindex(0)) if (m.getRegion()) m.reply(isRegionRemoved(*idx)); } break;
-        MATCH("/region&/removed", "T") { if (auto idx = m.sindex(0)) impl.removeLayer(*idx, delay); } break;
+        MATCH("/region&/removed", "T") { if (auto idx = m.sindex(0)) impl.removeLayer(instrument, *idx, delay); } break;
         //----------------------------------------------------------------------
         MATCH("/region&/delay", "") { m.reply(&Region::delay); } break;
         MATCH("/region&/delay", "f") { m.set(&Region::delay, Default::delay); } break;

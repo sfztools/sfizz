@@ -9,6 +9,7 @@
 // filtered out instead of folding back into the audible range.
 
 #include "sfizz/Synth.h"
+#include "sfizz/Instrument.h"
 #include "sfizz/SynthConfig.h"
 #include "sfizz/Filesystem.h"
 #include "TestHelpers.h"
@@ -23,7 +24,7 @@ constexpr int kSampleRate = 48000;
 
 int oversampling(sfz::Synth& synth)
 {
-    return synth.getResources().getSynthConfig().oversampling;
+    return synth.getInstrument().oversampling;
 }
 
 // A looped sine at 15 kHz: 16 frames hold exactly 5 periods

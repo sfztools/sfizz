@@ -746,6 +746,9 @@ TEST_CASE("[Synth] All com.mda effect types load and render")
 template <typename Dsp>
 static const Dsp* effectDsp(sfz::Synth& synth)
 {
+    // The effects take the set_ccN values when the synth switches to the
+    // loaded instrument, at the next audio thread call
+    renderOneBlock(synth);
     auto bus = synth.getEffectBusView(0);
     REQUIRE(bus != nullptr);
     auto* effect = dynamic_cast<const sfz::fx::MdaEffect<Dsp>*>(bus->effectView(0));

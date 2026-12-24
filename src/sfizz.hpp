@@ -218,6 +218,11 @@ public:
      * The load fails while the allowed number of previous instruments still
      * play (4 by default, OSC /retiring/instruments).
      *
+     * The load runs while the audio thread plays: the synth switches to the
+     * new instrument at the next @b RT call, and the getters show it at once.
+     * The MIDI state the instrument sets (set_ccN) and its hints take effect
+     * at the switch.
+     *
      * @since 0.2.0
      *
      * @param path The path to the file to load, as string.
@@ -227,7 +232,6 @@ public:
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     bool loadSfzFile(const std::string& path);
 
@@ -249,7 +253,6 @@ public:
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     bool loadSfzString(const std::string& path, const std::string& text);
 

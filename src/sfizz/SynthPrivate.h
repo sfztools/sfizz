@@ -9,6 +9,8 @@
 #include "Instrument.h"
 #include "BitArray.h"
 #include <absl/functional/function_ref.h>
+#include <atomic_queue/atomic_queue.h>
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include "parser/Parser.h"
@@ -49,20 +51,79 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void resetAllControllers(int delay) noexcept;
 
+    // Switching instruments while the audio thread runs. A load builds the
+    // instrument aside on the control thread (`building_`) and publishes it
+    // to `pending_`; the audio thread adopts it at its next call, and hands
+    // the instruments it no longer uses back through `toFree_`, for the
+    // control thread to delete.
+
     /**
-     * @brief Replace the instrument with an empty one and clear the parsing
-     * state, to bring back the synth in its original state.
-     *
-     * @param retiringSlot if given, the replaced instrument starts playing
-     *                     out its voices and effect tails there
-     * @return the replaced instrument if it does not play out, for the
-     *         caller to free; its voices are still playing
+     * @brief Start building an empty instrument and clear the parsing state.
      */
-    std::unique_ptr<Instrument> retireInstrument(std::unique_ptr<Instrument>* retiringSlot = nullptr);
+    void startBuilding();
+
+    /**
+     * @brief Hand an instrument over to the audio thread, on the control
+     * thread. It replaces a pending instrument the audio thread did not
+     * adopt yet.
+     */
+    void publish(std::unique_ptr<Instrument> instrument);
+
+    /**
+     * @brief Delete the instruments that the audio thread handed back, on
+     * the control thread.
+     */
+    void freeReplacedInstruments();
+
+    /**
+     * @brief Switch to the published instrument if there is one, on the
+     * audio thread. The previous one plays out if there is room, and stops
+     * otherwise.
+     *
+     * @return true if the instrument changed
+     */
+    bool adoptPendingInstrument() noexcept;
+
+    /**
+     * @brief Let a replaced instrument play out in a free slot, or stop its
+     * voices and hand it back to the control thread if there is none.
+     */
+    void playOut(Instrument* previous) noexcept;
+
+    /**
+     * @brief Hand an instrument back to the control thread for deletion.
+     */
+    void freeLater(Instrument* instrument) noexcept;
+
+    /**
+     * @brief Bring the MIDI state and the synth-wide settings in line with
+     * the instrument just adopted, on the audio thread.
+     */
+    void activateInstrument() noexcept;
+
+    /**
+     * @brief Hand back the replaced instruments that ended and publish
+     * the playing-out status for the control thread, on the audio thread.
+     */
+    void updateRetirementStatus() noexcept;
+
+    /**
+     * @brief Delete the replaced instruments; only while the audio thread
+     * does not run.
+     */
+    void dropRetiringInstruments();
+
+    /**
+     * @brief The newest instrument a load published, for the getters on the
+     * control thread. The audio thread does not change it, and only a load
+     * replaces it.
+     */
+    Instrument& controlInstrument() noexcept { return *controlInstrument_.load(std::memory_order_acquire); }
+    const Instrument& controlInstrument() const noexcept { return *controlInstrument_.load(std::memory_order_acquire); }
 
     /**
      * @brief Stop the voices of the replaced instruments, on the audio
-     * thread; the next load frees them.
+     * thread; they are freed at the end of the block.
      */
     void stopRetiringInstruments() noexcept;
 
@@ -74,7 +135,7 @@ struct Synth::Impl final: public Parser::Listener {
     void forEachInstrument(F&& f)
     {
         f(*instrument_);
-        for (auto& retiring : retiring_) {
+        for (Instrument* retiring : retiring_) {
             if (retiring && retiring->retirement.playingOut)
                 f(*retiring);
         }
@@ -238,7 +299,7 @@ struct Synth::Impl final: public Parser::Listener {
      * and `hint_min_samplerate`. Voices only oversample if the file asks for
      * a minimum sample rate above the current one.
      */
-    void updateOversampling();
+    void updateOversampling(Instrument& instrument);
 
     /**
      * @brief Write the loaded instrument as SFZ text.
@@ -250,13 +311,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param mode how the headers of the text are laid out
      */
     std::string exportSfz(const fs::path& directory, SfzExportMode mode);
-
-    /**
-     * @brief Notify the subscribers of SFIZZ_PATH_EVENT_LOADED that a file was loaded
-     *
-     * @param path the path of the loaded file
-     */
-    void sendLoadedEvent(const fs::path& path);
 
     /**
      * @brief Perform a CC event
@@ -288,7 +342,7 @@ struct Synth::Impl final: public Parser::Listener {
      * @param delay
      * @return true if the layer existed and was not removed yet
      */
-    bool removeLayer(int index, int delay) noexcept;
+    bool removeLayer(Instrument& instrument, int index, int delay) noexcept;
 
     /**
      * @brief Resets the callback duration breakdown to 0
@@ -323,11 +377,33 @@ struct Synth::Impl final: public Parser::Listener {
 
     // The loaded instrument (declared after the effect factory, which
     // outlives its effect buses)
-    std::unique_ptr<Instrument> instrument_;
+    // The instrument the audio thread plays, which it owns (deleted through
+    // toFree_ or by the destructor)
+    Instrument* instrument_ { nullptr };
 
     // Instruments that a load replaced while they still sounded; the render
-    // goes on playing their voices and effect tails until they end.
-    std::array<std::unique_ptr<Instrument>, config::maxRetiringInstruments> retiring_;
+    // goes on playing their voices and effect tails until they end. Owned
+    // by the audio thread.
+    std::array<Instrument*, config::maxRetiringInstruments> retiring_ {};
+
+    // Published by a load and not adopted yet
+    std::atomic<Instrument*> pending_ { nullptr };
+    // The newest published instrument, read by the control thread getters
+    std::atomic<Instrument*> controlInstrument_ { nullptr };
+    // A pending instrument that the next publication replaced
+    std::unique_ptr<Instrument> stalePending_;
+    // The instrument a load is building, on the control thread
+    std::unique_ptr<Instrument> building_;
+
+    // Instruments the audio thread no longer uses: the current one, the
+    // pending one, and the retiring ones are all that can be alive, and the
+    // control thread drains the queue at each load
+    static constexpr unsigned freeQueueCapacity = 4 * (config::maxRetiringInstruments + 2);
+    atomic_queue::AtomicQueue2<Instrument*, freeQueueCapacity> toFree_;
+
+    // Status published by the audio thread for a load to check for room
+    std::atomic<int> numPlayingOut_ { 0 };
+    std::atomic<bool> currentSounds_ { false };
 
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 
@@ -349,7 +425,7 @@ struct Synth::Impl final: public Parser::Listener {
     uint32_t preloadSize_ { config::preloadSize };
     // Set by setSustainCancelsRelease(); a file's hint_sustain_cancels_release
     // replaces it until the next load
-    bool hostSustainCancelsRelease_ { Default::sustainCancelsRelease };
+    std::atomic<bool> hostSustainCancelsRelease_ { Default::sustainCancelsRelease };
 
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;

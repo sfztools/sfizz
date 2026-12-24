@@ -115,8 +115,11 @@ public:
      * Up to SynthConfig::retiringInstruments previous instruments can play
      * out at once; the load fails while they all still play.
      *
-     * It is not reentrant, so you should not call it from concurrent threads,
-     * nor while rendering.
+     * It runs on the control thread while the audio thread renders: the
+     * audio thread switches to the new instrument at its next call, and the
+     * getters show it at once. The set_ccN values and the hints of the file
+     * take effect at the switch. It is not reentrant, so you should not call
+     * it from concurrent threads.
      *
      * @param file
      * @return true

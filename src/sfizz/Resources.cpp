@@ -61,7 +61,9 @@ void Resources::setSampleRate(float samplerate)
 void Resources::setSamplesPerBlock(int samplesPerBlock)
 {
     Impl& impl = *impl_;
-    impl.bufferPool.setBufferSize(samplesPerBlock * impl.synthConfig.oversampling);
+    // Sized for the largest oversampling factor, so that a load never has
+    // to resize the buffers while the audio thread uses them
+    impl.bufferPool.setBufferSize(samplesPerBlock * config::maxOversampling);
     impl.midiState.setSamplesPerBlock(samplesPerBlock);
 
     impl.beatClock.setSamplesPerBlock(samplesPerBlock);

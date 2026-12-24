@@ -541,6 +541,7 @@ TEST_CASE("[Files] Set CC applies properly")
     Synth synth;
     const MidiState& midiState = synth.getResources().getMidiState();
     synth.loadSfzFile(testFile("set_cc.sfz"));
+    renderOneBlock(synth);
     REQUIRE(midiState.getCCValue(142) == 63_norm);
     REQUIRE(midiState.getCCValue(61) == 122_norm);
 }
@@ -550,6 +551,7 @@ TEST_CASE("[Files] Set HDCC applies properly")
     sfz::Synth synth;
     const MidiState& midiState = synth.getResources().getMidiState();
     synth.loadSfzFile(testFile("set_hdcc.sfz"));
+    renderOneBlock(synth);
     REQUIRE(midiState.getCCValue(142) == Approx(0.5678));
     REQUIRE(midiState.getCCValue(61) == Approx(0.1234));
 }
@@ -559,6 +561,7 @@ TEST_CASE("[Files] Set RealCC applies properly")
     sfz::Synth synth;
     const MidiState& midiState = synth.getResources().getMidiState();
     synth.loadSfzFile(testFile("set_realcc.sfz"));
+    renderOneBlock(synth);
     REQUIRE(midiState.getCCValue(142) == Approx(0.5678));
     REQUIRE(midiState.getCCValue(61) == Approx(0.1234));
 }
@@ -1337,6 +1340,13 @@ TEST_CASE("[Files] Reloading an SFZ reuses unchanged samples, drops removed ones
     REQUIRE(synth.getRegionView(1)->sampleData.get() != editPtrBefore);
     REQUIRE(synth.getRegionView(1)->sampleData->preloadedData.getConstSpan(0)[0] == Approx(0.9f));
 
+    // The audio thread switches to the new instrument and hands back the
+    // previous one, which the next load frees
+    renderOneBlock(synth);
+    REQUIRE(synth.loadSfzString(sfzPath, R"(
+        <region> key=60 sample=keep.wav
+        <region> key=62 sample=edit.wav
+    )"));
     synth.getResources().getFilePool().collectGarbage();
     REQUIRE(synth.getResources().getFilePool().getNumCachedFiles() == 2);
 }

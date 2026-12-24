@@ -323,6 +323,12 @@ std::vector<float> renderLeftChannel(sfz::Synth& synth, int numFrames)
     return output;
 }
 
+void renderOneBlock(sfz::Synth& synth)
+{
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.renderBlock(buffer);
+}
+
 std::vector<float> renderNote(const fs::path& sfzPath, absl::string_view sfz, int sampleRate,
     int blockSize, int numFrames, int key, int noteDelay)
 {
