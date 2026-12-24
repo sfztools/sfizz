@@ -28,6 +28,12 @@ public:
     ~Resources();
 
     void setSampleRate(float samplerate);
+    /**
+     * @brief Set the block size, and size the buffer pool for it and the
+     * largest oversampling factor.
+     *
+     * @param samplesPerBlock
+     */
     void setSamplesPerBlock(int samplesPerBlock);
     bool setFreeWheeling(bool enabled) noexcept;
     /**

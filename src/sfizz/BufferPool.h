@@ -72,11 +72,18 @@ public:
         _setBufferSize(config::defaultSamplesPerBlock * config::maxOversampling);
     }
 
+    /**
+     * @brief Resize all the buffers. Nothing is reallocated if the size does
+     * not change.
+     */
     void setBufferSize(unsigned bufferSize)
     {
         ASSERT(absl::c_all_of(monoAvailable, [](int value) { return value == 1; }));
         ASSERT(absl::c_all_of(indexAvailable, [](int value) { return value == 1; }));
         ASSERT(absl::c_all_of(stereoAvailable, [](int value) { return value == 1; }));
+        if (bufferSize == currentBufferSize)
+            return;
+
         _setBufferSize(bufferSize);
     }
 
@@ -170,8 +177,10 @@ private:
         absl::c_fill(monoAvailable, 1);
         absl::c_fill(stereoAvailable, 1);
         absl::c_fill(indexAvailable, 1);
+        currentBufferSize = bufferSize;
     }
 
+    unsigned currentBufferSize { 0 };
     std::array<sfz::Buffer<float>, config::bufferPoolSize> monoBuffers;
     std::vector<int> monoAvailable;
     std::array<sfz::Buffer<int>, config::indexBufferPoolSize> indexBuffers;

@@ -379,7 +379,6 @@ void Synth::Impl::activateInstrument() noexcept
     // A file without the hint goes back to the host's setting
     synthConfig.sustainCancelsRelease = instrument.sustainCancelsRelease.value_or(
         hostSustainCancelsRelease_.load(std::memory_order_relaxed));
-    synthConfig.oversampling = instrument.oversampling;
 }
 
 void Synth::Impl::updateRetirementStatus() noexcept
@@ -1254,7 +1253,6 @@ void Synth::setSampleRate(float sampleRate) noexcept
     impl.resources_.setSampleRate(sampleRate);
     impl.instrument_->setSampleRate(sampleRate);
     impl.updateOversampling(*impl.instrument_);
-    impl.resources_.getSynthConfig().oversampling = impl.instrument_->oversampling;
 }
 
 void Synth::renderBlock(AudioSpan<float> buffer) noexcept

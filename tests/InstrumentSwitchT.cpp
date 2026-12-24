@@ -8,7 +8,6 @@
 #include "sfizz/Instrument.h"
 #include "sfizz/MidiState.h"
 #include "sfizz/Resources.h"
-#include "sfizz/SynthConfig.h"
 #include "sfizz/Voice.h"
 #include "sfizz/AudioBuffer.h"
 #include "sfizz/Config.h"

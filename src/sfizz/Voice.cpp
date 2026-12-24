@@ -999,7 +999,6 @@ void Voice::renderBlock(AudioSpan<float, 2> buffer) noexcept
 
     { // Fill buffer with raw data
         ScopedTiming logger { impl.dataDuration_ };
-        // The instrument's own factor: a later load may change the synth's
         const int oversampling = impl.instrument_->oversampling;
         if (region->isOscillator())
             impl.fillWithGenerator(delayed_buffer);
