@@ -102,6 +102,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- SFZ files starting with a UTF-8 byte order mark lost their first directive or
+  header (sfztools/sfizz-ui#160)
 - Tweak SynthMessaging (#1241)
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
