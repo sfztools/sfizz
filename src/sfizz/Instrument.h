@@ -168,6 +168,8 @@ struct Instrument {
     // tails still play
     struct {
         bool playingOut { false };
+        // Increases with each instrument that starts to play out
+        uint64_t order { 0 };
         int silentFrames { 0 };
         int tailFrames { 0 };
     } retirement;
@@ -254,7 +256,7 @@ struct Instrument {
     /**
      * @brief Start playing out after a load replaced the instrument
      */
-    void startRetirement() noexcept;
+    void startRetirement(uint64_t order) noexcept;
 
     /**
      * @brief Track the effect tail after the last voice ended, from the

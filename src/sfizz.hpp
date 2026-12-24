@@ -567,7 +567,9 @@ public:
     void setOscillatorQuality(ProcessMode mode, int quality);
 
     /**
-     * @brief Set whether pressing the sustain pedal cancels the release stage
+     * @brief Set whether pressing the sustain pedal cancels the release stage.
+     * It can be called while the audio thread renders; the audio thread
+     * applies it at its next call.
      *
      * @since 1.2.0
      *
@@ -581,6 +583,8 @@ public:
      * and CC7 and CC10 controlling the volume and the pan unless a region
      * uses them. The CC connections change on the next file load. Hosts can
      * turn it on for projects saved with older versions.
+     * It can be called while the audio thread renders; the audio thread
+     * applies it at its next call.
      *
      * @since 1.3.0
      *

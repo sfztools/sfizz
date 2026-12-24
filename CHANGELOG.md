@@ -23,6 +23,11 @@ This project tries to adhere to [Semantic Versioning][2].
   use case of #503.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
+- `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,
+  `sfizz_unrandomize`, `sfizz_importer` and `sfizz_preprocessor` so that they run
+  without installing anything else. The CI builds them for Linux (glibc 2.28 or
+  later), macOS and Windows, and publishes them in the releases and in a
+  nightly prerelease.
 - C++20 Support (#1235 by @KKQ-KKQ)
 - `hint_min_samplerate` (`<control>`): when the host runs below this rate, sample
   playback is oversampled by the next power of 2 (at most 8x) and decimated, so
@@ -48,7 +53,7 @@ This project tries to adhere to [Semantic Versioning][2].
   ring out, while new notes play on the new one. Note-offs, pedals and CCs
   still reach the old notes, but release triggers only start on the new
   instrument. Up to 4 previous instruments can play out at once, and a load
-  is refused while they all still play. OSC `/retiring/instruments` (0 to 8,
+  past that stops the oldest one. OSC `/retiring/instruments` (0 to 8,
   0 cuts the notes as before), `/retiring/silence_level` (dB),
   `/retiring/silence_time` and `/retiring/max_tail` (seconds) set how they
   play out. The old notes keep the CC values they were playing with, whatever

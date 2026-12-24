@@ -30,6 +30,8 @@ endif()
 
 if(MSVC AND SFIZZ_MSVC_STATIC_RUNTIME)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    # Abseil ignores the variable above, and has its own option
+    set(ABSL_MSVC_STATIC_RUNTIME ON CACHE BOOL "" FORCE)
 endif()
 
 if(SFIZZ_ASAN AND SFIZZ_TSAN)

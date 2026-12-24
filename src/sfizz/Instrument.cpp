@@ -85,9 +85,10 @@ bool Instrument::stillSounds() const noexcept
     return hasActiveVoices() || effectsFed;
 }
 
-void Instrument::startRetirement() noexcept
+void Instrument::startRetirement(uint64_t order) noexcept
 {
     retirement.playingOut = true;
+    retirement.order = order;
     retirement.silentFrames = 0;
     retirement.tailFrames = 0;
 }

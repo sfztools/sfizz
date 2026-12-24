@@ -14,5 +14,12 @@ target_link_libraries(sfizz_preprocessor PRIVATE sfizz::parser pugixml::pugixml 
 add_executable(sfizz_importer Importer.cpp)
 target_link_libraries(sfizz_importer PRIVATE sfizz::import)
 
+if(SFIZZ_INSTALL)
+    install(TARGETS sfizz_preprocessor sfizz_importer
+        DESTINATION ${CMAKE_INSTALL_BINDIR}
+        COMPONENT "devtools" OPTIONAL
+    )
+endif()
+
 add_executable(sfizz_hiir_designer HIIRDesigner.cpp)
 target_link_libraries(sfizz_hiir_designer PRIVATE sfizz::hiir_polyphase_iir2designer)

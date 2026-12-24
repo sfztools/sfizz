@@ -472,6 +472,14 @@ jobs:
           name: ${{ matrix.pkg_platform }} zip package
           path: "${{ github.workspace }}/${{ env.install_name }}.zip"
 
+  # The programs for the users, which run without installing anything else. The
+  # jobs above build the library, with the libraries and the runtime of their system.
+  build_programs:
+    name: Portable programs
+    uses: ./.github/workflows/programs.yml
+    with:
+      version: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+
   archive_source_code:
     if: github.ref_type == 'tag' || github.ref_name == 'release-test'
     name: Source code archive
@@ -520,6 +528,7 @@ jobs:
       - build_for_linux
       - build_for_macos
       - build_for_windows
+      - build_programs
       - archive_source_code
     steps:
       - name: Download release artifacts
@@ -536,7 +545,8 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }} # such as 1.3.0-rc1
           files: |
+            sfizz-programs-${{ github.ref_name }}-*
             sfizz-${{ github.ref_name }}-*
             sfizz-${{ github.ref_name }}.*

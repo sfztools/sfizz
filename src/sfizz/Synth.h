@@ -417,7 +417,9 @@ public:
      */
     void setOscillatorQuality(ProcessMode mode, int quality);
     /**
-     * @brief Set whether pressing the sustain pedal cancels the releases
+     * @brief Set whether pressing the sustain pedal cancels the releases.
+     * It can be called while the audio thread renders; the audio thread
+     * applies it at its next call.
      *
      * @param value
      */
@@ -427,6 +429,8 @@ public:
      * pan stage, equal-power width, CC11 connected to amplitude by default,
      * and CC7 and CC10 controlling the volume and the pan unless a region
      * uses them. The CC connections change on the next file load.
+     * It can be called while the audio thread renders; the audio thread
+     * applies it at its next call.
      *
      * @param value
      */

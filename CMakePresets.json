@@ -44,6 +44,18 @@
             }
         },
         {
+            "name": "portable",
+            "hidden": true,
+            "displayName": "Portable Configuration",
+            "description": "Programs which run without installing anything else",
+            "cacheVariables": {
+                "SFIZZ_SHARED": "OFF",
+                "SFIZZ_DEBUG_UI": "ON",
+                "SFIZZ_DEVTOOLS": "ON",
+                "SFIZZ_MSVC_STATIC_RUNTIME": "ON"
+            }
+        },
+        {
             "name": "windows-x64",
             "displayName": "Windows (x64)",
             "description": "Windows MSVC x64 + Ninja builds",
@@ -61,6 +73,12 @@
                 "lhs": "${hostSystemName}",
                 "rhs": "Windows"
             }
+        },
+        {
+            "name": "windows-x64-portable",
+            "displayName": "Windows Portable Programs (x64)",
+            "description": "Windows x64 programs which run without installing anything else",
+            "inherits": ["windows-x64", "portable"]
         },
         {
             "name": "windows-x64-test",
@@ -91,6 +109,12 @@
             }
         },
         {
+            "name": "windows-x86-portable",
+            "displayName": "Windows Portable Programs (x86)",
+            "description": "Windows x86 programs which run without installing anything else",
+            "inherits": ["windows-x86", "portable"]
+        },
+        {
             "name": "windows-x86-test",
             "displayName": "Windows Tests (x86)",
             "description": "Windows x86 builds with tests",
@@ -108,6 +132,15 @@
                 "type": "equals",
                 "lhs": "${hostSystemName}",
                 "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-portable",
+            "displayName": "Linux Portable Programs",
+            "description": "Linux programs which only need glibc",
+            "inherits": ["linux", "portable"],
+            "cacheVariables": {
+                "CMAKE_EXE_LINKER_FLAGS": "-static-libstdc++ -static-libgcc -Wl,--as-needed"
             }
         },
         {
@@ -150,6 +183,12 @@
             "cacheVariables": {
                 "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64"
             }
+        },
+        {
+            "name": "macos-portable",
+            "displayName": "macOS Portable Programs (arm64 + x86_64)",
+            "description": "macOS Universal Binary programs which run without installing anything else",
+            "inherits": ["macos-universal", "portable"]
         },
         {
             "name": "macos-test",
@@ -220,6 +259,16 @@
             }
         },
         {
+            "name": "linux-portable-release",
+            "configurePreset": "linux-portable",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
             "name": "linux-test-debug",
             "configurePreset": "linux-test",
             "configuration": "Debug",
@@ -270,6 +319,16 @@
             }
         },
         {
+            "name": "windows-x64-portable-release",
+            "configurePreset": "windows-x64-portable",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
             "name": "windows-x64-test-release",
             "configurePreset": "windows-x64-test",
             "configuration": "Release",
@@ -282,6 +341,16 @@
         {
             "name": "windows-x86-release",
             "configurePreset": "windows-x86",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "windows-x86-portable-release",
+            "configurePreset": "windows-x86-portable",
             "configuration": "Release",
             "condition": {
                 "type": "equals",
@@ -312,6 +381,16 @@
         {
             "name": "macos-universal-release",
             "configurePreset": "macos-universal",
+            "configuration": "Release",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "macos-portable-release",
+            "configurePreset": "macos-portable",
             "configuration": "Release",
             "condition": {
                 "type": "equals",
