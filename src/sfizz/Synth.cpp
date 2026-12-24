@@ -306,6 +306,7 @@ void Synth::Impl::freeReplacedInstruments()
 void Synth::Impl::adoptPendingInstrument() noexcept
 {
     applyHostSettings();
+    resources_.getTuning().adoptPending();
 
     if (pending_.load(std::memory_order_relaxed) == nullptr)
         return;

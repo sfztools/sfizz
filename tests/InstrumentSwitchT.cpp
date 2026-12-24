@@ -527,6 +527,7 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders")
         while (running.load()) {
             const int note = 60 + (block % 4);
             synth.cc(0, 1, block % 128);
+            synth.setTuningFrequency(440.0f + static_cast<float>(block % 5));
             if (block % 3 == 0)
                 synth.noteOn(10, note, 100);
             else
@@ -556,6 +557,12 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders")
         // The host settings can change too
         synth.setLegacyLevels(i % 4 < 2);
         synth.setSustainCancelsRelease(i % 2 == 0);
+
+        // So can the tuning
+        if (i % 2 == 0)
+            REQUIRE(synth.loadScalaString("5 tones\n5\n240.0\n480.0\n720.0\n960.0\n2/1\n"));
+        else
+            REQUIRE(synth.loadKbmString("0\n0\n127\n60\n69\n432.0\n0\n"));
 
         // The getters read the last loaded instrument
         REQUIRE(synth.getNumRegions() >= 1);

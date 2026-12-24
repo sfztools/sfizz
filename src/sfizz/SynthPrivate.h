@@ -76,10 +76,9 @@ struct Synth::Impl final: public Parser::Listener {
     void freeReplacedInstruments();
 
     /**
-     * @brief Apply the host settings, then switch to the published
-     * instrument if there is one, on the audio thread. The previous one
-     * plays out (see playOut()).
-     *
+     * @brief Apply the host settings and the loaded tuning, then switch to
+     * the published instrument if there is one, on the audio thread. The
+     * previous one plays out (see playOut()).
      */
     void adoptPendingInstrument() noexcept;
 

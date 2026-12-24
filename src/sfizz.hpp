@@ -321,6 +321,9 @@ public:
     /**
      * @brief Sets the tuning from a Scala file loaded from the file system.
      *
+     * It can run while the audio thread renders. The new notes use the tuning
+     * from the next @b RT call, and the notes that play keep their pitch.
+     *
      * @since 0.4.0
      *
      * @param path The path to the file in Scala format.
@@ -330,12 +333,14 @@ public:
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     bool loadScalaFile(const std::string& path);
 
     /**
      * @brief Sets the tuning from a Scala file loaded from memory.
+     *
+     * It can run while the audio thread renders. The new notes use the tuning
+     * from the next @b RT call, and the notes that play keep their pitch.
      *
      * @since 0.4.0
      *
@@ -346,12 +351,14 @@ public:
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     bool loadScalaString(const std::string& text);
 
     /**
      * @brief Sets the keyboard mapping from a KBM file loaded from the file system.
+     *
+     * It can run while the audio thread renders. The new notes use the tuning
+     * from the next @b RT call, and the notes that play keep their pitch.
      *
      * @param path The path to the file in KBM format.
      *
@@ -360,12 +367,14 @@ public:
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     bool loadKbmFile(const std::string& path);
 
     /**
      * @brief Sets the keyboard mapping from a KBM file loaded from memory.
+     *
+     * It can run while the audio thread renders. The new notes use the tuning
+     * from the next @b RT call, and the notes that play keep their pitch.
      *
      * @param text The contents of the file in KBM format.
      *
@@ -374,7 +383,6 @@ public:
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     bool loadKbmString(const std::string& text);
 

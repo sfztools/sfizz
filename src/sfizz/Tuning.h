@@ -12,6 +12,14 @@ namespace sfz {
 
 class Logger;
 
+/**
+ * @brief The tuning of the MIDI keys, from a scale and a keyboard mapping.
+ *
+ * The loads and the file checks run on the control thread, and can do so while
+ * the audio thread uses the tuning. The audio thread switches to the tables of
+ * the last load when it calls adoptPending(). It sets the root key and the
+ * tuning frequency, and reads the keys.
+ */
 class Tuning {
 public:
     Tuning();
@@ -23,6 +31,12 @@ public:
      * @param logger
      */
     void setLogger(Logger* logger) noexcept;
+
+    /**
+     * @brief Switch to the tables of the last load if there are new ones, on
+     * the audio thread. This does not allocate.
+     */
+    void adoptPending() noexcept;
 
     /**
      * @brief Load a scale from a file in the Scala format.
@@ -45,22 +59,24 @@ public:
     bool loadKbmString(const std::string& text);
 
     /**
-     * @brief Set the root key.
+     * @brief Set the root key, on the audio thread. It replaces the loaded
+     * keyboard mapping.
      */
     void setScalaRootKey(int rootKey);
 
     /**
-     * @brief Get the root key.
+     * @brief Get the root key, on any thread. A load changes it at once.
      */
     int getScalaRootKey() const;
 
     /**
-     * @brief Set the tuning frequency.
+     * @brief Set the tuning frequency, on the audio thread. It replaces the
+     * loaded keyboard mapping.
      */
     void setTuningFrequency(float frequency);
 
     /**
-     * @brief Get the tuning frequency.
+     * @brief Get the tuning frequency, on any thread. A load changes it at once.
      */
     float getTuningFrequency() const;
 
@@ -84,7 +100,7 @@ public:
     /**
      * @brief Get the fractional MIDI key reconverted into equal temperament scale.
      */
-    float getKeyFractional12TET(int midiKey);
+    float getKeyFractional12TET(int midiKey) const;
 
     /**
      * @brief Check whether the underlying scala file has changed.

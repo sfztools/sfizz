@@ -73,6 +73,12 @@ This project tries to adhere to [Semantic Versioning][2].
   load returns. The `set_ccN` values and the hints of the file take effect
   at the switch. The replaced instruments are freed by the next load. The
   buffer pool is now sized for the largest oversampling factor.
+- The Scala and keyboard mapping loads (`sfizz_load_scala_file()`,
+  `sfizz_load_scala_string()`, `sfizz_load_kbm_file()`, `sfizz_load_kbm_string()`
+  and the C++ equivalents) can run on the control thread while the audio thread
+  renders. The new notes use the tuning from the next real-time call, and the
+  notes that play keep their pitch. Setting the root key or the tuning frequency
+  no longer allocates memory.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
   the playing voice, matching ARIA: banks that use self-choke groups to keep
   retriggers from accumulating (e.g. drum libraries) no longer stack tails.
