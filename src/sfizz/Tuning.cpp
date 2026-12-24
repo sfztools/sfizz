@@ -9,10 +9,10 @@
 #include "LoggerMixin.h"
 #include "utility/Debug.h"
 #include "utility/FileWatch.h"
+#include "utility/Handoff.h"
 #include "utility/U8Strings.h"
 #include <absl/memory/memory.h>
 #include <absl/types/optional.h>
-#include <atomic_queue/atomic_queue.h>
 #include <algorithm>
 #include <atomic>
 #include <fstream>
@@ -111,9 +111,8 @@ struct TuningTables {
 // The control thread loads the scales and mappings, while the audio thread
 // sets the root key and the tuning frequency and reads the tables.
 //
-// A load makes new tables aside and publishes them to `pending_`; the audio
-// thread adopts them at its next call, and hands the previous ones back
-// through `toFree_` for the next load to delete.
+// A load makes new tables aside and publishes them through `handoff_`; the
+// audio thread adopts them at its next call, and gives the previous ones back.
 //
 // The audio thread can change the root key or the frequency while a load makes
 // its tables, which then have the previous value. The generation of each value
@@ -123,7 +122,6 @@ public:
     using LoggerMixin::log;
 
     Impl();
-    ~Impl();
 
     // Control thread
     bool updateScale(Tunings::Scale scale, absl::optional<fs::path> sourceFile = {});
@@ -165,8 +163,6 @@ private:
      */
     bool publish(const Tunings::Scale& scale, const absl::optional<Tunings::KeyboardMapping>& mapping);
 
-    void freeReplacedTables();
-
     /**
      * @brief Make the tables of the audio thread again, from their scale, root
      * key and tuning frequency, without the loaded mapping.
@@ -203,14 +199,8 @@ private:
     // Audio thread: the tables it reads, which it owns
     std::unique_ptr<TuningTables> tables_ { absl::make_unique<TuningTables>() };
 
-    // Published by a load and not adopted yet
-    std::atomic<TuningTables*> pending_ { nullptr };
-
-    // Tables that the audio thread no longer uses. It can adopt two tables at
-    // most between two loads: the ones of the last load, and the ones that
-    // were pending before it.
-    static constexpr unsigned freeQueueCapacity = 8;
-    atomic_queue::AtomicQueue2<TuningTables*, freeQueueCapacity> toFree_;
+    // Tables that a load publishes
+    Handoff<TuningTables> handoff_;
 
     // Values after the last load, and after the last change by the audio thread
     std::atomic<Versioned<int32_t>> loadedRootKey_ { rootKey_ };
@@ -222,12 +212,6 @@ private:
 Tuning::Impl::Impl()
 {
     tables_->update(scale_, mappingFromParameters(defaultRootKey, defaultTuningFrequency));
-}
-
-Tuning::Impl::~Impl()
-{
-    delete pending_.exchange(nullptr);
-    freeReplacedTables();
 }
 
 void Tuning::Impl::syncHostChanges()
@@ -243,8 +227,6 @@ void Tuning::Impl::syncHostChanges()
 
 bool Tuning::Impl::publish(const Tunings::Scale& scale, const absl::optional<Tunings::KeyboardMapping>& mapping)
 {
-    freeReplacedTables();
-
     auto tables = absl::make_unique<TuningTables>();
     try {
         tables->update(scale, mapping ? *mapping : mappingFromParameters(rootKey_.value, tuningFrequency_.value));
@@ -265,17 +247,8 @@ bool Tuning::Impl::publish(const Tunings::Scale& scale, const absl::optional<Tun
     tables->tuningFrequency = tuningFrequency_;
     loadedRootKey_.store(rootKey_, std::memory_order_release);
     loadedTuningFrequency_.store(tuningFrequency_, std::memory_order_release);
-
-    // Pending tables that the audio thread never adopted come back
-    delete pending_.exchange(tables.release(), std::memory_order_acq_rel);
+    handoff_.publish(std::move(tables));
     return true;
-}
-
-void Tuning::Impl::freeReplacedTables()
-{
-    TuningTables* tables = nullptr;
-    while (toFree_.try_pop(tables))
-        delete tables;
 }
 
 bool Tuning::Impl::updateScale(Tunings::Scale scale, absl::optional<fs::path> sourceFile)
@@ -344,16 +317,11 @@ bool Tuning::Impl::shouldReloadKbm()
 
 void Tuning::Impl::adoptPending() noexcept
 {
-    if (pending_.load(std::memory_order_relaxed) == nullptr)
-        return;
-
-    TuningTables* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
+    TuningTables* next = handoff_.take();
     if (next == nullptr)
         return;
 
-    const bool pushed = toFree_.try_push(tables_.release());
-    ASSERT(pushed);
-    (void)pushed;
+    handoff_.giveBack(tables_.release());
     tables_.reset(next);
 
     // The changes that the load did not know apply on top of it. Only this

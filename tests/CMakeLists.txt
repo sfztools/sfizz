@@ -48,6 +48,7 @@ set(SFIZZ_TEST_SOURCES
     WavetablesT.cpp
     SemaphoreT.cpp
     SwapAndPopT.cpp
+    HandoffT.cpp
     TuningT.cpp
     ConcurrencyT.cpp
     ModulationsT.cpp

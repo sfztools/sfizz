@@ -9,13 +9,13 @@
 #include "Instrument.h"
 #include "BitArray.h"
 #include <absl/functional/function_ref.h>
-#include <atomic_queue/atomic_queue.h>
 #include <atomic>
 #include <algorithm>
 #include <array>
 #include "parser/Parser.h"
 #include "parser/ParserListener.h"
 #include "utility/FileWatch.h"
+#include "utility/Handoff.h"
 
 namespace sfz {
 
@@ -53,9 +53,8 @@ struct Synth::Impl final: public Parser::Listener {
 
     // Switching instruments while the audio thread runs. A load builds the
     // instrument aside on the control thread (`building_`) and publishes it
-    // to `pendingInstrument_`; the audio thread adopts it at its next call,
-    // and hands the instruments it no longer uses back through `toFree_`, for
-    // the control thread to delete.
+    // through `instrumentHandoff_`; the audio thread adopts it at its next
+    // call, and gives back the instruments it no longer uses.
 
     /**
      * @brief Start building an empty instrument and clear the parsing state.
@@ -96,29 +95,10 @@ struct Synth::Impl final: public Parser::Listener {
     std::unique_ptr<InstrumentUpdate> startUpdate();
 
     /**
-     * @brief Hand an update from startUpdate() over to the audio thread
-     */
-    void publishUpdate(std::unique_ptr<InstrumentUpdate> update);
-
-    /**
-     * @brief Take what the control thread published in a slot, if anything,
-     * on the audio thread. Every event and block calls this and the slot is
-     * nearly always empty, so look before the exchange, which costs more.
-     */
-    template <class T>
-    static T* takePending(std::atomic<T*>& slot) noexcept
-    {
-        if (slot.load(std::memory_order_relaxed) == nullptr)
-            return nullptr;
-
-        return slot.exchange(nullptr, std::memory_order_acq_rel);
-    }
-
-    /**
      * @brief Apply an update to the current instrument if it is for this one,
-     * and hand it back to the control thread, on the audio thread.
+     * on the audio thread.
      */
-    void applyUpdate(InstrumentUpdate* update) noexcept;
+    void applyUpdate(InstrumentUpdate& update) noexcept;
 
     /**
      * @brief Apply the host settings and the loaded tuning, then switch to
@@ -153,11 +133,6 @@ struct Synth::Impl final: public Parser::Listener {
      * its slot. With no slots, the instrument stops.
      */
     void playOut(Instrument* previous) noexcept;
-
-    /**
-     * @brief Hand an instrument back to the control thread for deletion.
-     */
-    void freeLater(Instrument* instrument) noexcept;
 
     /**
      * @brief Bring the MIDI state and the synth-wide settings in line with
@@ -469,7 +444,7 @@ struct Synth::Impl final: public Parser::Listener {
     // The loaded instrument (declared after the effect factory, which
     // outlives its effect buses)
     // The instrument the audio thread plays, which it owns (deleted through
-    // toFree_ or by the destructor)
+    // instrumentHandoff_ or by the destructor)
     Instrument* instrument_ { nullptr };
 
     // Instruments that a load replaced while they still sounded; the render
@@ -477,8 +452,9 @@ struct Synth::Impl final: public Parser::Listener {
     // by the audio thread.
     std::array<Instrument*, config::maxRetiringInstruments> retiring_ {};
 
-    // Published by a load and not adopted yet
-    std::atomic<Instrument*> pendingInstrument_ { nullptr };
+    // Instruments that a load publishes. The current one, the published one, and
+    // the retiring ones are all that can be alive.
+    Handoff<Instrument, 4 * (config::maxRetiringInstruments + 2)> instrumentHandoff_;
     // The newest published instrument, for the control thread getters only
     Instrument* controlInstrument_ { nullptr };
     // The voices that this instrument has, with those of a pending update
@@ -488,17 +464,8 @@ struct Synth::Impl final: public Parser::Listener {
     // The instrument a load is building, on the control thread
     std::unique_ptr<Instrument> building_;
 
-    // Instruments the audio thread no longer uses: the current one, the
-    // pending one, and the retiring ones are all that can be alive, and the
-    // control thread drains the queue at each load
-    static constexpr unsigned freeQueueCapacity = 4 * (config::maxRetiringInstruments + 2);
-    atomic_queue::AtomicQueue2<Instrument*, freeQueueCapacity> toFree_;
-
-    // Published and not applied yet
-    std::atomic<InstrumentUpdate*> pendingUpdate_ { nullptr };
-    // Updates to delete on the control thread, which does it before it
-    // publishes another one: there are never more than two
-    atomic_queue::AtomicQueue2<InstrumentUpdate*, 8> usedUpdates_;
+    // Changes of the voices and the preload size
+    Handoff<InstrumentUpdate> updateHandoff_;
 
     // Counts the instruments that started to play out, to find the oldest
     uint64_t retirementCount_ { 0 };
