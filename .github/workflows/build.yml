@@ -11,6 +11,12 @@ on:
       - '*'
   workflow_dispatch:
 
+# A new push to a pull request cancels its previous run. The other runs, for
+# branches and tags, have a group of their own and always complete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   build_type: Release
 
