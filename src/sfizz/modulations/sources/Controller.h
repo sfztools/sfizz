@@ -28,8 +28,11 @@ public:
 
     /**
      * @brief Reset the smoothers to the current controller values.
+     *
+     * @param atBlockStart start from the values at the start of the block
+     *                     instead of the last ones
      */
-    void resetSmoothers();
+    void resetSmoothers(bool atBlockStart = false);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

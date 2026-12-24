@@ -5,11 +5,13 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
+#include "BitArray.h"
 #include "Region.h"
 #include "Config.h"
 #include "utility/NumericId.h"
 #include "utility/LeakDetector.h"
 #include <absl/strings/string_view.h>
+#include <atomic>
 #include <utility>
 #include <string>
 #include <vector>
@@ -19,6 +21,7 @@
 namespace sfz {
 struct Region;
 class MidiState;
+struct ModulationSet;
 
 struct Layer {
 public:
@@ -180,6 +183,28 @@ public:
     bool bpmSwitched_ {};
     bool aftertouchSwitched_ {};
     std::bitset<config::numCCs> ccSwitched_;
+
+    // The voices which play the region. They go on after the layer is removed.
+    void addVoice() const noexcept { numVoices_.fetch_add(1, std::memory_order_relaxed); }
+    // The last thing that a voice does with the layer, which can then be freed
+    void removeVoice() const noexcept { numVoices_.fetch_sub(1, std::memory_order_release); }
+    bool hasVoices() const noexcept { return numVoices_.load(std::memory_order_acquire) > 0; }
+    mutable std::atomic<int> numVoices_ { 0 };
+
+    /**
+     * @brief Take over from the layer that this one replaces: its position in
+     * the sequence, its keyswitches, and the releases that a pedal delays.
+     * Real-time safe.
+     */
+    void takeOver(const Layer& previous) noexcept;
+
+    // The modulations of the region, which can be shared with others
+    std::shared_ptr<ModulationSet> modulations;
+
+    // The CCs that the region uses, as loaded: the control thread can't read
+    // them from the region, which messages can change
+    BitArray<config::numCCs> usedCCs;
+    BitArray<128> pedalCCs;
 
     int sequenceCounter_ { 0 };
     int index_ { 0 };

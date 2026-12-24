@@ -177,6 +177,67 @@ SFIZZ_EXPORTED_API bool sfizz_load_file(sfizz_synth_t* synth, const char* path);
 SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text);
 
 /**
+ * @brief Add regions to the loaded instrument while it plays.
+ *
+ * The text is read as if it came at the end of the loaded file: its samples
+ * are found from the same directory and default_path, and it can use the
+ * curves and embedded samples of the file. It can have <global>, <master>,
+ * <group> and <region> headers, but not the others, and its regions only
+ * get the opcodes of its own headers.
+ *
+ * The audio thread adds the regions at its next call, and the notes that
+ * play go on. The next load drops the changes.
+ * @since 1.3.0
+ *
+ * @param synth  The synth.
+ * @param text   one or more regions, as SFZ text
+ * @return false if a header is not allowed, there is no region, or one of
+ *         them can't be loaded. Nothing changes then.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_add_regions(sfizz_synth_t* synth, const char* text);
+
+/**
+ * @brief Replace a region of the loaded instrument while it plays.
+ *
+ * The text is read like the one of sfizz_add_regions(), and must have a single
+ * region. It takes the index of the previous one, with its position in the
+ * sequence and its keyswitch state. Without a header above it, it also
+ * stays under the polyphony limits of the headers of the previous one. The
+ * notes that play finish with the previous region.
+ * @since 1.3.0
+ *
+ * @param synth  The synth.
+ * @param index  the index of the region. It can be one which was removed.
+ * @param text   a region, as SFZ text
+ * @return false if there is no such index, or the text can't be used.
+ *         Nothing changes then.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_replace_region(sfizz_synth_t* synth, int index, const char* text);
+
+/**
+ * @brief Remove a region of the loaded instrument while it plays.
+ *
+ * The other regions keep their index: the one of the removed region stays
+ * empty, and still counts in sfizz_get_num_regions(). The notes that play finish
+ * with the region.
+ * @since 1.3.0
+ *
+ * @param synth  The synth.
+ * @param index  the index of the region
+ * @return false if there is no region there
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_remove_region(sfizz_synth_t* synth, int index);
+
+/**
  * @brief Saves the loaded instrument to an SFZ file.
  *
  * The file is written from the regions as they are now, including the changes

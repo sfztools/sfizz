@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include "absl/container/flat_hash_map.h"
 #include "Config.h"
 #include "LoggerMixin.h"
 #include "PolyphonyGroup.h"
@@ -17,6 +16,7 @@
 #include <absl/types/span.h>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <vector>
 
 namespace sfz {
@@ -73,6 +73,20 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      * @param polyphony
      */
     void setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept;
+
+    // A map with nodes, so that the audio thread can add groups made by the
+    // control thread
+    using PolyphonyGroups = std::map<int, PolyphonyGroup>;
+
+    /**
+     * @brief Add groups to others, with no allocation. A group which is already
+     * there keeps its voices, and takes the new polyphony if there is one.
+     *
+     * @param groups the groups to add to
+     * @param added the groups to add. Those that were there already stay in it.
+     */
+    static void addPolyphonyGroups(PolyphonyGroups& groups, PolyphonyGroups& added) noexcept;
+    PolyphonyGroups& getPolyphonyGroups() noexcept { return polyphonyGroups_; }
 
     /**
      * @brief Move the voices of a region to its group, after it changed.
@@ -229,7 +243,7 @@ private:
     std::array<uint64_t, (config::maxVoices + 63) / 64> activeSlots_ {};
     std::vector<Voice*> temp_;
     // These are the `group=` groups where you can off voices
-    absl::flat_hash_map<int, PolyphonyGroup> polyphonyGroups_;
+    PolyphonyGroups polyphonyGroups_;
     std::unique_ptr<VoiceStealer> stealer_ { absl::make_unique<OldestStealer>() };
     StealingAlgorithm stealingAlgorithm_ { StealingAlgorithm::Oldest };
 

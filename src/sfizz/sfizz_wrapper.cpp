@@ -57,6 +57,21 @@ bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text)
     return synth->synth.loadSfzString(u8Path(path), text);
 }
 
+bool sfizz_add_regions(sfizz_synth_t* synth, const char* text)
+{
+    return synth != nullptr && text != nullptr && synth->synth.addRegions(text);
+}
+
+bool sfizz_replace_region(sfizz_synth_t* synth, int index, const char* text)
+{
+    return synth != nullptr && text != nullptr && synth->synth.replaceRegion(index, text);
+}
+
+bool sfizz_remove_region(sfizz_synth_t* synth, int index)
+{
+    return synth != nullptr && synth->synth.removeRegion(index);
+}
+
 bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
 {
     const absl::optional<sfz::SfzExportMode> synthMode = synthExportMode(mode);

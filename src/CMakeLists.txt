@@ -120,6 +120,8 @@ set(SFIZZ_HEADERS
     sfizz/SynthConfig.h
     sfizz/SynthPrivate.h
     sfizz/ActivationLists.h
+    sfizz/ModulationSet.h
+    sfizz/utility/GrowInto.h
     sfizz/Instrument.h
     sfizz/LabelTable.h
     sfizz/Tuning.h
@@ -136,6 +138,7 @@ set(SFIZZ_SOURCES
     sfizz/Synth.cpp
     sfizz/SynthExport.cpp
     sfizz/ActivationLists.cpp
+    sfizz/ModulationSet.cpp
     sfizz/Instrument.cpp
     sfizz/FileId.cpp
     sfizz/FilePool.cpp

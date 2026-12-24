@@ -77,6 +77,32 @@ void Layer::resetKeyswitches(absl::optional<uint8_t> currentSwitch) noexcept
     previousKeySwitched_ = !region_.usesPreviousKeySwitches;
 }
 
+void Layer::takeOver(const Layer& previous) noexcept
+{
+    const Region& old = previous.region_;
+    sequenceCounter_ = previous.sequenceCounter_;
+
+    // The last keyswitch is known, but not which of the others came last
+    const bool usesLastKeyswitch = region_.lastKeyswitch || region_.lastKeyswitchRange;
+    const bool sameKeyswitches = region_.usesKeySwitches == old.usesKeySwitches
+        && region_.upKeyswitch == old.upKeyswitch && region_.downKeyswitch == old.downKeyswitch;
+    if (!usesLastKeyswitch && sameKeyswitches)
+        keySwitched_ = previous.keySwitched_;
+
+    if (region_.previousKeyswitch == old.previousKeyswitch)
+        previousKeySwitched_ = previous.previousKeySwitched_;
+
+    if (region_.trigger != Trigger::release || old.trigger != Trigger::release
+        || region_.sustainCC != old.sustainCC || region_.sostenutoCC != old.sostenutoCC)
+        return;
+
+    for (const auto& note : previous.delayedSustainReleases_)
+        delaySustainRelease(note.first, note.second);
+
+    for (const auto& note : previous.delayedSostenutoReleases_)
+        delaySostenutoRelease(note.first, note.second);
+}
+
 bool Layer::isSwitchedOn() const noexcept
 {
     return keySwitched_ && previousKeySwitched_ && sequenceSwitched_ && pitchSwitched_

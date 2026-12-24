@@ -10,27 +10,25 @@
 #include "MathHelpers.h"
 #include "MidiState.h"
 #include "Region.h"
+#include "Resources.h"
 #include "SIMDHelpers.h"
 #include "utility/Debug.h"
+#include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
+#include <absl/container/flat_hash_set.h>
 #include <algorithm>
 
 namespace sfz {
 
 Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
-    : controllerSource(resources, voiceManager, curves)
-    , genLFO(voiceManager)
-    , genFlexEnvelope(voiceManager)
-    , genADSREnvelope(voiceManager)
-    , genChannelAftertouch(voiceManager, resources.getMidiState())
-    , genPolyAftertouch(voiceManager, resources.getMidiState())
+    : modulations(std::make_shared<ModulationSet>(resources, voiceManager, curves))
 {
     voiceManager.setLogger(&resources.getLogger());
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
     settingsPerVoice.samplesPerBlock = samplesPerBlock;
     resetVoices(resources, numVoices);
-    modMatrix.setSampleRate(sampleRate);
-    modMatrix.setSamplesPerBlock(samplesPerBlock);
+    modulations->setSampleRate(sampleRate);
+    modulations->setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
     addEffectBusesIfNecessary(0, sampleRate, samplesPerBlock);
 }
@@ -95,27 +93,117 @@ std::vector<Voice> Instrument::makeVoices(Resources& resources, int first, int l
     return voices;
 }
 
-void Instrument::collectPreloads()
+void Instrument::addPreloads(absl::Span<const LayerPtr> added, FilePool& filePool)
 {
-    preloads.clear();
     absl::flat_hash_map<FileId, size_t> indices;
-    for (const LayerPtr& layer : layers) {
+    for (size_t i = 0; i < preloads.size(); ++i)
+        indices.emplace(preloads[i].sampleId, i);
+
+    for (const LayerPtr& layer : added) {
         Region& region = layer->getRegion();
-        // The embedded samples have no path, and are always loaded in full
-        if (region.isOscillator() || !region.sampleData || region.sampleData->key.path.empty())
+        if (region.isOscillator() || !region.sampleData)
             continue;
 
         const auto inserted = indices.emplace(region.sampleId, preloads.size());
         if (inserted.second) {
             preloads.emplace_back();
             preloads.back().sampleId = region.sampleId;
-            preloads.back().data = region.sampleData;
         }
 
         Preload& preload = preloads[inserted.first->second];
+        if (preload.data != region.sampleData) {
+            // The audio thread must not drop the last reference when the regions
+            // which have the previous data get another one
+            if (preload.data)
+                filePool.releaseWhenUnused(std::move(preload.data));
+
+            preload.data = region.sampleData;
+        }
+
         preload.maxOffset = std::max(preload.maxOffset, region.getMaxOffset());
         preload.regions.push_back(&region);
     }
+}
+
+void Instrument::removePreload(const Region& region)
+{
+    for (Preload& preload : preloads)
+        preload.regions.erase(std::remove(preload.regions.begin(), preload.regions.end(), &region), preload.regions.end());
+
+    preloads.erase(std::remove_if(preloads.begin(), preloads.end(),
+        [](const Preload& preload) { return preload.regions.empty(); }), preloads.end());
+}
+
+void Instrument::updateControlRegions()
+{
+    RegionTable& table = controlRegions;
+    table.layers.clear();
+    table.usedCCs.clear();
+    table.sustainOrSostenuto.clear();
+    for (const LayerPtr& layer : layers) {
+        table.layers.push_back(layer.get());
+        if (!layer)
+            continue;
+
+        table.usedCCs = table.usedCCs | layer->usedCCs;
+        table.sustainOrSostenuto = table.sustainOrSostenuto | layer->pedalCCs;
+    }
+
+    absl::flat_hash_set<const FileData*> samples;
+    for (const Preload& preload : preloads)
+        samples.insert(preload.data.get());
+
+    table.numPreloadedSamples = samples.size();
+}
+
+void Instrument::freeRemovedLayers()
+{
+    const uint64_t applied = lastUpdate.load(std::memory_order_acquire);
+    removedLayers.erase(std::remove_if(removedLayers.begin(), removedLayers.end(),
+        [applied](const RemovedLayer& removed) {
+            return removed.update <= applied && !removed.layer->hasVoices();
+        }), removedLayers.end());
+}
+
+void Instrument::resetSmoothers() noexcept
+{
+    // The other sets start again from the MIDI state at their next cycle
+    modulations->controllerSource.resetSmoothers();
+    modulations->ended = ++cycle;
+}
+
+void Instrument::beginCycle(unsigned numFrames) noexcept
+{
+    ++cycle;
+    beginModulations(*modulations, numFrames);
+}
+
+void Instrument::beginModulations(ModulationSet& set, unsigned numFrames) noexcept
+{
+    if (set.cycle == cycle)
+        return;
+
+    // The smoothers of a set do not follow the CCs while none of its voices play
+    if (set.ended + 1 != cycle)
+        set.controllerSource.resetSmoothers(true);
+
+    set.cycle = cycle;
+    set.modMatrix.beginCycle(numFrames);
+}
+
+void Instrument::endCycle() noexcept
+{
+    // Only go through the voices which still play for the sets of the added
+    // regions: the control thread can free the others
+    modulations->modMatrix.endCycle();
+    modulations->ended = cycle;
+    forEachActiveVoice([this](Voice& voice) {
+        ModulationSet& set = *voice.getLayer()->modulations;
+        if (set.cycle == cycle && set.ended != cycle) {
+            set.modMatrix.endCycle();
+            set.ended = cycle;
+        }
+    });
 }
 
 bool Instrument::stillSounds() const noexcept
@@ -148,26 +236,30 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
         retirement.playingOut = false;
 }
 
-void Instrument::makeHeldCCs()
+std::vector<Instrument::HeldCC> Instrument::makeHeldCCs(const BitArray<config::numCCs>& others)
 {
-    BitArray<config::numCCs> ccs = usedCCs;
-    for (size_t cc = 0; cc < sustainOrSostenuto.bit_size(); ++cc) {
-        if (sustainOrSostenuto.test(cc))
+    BitArray<config::numCCs> ccs = controlRegions.usedCCs | others;
+    const BitArray<128>& pedals = controlRegions.sustainOrSostenuto;
+    for (size_t cc = 0; cc < pedals.bit_size(); ++cc) {
+        if (pedals.test(cc))
             ccs.set(cc);
     }
 
-    for (const auto& outputBuses : effectBuses) {
-        for (const auto& bus : outputBuses) {
-            if (bus)
-                bus->collectUsedCCs(ccs);
-        }
+    bool hasNewCCs = false;
+    for (int cc = 0; cc < config::numCCs; ++cc)
+        hasNewCCs = hasNewCCs || (ccs.test(cc) && !controlHeldCCs.test(cc));
+
+    std::vector<HeldCC> held;
+    if (!hasNewCCs)
+        return held;
+
+    controlHeldCCs = controlHeldCCs | ccs;
+    for (int cc = 0; cc < config::numCCs; ++cc) {
+        if (controlHeldCCs.test(cc))
+            held.push_back({ cc, MidiState::makeEventVector(settingsPerVoice.samplesPerBlock), HeldCC::State::released });
     }
 
-    heldCCs.clear();
-    for (int cc = 0; cc < config::numCCs; ++cc) {
-        if (ccs.test(cc))
-            heldCCs.push_back({ cc, MidiState::makeEventVector(settingsPerVoice.samplesPerBlock), HeldCC::State::released });
-    }
+    return held;
 }
 
 Instrument::HeldCC* Instrument::findHeldCC(int cc) noexcept
@@ -258,7 +350,9 @@ void Instrument::setSampleRate(double sampleRate)
     for (auto& voice : voiceManager)
         voice.setSampleRate(static_cast<float>(sampleRate));
 
-    modMatrix.setSampleRate(sampleRate);
+    // Those of the file, then those of the regions added since
+    modulations->setSampleRate(sampleRate);
+    forEachLayer([sampleRate](Layer& layer) { layer.modulations->setSampleRate(sampleRate); });
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
             if (bus)
@@ -273,7 +367,8 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
     for (auto& voice : voiceManager)
         voice.setSamplesPerBlock(samplesPerBlock);
 
-    modMatrix.setSamplesPerBlock(samplesPerBlock);
+    modulations->setSamplesPerBlock(samplesPerBlock);
+    forEachLayer([samplesPerBlock](Layer& layer) { layer.modulations->setSamplesPerBlock(samplesPerBlock); });
     for (HeldCC& held : heldCCs)
         held.events = MidiState::makeEventVector(samplesPerBlock);
 
@@ -286,6 +381,12 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
 }
 
 void Instrument::addEffectBusesIfNecessary(uint16_t output, double sampleRate, int samplesPerBlock)
+{
+    addEffectBuses(effectBuses, output, sampleRate, samplesPerBlock);
+}
+
+void Instrument::addEffectBuses(std::vector<std::vector<EffectBusPtr>>& effectBuses,
+    uint16_t output, double sampleRate, int samplesPerBlock)
 {
     while (effectBuses.size() <= output) {
         // Add output
@@ -424,19 +525,45 @@ bool Instrument::hasActiveKeyswitch(int noteNumber) const noexcept
 
 Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept
 {
-    const size_t size = layers.size();
-    if (size == 0 || !id.valid())
-        return nullptr;
+    // The regions which replaced others are not in the order of their ids
+    const auto it = absl::c_find_if(layers, [id](const LayerPtr& layer) {
+        return layer && layer->getRegion().getId() == id;
+    });
+    return id.valid() && it != layers.end() ? it->get() : nullptr;
+}
 
-    // search a sequence of ordered identifiers with potential gaps
-    size_t index = static_cast<size_t>(id.number());
-    index = std::min(index, size - 1);
+bool Instrument::VoiceSettings::addRegion(const Region& region) noexcept
+{
+    bool grew = false;
+    const auto raise = [&grew](auto& value, auto needed) {
+        if (needed > value) {
+            value = needed;
+            grew = true;
+        }
+    };
 
-    while (index > 0 && layers[index]->getRegion().getId().number() > id.number())
-        --index;
+    raise(maxFilters, region.filters.size());
+    raise(maxEQs, region.equalizers.size());
+    raise(maxLFOs, region.lfos.size());
+    raise(maxFlexEGs, region.flexEGs.size());
+    raise(havePitchEG, region.pitchEG.has_value());
+    raise(haveFilterEG, region.filterEG.has_value());
+    raise(haveAmplitudeLFO, region.amplitudeLFO.has_value());
+    raise(havePitchLFO, region.pitchLFO.has_value());
+    raise(haveFilterLFO, region.filterLFO.has_value());
+    return grew;
+}
 
-    return (layers[index]->getRegion().getId() == id) ?
-        layers[index].get() : nullptr;
+BitArray<config::numCCs> Instrument::findUsedCCs(const Region& region)
+{
+    BitArray<config::numCCs> usedCCs;
+    collectUsedCCsFromRegion(usedCCs, region);
+    for (const Region::Connection& connection : region.connections) {
+        if (connection.sourceDepthSet && connection.source.id() == ModId::Controller)
+            usedCCs.set(connection.source.parameters().cc);
+    }
+
+    return usedCCs;
 }
 
 void Instrument::collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region)
@@ -494,131 +621,6 @@ void Instrument::collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, con
     collectUsedCCsFromCCMap(usedCCs, region.ccTriggers);
     collectUsedCCsFromCCMap(usedCCs, region.crossfadeCCInRange);
     collectUsedCCsFromCCMap(usedCCs, region.crossfadeCCOutRange);
-}
-
-void Instrument::collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm)
-{
-    class CCSourceCollector : public ModMatrix::KeyVisitor {
-    public:
-        explicit CCSourceCollector(BitArray<config::numCCs>& used)
-            : used_(used)
-        {
-        }
-
-        bool visit(const ModKey& key) override
-        {
-            if (key.id() == ModId::Controller)
-                used_.set(key.parameters().cc);
-
-            return true;
-        }
-        BitArray<config::numCCs>& used_;
-    };
-
-    CCSourceCollector vtor(usedCCs);
-    mm.visitSources(vtor);
-}
-
-void Instrument::collectAllUsedCCs()
-{
-    BitArray<config::numCCs> used;
-    sustainOrSostenuto.clear();
-    for (const LayerPtr& layerPtr : layers) {
-        collectUsedCCsFromRegion(used, layerPtr->getRegion());
-        sustainOrSostenuto.set(layerPtr->region_.sustainCC);
-        sustainOrSostenuto.set(layerPtr->region_.sostenutoCC);
-    }
-    collectUsedCCsFromModulations(used, modMatrix);
-    usedCCs = used;
-}
-
-void Instrument::setupModMatrix(Logger* logger)
-{
-    ModMatrix& mm = modMatrix;
-
-    for (const LayerPtr& layerPtr : layers) {
-        const Region& region = layerPtr->getRegion();
-
-        for (const Region::Connection& conn : region.connections) {
-            // skip CC connections which only carry smoothcc/stepcc/curvecc
-            // parameters and were never given an explicit oncc depth
-            if (!conn.sourceDepthSet)
-                continue;
-
-            ModGenerator* gen = nullptr;
-
-            ModKey sourceKey = conn.source;
-            ModKey targetKey = conn.target;
-
-            // normalize the stepcc to 0-1
-            if (sourceKey.id() == ModId::Controller) {
-                ModKey::Parameters p = sourceKey.parameters();
-                p.step = (conn.sourceDepth <= 0.0f) ? 0.0f :
-                    (p.step / conn.sourceDepth);
-                sourceKey = ModKey::createCC(p.cc, p.curve, p.smooth, p.step);
-            }
-
-            switch (sourceKey.id()) {
-            case ModId::Controller:
-            case ModId::PerVoiceController:
-                gen = &controllerSource;
-                break;
-            case ModId::AmpLFO:
-            case ModId::PitchLFO:
-            case ModId::FilLFO:
-            case ModId::LFO:
-                gen = &genLFO;
-                break;
-            case ModId::Envelope:
-                gen = &genFlexEnvelope;
-                break;
-            case ModId::AmpEG:
-            case ModId::PitchEG:
-            case ModId::FilEG:
-                gen = &genADSREnvelope;
-                break;
-            case ModId::ChannelAftertouch:
-                gen = &genChannelAftertouch;
-                break;
-            case ModId::PolyAftertouch:
-                gen = &genPolyAftertouch;
-                break;
-            default:
-                if (logger)
-                    logger->log(LogMessage::Warning, "Unknown type of source generator");
-                break;
-            }
-
-            ASSERT(gen);
-            if (!gen)
-                continue;
-
-            ModMatrix::SourceId source = mm.registerSource(sourceKey, *gen);
-            ModMatrix::TargetId target = mm.registerTarget(targetKey);
-
-            ASSERT(source);
-            if (!source) {
-                if (logger)
-                    logger->log(LogMessage::Warning, "Failed to register modulation source");
-                continue;
-            }
-
-            ASSERT(target);
-            if (!target) {
-                if (logger)
-                    logger->log(LogMessage::Warning, "Failed to register modulation target");
-                continue;
-            }
-
-            if (!mm.connect(source, target, conn.sourceDepth, conn.sourceDepthMod, conn.velToDepth)) {
-                if (logger)
-                    logger->log(LogMessage::Warning, "Failed to connect modulation source and target");
-                ASSERTFALSE;
-            }
-        }
-    }
-
-    mm.init();
 }
 
 } // namespace sfz

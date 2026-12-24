@@ -64,13 +64,30 @@ struct ModMatrix::Impl {
     std::vector<uint32_t> sourceIndicesForGlobal_;
     std::vector<uint32_t> targetIndicesForGlobal_;
 
+    // The regions of the matrix have ids from the first to the last one, and
+    // the vectors below start from the first
+    int firstRegionIdx_ { -1 };
     int maxRegionIdx_ { -1 };
+    void registerRegion(NumericId<Region> region) noexcept;
+    size_t regionIndex(NumericId<Region> region) const noexcept
+    {
+        return static_cast<size_t>(region.number() - firstRegionIdx_);
+    }
     std::vector<std::vector<uint32_t>> sourceIndicesForRegion_;
     std::vector<std::vector<uint32_t>> targetIndicesForRegion_;
 
     std::vector<Source> sources_;
     std::vector<Target> targets_;
 };
+
+void ModMatrix::Impl::registerRegion(NumericId<Region> region) noexcept
+{
+    if (!region)
+        return;
+
+    firstRegionIdx_ = firstRegionIdx_ < 0 ? region.number() : std::min(firstRegionIdx_, region.number());
+    maxRegionIdx_ = std::max(maxRegionIdx_, region.number());
+}
 
 ModMatrix::ModMatrix()
     : impl_(new Impl)
@@ -95,6 +112,7 @@ void ModMatrix::clear()
     impl.targetIndicesForGlobal_.clear();
     impl.sourceIndicesForRegion_.clear();
     impl.targetIndicesForRegion_.clear();
+    impl.firstRegionIdx_ = -1;
     impl.maxRegionIdx_ = -1;
 }
 
@@ -148,8 +166,7 @@ ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& g
     source.buffer.resize(impl.samplesPerBlock_);
 
     impl.sourceIndex_[key] = id.number();
-    if (key.region().number() > impl.maxRegionIdx_)
-        impl.maxRegionIdx_ = key.region().number();
+    impl.registerRegion(key.region());
 
     gen.setSampleRate(impl.sampleRate_);
     gen.setSamplesPerBlock(impl.samplesPerBlock_);
@@ -174,8 +191,7 @@ ModMatrix::TargetId ModMatrix::registerTarget(const ModKey& key)
     target.buffer.resize(impl.samplesPerBlock_);
 
     impl.targetIndex_[key] = id.number();
-    if (key.region().number() > impl.maxRegionIdx_)
-        impl.maxRegionIdx_ = key.region().number();
+    impl.registerRegion(key.region());
 
     return id;
 }
@@ -236,7 +252,7 @@ void ModMatrix::init()
     Impl& impl = *impl_;
 
     if (impl.maxRegionIdx_ >= 0) {
-        const size_t numRegions = impl.maxRegionIdx_ + 1;
+        const size_t numRegions = impl.maxRegionIdx_ - impl.firstRegionIdx_ + 1;
         impl.sourceIndicesForRegion_.resize(numRegions);
         impl.targetIndicesForRegion_.resize(numRegions);
     }
@@ -251,7 +267,7 @@ void ModMatrix::init()
         }
         else if (flags & kModIsPerVoice) {
             ASSERT(source.key.region());
-            impl.sourceIndicesForRegion_[source.key.region().number()].push_back(i);
+            impl.sourceIndicesForRegion_[impl.regionIndex(source.key.region())].push_back(i);
         }
     }
 
@@ -264,7 +280,7 @@ void ModMatrix::init()
         }
         else if (flags & kModIsPerVoice) {
             ASSERT(target.key.region());
-            impl.targetIndicesForRegion_[target.key.region().number()].push_back(i);
+            impl.targetIndicesForRegion_[impl.regionIndex(target.key.region())].push_back(i);
         }
     }
 }
@@ -273,9 +289,9 @@ void ModMatrix::initVoice(NumericId<Voice> voiceId, NumericId<Region> regionId, 
 {
     Impl& impl = *impl_;
     ASSERT(regionId);
-    ASSERT(static_cast<size_t>(regionId.number()) < impl.sourceIndicesForRegion_.size());
+    ASSERT(impl.regionIndex(regionId) < impl.sourceIndicesForRegion_.size());
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         const Impl::Source& source = impl.sources_[idx];
         source.gen->init(source.key, voiceId, delay);
@@ -288,7 +304,7 @@ void ModMatrix::releaseVoice(NumericId<Voice> voiceId, NumericId<Region> regionI
 
     ASSERT(regionId);
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         const Impl::Source& source = impl.sources_[idx];
         source.gen->release(source.key, voiceId, delay);
@@ -301,7 +317,7 @@ void ModMatrix::cancelRelease(NumericId<Voice> voiceId, NumericId<Region> region
 
     ASSERT(regionId);
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         const Impl::Source& source = impl.sources_[idx];
         source.gen->cancelRelease(source.key, voiceId, delay);
@@ -353,7 +369,7 @@ void ModMatrix::beginVoice(NumericId<Voice> voiceId, NumericId<Region> regionId,
 
     ASSERT(regionId);
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         Impl::Source& source = impl.sources_[idx];
         source.bufferReady = false;
@@ -373,9 +389,9 @@ void ModMatrix::endVoice()
     const NumericId<Region> regionId = impl.currentRegionId_;
 
     ASSERT(regionId);
-    ASSERT(static_cast<size_t>(regionId.number()) < impl.sourceIndicesForRegion_.size());
+    ASSERT(impl.regionIndex(regionId) < impl.sourceIndicesForRegion_.size());
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
 
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         Impl::Source& source = impl.sources_[idx];

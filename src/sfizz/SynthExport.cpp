@@ -288,10 +288,16 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         appendLine(text, "<effect>", effect);
 
     // The opcodes of each region
-    const size_t numRegions = instrument.layers.size();
+    std::vector<const Region*> regions;
+    for (const LayerPtr& layer : instrument.layers) {
+        if (layer)
+            regions.push_back(&layer->getRegion());
+    }
+
+    const size_t numRegions = regions.size();
     std::vector<std::vector<Opcode>> allOpcodes(numRegions);
     for (size_t i = 0; i < numRegions; ++i) {
-        const Region& region = instrument.layers[i]->getRegion();
+        const Region& region = *regions[i];
         region.generateOpcodes(allOpcodes[i]);
         for (Opcode& opcode : allOpcodes[i]) {
             const bool samplePath = opcode.name == "sample" && !absl::StartsWith(opcode.value, "*")
@@ -337,7 +343,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
 
     for (size_t i = 0; i < numRegions; ++i) {
         std::vector<const RegionSet*> sets;
-        for (const RegionSet* set = instrument.layers[i]->getRegion().parent; set; set = set->getParent()) {
+        for (const RegionSet* set = regions[i]->parent; set; set = set->getParent()) {
             if (writeHeader(set->getLevel(), keepUpperHeaders))
                 sets.insert(sets.begin(), set);
         }
@@ -398,7 +404,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         if (regionHeaders[i].empty())
             continue;
 
-        const Region& region = instrument.layers[i]->getRegion();
+        const Region& region = *regions[i];
         std::vector<Opcode> inherited;
         for (const Header* header : regionHeaders[i]) {
             const std::vector<Opcode> opcodes = headerOpcodes(*header);

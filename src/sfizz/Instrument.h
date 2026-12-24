@@ -17,24 +17,20 @@
 #include "Filesystem.h"
 #include "LabelTable.h"
 #include "Layer.h"
+#include "ModulationSet.h"
 #include "Opcode.h"
 #include "RegionSet.h"
 #include "SynthConfig.h"
 #include "Voice.h"
 #include "VoiceManager.h"
 #include "VoiceStealing.h"
-#include "modulations/ModMatrix.h"
-#include "modulations/sources/ADSREnvelope.h"
-#include "modulations/sources/ChannelAftertouch.h"
-#include "modulations/sources/Controller.h"
-#include "modulations/sources/FlexEnvelope.h"
-#include "modulations/sources/LFO.h"
-#include "modulations/sources/PolyAftertouch.h"
 #include "utility/NumericId.h"
+#include <absl/container/flat_hash_map.h>
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <utility>
@@ -42,6 +38,7 @@
 
 namespace sfz {
 
+class FilePool;
 class Logger;
 class MidiState;
 class Resources;
@@ -65,45 +62,70 @@ struct Instrument {
     Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices);
     ~Instrument();
 
-    // Declared in destruction order (reverse): modMatrix is destroyed before
-    // the modulation sources, which are destroyed before the voices and
-    // the curves.
+    // Declared in destruction order (reverse): the modulations are destroyed
+    // before the voices and the curves.
     CurveSet curves { CurveSet::createPredefined() };
     // The voices and the polyphony groups
     VoiceManager voiceManager;
-    // The controller source keeps a smoother for each CC modulation of the
-    // regions. The other sources keep no per-file state, but find the voices
-    // they modulate in this instrument's voice manager.
-    ControllerSource controllerSource;
-    LFOSource genLFO;
-    FlexEnvelopeSource genFlexEnvelope;
-    ADSREnvelopeSource genADSREnvelope;
-    ChannelAftertouchSource genChannelAftertouch;
-    PolyAftertouchSource genPolyAftertouch;
-    ModMatrix modMatrix;
+    // The modulations of the regions of the file. The layers added later have
+    // their own.
+    std::shared_ptr<ModulationSet> modulations;
+    // Counts the rendered blocks, to know which modulations took part in the last one
+    uint64_t cycle { 1 };
 
-    // Regions and their hierarchy
+    // Regions and their hierarchy, for the control thread, which owns them and
+    // changes them while the audio thread plays the ones in `regions`. A removed
+    // region leaves a null layer, so that the others keep their index.
     std::vector<LayerPtr> layers;
     std::vector<RegionSetPtr> sets;
-    int numGroups { 0 };
-    int numMasters { 0 };
+    // The id of the next region
+    int nextRegionId { 0 };
+
+    // What the regions make together
+    struct RegionTable {
+        // One for each index, null for a removed region
+        std::vector<Layer*> layers;
+        int numGroups { 0 };
+        int numMasters { 0 };
+        int numOutputs { 1 };
+        // Distinct sample files that the regions read
+        size_t numPreloadedSamples { 0 };
+        BitArray<config::numCCs> usedCCs;
+        BitArray<128> sustainOrSostenuto;
+        LabelTable<uint8_t> keyswitchLabels;
+    };
+    // The regions that the audio thread plays, and the newest ones for the
+    // control thread
+    RegionTable regions;
+    RegionTable controlRegions;
+
+    // The layers that the control thread removed. It frees them once the audio
+    // thread applied the update which removes them and their voices ended.
+    struct RemovedLayer {
+        LayerPtr layer;
+        uint64_t update { 0 };
+    };
+    std::vector<RemovedLayer> removedLayers;
+    // The last update that the audio thread applied
+    std::atomic<uint64_t> lastUpdate { 0 };
 
     // Layers to look at for each kind of event
     ActivationLists activationLists;
 
     // Outputs and effect buses; the first index of the buses is the output,
     // then 0 is "main", 1-N are "fx1"-"fxN"
-    int numOutputs { 1 };
     std::vector<std::vector<EffectBusPtr>> effectBuses;
 
     // The <effect> and <sample> headers as they were read, to save them back
     std::vector<std::vector<Opcode>> effectHeaders;
     std::vector<std::vector<Opcode>> sampleHeaders;
 
-    // Names for the CC and notes as set by label_cc, label_key and sw_label
+    // The samples of the <sample> headers
+    absl::flat_hash_map<FileId, std::shared_ptr<FileData>> embeddedSamples;
+
+    // Names for the CC and notes as set by label_cc and label_key
     LabelTable<uint16_t> ccLabels;
     LabelTable<uint8_t> keyLabels;
-    LabelTable<uint8_t> keyswitchLabels;
 
     // Active sw_last keyswitch (set by sw_default or incoming keyswitch notes)
     absl::optional<uint8_t> currentSwitch;
@@ -129,12 +151,9 @@ struct Instrument {
     absl::optional<bool> sustainCancelsRelease;
     std::vector<std::string> unknownOpcodes;
 
-    // Distinct sample files that the regions read
-    size_t numPreloadedSamples { 0 };
-
-    // The sample files which depend on the preload size, with the regions
-    // that play them. This is for the control thread: the audio thread can
-    // change the regions, so changing the preload size does not read them.
+    // The sample files, with the regions that play them. This is for the
+    // control thread: the audio thread can change the regions, so changing the
+    // preload size does not read them.
     struct Preload {
         FileId sampleId;
         uint32_t maxOffset { 0 };
@@ -145,7 +164,7 @@ struct Instrument {
     std::vector<Preload> preloads;
 
     // What the voices need to play the regions
-    struct {
+    struct VoiceSettings {
         float sampleRate { config::defaultSampleRate };
         int samplesPerBlock { config::defaultSamplesPerBlock };
         size_t maxFilters { 0 };
@@ -157,16 +176,23 @@ struct Instrument {
         bool haveAmplitudeLFO { false };
         bool havePitchLFO { false };
         bool haveFilterLFO { false };
+
+        /**
+         * @brief Add what a region needs
+         *
+         * @return whether the voices then need more than before
+         */
+        bool addRegion(const Region& region) noexcept;
     } settingsPerVoice;
 
-    // CCs: the set_cc values, the ones the regions use, and the ones the
-    // file sets (so that omitted effect CCs keep the processor defaults)
+    // CCs: the set_cc values, and the ones the file sets (so that omitted
+    // effect CCs keep the processor defaults)
     std::array<float, config::numCCs> defaultCCValues {};
-    BitArray<config::numCCs> usedCCs;
-    BitArray<128> sustainOrSostenuto;
     BitArray<config::numCCs> ccDefinedInFile;
     // CCs named by any opcode of the file, in any header, even an unknown one
     BitArray<config::numCCs> ccMentionedInFile;
+    // CCs which have no implicit target, as the file uses them
+    BitArray<config::numCCs> ccWithoutImplicitTarget;
 
     // Whether the file has <effect> processors, and whether voices fed them
     // since the effect buses were last cleared
@@ -205,11 +231,17 @@ struct Instrument {
     // One for each CC which this instrument plays with, sorted. They are made
     // on the control thread, so that holding a value allocates nothing.
     std::vector<HeldCC> heldCCs;
+    // Which ones there are, for the control thread
+    BitArray<config::numCCs> controlHeldCCs;
 
     /**
-     * @brief Make the held CCs, all released, once the used CCs are known
+     * @brief Make the held CCs, all released, for the CCs of the control
+     * regions, along with the ones there are. The control thread calls it.
+     *
+     * @param others more CCs, for the effects
+     * @return none if there are no new CCs
      */
-    void makeHeldCCs();
+    std::vector<HeldCC> makeHeldCCs(const BitArray<config::numCCs>& others = {});
 
     /**
      * @brief Keep the current value of a CC, and its ramp in progress, before
@@ -313,6 +345,12 @@ struct Instrument {
     void setSamplesPerBlock(int samplesPerBlock) noexcept;
 
     void addEffectBusesIfNecessary(uint16_t output, double sampleRate, int samplesPerBlock);
+    /**
+     * @brief Make the main buses for outputs up to `output`, included, after
+     * the ones there are
+     */
+    static void addEffectBuses(std::vector<std::vector<EffectBusPtr>>& effectBuses,
+        uint16_t output, double sampleRate, int samplesPerBlock);
     EffectBus& getOrCreateEffectBus(uint16_t output, unsigned index, double sampleRate, int samplesPerBlock);
     absl::Span<const EffectBusPtr> getEffectBusesForOutput(uint16_t output) const noexcept;
     absl::Span<EffectBusPtr> getEffectBusesForOutput(uint16_t output) noexcept;
@@ -345,10 +383,49 @@ struct Instrument {
     }
 
     static void collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region);
-    static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
-    void collectAllUsedCCs();
 
-    void setupModMatrix(Logger* logger = nullptr);
+    /**
+     * @brief The CCs that a region uses, with those of its modulations
+     */
+    static BitArray<config::numCCs> findUsedCCs(const Region& region);
+
+    /**
+     * @brief Call f on each layer, even the removed ones that may still play;
+     * only while the audio thread does not run, or on the control thread
+     */
+    template <class F>
+    void forEachLayer(F&& f)
+    {
+        for (const LayerPtr& layer : layers) {
+            if (layer)
+                f(*layer);
+        }
+
+        for (const RemovedLayer& removed : removedLayers)
+            f(*removed.layer);
+    }
+
+    /**
+     * @brief Update the control regions after changing the layers and the
+     * preloads. The counts of headers and outputs and the labels stay.
+     */
+    void updateControlRegions();
+
+    /**
+     * @brief Free the removed layers that the audio thread no longer uses
+     */
+    void freeRemovedLayers();
+
+    /**
+     * @brief End the smoothing of the controllers
+     */
+    void resetSmoothers() noexcept;
+
+    // The modulation matrices render in cycles, one for each block. The sets of
+    // the added regions only take part when one of their voices plays.
+    void beginCycle(unsigned numFrames) noexcept;
+    void beginModulations(ModulationSet& set, unsigned numFrames) noexcept;
+    void endCycle() noexcept;
 
     /**
      * @brief Replace the voices with numVoices voices (plus the overflow
@@ -370,10 +447,11 @@ struct Instrument {
     void applySettingsPerVoice(Voice& voice) const;
 
     /**
-     * @brief List the samples which the regions preload (see preloads), once
-     * they are loaded
+     * @brief List the samples of new layers (see preloads), once they are
+     * loaded and before the audio thread has the layers
      */
-    void collectPreloads();
+    void addPreloads(absl::Span<const LayerPtr> added, FilePool& filePool);
+    void removePreload(const Region& region);
 };
 
 } // namespace sfz

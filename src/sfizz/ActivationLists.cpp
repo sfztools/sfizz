@@ -72,4 +72,31 @@ void ActivationLists::remove(Layer& layer) noexcept
     });
 }
 
+void ActivationLists::reserveFor(const Layer& layer, size_t size)
+{
+    forEachListOf(layer, [size](LayerViewVector& list) { list.reserve(size); });
+}
+
+void ActivationLists::takeRoom(ActivationLists& other) noexcept
+{
+    const auto take = [](LayerViewVector& list, LayerViewVector& larger) {
+        if (larger.capacity() <= list.capacity())
+            return;
+
+        larger.assign(list.begin(), list.end());
+        list.swap(larger);
+    };
+    const auto takeAll = [&take](auto& lists, auto& larger) {
+        for (size_t i = 0; i < lists.size(); ++i)
+            take(lists[i], larger[i]);
+    };
+
+    takeAll(lastKeyswitch, other.lastKeyswitch);
+    takeAll(downKeyswitch, other.downKeyswitch);
+    takeAll(upKeyswitch, other.upKeyswitch);
+    take(previousKeyswitch, other.previousKeyswitch);
+    takeAll(note, other.note);
+    takeAll(cc, other.cc);
+}
+
 } // namespace sfz

@@ -57,9 +57,10 @@ struct Synth::Impl final: public Parser::Listener {
     // call, and gives back the instruments it no longer uses.
 
     /**
-     * @brief Start building an empty instrument and clear the parsing state.
+     * @brief Start building an empty instrument and clear the parsing state of
+     * its headers.
      */
-    void startBuilding();
+    void startBuilding(int numVoices);
 
     /**
      * @brief Hand an instrument over to the audio thread, on the control
@@ -74,18 +75,38 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void freeReplacedInstruments();
 
-    // Changing the number of voices or the preload size while the audio thread
-    // plays the instrument. The control thread makes the voices and loads the
-    // samples, and the audio thread puts them in place at its next call. The
-    // notes that play keep their voices and their sample data.
+    // Changing the number of voices, the preload size or the regions while the
+    // audio thread plays the instrument. The control thread makes the voices,
+    // the layers and their processors and loads the samples, and the audio
+    // thread puts them in place at its next call. The notes that play keep
+    // their voices, their regions and their sample data.
     struct InstrumentUpdate {
         // Instrument::number of the instrument to update
         uint64_t instrumentNumber { 0 };
+        // Increases with each update, for Instrument::lastUpdate
+        uint64_t number { 0 };
         // The new polyphony, and the voices to add for it: none if the
         // instrument already has enough
         absl::optional<int> numVoices;
         std::vector<Voice> voices;
         std::vector<std::pair<Region*, FileDataPtr>> samples;
+
+        // The regions to put in place, if they changed. The instrument owns the
+        // layers (see Instrument::layers).
+        bool regionsChanged { false };
+        Instrument::RegionTable regions;
+        std::vector<Layer*> added;
+        std::vector<Layer*> removed;
+        // What the added regions need from the instrument: sw_default,
+        // polyphony groups, room in the activation lists, and, only if there
+        // are more than before, held CCs, outputs, and voices to take the
+        // missing filters, EQs, LFOs and envelopes from
+        absl::optional<uint8_t> currentSwitch;
+        VoiceManager::PolyphonyGroups polyphonyGroups;
+        ActivationLists activationLists;
+        std::vector<Instrument::HeldCC> heldCCs;
+        std::vector<std::vector<Instrument::EffectBusPtr>> effectBuses;
+        std::vector<Voice> processors;
     };
 
     /**
@@ -99,6 +120,23 @@ struct Synth::Impl final: public Parser::Listener {
      * on the audio thread.
      */
     void applyUpdate(InstrumentUpdate& update) noexcept;
+    void applyRegions(InstrumentUpdate& update) noexcept;
+
+    /**
+     * @brief Add the regions of an SFZ text to the newest instrument, on the
+     * control thread. If one of them can't be loaded, nothing changes.
+     *
+     * @param replaced the index of the region that the text replaces with a
+     *                 single one, or none to add the regions after the others
+     * @return false if nothing changed
+     */
+    bool addRegions(absl::string_view text, absl::optional<size_t> replaced);
+
+    /**
+     * @brief Take a layer of the newest instrument out, on the control thread,
+     * leaving its index empty. It is freed when the audio thread is done with it.
+     */
+    void removeLayer(size_t index, InstrumentUpdate& update);
 
     /**
      * @brief Apply the host settings and the loaded tuning, then switch to
@@ -383,6 +421,12 @@ struct Synth::Impl final: public Parser::Listener {
     void finalizeSfzLoad();
 
     /**
+     * @brief Load the samples of the regions being built and complete their
+     * settings. The regions whose samples can't be loaded are dropped.
+     */
+    void prepareRegions();
+
+    /**
      * @brief Set the oversampling factor of the voices from the sample rate
      * and `hint_min_samplerate`. Voices only oversample if the file asks for
      * a minimum sample rate above the current one.
@@ -435,7 +479,9 @@ struct Synth::Impl final: public Parser::Listener {
     bool masterOpcodesLogged_ { false };
     bool groupOpcodesLogged_ { false };
     std::string defaultPath_;
-    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
+    // While parsing regions to add, which can't come with the other headers
+    bool addingRegions_ { false };
+    bool otherHeaderFound_ { false };
 
     using RegionViewVector = std::vector<Region*>;
     using VoiceViewVector = std::vector<Voice*>;
@@ -475,8 +521,10 @@ struct Synth::Impl final: public Parser::Listener {
     // The instrument a load is building, on the control thread
     std::unique_ptr<Instrument> building_;
 
-    // Changes of the voices and the preload size
+    // Changes of the voices, the preload size and the regions
     Handoff<InstrumentUpdate> updateHandoff_;
+    // Counts the updates, for InstrumentUpdate::number
+    uint64_t updateCount_ { 0 };
 
     // Counts the instruments that started to play out, to find the oldest
     uint64_t retirementCount_ { 0 };
