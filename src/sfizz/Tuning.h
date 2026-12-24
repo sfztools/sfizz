@@ -87,6 +87,9 @@ public:
 
     /**
      * @brief Get the MIDI key frequency under the present tuning.
+     *
+     * @par Thread-safety constraints
+     * - @b RT: the function must be invoked from the Real-time thread
      */
     float getFrequencyOfKey(int midiKey) const;
 
@@ -94,11 +97,17 @@ public:
      * @brief Check whether a MIDI key is mapped under the present keyboard mapping.
      *
      * Unmapped keys (marked 'x' in a KBM file) return false.
+     *
+     * @par Thread-safety constraints
+     * - @b RT: the function must be invoked from the Real-time thread
      */
     bool isKeyMapped(int midiKey) const;
 
     /**
      * @brief Get the fractional MIDI key reconverted into equal temperament scale.
+     *
+     * @par Thread-safety constraints
+     * - @b RT: the function must be invoked from the Real-time thread
      */
     float getKeyFractional12TET(int midiKey) const;
 
@@ -111,6 +120,8 @@ public:
     /**
      * @brief Check whether the underlying KBM file has changed.
      *
+     * This stops watching the file if the root key or the tuning frequency
+     * was set since the load, as they replace the keyboard mapping.
      */
     bool shouldReloadKbm();
 

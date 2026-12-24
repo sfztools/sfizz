@@ -59,12 +59,7 @@ struct Counted {
 
 Tunings::KeyboardMapping mappingFromParameters(int rootKey, float tuningFrequency)
 {
-#if 1
     // root note is the start of octave. like Scala
-#else
-    // root note is the start of next octave. like Sforzando
-    rootKey = std::max(0, rootKey - 12);
-#endif
     // fixed frequency of the root note
     return Tunings::startScaleOnAndTuneNoteTo(rootKey, 69, tuningFrequency);
 }
@@ -322,7 +317,8 @@ bool Tuning::Impl::shouldReloadScala()
 
 bool Tuning::Impl::shouldReloadKbm()
 {
-    // The root key and the tuning frequency replace the mapping
+    // The root key and the tuning frequency replace the mapping, in which case
+    // this stops watching its file
     syncHostChanges();
 
     if (kbmWatch_.hasChanged(true)) {
