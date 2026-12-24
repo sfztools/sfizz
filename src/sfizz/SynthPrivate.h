@@ -110,8 +110,11 @@ struct Synth::Impl final: public Parser::Listener {
     /**
      * @brief Bring the MIDI state and the synth-wide settings in line with
      * the instrument just adopted, on the audio thread.
+     *
+     * @param sameFile whether the replaced instrument came from the same file,
+     *                 in which case the CCs that the host sent stay
      */
-    void activateInstrument() noexcept;
+    void activateInstrument(bool sameFile) noexcept;
 
     /**
      * @brief Hand back the replaced instruments that ended and publish
@@ -182,7 +185,7 @@ struct Synth::Impl final: public Parser::Listener {
     /**
      * @brief Set a CC to the default of the instrument the audio thread
      * switches to. The replaced instruments that still play out keep their
-     * value, in held CCs taken from the spares the load made.
+     * value, and any ramp in progress.
      */
     void setCCFromFile(int cc, float value) noexcept;
 
@@ -456,7 +459,9 @@ struct Synth::Impl final: public Parser::Listener {
     double dispatchDuration_ { 0 };
 
     Parser parser_;
-    std::string lastPath_;
+    absl::optional<std::string> lastPath_;
+    // Instrument::fileNumber of the last load
+    int lastFileNumber_ { 0 };
     FileWatch sfzWatch_;
 
     uint32_t preloadSize_ { config::preloadSize };
@@ -466,8 +471,10 @@ struct Synth::Impl final: public Parser::Listener {
 
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;
-    // Set by host CC events, persists across loads, so that the effect CCs
-    // that the file does not set keep the processor defaults
+    // The CCs that the host sent since another file was loaded, or since it
+    // reset the controllers. They keep their values when the file is reloaded,
+    // and the effect CCs in neither this nor the file keep the processor
+    // defaults.
     BitArray<config::numCCs> ccChangedByHost_;
 
     bool playheadMoved_ { false };

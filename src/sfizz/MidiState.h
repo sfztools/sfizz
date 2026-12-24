@@ -169,6 +169,11 @@ public:
     void ccEvent(EventVector& events, int delay, int ccNumber, float ccValue, bool ramp = true) const noexcept;
 
     /**
+     * @brief Set a CC at once, dropping its events and any ramp in progress
+     */
+    void resetCC(int ccNumber, float ccValue) noexcept;
+
+    /**
      * @brief Advances the internal clock of a given amount of samples.
      * You should call this at each callback. This will flush the events
      * in the midistate memory by calling flushEvents().

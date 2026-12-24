@@ -223,6 +223,10 @@ public:
      * The MIDI state the instrument sets (set_ccN) and its hints take effect
      * at the switch.
      *
+     * Loading the path of the previous load again keeps the CCs that the host
+     * sent. Replacing it by another path sets all the CCs to the defaults of
+     * the new file, so send the ones to restore after the load.
+     *
      * @since 0.2.0
      *
      * @param path The path to the file to load, as string.

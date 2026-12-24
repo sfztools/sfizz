@@ -138,6 +138,10 @@ SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
  * The load runs while the audio thread plays: the synth switches to the new
  * instrument at the next @b RT call, and the getters show it at once. The MIDI
  * state the instrument sets (set_ccN) and its hints take effect at the switch.
+ *
+ * Loading the path of the previous load again keeps the CCs that the host sent.
+ * Replacing it by another path sets all the CCs to the defaults of the new
+ * file, so send the ones to restore after the load.
  * @since 0.2.0
  *
  * @param synth  The synth.

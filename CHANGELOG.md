@@ -51,10 +51,16 @@ This project tries to adhere to [Semantic Versioning][2].
   is refused while they all still play. OSC `/retiring/instruments` (0 to 8,
   0 cuts the notes as before), `/retiring/silence_level` (dB),
   `/retiring/silence_time` and `/retiring/max_tail` (seconds) set how they
-  play out. A load no longer applies `set_ccN`
-  to the CCs that the host set, so the controls keep their values. The old
-  notes keep the CC values they were playing with, whatever the new file sets,
-  until the host sends these CCs.
+  play out. The old notes keep the CC values they were playing with, whatever
+  the new file sets, until the host sends these CCs.
+- Replacing a file by another one sets all the CCs to the defaults of the new
+  file: its `set_ccN` values, and the usual defaults for the others. The CCs
+  that the host sent and the `set_ccN` of the previous file no longer carry
+  over, so a host which restores CCs has to send them after the load. Reloading
+  the same path keeps the CCs that the host sent since it replaced another
+  file, or since the last controller reset (CC 121), and sets the others to
+  the defaults of the file, which may have changed. The first load of a synth
+  also keeps the CCs already sent.
 - `sfizz_load_file()` and `sfizz_load_string()` (and the C++ equivalents)
   can run on the control thread while the audio thread renders. The file is
   parsed and its samples preloaded aside, and the synth switches to the new
