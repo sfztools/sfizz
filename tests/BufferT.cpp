@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Buffer.h"
+#include "sfizz/BufferPool.h"
 #include "Catch.h"
 #include <algorithm>
 using namespace Catch::literals;
@@ -200,4 +201,27 @@ TEST_CASE("[Buffer] Buffer counter")
     b2 = std::move(b1);
     REQUIRE(haveNumBuffers(1));
     REQUIRE(haveTotalAllocation(b2.allocationSize()));
+}
+
+TEST_CASE("[BufferPool] Only a size change reallocates the buffers")
+{
+    sfz::BufferPool pool;
+    const auto monoData = [&pool](size_t numFrames) {
+        auto buffer = pool.getBuffer(numFrames);
+        return buffer ? buffer->data() : nullptr;
+    };
+
+    pool.setBufferSize(2048);
+    const float* data = monoData(2048);
+    REQUIRE(data != nullptr);
+
+    pool.setBufferSize(2048);
+    REQUIRE(monoData(2048) == data);
+
+    pool.setBufferSize(4096);
+    REQUIRE(monoData(4096) != nullptr);
+
+    pool.setBufferSize(256);
+    REQUIRE(monoData(256) != nullptr);
+    REQUIRE(monoData(4096) == nullptr);
 }
