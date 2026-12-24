@@ -21,6 +21,8 @@ struct st_audio_file {
     const void* data;
     sf_count_t offset;
     sf_count_t size;
+    // Set when opened with st_open_io
+    st_io io;
 };
 
 static sf_count_t sndfile_vio_get_filelen(void *user_data)
@@ -100,6 +102,74 @@ st_audio_file* st_open_memory(const void* memory, size_t length)
     };
 
     af->snd = sf_open_virtual(&virtual_io, SFM_READ, &af->info, af);
+    return af;
+}
+
+static sf_count_t sndfile_io_get_filelen(void* user_data)
+{
+    struct st_audio_file* af = user_data;
+    return af->io.size(af->io.user_data);
+}
+
+static sf_count_t sndfile_io_seek(sf_count_t offset, int whence, void* user_data)
+{
+    struct st_audio_file* af = user_data;
+    if (whence == SEEK_CUR)
+        offset += af->offset;
+    else if (whence == SEEK_END)
+        offset += af->io.size(af->io.user_data);
+
+    if (offset < 0)
+        return -1;
+
+    af->offset = offset;
+    return offset;
+}
+
+static sf_count_t sndfile_io_read(void* ptr, sf_count_t count, void* user_data)
+{
+    struct st_audio_file* af = user_data;
+    sf_count_t total = 0;
+    while (total < count) {
+        const int64_t got = af->io.read(af->io.user_data,
+            (uint64_t)(af->offset + total), (char*)ptr + total, (size_t)(count - total));
+        if (got <= 0)
+            break;
+
+        total += got;
+    }
+
+    af->offset += total;
+    return total;
+}
+
+st_audio_file* st_open_io(const st_io* io, const char* name)
+{
+    // libsndfile only takes a name along with a file that it opens itself
+    (void)name;
+
+    st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
+    if (!af)
+        return NULL;
+
+    memset(&af->info, 0, sizeof(SF_INFO));
+    af->io = *io;
+    af->offset = 0;
+
+    SF_VIRTUAL_IO virtual_io = {
+        .get_filelen = sndfile_io_get_filelen,
+        .seek = sndfile_io_seek,
+        .read = sndfile_io_read,
+        .write = sndfile_vio_write,
+        .tell = sndfile_vio_tell
+    };
+
+    af->snd = sf_open_virtual(&virtual_io, SFM_READ, &af->info, af);
+    if (!af->snd) {
+        free(af);
+        return NULL;
+    }
+
     return af;
 }
 

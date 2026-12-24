@@ -15,6 +15,7 @@
 namespace sfz {
 struct InstrumentInfo;
 struct WavetableInfo;
+class FileSource;
 
 /**
  * @brief Designation of a particular kind of audio reader
@@ -47,7 +48,12 @@ public:
 typedef std::unique_ptr<AudioReader> AudioReaderPtr;
 
 /**
- * @brief Create a file reader of detected type.
+ * @brief Create a file reader of detected type, which reads from a file source.
+ */
+AudioReaderPtr createAudioReader(const FileSource& source, const fs::path& path, bool reverse, std::error_code* ec = nullptr);
+
+/**
+ * @brief Create a file reader of detected type, for a file of the system.
  */
 AudioReaderPtr createAudioReader(const fs::path& path, bool reverse, std::error_code* ec = nullptr);
 

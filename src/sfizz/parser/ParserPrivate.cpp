@@ -6,7 +6,6 @@
 
 #include "ParserPrivate.h"
 #include <algorithm>
-#include <iterator>
 
 namespace sfz {
 
@@ -28,15 +27,26 @@ SourceStream::SourceStream(const fs::path& filePath, absl::string_view text)
     _traces.emplace_back();
 }
 
-std::unique_ptr<SourceStream> SourceStream::fromFile(const fs::path& filePath)
+std::unique_ptr<SourceStream> SourceStream::fromFile(const FileSource& source, const fs::path& filePath)
 {
-    fs::ifstream file(extendedLengthPath(filePath));
-    if (!file.is_open())
+    const std::unique_ptr<FileReader> file = source.open(filePath);
+    if (!file)
         return nullptr;
 
-    std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    if (file.bad())
-        return nullptr;
+    // Read until the end without asking for the size, which a pipe does not have
+    constexpr size_t chunkSize = 65536;
+    std::string contents;
+    size_t length = 0;
+    int64_t got = 0;
+    do {
+        contents.resize(length + chunkSize);
+        got = file->read(length, &contents[length], chunkSize);
+        if (got < 0)
+            return nullptr;
+
+        length += static_cast<size_t>(got);
+    } while (got > 0);
+    contents.resize(length);
 
     std::unique_ptr<SourceStream> stream(new SourceStream(filePath, {}));
     stream->_fileContents = std::move(contents);

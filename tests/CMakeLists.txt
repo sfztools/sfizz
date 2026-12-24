@@ -22,6 +22,7 @@ set(SFIZZ_TEST_SOURCES
     SIMDHelpersT.cpp
     ScopedFTZT.cpp
     FilesT.cpp
+    FileSourceT.cpp
     FilterEqT.cpp
     MidiStateT.cpp
     ModConstantT.cpp

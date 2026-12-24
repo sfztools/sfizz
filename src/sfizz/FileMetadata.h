@@ -15,6 +15,8 @@
 
 namespace sfz {
 
+class FileReader;
+
 typedef std::array<char, 4> RiffChunkId;
 
 struct RiffChunkInfo {
@@ -159,7 +161,10 @@ private:
 
 class FileMetadataReader: public MetadataReader {
 public:
-    FileMetadataReader(const fs::path& path);
+    /// @brief Read a file of the system.
+    explicit FileMetadataReader(const fs::path& path);
+    /// @brief Read a file which is open already.
+    explicit FileMetadataReader(std::shared_ptr<FileReader> file);
     ~FileMetadataReader();
 private:
     bool doOpen() override;

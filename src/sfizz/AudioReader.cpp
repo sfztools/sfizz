@@ -6,6 +6,8 @@
 
 #include "AudioReader.h"
 #include "FileMetadata.h"
+#include "FileSource.h"
+#include "utility/U8Strings.h"
 #include <absl/memory/memory.h>
 #include <st_audiofile.hpp>
 #if defined(SFIZZ_USE_SNDFILE)
@@ -18,7 +20,7 @@ namespace sfz {
 class BasicSndfileReader : public AudioReader {
 public:
     explicit BasicSndfileReader(ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader)
-    : handle_(std::move(handle)), mdReader_(std::move(mdReader)) {}
+    : mdReader_(std::move(mdReader)), handle_(std::move(handle)) {}
     virtual ~BasicSndfileReader() {}
 
     int format() const override;
@@ -28,8 +30,9 @@ public:
     bool getInstrumentInfo(InstrumentInfo& instrument) override;
     bool getWavetableInfo(WavetableInfo& instrument) override;
 protected:
-    ST_AudioFile handle_;
+    // Owns the file that the handle reads from, so it has to go last
     std::unique_ptr<MetadataReader> mdReader_;
+    ST_AudioFile handle_;
 };
 
 int BasicSndfileReader::format() const
@@ -387,16 +390,52 @@ static AudioReaderPtr createAudioReaderWithHandle(ST_AudioFile handle, std::uniq
     return reader;
 }
 
+/**
+ * @brief Open an audio file which `file` reads, and has to outlive.
+ */
+static ST_AudioFile openAudioFile(FileReader& file, const fs::path& path)
+{
+    st_io io;
+    io.user_data = &file;
+    io.read = [](void* data, uint64_t offset, void* buffer, size_t count) {
+        return static_cast<FileReader*>(data)->read(offset, buffer, count);
+    };
+    io.size = [](void* data) {
+        return static_cast<FileReader*>(data)->size();
+    };
+
+    ST_AudioFile handle;
+    handle.open_io(&io, u8EncodedString(path).c_str());
+    return handle;
+}
+
+AudioReaderPtr createAudioReader(const FileSource& source, const fs::path& path, bool reverse, std::error_code* ec)
+{
+    std::shared_ptr<FileReader> file = source.open(path);
+    ST_AudioFile handle;
+    if (file) {
+#if defined(SFIZZ_USE_SNDFILE)
+        // libsndfile recognizes some formats, such as MP3, by their extension
+        // only, and just for the files that it opens itself
+        if (source.hasNativePaths()) {
+#if defined(_WIN32)
+            handle.open_file_w(path.wstring().c_str());
+#else
+            handle.open_file(path.c_str());
+#endif
+        }
+        else
+#endif
+            handle = openAudioFile(*file, path);
+    }
+
+    return createAudioReaderWithHandle(std::move(handle),
+        absl::make_unique<FileMetadataReader>(file), reverse, ec);
+}
+
 AudioReaderPtr createAudioReader(const fs::path& path, bool reverse, std::error_code* ec)
 {
-    ST_AudioFile handle;
-#if defined(_WIN32)
-    handle.open_file_w(path.wstring().c_str());
-#else
-    handle.open_file(path.c_str());
-#endif
-    return createAudioReaderWithHandle(std::move(handle),
-        absl::make_unique<FileMetadataReader>(path), reverse, ec);
+    return createAudioReader(*FileSource::fileSystem(), path, reverse, ec);
 }
 
 AudioReaderPtr createAudioReaderFromMemory(const void* memory, size_t length, bool reverse, std::error_code* ec)
