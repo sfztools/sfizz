@@ -73,6 +73,13 @@ This project tries to adhere to [Semantic Versioning][2].
   load returns. The `set_ccN` values and the hints of the file take effect
   at the switch. The replaced instruments are freed by the next load. The
   buffer pool is now sized for the largest oversampling factor.
+- `sfizz_set_num_voices()` and `sfizz_set_preload_size()` (and the C++
+  equivalents) can run on the control thread while the audio thread renders, and
+  no longer stop the notes that play. The change applies at the next real-time
+  call. After lowering the number of voices, the playing notes can exceed it
+  until they end.
+- `sfizz_ui` and `sfizz_jack` keep playing while they load a file or change the
+  number of voices or the preload size, instead of going silent.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
   the playing voice, matching ARIA: banks that use self-choke groups to keep
   retriggers from accumulating (e.g. drum libraries) no longer stack tails.

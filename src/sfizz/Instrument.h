@@ -12,6 +12,7 @@
 #include "Curve.h"
 #include "Defaults.h"
 #include "Effects.h"
+#include "FileId.h"
 #include "Filesystem.h"
 #include "LabelTable.h"
 #include "Layer.h"
@@ -43,6 +44,7 @@ namespace sfz {
 class Logger;
 class MidiState;
 class Resources;
+struct FileData;
 struct Region;
 
 /**
@@ -135,6 +137,18 @@ struct Instrument {
     // Distinct sample files that the regions read
     size_t numPreloadedSamples { 0 };
 
+    // The sample files which depend on the preload size, with the regions
+    // that play them. This is for the control thread: the audio thread can
+    // change the regions, so changing the preload size does not read them.
+    struct Preload {
+        FileId sampleId;
+        uint32_t maxOffset { 0 };
+        std::vector<Region*> regions;
+        // The last one loaded, which the audio thread may not have yet
+        std::shared_ptr<FileData> data;
+    };
+    std::vector<Preload> preloads;
+
     // What the voices need to play the regions
     struct {
         float sampleRate { config::defaultSampleRate };
@@ -177,6 +191,9 @@ struct Instrument {
     // Counts the loads which replaced a file by another one: the instruments of
     // a file and its reloads have the same number
     uint64_t fileNumber { 0 };
+
+    // Identifies the instrument in the synth: each load makes a new one
+    uint64_t number { 0 };
 
     // CCs which a later load changed while this instrument plays out. It
     // keeps the values it was playing with until the host sends these CCs.
@@ -344,10 +361,24 @@ struct Instrument {
      */
     void resetVoices(Resources& resources, int numVoices);
     /**
+     * @brief Make voices for the slots from `first` up to `last`, excluded,
+     * ready to play the regions. This can run on the control thread while the
+     * audio thread plays the instrument, which adds them with
+     * VoiceManager::changeNumVoices().
+     */
+    std::vector<Voice> makeVoices(Resources& resources, int first, int last);
+    /**
      * @brief Set the voices up for the sample rate and the block size, and
      * size their filters, EQs, LFOs and envelopes for the regions
      */
     void applySettingsPerVoice();
+    void applySettingsPerVoice(Voice& voice) const;
+
+    /**
+     * @brief List the samples which the regions preload (see preloads), once
+     * they are loaded
+     */
+    void collectPreloads();
 };
 
 } // namespace sfz

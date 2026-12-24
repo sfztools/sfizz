@@ -4,6 +4,7 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
+#include "sfizz/FilePool.h"
 #include "sfizz/Synth.h"
 #include "sfizz/Instrument.h"
 #include "sfizz/MidiState.h"
@@ -1127,5 +1128,239 @@ TEST_CASE("[Instrument switch] Lowering the slot count stops the oldest instrume
     REQUIRE(synth.getNumActiveVoices() == 1);
     synth.noteOff(0, 70, 0);
     renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+namespace {
+
+// Render a note, call `change` in the middle of it, and return the whole output
+template <class F>
+std::vector<float> renderAcrossChange(const std::string& file, F&& change)
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    synth.enableFreeWheeling(); // Waits for the samples, so that the output is the same each time
+    synth.setPreloadSize(1024);
+    REQUIRE(synth.loadSfzString(testFile("live_change.sfz"), file));
+    return renderBlocks(synth, [&](sfz::Synth& s, int block) {
+        if (block == 0)
+            s.noteOn(0, 60, 100);
+
+        if (block == 10)
+            change(s);
+
+        if (block == 20)
+            s.noteOff(30, 60, 0);
+    });
+}
+
+const std::vector<std::string> liveChangeFiles = {
+    "<region> sample=*saw ampeg_release=0.05 cutoff=500 lfo1_freq=5 lfo1_cutoff=1200",
+    "<region> sample=looped_flute.wav ampeg_release=0.05 eg1_time1=0.1 eg1_level1=1 eg1_pitch=100",
+    // The release trigger and the effect carry on in the same instrument
+    "<region> sample=looped_flute.wav ampeg_release=0.05 <region> sample=*sine trigger=release ampeg_decay=0.05 ampeg_sustain=0"
+    " <effect> type=fverb reverb_wet=100 reverb_input=100",
+};
+
+} // namespace
+
+TEST_CASE("[Live settings] Changing the number of voices or the preload size does not change the playing notes")
+{
+    for (const std::string& file : liveChangeFiles) {
+        INFO(file);
+        const auto expected = renderAcrossChange(file, [](sfz::Synth&) {});
+        REQUIRE(*std::max_element(expected.begin(), expected.end()) > 0.01f);
+        CHECK(renderAcrossChange(file, [](sfz::Synth& s) { s.setNumVoices(100); }) == expected);
+        CHECK(renderAcrossChange(file, [](sfz::Synth& s) { s.setNumVoices(8); }) == expected);
+        CHECK(renderAcrossChange(file, [](sfz::Synth& s) { s.setPreloadSize(4096); }) == expected);
+        CHECK(renderAcrossChange(file, [](sfz::Synth& s) { s.setPreloadSize(256); }) == expected);
+        CHECK(renderAcrossChange(file, [](sfz::Synth& s) {
+            for (int i = 1; i < 100; ++i) {
+                s.setNumVoices(i);
+                s.setPreloadSize(static_cast<uint32_t>(100 * i));
+            }
+        }) == expected);
+    }
+}
+
+TEST_CASE("[Live settings] New notes follow the new number of voices")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    synth.setNumVoices(4);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    const auto numPlaying = [&synth]() {
+        int count = 0;
+        for (const sfz::Voice* voice : synth.getActiveVoices())
+            count += !voice->offedOrFree();
+
+        return count;
+    };
+    const auto playNotes = [&synth](int first, int last) {
+        for (int key = first; key < last; ++key)
+            synth.noteOn(0, key, 100);
+    };
+
+    playNotes(20, 30);
+    REQUIRE(numPlaying() == 4);
+    renderFor(synth, 0.1f);
+
+    // Several changes before the audio thread sees one
+    synth.setNumVoices(8);
+    synth.setNumVoices(2);
+    synth.setNumVoices(20);
+    playNotes(30, 60);
+    REQUIRE(numPlaying() == 20);
+    renderFor(synth, 0.1f);
+    REQUIRE(numPlaying() == 20);
+    REQUIRE(synth.getNumVoiceSlots() == 50);
+
+    // With less, the notes stay, and each new one takes the place of another
+    synth.setNumVoices(2);
+    renderFor(synth, 0.1f);
+    REQUIRE(numPlaying() == 20);
+    playNotes(60, 70);
+    REQUIRE(numPlaying() == 20);
+    renderFor(synth, 0.1f);
+
+    // Once they have ended, the limit is the new one
+    for (int key = 0; key < 128; ++key)
+        synth.noteOff(0, key, 0);
+
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+    playNotes(60, 70);
+    REQUIRE(numPlaying() == 2);
+    // The choked voices take no more than the overflow voices
+    REQUIRE(currentVoices(synth) <= 6);
+}
+
+TEST_CASE("[Live settings] A load before the audio thread runs has the new number of voices and preload size")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    synth.setPreloadSize(512);
+    const std::string file = "<region> sample=looped_flute.wav";
+    REQUIRE(synth.loadSfzString(testFile("live_1.sfz"), file));
+    renderOneBlock(synth);
+
+    const auto check = [&synth](int numVoices, size_t preloadSize) {
+        renderOneBlock(synth);
+        CHECK(synth.getInstrument().voiceManager.getNumRequiredVoices() == numVoices);
+        CHECK(synth.getVoiceView(numVoices - 1) != nullptr);
+        CHECK(synth.getVoiceView(numVoices) == nullptr);
+        CHECK(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == preloadSize);
+    };
+
+    SECTION("The changes come before the load")
+    {
+        synth.setNumVoices(90);
+        synth.setPreloadSize(1024);
+        REQUIRE(synth.loadSfzString(testFile("live_2.sfz"), file));
+        check(90, 1024);
+    }
+
+    SECTION("The changes come after the load")
+    {
+        REQUIRE(synth.loadSfzString(testFile("live_2.sfz"), file));
+        synth.setNumVoices(90);
+        synth.setPreloadSize(1024);
+        check(90, 1024);
+    }
+
+    SECTION("The changes come before and after the load")
+    {
+        synth.setNumVoices(80);
+        synth.setPreloadSize(2048);
+        REQUIRE(synth.loadSfzString(testFile("live_2.sfz"), file));
+        synth.setNumVoices(90);
+        synth.setPreloadSize(256);
+        check(90, 256);
+    }
+
+    SECTION("The preload size goes back before the audio thread runs")
+    {
+        synth.setPreloadSize(2048);
+        synth.setPreloadSize(512);
+        check(sfz::config::numVoices, 512);
+    }
+
+    SECTION("The sample rate changes before the audio thread runs")
+    {
+        synth.setNumVoices(90);
+        synth.setSampleRate(96000);
+        check(90, 512);
+        CHECK(synth.getVoiceView(89)->getSampleRate() == 96000.0f);
+    }
+}
+
+TEST_CASE("[Live settings] The keyswitch and the changes made to the regions stay")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("live_keyswitch.sfz"), R"(
+        <global> sw_lokey=36 sw_hikey=37 sw_default=36 key=60
+        <region> sw_last=36 sample=*sine
+        <region> sw_last=37 sample=looped_flute.wav
+    )"));
+    synth.noteOn(0, 37, 100);
+    synth.noteOff(0, 37, 0);
+    sfz::Client client(nullptr);
+    sfizz_arg_t args[1];
+    args[0].f = 0.5f;
+    synth.dispatchMessage(client, 0, "/region1/pan", "f", args);
+    renderOneBlock(synth);
+    const float pan = synth.getRegionView(1)->pan;
+    REQUIRE(pan != 0.0f);
+
+    synth.setNumVoices(100);
+    synth.setPreloadSize(1024);
+    synth.noteOn(0, 60, 100);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { "looped_flute.wav" });
+    REQUIRE(synth.getRegionView(1)->pan == pan);
+}
+
+TEST_CASE("[Live settings] The settings change while another thread renders")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    const std::string files[] = {
+        "<control> hint_stealing=envelope_and_age <region> sample=looped_flute.wav ampeg_release=0.05 cutoff=500",
+        "<region> sample=kick.wav ampeg_release=0.05 <region> sample=looped_flute.wav trigger=release offset=100",
+    };
+    REQUIRE(synth.loadSfzString(testFile("live_threaded_0.sfz"), files[0]));
+
+    std::atomic<bool> running { true };
+    std::atomic<int> numBlocks { 0 };
+    std::thread audio([&]() {
+        sfz::AudioBuffer<float> buffer { 2, blockSize };
+        for (int block = 0; running.load(); ++block) {
+            synth.noteOn(10, 40 + block % 40, 100);
+            synth.noteOff(blockSize / 2, 40 + (block + 20) % 40, 0);
+            synth.renderBlock(buffer);
+            numBlocks.store(block + 1);
+        }
+
+        synth.allSoundOff();
+        synth.renderBlock(buffer);
+    });
+
+    sfz::FilePool& filePool = synth.getResources().getFilePool();
+    for (int i = 0; i < 200; ++i) {
+        synth.setNumVoices(1 + (i * 37) % 200);
+        synth.setPreloadSize(static_cast<uint32_t>(128 << (i % 5)));
+        if (i % 20 == 19)
+            synth.loadSfzString(testFile(absl::StrCat("live_threaded_", (i / 20) % 2, ".sfz")), files[(i / 20) % 2]);
+
+        // As the background thread does every few seconds
+        filePool.collectGarbage();
+
+        const int target = numBlocks.load() + (i % 3);
+        while (numBlocks.load() < target)
+            std::this_thread::yield();
+    }
+
+    running.store(false);
+    audio.join();
     REQUIRE(synth.getNumActiveVoices() == 0);
 }

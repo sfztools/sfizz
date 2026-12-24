@@ -111,6 +111,15 @@ sfz::Region::Region(int regionNumber, absl::string_view defaultPath)
     amplitudeEG.release = Default::egRelease;
 }
 
+uint32_t sfz::Region::getMaxOffset() const noexcept
+{
+    uint64_t sumOffsetCC = offset + offsetRandom;
+    for (const auto& offsets : offsetCC)
+        sumOffsetCC += offsets.data;
+
+    return static_cast<uint32_t>(Default::offsetMod.bounds.clamp(sumOffsetCC));
+}
+
 // Helper for ccN processing
 #define case_any_ccN(x)        \
     case hash(x "_oncc&"):     \

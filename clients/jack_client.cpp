@@ -61,7 +61,11 @@ sfz::Sfizz synth;
 static jack_port_t* midiInputPort;
 static std::array<jack_port_t*, maxChannels> outputPort {};
 static jack_client_t* client;
+// Held by the changes that need the rendering to stop; it outputs silence
 static SpinMutex processMutex;
+// Held by everything that changes the synth outside of the rendering: the
+// command line and the JACK callbacks run on different threads
+static std::mutex controlMutex;
 static uint32_t numOutputs { 0 };
 
 // Opt-in synth logging: the receive callback runs on the RT thread, so it only
@@ -165,6 +169,7 @@ int sampleBlockChanged(jack_nframes_t nframes, void* arg)
 
     auto* synth = reinterpret_cast<sfz::Sfizz*>(arg);
     // DBG("Sample per block changed to " << nframes);
+    std::lock_guard<std::mutex> controlLock { controlMutex };
     std::lock_guard<SpinMutex> lock { processMutex };
     synth->setSamplesPerBlock(nframes);
     return 0;
@@ -177,6 +182,7 @@ int sampleRateChanged(jack_nframes_t nframes, void* arg)
 
     auto* synth = reinterpret_cast<sfz::Sfizz*>(arg);
     // DBG("Sample rate changed to " << nframes);
+    std::lock_guard<std::mutex> controlLock { controlMutex };
     std::lock_guard<SpinMutex> lock { processMutex };
     synth->setSampleRate(nframes);
     return 0;
@@ -292,21 +298,21 @@ void cliThreadProc()
 
         if (kw == "load_instrument") {
             try {
-                std::lock_guard<SpinMutex> lock { processMutex };
+                std::lock_guard<std::mutex> lock { controlMutex };
                 loadInstrument(tokens[0].c_str());
             } catch (...) {
                 std::cout << "ERROR: Can't load instrument!\n";
             }
         } else if (kw == "set_preload_size") {
             try {
-                std::lock_guard<SpinMutex> lock { processMutex };
+                std::lock_guard<std::mutex> lock { controlMutex };
                 synth.setPreloadSize(stoi(args));
             } catch (...) {
                 std::cout << "ERROR: Can't set preload size!\n";
             }
         } else if (kw == "set_voices") {
             try {
-                std::lock_guard<SpinMutex> lock { processMutex };
+                std::lock_guard<std::mutex> lock { controlMutex };
                 synth.setNumVoices(stoi(args));
             } catch (...) {
                 std::cout << "ERROR: Can't set num of voices!\n";

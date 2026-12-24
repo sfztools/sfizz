@@ -88,12 +88,11 @@ void VoiceWaterfall::receiveTrampoline(void* data, int delay, const char* path, 
     self->pushEvent(event);
 }
 
-void VoiceWaterfall::pushVoicesReset(bool newInstrument) noexcept
+void VoiceWaterfall::changeInstrument()
 {
-    Event event {};
-    event.time = clock_.load(std::memory_order_relaxed);
-    event.type = newInstrument ? EventType::InstrumentReset : EventType::VoicesReset;
-    pushEvent(event);
+    drainEvents();
+    ++instrument_;
+    forgetAttacks();
 }
 
 void VoiceWaterfall::pushEvent(const Event& event) noexcept
@@ -107,7 +106,7 @@ void VoiceWaterfall::startRecording()
     // An event may still have been on its way when the recording stopped.
     const int64_t clock = clock_.load(std::memory_order_relaxed);
     drainEvents();
-    endAllSpans(clock, true);
+    endAllSpans(clock);
     forgetAttacks(); // notes may have been played since
     if (numSpans_ > 0)
         restarts_.push_back(clock);
@@ -119,7 +118,7 @@ void VoiceWaterfall::stopRecording()
 {
     recording_.store(false, std::memory_order_relaxed);
     drainEvents();
-    endAllSpans(clock_.load(std::memory_order_relaxed), true);
+    endAllSpans(clock_.load(std::memory_order_relaxed));
 }
 
 void VoiceWaterfall::drainEvents()
@@ -158,16 +157,6 @@ void VoiceWaterfall::update(double deltaTime, double sampleRate)
 
 void VoiceWaterfall::handleEvent(const Event& event)
 {
-    if (event.type == EventType::VoicesReset || event.type == EventType::InstrumentReset) {
-        endAllSpans(event.time, false);
-        if (event.type == EventType::InstrumentReset) {
-            ++instrument_;
-            forgetAttacks();
-        }
-
-        return;
-    }
-
     if (event.voice < 0 || event.voice >= static_cast<int32_t>(maxLanes))
         return;
 
@@ -252,12 +241,12 @@ uint32_t VoiceWaterfall::findGroup(const Event& event)
     return attack.group;
 }
 
-void VoiceWaterfall::endAllSpans(int64_t time, bool cut)
+void VoiceWaterfall::endAllSpans(int64_t time)
 {
     for (Lane& lane : lanes_) {
         if (!lane.empty() && lane.back().end == never) {
             lane.back().end = std::max(lane.back().start, time);
-            lane.back().cut = cut;
+            lane.back().cut = true;
         }
     }
 }

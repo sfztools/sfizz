@@ -36,8 +36,7 @@ struct ImVec2;
  * while recording, hence the history has no holes but a mark at each restart.
  *
  * The events reach the UI thread through a lock-free queue. Its producer is
- * the real-time thread, or the UI thread while it holds the lock which keeps
- * the real-time thread out of the synth (loading a file ends voices).
+ * the real-time thread only.
  */
 class VoiceWaterfall {
 public:
@@ -64,9 +63,9 @@ public:
 
     bool recording() const noexcept { return recording_.load(std::memory_order_relaxed); }
 
-    //! With the synth locked: every voice was cut without an event, by a change
-    //! of the number of voices, or of instrument if `newInstrument`.
-    void pushVoicesReset(bool newInstrument) noexcept;
+    //! UI thread: call after loading an instrument. The notes of the previous one
+    //! play out and stay on display, until a new note takes their voice number.
+    void changeInstrument();
 
     //! UI thread, once per frame even when hidden: record the pending events.
     void update(double deltaTime, double sampleRate);
@@ -86,8 +85,6 @@ private:
         ReleaseCancelled,
         Stolen,
         Params,
-        VoicesReset,
-        InstrumentReset,
     };
     //! As sent with the voice started event.
     enum class Trigger : uint8_t {
@@ -138,7 +135,7 @@ private:
     void drainEvents();
     uint32_t findGroup(const Event& event);
     void forgetAttacks() { attacks_.fill({ 0, 0 }); }
-    void endAllSpans(int64_t time, bool cut);
+    void endAllSpans(int64_t time);
     void evictOldest();
     void clear();
     size_t numLanesToDraw(size_t numVoices) const;

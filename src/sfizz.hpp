@@ -1042,13 +1042,14 @@ public:
     /**
      * @brief Change the number of voices (the polyphony).
      *
+     * The change applies at the next @b RT call, and the notes that play go
+     * on: with a lower number, they can exceed it until they end.
      * @since 0.2.0
      *
      * @param numVoices The number of voices.
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     void setNumVoices(int numVoices) noexcept;
 
@@ -1082,13 +1083,15 @@ public:
     /**
      * @brief Set the preloaded file size.
      *
+     * This reads the start of the samples again, and can take a long time to
+     * return. The notes that play go on, and the notes started after the next
+     * @b RT call use the new data.
      * @since 0.2.0
      *
      * @param preloadSize  The preload size.
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     void setPreloadSize(uint32_t preloadSize) noexcept;
 

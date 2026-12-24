@@ -652,3 +652,41 @@ TEST_CASE("[RTSafety] Playing out a replaced instrument with its own CC values i
     REQUIRE(rtViolations == 0);
     REQUIRE(numRetiring == 1);
 }
+
+TEST_CASE("[RTSafety] Applying a new number of voices and preload size is RT-safe")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    synth.setNumVoices(4);
+    synth.setPreloadSize(512);
+    REQUIRE(synth.loadSfzString(testFile("rt_safety_live.sfz"), R"(
+        <region> lokey=0 hikey=63 sample=looped_flute.wav
+        <region> lokey=64 hikey=127 sample=kick.wav
+    )"));
+
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+
+    const auto countViolations = [&]() {
+        ScopedRTGuard guard;
+        for (int key = 50; key < 80; ++key)
+            synth.noteOn(0, key, 100);
+
+        for (int block = 0; block < 4; ++block)
+            synth.renderBlock(buffer);
+
+        return ScopedRTGuard::violations();
+    };
+
+    synth.setNumVoices(100);
+    synth.setPreloadSize(2048);
+    CHECK(countViolations() == 0);
+
+    synth.setNumVoices(2);
+    synth.setPreloadSize(256);
+    CHECK(countViolations() == 0);
+    REQUIRE(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 256);
+
+    synth.getResources().getFilePool().waitForBackgroundLoading();
+}

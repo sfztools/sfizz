@@ -5,12 +5,14 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "Instrument.h"
+#include "FilePool.h"
 #include "Logger.h"
 #include "MathHelpers.h"
 #include "MidiState.h"
 #include "Region.h"
 #include "SIMDHelpers.h"
 #include "utility/Debug.h"
+#include <absl/container/flat_hash_map.h>
 #include <algorithm>
 
 namespace sfz {
@@ -64,19 +66,55 @@ void Instrument::applyVoiceHints()
 
 void Instrument::applySettingsPerVoice()
 {
-    for (auto& voice : voiceManager) {
-        // Before the LFOs and envelopes, which take the voice's sample rate
-        voice.setSampleRate(settingsPerVoice.sampleRate);
-        voice.setSamplesPerBlock(settingsPerVoice.samplesPerBlock);
-        voice.setMaxFiltersPerVoice(settingsPerVoice.maxFilters);
-        voice.setMaxEQsPerVoice(settingsPerVoice.maxEQs);
-        voice.setMaxLFOsPerVoice(settingsPerVoice.maxLFOs);
-        voice.setMaxFlexEGsPerVoice(settingsPerVoice.maxFlexEGs);
-        voice.setPitchEGEnabledPerVoice(settingsPerVoice.havePitchEG);
-        voice.setFilterEGEnabledPerVoice(settingsPerVoice.haveFilterEG);
-        voice.setAmplitudeLFOEnabledPerVoice(settingsPerVoice.haveAmplitudeLFO);
-        voice.setPitchLFOEnabledPerVoice(settingsPerVoice.havePitchLFO);
-        voice.setFilterLFOEnabledPerVoice(settingsPerVoice.haveFilterLFO);
+    for (auto& voice : voiceManager)
+        applySettingsPerVoice(voice);
+}
+
+void Instrument::applySettingsPerVoice(Voice& voice) const
+{
+    // Before the LFOs and envelopes, which take the voice's sample rate
+    voice.setSampleRate(settingsPerVoice.sampleRate);
+    voice.setSamplesPerBlock(settingsPerVoice.samplesPerBlock);
+    voice.setMaxFiltersPerVoice(settingsPerVoice.maxFilters);
+    voice.setMaxEQsPerVoice(settingsPerVoice.maxEQs);
+    voice.setMaxLFOsPerVoice(settingsPerVoice.maxLFOs);
+    voice.setMaxFlexEGsPerVoice(settingsPerVoice.maxFlexEGs);
+    voice.setPitchEGEnabledPerVoice(settingsPerVoice.havePitchEG);
+    voice.setFilterEGEnabledPerVoice(settingsPerVoice.haveFilterEG);
+    voice.setAmplitudeLFOEnabledPerVoice(settingsPerVoice.haveAmplitudeLFO);
+    voice.setPitchLFOEnabledPerVoice(settingsPerVoice.havePitchLFO);
+    voice.setFilterLFOEnabledPerVoice(settingsPerVoice.haveFilterLFO);
+}
+
+std::vector<Voice> Instrument::makeVoices(Resources& resources, int first, int last)
+{
+    std::vector<Voice> voices = voiceManager.makeVoices(first, last, resources);
+    for (Voice& voice : voices)
+        applySettingsPerVoice(voice);
+
+    return voices;
+}
+
+void Instrument::collectPreloads()
+{
+    preloads.clear();
+    absl::flat_hash_map<FileId, size_t> indices;
+    for (const LayerPtr& layer : layers) {
+        Region& region = layer->getRegion();
+        // The embedded samples have no path, and are always loaded in full
+        if (region.isOscillator() || !region.sampleData || region.sampleData->key.path.empty())
+            continue;
+
+        const auto inserted = indices.emplace(region.sampleId, preloads.size());
+        if (inserted.second) {
+            preloads.emplace_back();
+            preloads.back().sampleId = region.sampleId;
+            preloads.back().data = region.sampleData;
+        }
+
+        Preload& preload = preloads[inserted.first->second];
+        preload.maxOffset = std::max(preload.maxOffset, region.getMaxOffset());
+        preload.regions.push_back(&region);
     }
 }
 

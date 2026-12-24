@@ -14,6 +14,7 @@
 #include "Resources.h"
 #include "Voice.h"
 #include "VoiceStealing.h"
+#include <absl/types/span.h>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -161,11 +162,17 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     size_t getNumPolyphonyGroups() const noexcept { return polyphonyGroups_.size(); }
 
     /**
-     * @brief Find a voice that is not currently playing
+     * @brief Find a voice that is not currently playing, or one that was
+     * choked once all the voices and overflow voices are in use
      *
      * @return Voice*
      */
     Voice* findFreeVoice() noexcept;
+    /**
+     * @brief The number of voices to have for a polyphony of numVoices, with
+     * the overflow voices
+     */
+    static int getNumSlots(int numVoices) noexcept;
     /**
      * @brief Require a number of voices from this manager.
      * In practice, the manager will handle slightly more, in order to
@@ -175,6 +182,23 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      * @param resources
      */
     void requireNumVoices(int numVoices, Resources& resources);
+
+    /**
+     * @brief Make voices for the slots from `first` up to `last`, excluded,
+     * without adding them: this can run on the control thread while the audio
+     * thread plays the voices of this manager.
+     */
+    std::vector<Voice> makeVoices(int first, int last, Resources& resources);
+
+    /**
+     * @brief Change the polyphony while the voices play on. Real-time safe.
+     *
+     * @param numVoices the new polyphony
+     * @param added the voices to add, made by makeVoices() for the slots that
+     *              follow the current ones. A lower polyphony adds none, and
+     *              keeps the voices it has.
+     */
+    void changeNumVoices(int numVoices, absl::Span<Voice> added) noexcept;
 
     /**
      * @brief Is this timestamp within the lo/hitimer range for this region based on current group activity
@@ -189,6 +213,8 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
 private:
     int numRequiredVoices_ { config::numVoices };
     bool releaseVoicesYield_ { Default::releaseVoicesYield };
+    // Has room for config::maxVoices, so that adding voices on the audio
+    // thread does not move the others
     std::vector<Voice> list_;
     std::vector<Voice*> activeVoices_;
     // A bit for each slot of list_ whose voice is not free
