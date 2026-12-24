@@ -191,6 +191,25 @@ public:
     void flushEvents(int numSamples) noexcept;
 
     /**
+     * @brief Same as above, for a single event vector outside of the state
+     *
+     * @return true if a ramp goes on past the block
+     */
+    static bool flushEvents(EventVector& events, int numSamples) noexcept;
+
+    /**
+     * @brief Make an event vector with the current value of a CC, and the room
+     * that the state needs to add events without allocating
+     */
+    EventVector copyCCValue(int ccNumber) const;
+
+    /**
+     * @brief Exchange the events of a CC with others, made by copyCCValue().
+     * Does not allocate.
+     */
+    void swapCCEvents(int ccNumber, EventVector& events) noexcept;
+
+    /**
      * @brief Check if a note is currently depressed
      *
      * @param noteNumber

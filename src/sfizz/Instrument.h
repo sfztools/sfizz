@@ -170,6 +170,52 @@ struct Instrument {
         int tailFrames { 0 };
     } retirement;
 
+    // CCs which a later load changed while this instrument plays out. It
+    // keeps the values it was playing with until the host sends these CCs.
+    struct HeldCC {
+        enum class State {
+            held, // Only this instrument has this value
+            following, // The host sent the CC, and the ramp from the held value is not over
+            released, // Same value as the MIDI state; the next load frees it
+        };
+        int cc;
+        EventVector events;
+        State state { State::held };
+    };
+    std::vector<HeldCC> heldCCs;
+
+    /**
+     * @brief Keep the current value of a CC before a load changes it
+     */
+    void holdCC(int cc, const MidiState& midiState);
+
+    /**
+     * @brief Whether this instrument has its own value for a CC, which the
+     * host did not send since
+     */
+    bool holdsCC(int cc) const noexcept;
+
+    /**
+     * @brief Move a held CC toward the value sent by the host
+     */
+    void releaseHeldCC(MidiState& midiState, int delay, int cc, float value) noexcept;
+
+    /**
+     * @brief Exchange the held CCs with those of the MIDI state. Calling it
+     * again restores them.
+     */
+    void swapHeldCCs(MidiState& midiState) noexcept;
+
+    /**
+     * @brief Advance the held CCs at the end of a block
+     */
+    void flushHeldCCs(int numFrames) noexcept;
+
+    /**
+     * @brief End the ramps of the held CCs which the host sent
+     */
+    void finishHeldCCRamps() noexcept;
+
     /**
      * @brief Whether the instrument would still be heard if it stopped
      * receiving notes now: it has voices playing, or effects that may ring.

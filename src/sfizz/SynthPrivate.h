@@ -68,17 +68,39 @@ struct Synth::Impl final: public Parser::Listener {
 
     /**
      * @brief Call f on the current instrument, then on each replaced
-     * instrument that still plays out.
+     * instrument that still plays out. The MIDI state has the CC values of
+     * the instrument during its call. Calls to this do not nest.
      */
     template <class F>
     void forEachInstrument(F&& f)
     {
         f(*instrument_);
+        forEachRetiringInstrument([&](Instrument& retiring) {
+            MidiState& midiState = resources_.getMidiState();
+            retiring.swapHeldCCs(midiState);
+            f(retiring);
+            retiring.swapHeldCCs(midiState);
+        });
+    }
+
+    /**
+     * @brief Call f on each replaced instrument that still plays out, with
+     * the MIDI state of the current instrument.
+     */
+    template <class F>
+    void forEachRetiringInstrument(F&& f)
+    {
         for (auto& retiring : retiring_) {
             if (retiring && retiring->retirement.playingOut)
                 f(*retiring);
         }
     }
+
+    /**
+     * @brief Set a CC to the default of the file being loaded. The replaced
+     * instruments that still play out keep their value.
+     */
+    void setCCFromFile(int cc, float value);
 
     /**
      * @brief Call f on each active voice, of the current instrument and of
@@ -220,9 +242,10 @@ struct Synth::Impl final: public Parser::Listener {
      */
     int getNumActiveVoices() noexcept
     {
-        int activeVoices = 0;
-        forEachInstrument([&](Instrument& instrument) {
-            activeVoices += instrument.getNumActiveVoices();
+        // Hosts can ask from another thread: leave the MIDI state alone
+        int activeVoices = instrument_->getNumActiveVoices();
+        forEachRetiringInstrument([&](Instrument& retiring) {
+            activeVoices += retiring.getNumActiveVoices();
         });
         return activeVoices;
     }

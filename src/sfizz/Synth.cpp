@@ -282,6 +282,7 @@ std::unique_ptr<Instrument> Synth::Impl::retireInstrument(std::unique_ptr<Instru
     currentSet_ = nullptr;
     resources_.clearNonState();
     midiState.flushEvents();
+    forEachRetiringInstrument([](Instrument& retiring) { retiring.finishHeldCCRamps(); });
     changedCCsThisCycle_.clear();
     changedCCsLastCycle_.clear();
     globalOpcodes_.clear();
@@ -295,6 +296,16 @@ std::unique_ptr<Instrument> Synth::Impl::retireInstrument(std::unique_ptr<Instru
     sfzWatch_.clear();
     playheadMoved_ = false;
     return previous;
+}
+
+void Synth::Impl::setCCFromFile(int cc, float value)
+{
+    MidiState& midiState = resources_.getMidiState();
+    if (midiState.getCCValue(cc) == value)
+        return;
+
+    forEachRetiringInstrument([&](Instrument& retiring) { retiring.holdCC(cc, midiState); });
+    midiState.ccEvent(0, cc, value, false);
 }
 
 void Synth::Impl::stopRetiringInstruments() noexcept
@@ -725,13 +736,12 @@ void Synth::Impl::finalizeSfzLoad()
     // Apply file-defined set_ccN/set_hdccN values and <control> hints now that
     // parsing succeeded, before layer CC states and effect buses are synced.
     // A CC that the host set keeps its value, so that the controls do not
-    // jump under the player's hands, and so do the voices still playing.
+    // jump under the player's hands.
     {
-        MidiState& midiState = resources_.getMidiState();
         const BitArray<config::numCCs> ccsToSet = instrument_->ccDefinedInFile & ~ccChangedByHost_;
         for (int cc = 0; cc < config::numCCs; ++cc) {
             if (ccsToSet.test(cc))
-                midiState.ccEvent(0, cc, instrument_->defaultCCValues[cc], false);
+                setCCFromFile(cc, instrument_->defaultCCValues[cc]);
         }
     }
 
@@ -1230,6 +1240,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     const bool resetSmoothers = impl.playheadMoved_ && bc.isPlaying();
     if (resetSmoothers) {
         midiState.flushEvents();
+        impl.forEachRetiringInstrument([](Instrument& retiring) { retiring.finishHeldCCRamps(); });
         impl.playheadMoved_ = false;
     }
 
@@ -1264,6 +1275,9 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     { // Clear events and advance midi time
         ScopedTiming logger { impl.callbackBreakdown_.dispatch, ScopedTiming::Operation::addToDuration };
         midiState.advanceTime(buffer.getNumFrames());
+        impl.forEachRetiringInstrument([numFrames](Instrument& retiring) {
+            retiring.flushHeldCCs(static_cast<int>(numFrames));
+        });
     }
 
     ASSERT(!hasNanInf(buffer.getConstSpan(0)));
@@ -1713,6 +1727,9 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
     ccDispatch(delay, ccNumber, normValue, extendedArg);
 
     midiState.ccEvent(delay, ccNumber, normValue);
+    forEachRetiringInstrument([&](Instrument& retiring) {
+        retiring.releaseHeldCC(midiState, delay, ccNumber, normValue);
+    });
 }
 
 float Synth::getHdcc(int ccNumber)
@@ -2311,6 +2328,15 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
     for (int cc = 0; cc < config::numCCs; ++cc)
         midiState.ccEvent(delay, cc, instrument_->defaultCCValues[cc]);
 
+    // The defaults are those of the current file: the replaced instruments
+    // keep the values they hold, except for the CCs that the host sent
+    forEachRetiringInstrument([&](Instrument& retiring) {
+        for (int cc = 0; cc < config::numCCs; ++cc) {
+            if (!retiring.holdsCC(cc))
+                retiring.releaseHeldCC(midiState, delay, cc, instrument_->defaultCCValues[cc]);
+        }
+    });
+
     forEachActiveVoice([&](Voice& voice) {
         voice.registerPitchWheel(delay, 0);
         for (int cc = 0; cc < config::numCCs; ++cc)
@@ -2324,8 +2350,10 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
     }
 
     forEachInstrument([this](Instrument& instrument) {
-        for (int cc = 0; cc < config::numCCs; ++cc)
-            instrument.notifyEffectBusesCC(cc, instrument_->defaultCCValues[cc]);
+        for (int cc = 0; cc < config::numCCs; ++cc) {
+            if (!instrument.holdsCC(cc))
+                instrument.notifyEffectBusesCC(cc, instrument_->defaultCCValues[cc]);
+        }
     });
 }
 

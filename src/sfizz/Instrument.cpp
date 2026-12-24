@@ -109,6 +109,59 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
         retirement.playingOut = false;
 }
 
+void Instrument::holdCC(int cc, const MidiState& midiState)
+{
+    const auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
+    if (it == heldCCs.end())
+        heldCCs.push_back({ cc, midiState.copyCCValue(cc), HeldCC::State::held });
+    else if (it->state != HeldCC::State::held)
+        *it = { cc, midiState.copyCCValue(cc), HeldCC::State::held };
+}
+
+bool Instrument::holdsCC(int cc) const noexcept
+{
+    return absl::c_any_of(heldCCs, [cc](const HeldCC& held) {
+        return held.cc == cc && held.state == HeldCC::State::held;
+    });
+}
+
+void Instrument::releaseHeldCC(MidiState& midiState, int delay, int cc, float value) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.cc != cc || held.state == HeldCC::State::released)
+            continue;
+
+        held.state = HeldCC::State::following;
+        midiState.swapCCEvents(cc, held.events);
+        midiState.ccEvent(delay, cc, value);
+        midiState.swapCCEvents(cc, held.events);
+    }
+}
+
+void Instrument::swapHeldCCs(MidiState& midiState) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state != HeldCC::State::released)
+            midiState.swapCCEvents(held.cc, held.events);
+    }
+}
+
+void Instrument::flushHeldCCs(int numFrames) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::following && !MidiState::flushEvents(held.events, numFrames))
+            held.state = HeldCC::State::released;
+    }
+}
+
+void Instrument::finishHeldCCRamps() noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::following)
+            held.state = HeldCC::State::released;
+    }
+}
+
 void Instrument::setSampleRate(double sampleRate)
 {
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);

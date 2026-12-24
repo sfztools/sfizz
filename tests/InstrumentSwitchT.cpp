@@ -19,6 +19,8 @@
 #include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -440,4 +442,134 @@ TEST_CASE("[Instrument switch] The silence time ends an effect tail")
     REQUIRE(renderPeak(synth) > 0.0f);
     renderFor(synth, 0.3f);
     REQUIRE(renderPeak(synth) == 0.0f);
+}
+
+namespace {
+
+// Hold a note of a file, load another one, and return what follows. The events
+// function is called before each block. The next file has no sound of its own,
+// so that only the note which started before the load is heard.
+template <class F>
+std::vector<float> renderAcrossLoad(const std::string& file, const std::vector<std::string>& nextFiles, F&& events)
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString("first.sfz", file));
+    synth.noteOn(0, 60, 100);
+    renderFor(synth, 0.1f);
+    for (const std::string& next : nextFiles)
+        REQUIRE(synth.loadSfzString("next.sfz", next));
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+
+    std::vector<float> output;
+    sfz::AudioBuffer<float> buffer { 2, blockSize };
+    for (int block = 0; block < 40; ++block) {
+        events(synth, block);
+        synth.renderBlock(buffer);
+        for (size_t c = 0; c < 2; ++c)
+            output.insert(output.end(), buffer.getConstSpan(c).begin(), buffer.getConstSpan(c).end());
+    }
+    return output;
+}
+
+const std::string silentRegion = "<region> sample=*silence";
+
+const std::vector<std::string> regionsWithCC74 = {
+    "amplitude_oncc74=100",
+    "amplitude_oncc74=100 amplitude_smoothcc74=50",
+    "pan_oncc74=100",
+    "cutoff=200 cutoff_oncc74=4800",
+    "xfin_locc74=0 xfin_hicc74=127",
+    "ampeg_dynamic=1 ampeg_release=0.01 ampeg_release_oncc74=0.5",
+};
+
+std::string fileWithCC74(const std::string& opcodes)
+{
+    return absl::StrCat("<control> set_cc74=100 <region> sample=*saw ", opcodes);
+}
+
+}
+
+TEST_CASE("[Instrument switch] The old notes keep the CC values that the next files change")
+{
+    const auto noteOff = [](sfz::Synth& synth, int block) {
+        if (block == 10)
+            synth.noteOff(20, 60, 0);
+    };
+
+    for (const std::string& opcodes : regionsWithCC74) {
+        INFO(opcodes);
+        const std::string file = fileWithCC74(opcodes);
+        const auto expected = renderAcrossLoad(file, { silentRegion }, noteOff);
+        CHECK(renderAcrossLoad(file, { "<control> set_cc74=0 " + silentRegion }, noteOff) == expected);
+        CHECK(renderAcrossLoad(file, { "<control> set_cc74=10 " + silentRegion,
+            "<control> set_cc74=20 " + silentRegion }, noteOff) == expected);
+    }
+}
+
+TEST_CASE("[Instrument switch] The old notes follow the CCs that the host sends, from the value they had")
+{
+    // The second CC comes during the ramp of the first, and both ramps go on
+    // past the end of their block
+    const auto sendCCs = [](sfz::Synth& synth, int block) {
+        if (block == 5) {
+            synth.cc(blockSize - 60, 74, 30);
+            synth.cc(blockSize - 20, 74, 60);
+        }
+        if (block == 20)
+            synth.cc(10, 74, 110);
+    };
+
+    for (const std::string& opcodes : regionsWithCC74) {
+        INFO(opcodes);
+        const std::string file = fileWithCC74(opcodes);
+        const auto expected = renderAcrossLoad(file, { silentRegion }, sendCCs);
+        CHECK(renderAcrossLoad(file, { "<control> set_cc74=0 " + silentRegion }, sendCCs) == expected);
+    }
+}
+
+TEST_CASE("[Instrument switch] Resetting the controllers does not give the next file's defaults to the old notes")
+{
+    const std::string file = fileWithCC74("amplitude_oncc74=100");
+    const std::string next = "<control> set_cc74=0 " + silentRegion;
+    const auto nothing = [](sfz::Synth&, int) {};
+    const auto reset = [](sfz::Synth& synth, int block) {
+        if (block == 5)
+            synth.cc(0, 121, 0);
+    };
+    const auto expected = renderAcrossLoad(file, { next }, nothing);
+    REQUIRE(std::abs(*std::max_element(expected.end() - 2 * blockSize, expected.end())) > 0.01f);
+    CHECK(renderAcrossLoad(file, { next }, reset) == expected);
+
+    // Once the host sent the CC, the old notes follow the reset too, even
+    // while the ramp from the held value goes on
+    const auto sendAndReset = [](sfz::Synth& synth, int block) {
+        if (block == 5) {
+            synth.cc(0, 74, 127);
+            synth.cc(20, 121, 0);
+        }
+    };
+    const auto output = renderAcrossLoad(file, { next }, sendAndReset);
+    CHECK(std::all_of(output.end() - 2 * blockSize, output.end(), [](float x) { return std::abs(x) < 1e-5f; }));
+}
+
+TEST_CASE("[Instrument switch] The new notes and the host see the CC values of the new file")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString("first.sfz", fileWithCC74("amplitude_oncc74=100 key=60")));
+    synth.noteOn(0, 60, 100);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.loadSfzString("next.sfz", "<control> set_cc74=0 <region> sample=*saw key=62 amplitude_oncc74=100"));
+    REQUIRE(synth.getHdcc(74) == 0.0f);
+    const float oldNote = renderPeak(synth);
+    REQUIRE(oldNote > 0.01f);
+
+    synth.noteOff(0, 60, 0);
+    renderFor(synth, 0.5f);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+    synth.noteOn(0, 62, 100);
+    renderFor(synth, 0.1f);
+    REQUIRE(renderPeak(synth) < 1e-5f);
+    REQUIRE(synth.getHdcc(74) == 0.0f);
 }
