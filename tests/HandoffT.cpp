@@ -66,9 +66,8 @@ TEST_CASE("[Handoff] The destructor deletes the published and the used objects")
         handoff.publish(std::make_unique<Counted>(2, alive));
         handoff.giveBack(handoff.take());
         handoff.publish(std::make_unique<Counted>(3, alive));
-        REQUIRE(alive == 1);
-        handoff.giveBack(handoff.take());
-        REQUIRE(alive == 1);
+        // Publishing leaves the used ones for collect()
+        REQUIRE(alive == 3);
     }
     REQUIRE(alive == 0);
 }
@@ -100,8 +99,10 @@ TEST_CASE("[Handoff] Objects go back and forth between two threads")
             handoff.giveBack(current);
         });
 
-        for (int i = 1; i <= last; ++i)
+        for (int i = 1; i <= last; ++i) {
+            handoff.collect();
             handoff.publish(std::make_unique<Counted>(i, alive));
+        }
 
         audio.join();
     }

@@ -227,6 +227,8 @@ void Tuning::Impl::syncHostChanges()
 
 bool Tuning::Impl::publish(const Tunings::Scale& scale, const absl::optional<Tunings::KeyboardMapping>& mapping)
 {
+    handoff_.collect();
+
     auto tables = absl::make_unique<TuningTables>();
     try {
         tables->update(scale, mapping ? *mapping : mappingFromParameters(rootKey_.value, tuningFrequency_.value));

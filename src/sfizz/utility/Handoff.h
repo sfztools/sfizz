@@ -21,9 +21,12 @@ namespace sfz {
  * replaces the previous one. The audio thread owns what it takes, and gives it
  * back when it no longer uses it. It never allocates, frees or waits.
  *
+ * The control thread has to call collect() before each object it publishes, so
+ * that the objects given back do not pile up.
+ *
  * @tparam T the type of the objects
  * @tparam Capacity how many objects can wait for deletion. The audio thread
- *                  can take two objects between two calls to publish(), and
+ *                  can take two objects between two calls to collect(), and
  *                  give them back along with all the ones it kept before.
  */
 template <class T, unsigned Capacity = 8>
@@ -45,12 +48,10 @@ public:
 
     /**
      * @brief Publish an object, on the control thread. This deletes the
-     * previous one if the audio thread did not take it, and the ones that the
-     * audio thread gave back.
+     * previous one if the audio thread did not take it.
      */
     void publish(std::unique_ptr<T> next)
     {
-        collect();
         std::unique_ptr<T> unused { pending_.exchange(next.release(), std::memory_order_acq_rel) };
     }
 
@@ -66,7 +67,7 @@ public:
 
     /**
      * @brief Delete the objects that the audio thread gave back, on the
-     * control thread. publish() does it too; this is to free them earlier.
+     * control thread.
      */
     void collect()
     {
