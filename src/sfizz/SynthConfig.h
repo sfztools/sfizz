@@ -39,7 +39,8 @@ struct SynthConfig
     bool sustainCancelsRelease { Default::sustainCancelsRelease };
     /**
      * Levels of sfizz 1.2 and earlier: +3dB make-up gain per pan stage,
-     * equal-power width and CC11 connected to amplitude by default.
+     * equal-power width, CC11 connected to amplitude by default, and CC7 and
+     * CC10 controlling the volume and the pan unless a region uses them.
      * Set by the host, kept across file loads.
      */
     bool legacyLevels { Default::legacyLevels };

@@ -101,6 +101,8 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         currentSet_ = instrument_->sets.back().get();
     };
 
+    instrument_->collectMentionedCCs(members);
+
     switch (hash(header)) {
     case hash("global"):
         globalOpcodes_ = members;
@@ -726,14 +728,26 @@ void Synth::Impl::finalizeSfzLoad()
     // a string representation used for OSC purposes
     instrument_->rootPath = u8EncodedString(rootDirectory);
 
+    // The CCs with an implicit target start at 0 once the file mentions them
+    const bool legacyLevels = resources_.getSynthConfig().legacyLevels;
+    if (!legacyLevels) {
+        for (int cc = 0; cc < config::numCCs; ++cc) {
+            if (Instrument::hasImplicitTarget(cc) && instrument_->ccMentionedInFile.test(cc)
+                && !instrument_->ccDefinedInFile.test(cc))
+                instrument_->setDefaultHdcc(cc, 0.0f);
+        }
+    }
+
     // Apply file-defined set_ccN/set_hdccN values and <control> hints now that
     // parsing succeeded, before layer CC states and effect buses are synced.
-    if (!reloading) {
-        MidiState& midiState = resources_.getMidiState();
-        for (int cc = 0; cc < config::numCCs; ++cc) {
-            if (instrument_->ccDefinedInFile.test(cc))
-                midiState.ccEvent(0, cc, instrument_->defaultCCValues[cc], false);
-        }
+    // The CCs with an implicit target also follow the default of each file until
+    // the host sets them, or a file where they start at 0 would mute the next.
+    MidiState& midiState = resources_.getMidiState();
+    for (int cc = 0; cc < config::numCCs; ++cc) {
+        const bool defined = !reloading && instrument_->ccDefinedInFile.test(cc);
+        const bool implicit = Instrument::hasImplicitTarget(cc) && !ccChangedByHost_.test(cc);
+        if (defined || implicit)
+            midiState.ccEvent(0, cc, instrument_->defaultCCValues[cc], false);
     }
 
     voiceManager_.setStealingAlgorithm(instrument_->stealingAlgorithm);
@@ -996,25 +1010,25 @@ void Synth::Impl::finalizeSfzLoad()
                 usedCCs.set(connection.source.parameters().cc);
         }
     }
-    // connect default controllers, except if these CC are already used
+    // connect default controllers, except if the file has these CC. The legacy
+    // levels only look at the ones used by the regions.
+    const auto connectImplicitCC = [](Region& region, const ModKey& source, ModId target) {
+        Region::Connection& connection = region.getOrCreateConnection(source, ModKey::createNXYZ(target, region.id));
+        connection.sourceDepth = 1.0f;
+        connection.implicitCC = true;
+    };
+    const BitArray<config::numCCs>& takenCCs = legacyLevels ? usedCCs : instrument_->ccMentionedInFile;
     for (const LayerPtr& layerPtr : instrument_->layers) {
         Region& region = layerPtr->getRegion();
         constexpr unsigned defaultSmoothness = 10;
-        if (!usedCCs.test(7)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(7, 4, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
-        }
-        if (!usedCCs.test(10)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(10, 1, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Pan, region.id)).sourceDepth = 1.0f;
-        }
-        if (resources_.getSynthConfig().legacyLevels && !usedCCs.test(11)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(11, 4, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
-        }
+        if (!takenCCs.test(7))
+            connectImplicitCC(region, ModKey::createCC(7, 4, defaultSmoothness, 0), ModId::Amplitude);
+
+        if (!takenCCs.test(10))
+            connectImplicitCC(region, ModKey::createCC(10, 1, defaultSmoothness, 0), ModId::Pan);
+
+        if (legacyLevels && !takenCCs.test(11))
+            connectImplicitCC(region, ModKey::createCC(11, 4, defaultSmoothness, 0), ModId::Amplitude);
     }
 
     sfzWatch_.watchAll(parser_.getIncludedFiles());

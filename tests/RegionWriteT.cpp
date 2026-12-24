@@ -35,7 +35,14 @@ std::string writeFlatSfz(const Synth& synth)
 {
     std::string text;
 
-    const CurveSet& curves = synth.getInstrument().curves;
+    // The regions depend on whether the file mentions these, even in <control>
+    const Instrument& instrument = synth.getInstrument();
+    for (int cc = 0; cc < config::numCCs; ++cc) {
+        if (Instrument::hasImplicitTarget(cc) && instrument.ccMentionedInFile.test(cc))
+            absl::StrAppend(&text, "<control> set_hdcc", cc, "=", instrument.defaultCCValues[cc], "\n");
+    }
+
+    const CurveSet& curves = instrument.curves;
     for (unsigned i = Curve::NumPredefinedCurves; i < curves.getNumCurves(); ++i) {
         if (const Curve* curve = curves.getRawCurve(i)) {
             std::vector<Opcode> opcodes;

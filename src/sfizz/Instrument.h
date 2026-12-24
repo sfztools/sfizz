@@ -132,6 +132,8 @@ struct Instrument {
     BitArray<config::numCCs> usedCCs;
     BitArray<128> sustainOrSostenuto;
     BitArray<config::numCCs> ccDefinedInFile;
+    // CCs named by any opcode of the file, in any header, even an unknown one
+    BitArray<config::numCCs> ccMentionedInFile;
 
     void setSampleRate(double sampleRate);
     void setSamplesPerBlock(int samplesPerBlock) noexcept;
@@ -144,6 +146,13 @@ struct Instrument {
     void clearEffectBuses() noexcept;
     void notifyEffectBusesCC(int ccNumber, float value) noexcept;
     void syncEffectCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccChangedByHost);
+
+    /**
+     * @brief Whether the CC controls the volume or the pan of the files which
+     * don't mention it. Once mentioned it is an ordinary CC, starting at 0.
+     */
+    static constexpr bool hasImplicitTarget(int ccNumber) noexcept { return ccNumber == 7 || ccNumber == 10; }
+    void collectMentionedCCs(const std::vector<Opcode>& opcodes) noexcept;
 
     void resetDefaultCCValues();
     void setDefaultHdcc(int ccNumber, float value) noexcept;
