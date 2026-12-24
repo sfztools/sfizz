@@ -343,12 +343,17 @@ void Synth::Impl::publishLoadSettings() noexcept
 
 void Synth::Impl::applyHostSettings() noexcept
 {
-    if (!hostSettingsChanged_.exchange(false, std::memory_order_acquire))
+    // Only the settings that changed, so that a file's hint stays
+    if (hostSettingsChanged_.load(std::memory_order_relaxed) == 0)
         return;
 
+    const unsigned changed = hostSettingsChanged_.exchange(0, std::memory_order_acquire);
     SynthConfig& synthConfig = resources_.getSynthConfig();
-    synthConfig.legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
-    synthConfig.sustainCancelsRelease = hostSustainCancelsRelease_.load(std::memory_order_relaxed);
+    if (changed & kLegacyLevelsChanged)
+        synthConfig.legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
+
+    if (changed & kSustainCancelsReleaseChanged)
+        synthConfig.sustainCancelsRelease = hostSustainCancelsRelease_.load(std::memory_order_relaxed);
 }
 
 void Synth::Impl::playOut(Instrument* previous) noexcept
@@ -361,29 +366,27 @@ void Synth::Impl::playOut(Instrument* previous) noexcept
         return;
     }
 
-    // Take a free slot, or the one of the instrument that has played out
-    // the longest
-    Instrument** slot = nullptr;
-    for (size_t i = 0; i < numSlots; ++i) {
-        if (retiring_[i] == nullptr) {
-            slot = &retiring_[i];
-            break;
+    // Make room by stopping the instruments that have played out the
+    // longest, across every slot in case the host lowered the count
+    size_t numTaken = 0;
+    for (const Instrument* retiring : retiring_)
+        numTaken += retiring != nullptr;
+
+    for (; numTaken >= numSlots; --numTaken) {
+        Instrument** oldest = nullptr;
+        for (Instrument*& retiring : retiring_) {
+            if (retiring && (!oldest || retiring->retirement.order < (*oldest)->retirement.order))
+                oldest = &retiring;
         }
 
-        if (slot == nullptr || retiring_[i]->retirement.order < (*slot)->retirement.order)
-            slot = &retiring_[i];
+        resources_.getLogger().log(LogMessage::Warning,
+            "Too many replaced instruments play out; stopping the notes of the oldest");
+        (*oldest)->forEachActiveVoice([](Voice& voice) { voice.reset(); });
+        freeLater(*oldest);
+        *oldest = nullptr;
     }
 
-    if (Instrument* oldest = *slot) {
-        if (oldest->retirement.playingOut) {
-            resources_.getLogger().log(LogMessage::Warning,
-                "Too many replaced instruments play out; stopping the notes of the oldest");
-        }
-
-        oldest->forEachActiveVoice([](Voice& voice) { voice.reset(); });
-        freeLater(oldest);
-    }
-
+    const auto slot = std::find(retiring_.begin(), retiring_.end(), nullptr);
     previous->startRetirement(++retirementCount_);
     *slot = previous;
 }
@@ -2157,7 +2160,7 @@ void Synth::setSustainCancelsRelease(bool value)
     Impl& impl = *impl_;
     // The audio thread applies it at its next call
     impl.hostSustainCancelsRelease_.store(value, std::memory_order_relaxed);
-    impl.hostSettingsChanged_.store(true, std::memory_order_release);
+    impl.hostSettingsChanged_.fetch_or(Impl::kSustainCancelsReleaseChanged, std::memory_order_release);
 }
 
 void Synth::setLegacyLevels(bool value)
@@ -2166,7 +2169,7 @@ void Synth::setLegacyLevels(bool value)
     // reads it
     Impl& impl = *impl_;
     impl.legacyLevels_.store(value, std::memory_order_relaxed);
-    impl.hostSettingsChanged_.store(true, std::memory_order_release);
+    impl.hostSettingsChanged_.fetch_or(Impl::kLegacyLevelsChanged, std::memory_order_release);
 }
 
 bool Synth::getLegacyLevels() const noexcept

@@ -113,7 +113,7 @@ public:
      * The notes that play keep playing on the previous instrument until they
      * end, and its effects ring out; new notes play on the new instrument.
      * Up to SynthConfig::retiringInstruments previous instruments can play
-     * out at once; the load fails while they all still play.
+     * out at once; past that, the switch stops the oldest one.
      *
      * It runs on the control thread while the audio thread renders: the
      * audio thread switches to the new instrument at its next call, and the
@@ -125,8 +125,7 @@ public:
      *
      * @param file
      * @return true
-     * @return false if the file was not found, no regions were loaded, or too
-     *         many previous instruments still play.
+     * @return false if the file was not found or no regions were loaded.
      */
     bool loadSfzFile(const fs::path& file);
     /**
@@ -140,8 +139,7 @@ public:
      * @param path The virtual path of the SFZ file, as string.
      * @param text The contents of the virtual SFZ file.
      *
-     * @return @false if no regions were loaded, or too many previous
-     *         instruments still play, @true otherwise.
+     * @return @false if no regions were loaded, @true otherwise.
      */
     bool loadSfzString(const fs::path& path, absl::string_view text);
 

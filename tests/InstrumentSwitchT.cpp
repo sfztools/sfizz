@@ -1061,3 +1061,43 @@ TEST_CASE("[Instrument switch] Host settings apply at the next audio call")
     synth.noteOn(0, 60, 100);
     REQUIRE(!synth.getResources().getSynthConfig().legacyLevels);
 }
+
+TEST_CASE("[Instrument switch] A host setting leaves the hint of the file")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString("hint.sfz", "<control> hint_sustain_cancels_release=1 <region> sample=*sine"));
+    renderOneBlock(synth);
+    REQUIRE(synth.getResources().getSynthConfig().sustainCancelsRelease);
+
+    synth.setLegacyLevels(true);
+    renderOneBlock(synth);
+    REQUIRE(synth.getResources().getSynthConfig().legacyLevels);
+    REQUIRE(synth.getResources().getSynthConfig().sustainCancelsRelease);
+}
+
+TEST_CASE("[Instrument switch] Lowering the slot count stops the oldest instruments at the next load")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    for (unsigned i = 0; i < numSlots; ++i) {
+        synth.noteOn(0, 60 + static_cast<int>(i), 100);
+        renderPeak(synth);
+        REQUIRE(synth.loadSfzString(testFile(absl::StrCat("switch_", i, ".sfz")), sineFile));
+    }
+
+    synth.noteOn(0, 70, 100);
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == static_cast<int>(numSlots));
+
+    // Only the instrument that this load replaces keeps playing out
+    setRetiring(synth, "/retiring/instruments", 1);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOff(0, 70, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}

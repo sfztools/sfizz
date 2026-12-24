@@ -215,8 +215,8 @@ public:
      *
      * The notes that play keep playing on the previous instrument until they
      * end, and its effects ring out; new notes play on the new instrument.
-     * The load fails while the allowed number of previous instruments still
-     * play (4 by default, OSC /retiring/instruments).
+     * Up to 4 previous instruments play out at once by default (OSC
+     * /retiring/instruments); past that, the switch stops the oldest one.
      *
      * The load runs while the audio thread plays: the synth switches to the
      * new instrument at the next @b RT call, and the getters show it at once.
@@ -231,8 +231,8 @@ public:
      *
      * @param path The path to the file to load, as string.
      *
-     * @return @false if the file was not found, no regions were loaded, or
-     *         too many previous instruments still play, @true otherwise.
+     * @return @false if the file was not found or no regions were loaded,
+     *         @true otherwise.
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
@@ -252,8 +252,7 @@ public:
      * @param path The virtual path of the SFZ file, as string.
      * @param text The contents of the virtual SFZ file.
      *
-     * @return @false if no regions were loaded, or too many previous
-     *         instruments still play, @true otherwise.
+     * @return @false if no regions were loaded, @true otherwise.
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
