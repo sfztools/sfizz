@@ -94,10 +94,10 @@ TEST_CASE("[Min sample rate] The buffers follow a block size change after the lo
     sfz::Synth synth;
     synth.setSamplesPerBlock(256);
     synth.setSampleRate(kSampleRate);
-    synth.loadSfzString(testFile("min_samplerate.sfz"), R"(
+    REQUIRE(synth.loadSfzString(testFile("min_samplerate.sfz"), R"(
         <control> hint_min_samplerate=96000
         <region> sample=ramp_wave.wav oscillator=off loop_mode=loop_continuous
-    )");
+    )"));
     synth.setSamplesPerBlock(blockSize);
     REQUIRE(oversampling(synth) == 2);
 

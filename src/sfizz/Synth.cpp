@@ -1066,11 +1066,10 @@ void Synth::Impl::updateOversampling()
 
     // The voices read their samples into buffers of `factor` times the block
     // size; the voices of the replaced instruments keep their own factor
-    int bufferFactor = factor;
-    for (const auto& retiring : retiring_) {
-        if (retiring && retiring->retirement.playingOut)
-            bufferFactor = max(bufferFactor, retiring->oversampling);
-    }
+    int bufferFactor = 1;
+    forEachInstrument([&](const Instrument& instrument) {
+        bufferFactor = max(bufferFactor, instrument.oversampling);
+    });
     resources_.getBufferPool().setBufferSize(samplesPerBlock_ * bufferFactor);
 }
 
@@ -1161,9 +1160,8 @@ void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
     impl.samplesPerBlock_ = samplesPerBlock;
     impl.retiring_ = {};
 
-    impl.resources_.setSamplesPerBlock(samplesPerBlock);
+    impl.resources_.setSamplesPerBlock(samplesPerBlock, impl.instrument_->oversampling);
     impl.instrument_->setSamplesPerBlock(samplesPerBlock);
-    impl.updateOversampling();
 }
 
 int Synth::getSamplesPerBlock() const noexcept
