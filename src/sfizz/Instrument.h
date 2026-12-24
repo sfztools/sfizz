@@ -156,6 +156,8 @@ struct Instrument {
     BitArray<config::numCCs> usedCCs;
     BitArray<128> sustainOrSostenuto;
     BitArray<config::numCCs> ccDefinedInFile;
+    // CCs named by any opcode of the file, in any header, even an unknown one
+    BitArray<config::numCCs> ccMentionedInFile;
 
     // Whether the file has <effect> processors, and whether voices fed them
     // since the effect buses were last cleared
@@ -232,6 +234,13 @@ struct Instrument {
     void clearEffectBuses() noexcept;
     void notifyEffectBusesCC(int ccNumber, float value) noexcept;
     void syncEffectCCs(const MidiState& midiState, const BitArray<config::numCCs>& ccChangedByHost);
+
+    /**
+     * @brief The CCs which control the volume and the pan of the files which
+     * don't mention them. Once mentioned they are ordinary CCs, starting at 0.
+     */
+    static constexpr std::array<int, 2> implicitCCs { 7, 10 };
+    void collectMentionedCCs(const std::vector<Opcode>& opcodes) noexcept;
 
     void resetDefaultCCValues();
     void setDefaultHdcc(int ccNumber, float value) noexcept;

@@ -107,6 +107,12 @@ struct Opcode {
             category == kOpcodeStepCcN || category == kOpcodeSmoothCcN;
     }
 
+    /**
+     * @brief Get the CC number when the name ends with `ccN`, whatever the
+     * opcode is: `set_ccN`, `loccN`, `cutoff_onccN`, `ampeg_attackccN`...
+     */
+    absl::optional<uint16_t> getTrailingCC() const;
+
     ///
     template <class T>
     absl::optional<T> readOptional(OpcodeSpec<T> spec) const { return readOptional(spec, value); }

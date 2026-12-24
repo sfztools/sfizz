@@ -58,6 +58,19 @@ static absl::string_view extractBackInteger(absl::string_view opcodeName)
     return opcodeName.substr(i);
 }
 
+absl::optional<uint16_t> Opcode::getTrailingCC() const
+{
+    const absl::string_view number = extractBackInteger(name);
+    absl::string_view prefix { name };
+    prefix.remove_suffix(number.size());
+
+    uint32_t cc;
+    if (!absl::EndsWith(prefix, "cc") || !absl::SimpleAtoi(number, &cc) || cc >= config::numCCs)
+        return absl::nullopt;
+
+    return static_cast<uint16_t>(cc);
+}
+
 std::string Opcode::getLetterOnlyName() const
 {
     absl::string_view name { this->name };

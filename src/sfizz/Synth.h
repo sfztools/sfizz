@@ -437,8 +437,9 @@ public:
     void setSustainCancelsRelease(bool value);
     /**
      * @brief Use the levels of sfizz 1.2 and earlier: +3dB make-up gain per
-     * pan stage, equal-power width, and CC11 connected to amplitude by
-     * default. The CC11 connection changes on the next file load.
+     * pan stage, equal-power width, CC11 connected to amplitude by default,
+     * and CC7 and CC10 controlling the volume and the pan unless a region
+     * uses them. The CC connections change on the next file load.
      *
      * @param value
      */

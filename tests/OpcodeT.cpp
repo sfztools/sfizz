@@ -233,6 +233,16 @@ TEST_CASE("[Opcode] Derived names")
     REQUIRE(Opcode("sample", "").getDerivedName(kOpcodeSmoothCcN, 66) == "sample_smoothcc66");
 }
 
+TEST_CASE("[Opcode] Trailing CC number")
+{
+    for (absl::string_view name : { "set_cc7", "set_hdcc7", "label_cc7", "locc7", "on_hihdcc7", "cutoff_oncc7",
+             "eg1_level2_oncc7", "volume_smoothcc7", "ampeg_attackcc7", "unknown_cc7", "locc07" })
+        REQUIRE(Opcode(name, "").getTrailingCC() == uint16_t(7));
+
+    for (absl::string_view name : { "sustain_cc", "volume", "v007", "label_key7", "cc7_volume", "locc512", "locc99999999999", "7", "" })
+        REQUIRE(!Opcode(name, "7").getTrailingCC());
+}
+
 TEST_CASE("[Opcode] Normalization")
 {
     // *_ccN

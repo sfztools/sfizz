@@ -365,6 +365,7 @@ struct Region {
         ModKey sourceDepthMod;
         float velToDepth = 0.0f;
         bool sourceDepthSet = true;
+        bool implicitCC = false; // default controller, not written in the file
     };
     std::vector<Connection> connections;
     Connection* getConnection(const ModKey& source, const ModKey& target);

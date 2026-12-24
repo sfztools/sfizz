@@ -90,6 +90,8 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         currentSet_ = instrument_->sets.back().get();
     };
 
+    instrument_->collectMentionedCCs(members);
+
     switch (hash(header)) {
     case hash("global"):
         globalOpcodes_ = members;
@@ -720,13 +722,25 @@ void Synth::Impl::finalizeSfzLoad()
     // a string representation used for OSC purposes
     instrument_->rootPath = u8EncodedString(rootDirectory);
 
+    // The CCs with an implicit target start at 0 once the file mentions them
+    const bool legacyLevels = resources_.getSynthConfig().legacyLevels;
+    BitArray<config::numCCs> ccsWithDefault = instrument_->ccDefinedInFile;
+    for (int cc : Instrument::implicitCCs) {
+        if (!legacyLevels && instrument_->ccMentionedInFile.test(cc) && !instrument_->ccDefinedInFile.test(cc))
+            instrument_->setDefaultHdcc(cc, 0.0f);
+
+        ccsWithDefault.set(cc);
+    }
+
     // Apply file-defined set_ccN/set_hdccN values and <control> hints now that
     // parsing succeeded, before layer CC states and effect buses are synced.
+    // The CCs with an implicit target also follow the default of each file, or
+    // one where they start at 0 would mute the next.
     // A CC that the host set keeps its value, so that the controls do not
     // jump under the player's hands, and so do the voices still playing.
     {
         MidiState& midiState = resources_.getMidiState();
-        const BitArray<config::numCCs> ccsToSet = instrument_->ccDefinedInFile & ~ccChangedByHost_;
+        const BitArray<config::numCCs> ccsToSet = ccsWithDefault & ~ccChangedByHost_;
         for (int cc = 0; cc < config::numCCs; ++cc) {
             if (ccsToSet.test(cc))
                 midiState.ccEvent(0, cc, instrument_->defaultCCValues[cc], false);
@@ -992,25 +1006,25 @@ void Synth::Impl::finalizeSfzLoad()
                 usedCCs.set(connection.source.parameters().cc);
         }
     }
-    // connect default controllers, except if these CC are already used
+    // connect default controllers, except if the file has these CC. The legacy
+    // levels only look at the ones used by the regions.
+    const auto connectImplicitCC = [](Region& region, const ModKey& source, ModId target) {
+        Region::Connection& connection = region.getOrCreateConnection(source, ModKey::createNXYZ(target, region.id));
+        connection.sourceDepth = 1.0f;
+        connection.implicitCC = true;
+    };
+    const BitArray<config::numCCs>& takenCCs = legacyLevels ? usedCCs : instrument_->ccMentionedInFile;
     for (const LayerPtr& layerPtr : instrument_->layers) {
         Region& region = layerPtr->getRegion();
         constexpr unsigned defaultSmoothness = 10;
-        if (!usedCCs.test(7)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(7, 4, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
-        }
-        if (!usedCCs.test(10)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(10, 1, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Pan, region.id)).sourceDepth = 1.0f;
-        }
-        if (resources_.getSynthConfig().legacyLevels && !usedCCs.test(11)) {
-            region.getOrCreateConnection(
-                ModKey::createCC(11, 4, defaultSmoothness, 0),
-                ModKey::createNXYZ(ModId::Amplitude, region.id)).sourceDepth = 1.0f;
-        }
+        if (!takenCCs.test(7))
+            connectImplicitCC(region, ModKey::createCC(7, 4, defaultSmoothness, 0), ModId::Amplitude);
+
+        if (!takenCCs.test(10))
+            connectImplicitCC(region, ModKey::createCC(10, 1, defaultSmoothness, 0), ModId::Pan);
+
+        if (legacyLevels && !takenCCs.test(11))
+            connectImplicitCC(region, ModKey::createCC(11, 4, defaultSmoothness, 0), ModId::Amplitude);
     }
 
     sfzWatch_.watchAll(parser_.getIncludedFiles());
