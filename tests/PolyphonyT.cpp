@@ -874,3 +874,49 @@ TEST_CASE("[Polyphony] Walking the active voice slots visits the voices that are
     synth.allSoundOff();
     REQUIRE(check() == 0);
 }
+
+// Such as in Pure Data, where the notes still come while its DSP is off
+TEST_CASE("[Polyphony] Notes without any rendering don't corrupt the sister voices (sfizz-ui issue #92)")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.loadSfzString(fs::current_path() / "tests/TestFiles/polyphony.sfz", R"(
+        <region> sample=*sine ampeg_release=1
+        <region> sample=*saw trigger=release
+        <region> sample=*sine lokey=40 group=1 off_by=1
+    )");
+
+    uint32_t seed = 1;
+    auto next = [&](int n) {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<int>((seed >> 8) % static_cast<uint32_t>(n));
+    };
+
+    for (int round = 0; round < 20; ++round) {
+        const bool rendering = round % 2 == 0;
+        for (int i = 0; i < (rendering ? 100 : 2000); ++i) {
+            const int key = 20 + next(88);
+            if (next(2) == 0)
+                synth.noteOn(0, key, 1 + next(127));
+            else
+                synth.noteOff(0, key, 0);
+
+            if (rendering)
+                synth.renderBlock(buffer);
+        }
+
+        for (int i = 0; i < synth.getNumVoiceSlots(); ++i) {
+            // Each ring comes back to its first voice, both ways
+            const sfz::Voice* voice = synth.getVoiceSlotView(i);
+            int count = 0;
+            for (const sfz::Voice* v = voice->getNextSisterVoice(); v != voice; v = v->getNextSisterVoice()) {
+                REQUIRE(v->getNextSisterVoice()->getPreviousSisterVoice() == v);
+                REQUIRE(!v->isFree());
+                REQUIRE(++count < synth.getNumVoiceSlots());
+            }
+        }
+    }
+
+    synth.allSoundOff();
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
