@@ -82,7 +82,7 @@ Synth::Impl::~Impl()
 {
     resources_.getLogger().unsubscribeAll();
     dropRetiringInstruments();
-    delete pending_.exchange(nullptr);
+    delete pendingInstrument_.exchange(nullptr);
     delete pendingUpdate_.exchange(nullptr);
     delete instrument_;
     freeReplacedInstruments();
@@ -298,7 +298,7 @@ void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
 
     // A pending instrument that the audio thread never picked up comes back;
     // it never played, so it goes at once
-    delete pending_.exchange(published, std::memory_order_acq_rel);
+    delete pendingInstrument_.exchange(published, std::memory_order_acq_rel);
 }
 
 void Synth::Impl::freeReplacedInstruments()
@@ -317,9 +317,10 @@ std::unique_ptr<Synth::Impl::InstrumentUpdate> Synth::Impl::startUpdate()
     // Take back an update that the audio thread did not apply yet, and add to
     // it. An update for a replaced instrument goes.
     std::unique_ptr<InstrumentUpdate> update { pendingUpdate_.exchange(nullptr, std::memory_order_acq_rel) };
-    if (!update || update->instrumentNumber != controlInstrument().number) {
+    const uint64_t number = controlInstrument().number;
+    if (!update || update->instrumentNumber != number) {
         update = absl::make_unique<InstrumentUpdate>();
-        update->instrumentNumber = controlInstrument().number;
+        update->instrumentNumber = number;
     }
 
     return update;
@@ -329,14 +330,6 @@ void Synth::Impl::publishUpdate(std::unique_ptr<InstrumentUpdate> update)
 {
     // startUpdate() emptied the slot
     pendingUpdate_.store(update.release(), std::memory_order_release);
-}
-
-Synth::Impl::InstrumentUpdate* Synth::Impl::takePendingUpdate() noexcept
-{
-    if (pendingUpdate_.load(std::memory_order_relaxed) == nullptr)
-        return nullptr;
-
-    return pendingUpdate_.exchange(nullptr, std::memory_order_acq_rel);
 }
 
 void Synth::Impl::applyUpdate(InstrumentUpdate* update) noexcept
@@ -356,6 +349,8 @@ void Synth::Impl::applyUpdate(InstrumentUpdate* update) noexcept
             sample.first->sampleData = std::move(sample.second);
     }
 
+    // The queue has more room than there can be updates. Deleting the update
+    // here instead would free memory on the audio thread.
     const bool pushed = usedUpdates_.try_push(update);
     ASSERT(pushed);
     (void)pushed;
@@ -367,12 +362,9 @@ void Synth::Impl::adoptPendingInstrument() noexcept
 
     // Take the update first: its instrument was published before it, so it is
     // either the current one or in the pending slot by now
-    InstrumentUpdate* update = takePendingUpdate();
+    InstrumentUpdate* update = takePending(pendingUpdate_);
 
-    Instrument* next = pending_.load(std::memory_order_relaxed);
-    if (next != nullptr)
-        next = pending_.exchange(nullptr, std::memory_order_acq_rel);
-
+    Instrument* next = takePending(pendingInstrument_);
     if (next != nullptr) {
         const bool sameFile = next->fileNumber == instrument_->fileNumber;
         playOut(instrument_);
@@ -388,7 +380,7 @@ void Synth::Impl::resetInstruments()
     dropRetiringInstruments();
     freeReplacedInstruments();
 
-    Instrument* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
+    Instrument* next = pendingInstrument_.exchange(nullptr, std::memory_order_acq_rel);
     if (next != nullptr) {
         const bool sameFile = next->fileNumber == instrument_->fileNumber;
         delete instrument_;
@@ -396,7 +388,7 @@ void Synth::Impl::resetInstruments()
         activateInstrument(sameFile);
     }
 
-    applyUpdate(takePendingUpdate());
+    applyUpdate(takePending(pendingUpdate_));
 }
 
 void Synth::Impl::publishLoadSettings() noexcept

@@ -286,6 +286,8 @@ public:
     /**
      * @brief Get a raw view into a specific voice. This is mostly used
      * for testing.
+     * Call it on the audio thread, or while it does not run. The voices added
+     * by setNumVoices() are there after the next call on the audio thread.
      *
      * @param idx
      * @return const Voice*
@@ -299,16 +301,19 @@ public:
     /**
      * @brief Get the number of voice slots, which includes the overflow
      * voices fading out past the polyphony. This is mostly used for testing.
+     * Call it on the audio thread, or while it does not run.
      */
     int getNumVoiceSlots() const noexcept;
     /**
      * @brief Get a raw view into a voice slot, including the overflow ones.
      * This is mostly used for testing.
+     * Call it on the audio thread, or while it does not run.
      */
     const Voice* getVoiceSlotView(int slot) const noexcept;
     /**
      * @brief Get the first voice slot after `slot` whose voice is not free,
      * or -1. This is mostly used for testing.
+     * Call it on the audio thread, or while it does not run.
      */
     int nextActiveVoiceSlot(int slot) const noexcept;
     /**

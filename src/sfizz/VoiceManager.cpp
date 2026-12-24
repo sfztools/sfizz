@@ -201,6 +201,8 @@ Voice* VoiceManager::findFreeVoice() noexcept
         }
     }
 
+    // Take the oldest choked voice before going past the number of voices
+    // that this polyphony needs
     if (offedVoice != nullptr)
         return offedVoice;
 

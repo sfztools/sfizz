@@ -53,9 +53,9 @@ struct Synth::Impl final: public Parser::Listener {
 
     // Switching instruments while the audio thread runs. A load builds the
     // instrument aside on the control thread (`building_`) and publishes it
-    // to `pending_`; the audio thread adopts it at its next call, and hands
-    // the instruments it no longer uses back through `toFree_`, for the
-    // control thread to delete.
+    // to `pendingInstrument_`; the audio thread adopts it at its next call,
+    // and hands the instruments it no longer uses back through `toFree_`, for
+    // the control thread to delete.
 
     /**
      * @brief Start building an empty instrument and clear the parsing state.
@@ -82,6 +82,8 @@ struct Synth::Impl final: public Parser::Listener {
     struct InstrumentUpdate {
         // Instrument::number of the instrument to update
         uint64_t instrumentNumber { 0 };
+        // The new polyphony, and the voices to add for it: none if the
+        // instrument already has enough
         absl::optional<int> numVoices;
         std::vector<Voice> voices;
         std::vector<std::pair<Region*, FileDataPtr>> samples;
@@ -99,9 +101,18 @@ struct Synth::Impl final: public Parser::Listener {
     void publishUpdate(std::unique_ptr<InstrumentUpdate> update);
 
     /**
-     * @brief Get the published update if there is one, on the audio thread
+     * @brief Take what the control thread published in a slot, if anything,
+     * on the audio thread. Every event and block calls this and the slot is
+     * nearly always empty, so look before the exchange, which costs more.
      */
-    InstrumentUpdate* takePendingUpdate() noexcept;
+    template <class T>
+    static T* takePending(std::atomic<T*>& slot) noexcept
+    {
+        if (slot.load(std::memory_order_relaxed) == nullptr)
+            return nullptr;
+
+        return slot.exchange(nullptr, std::memory_order_acq_rel);
+    }
 
     /**
      * @brief Apply an update to the current instrument if it is for this one,
@@ -466,7 +477,7 @@ struct Synth::Impl final: public Parser::Listener {
     std::array<Instrument*, config::maxRetiringInstruments> retiring_ {};
 
     // Published by a load and not adopted yet
-    std::atomic<Instrument*> pending_ { nullptr };
+    std::atomic<Instrument*> pendingInstrument_ { nullptr };
     // The newest published instrument, for the control thread getters only
     Instrument* controlInstrument_ { nullptr };
     // The voices that this instrument has, with those of a pending update
