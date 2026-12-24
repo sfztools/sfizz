@@ -215,19 +215,27 @@ public:
      *
      * The notes that play keep playing on the previous instrument until they
      * end, and its effects ring out; new notes play on the new instrument.
-     * The load fails while the allowed number of previous instruments still
-     * play (4 by default, OSC /retiring/instruments).
+     * Up to 4 previous instruments play out at once by default (OSC
+     * /retiring/instruments); past that, the switch stops the oldest one.
+     *
+     * The load runs while the audio thread plays: the synth switches to the
+     * new instrument at the next @b RT call, and the getters show it at once.
+     * The MIDI state the instrument sets (set_ccN) and its hints take effect
+     * at the switch.
+     *
+     * Loading the path of the previous load again keeps the CCs that the host
+     * sent. Replacing it by another path sets all the CCs to the defaults of
+     * the new file, so send the ones to restore after the load.
      *
      * @since 0.2.0
      *
      * @param path The path to the file to load, as string.
      *
-     * @return @false if the file was not found, no regions were loaded, or
-     *         too many previous instruments still play, @true otherwise.
+     * @return @false if the file was not found or no regions were loaded,
+     *         @true otherwise.
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     bool loadSfzFile(const std::string& path);
 
@@ -244,12 +252,10 @@ public:
      * @param path The virtual path of the SFZ file, as string.
      * @param text The contents of the virtual SFZ file.
      *
-     * @return @false if no regions were loaded, or too many previous
-     *         instruments still play, @true otherwise.
+     * @return @false if no regions were loaded, @true otherwise.
      *
      * @par Thread-safety constraints
      * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
      */
     bool loadSfzString(const std::string& path, const std::string& text);
 
@@ -560,7 +566,9 @@ public:
     void setOscillatorQuality(ProcessMode mode, int quality);
 
     /**
-     * @brief Set whether pressing the sustain pedal cancels the release stage
+     * @brief Set whether pressing the sustain pedal cancels the release stage.
+     * It can be called while the audio thread renders; the audio thread
+     * applies it at its next call.
      *
      * @since 1.2.0
      *
@@ -574,6 +582,8 @@ public:
      * and CC7 and CC10 controlling the volume and the pan unless a region
      * uses them. The CC connections change on the next file load. Hosts can
      * turn it on for projects saved with older versions.
+     * It can be called while the audio thread renders; the audio thread
+     * applies it at its next call.
      *
      * @since 1.3.0
      *
@@ -1016,6 +1026,10 @@ public:
      * The count includes the voices of the previous instruments that
      * still play out after a load, so it can exceed getNumVoices().
      * @since 0.2.0
+     *
+     * @par Thread-safety constraints
+     * - @b RT: the function must be invoked from the Real-time thread, or
+     *   while no thread calls @b RT functions
      */
     int getNumActiveVoices() const noexcept;
 

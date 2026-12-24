@@ -74,14 +74,17 @@ void ControllerSource::setSamplesPerBlock(unsigned count)
 
 void ControllerSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned delay)
 {
-    (void)voiceId;
     (void)delay;
 
     const ModKey::Parameters p = sourceKey.parameters();
     if (p.smooth > 0) {
         Smoother s;
         s.setSmoothing(p.smooth, impl_->sampleRate_);
-        s.reset(impl_->getLastTransformedValue(p.cc, p.curve));
+        // Without a voice, the modulation matrix initializes the controller
+        // while the instrument is built, on the control thread: this does not
+        // read the MIDI state then, and resetSmoothers() sets the current
+        // value when the instrument starts playing
+        s.reset(voiceId ? impl_->getLastTransformedValue(p.cc, p.curve) : 0.0f);
         impl_->smoother_[sourceKey] = s;
     }
     else {

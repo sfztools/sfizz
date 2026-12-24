@@ -98,6 +98,13 @@ public:
      */
     void updateCCState(int ccNumber, float ccValue) noexcept;
     /**
+     * @brief Bring the switches of the layer in line with the current MIDI
+     * state, when the instrument starts playing. Real-time safe.
+     *
+     * @param tempo the value given to registerTempo()
+     */
+    void syncWithMidiState(float tempo) noexcept;
+    /**
      * @brief Register a new CC event,. This method updates the internal CC state with respect
      * to CC events (sustain, CC switch, etc) and checks if the region should trigger on this
      * event.

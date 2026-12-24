@@ -113,15 +113,19 @@ public:
      * The notes that play keep playing on the previous instrument until they
      * end, and its effects ring out; new notes play on the new instrument.
      * Up to SynthConfig::retiringInstruments previous instruments can play
-     * out at once; the load fails while they all still play.
+     * out at once; past that, the switch stops the oldest one.
      *
-     * It is not reentrant, so you should not call it from concurrent threads,
-     * nor while rendering.
+     * It runs on the control thread while the audio thread renders: the
+     * audio thread switches to the new instrument at its next call, and the
+     * getters show it at once. The set_ccN values and the hints of the file
+     * take effect at the switch. Loading the path of the previous load again
+     * keeps the CCs that the host sent; replacing it by another path sets all
+     * the CCs to the defaults of the new file. It is not reentrant, so you should not call
+     * it from concurrent threads.
      *
      * @param file
      * @return true
-     * @return false if the file was not found, no regions were loaded, or too
-     *         many previous instruments still play.
+     * @return false if the file was not found or no regions were loaded.
      */
     bool loadSfzFile(const fs::path& file);
     /**
@@ -135,8 +139,7 @@ public:
      * @param path The virtual path of the SFZ file, as string.
      * @param text The contents of the virtual SFZ file.
      *
-     * @return @false if no regions were loaded, or too many previous
-     *         instruments still play, @true otherwise.
+     * @return @false if no regions were loaded, @true otherwise.
      */
     bool loadSfzString(const fs::path& path, absl::string_view text);
 
@@ -412,7 +415,9 @@ public:
      */
     void setOscillatorQuality(ProcessMode mode, int quality);
     /**
-     * @brief Set whether pressing the sustain pedal cancels the releases
+     * @brief Set whether pressing the sustain pedal cancels the releases.
+     * It can be called while the audio thread renders; the audio thread
+     * applies it at its next call.
      *
      * @param value
      */
@@ -422,6 +427,8 @@ public:
      * pan stage, equal-power width, CC11 connected to amplitude by default,
      * and CC7 and CC10 controlling the volume and the pan unless a region
      * uses them. The CC connections change on the next file load.
+     * It can be called while the audio thread renders; the audio thread
+     * applies it at its next call.
      *
      * @param value
      */
@@ -654,14 +661,16 @@ public:
     /**
      * @brief Get the number of active voices, including the voices of the
      * previous instruments that still play out after a load; it can exceed
-     * getNumVoices().
+     * getNumVoices(). Call it on the audio thread, or while it does not run:
+     * the audio thread switches and frees instruments.
      *
      * @return int
      */
     int getNumActiveVoices() const noexcept;
 
     /**
-     * @brief Get the active voices as a view
+     * @brief Get the active voices as a view, on the audio thread or while
+     * it does not run
      *
      * @return std::vector<const Voice*>
      */
@@ -740,8 +749,9 @@ public:
     Instrument& getInstrument() noexcept;
     const Instrument& getInstrument() const noexcept;
     /**
-     * @brief The number of replaced instruments that are not freed yet,
-     * whether they still play out or have ended. Used for testing.
+     * @brief The number of replaced instruments that still play out; the
+     * ended ones leave at the end of a block. Used for testing, on the audio
+     * thread or while it does not run.
      */
     int getNumRetiringInstruments() const noexcept;
 

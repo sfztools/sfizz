@@ -616,17 +616,24 @@ TEST_CASE("[RTSafety] Playing out a replaced instrument with its own CC values i
     sfz::Synth synth;
     synth.setLogBufferingEnabled(true);
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
-    REQUIRE(synth.loadSfzString("first.sfz", "<control> set_cc74=100 set_cc75=100 <region> sample=*saw amplitude_oncc74=100 pan_oncc75=100"));
+    REQUIRE(synth.loadSfzString("first.sfz", "<control> set_cc74=100 set_cc75=100 <region> sample=*saw amplitude_oncc74=100 pan_oncc75=100 cutoff_oncc76=1200"));
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
+    // The next file also resets the CCs that the host sent, one of them while it ramps
+    for (int delay = 0; delay < synth.getSamplesPerBlock(); ++delay)
+        synth.hdcc(delay, 76, 0.001f * static_cast<float>(delay % 1000));
+
     REQUIRE(synth.loadSfzString("next.sfz", "<control> set_cc74=0 set_cc75=0 <region> sample=*silence"));
-    REQUIRE(synth.getNumRetiringInstruments() == 1);
 
     int rtViolations = 0;
     const char* rtTag = "";
+    int numRetiring = 0;
     {
+        // The switch, which holds the CC values of the old instrument,
+        // happens on the audio thread
         ScopedRTGuard guard;
         synth.renderBlock(buffer);
+        numRetiring = synth.getNumRetiringInstruments();
         for (int delay = 0; delay < synth.getSamplesPerBlock(); ++delay)
             synth.hdcc(delay, 74, 0.001f * static_cast<float>(delay % 1000));
 
@@ -643,4 +650,5 @@ TEST_CASE("[RTSafety] Playing out a replaced instrument with its own CC values i
 
     INFO("Last RT violation: " << rtTag);
     REQUIRE(rtViolations == 0);
+    REQUIRE(numRetiring == 1);
 }

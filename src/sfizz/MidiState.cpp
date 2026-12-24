@@ -337,11 +337,16 @@ void sfz::MidiState::ccEvent(EventVector& events, int delay, int ccNumber, float
     events.push_back({ delay + ccRampFrames, ccValue });
 }
 
-sfz::EventVector sfz::MidiState::copyCCValue(int ccNumber) const
+void sfz::MidiState::resetCC(int ccNumber, float ccValue) noexcept
+{
+    ASSERT(ccNumber >= 0 && ccNumber < config::numCCs);
+    ccEvents[ccNumber].assign(1, { 0, ccValue });
+}
+
+sfz::EventVector sfz::MidiState::makeEventVector(int samplesPerBlock)
 {
     EventVector events;
     events.reserve(eventCapacity(samplesPerBlock));
-    events.push_back({ 0, getCCValue(ccNumber) });
     return events;
 }
 

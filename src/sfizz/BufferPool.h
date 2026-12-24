@@ -69,7 +69,7 @@ public:
         monoAvailable.resize(config::bufferPoolSize);
         stereoAvailable.resize(config::stereoBufferPoolSize);
         indexAvailable.resize(config::indexBufferPoolSize);
-        _setBufferSize(config::defaultSamplesPerBlock);
+        _setBufferSize(config::defaultSamplesPerBlock * config::maxOversampling);
     }
 
     /**

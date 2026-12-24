@@ -85,9 +85,10 @@ bool Instrument::stillSounds() const noexcept
     return hasActiveVoices() || effectsFed;
 }
 
-void Instrument::startRetirement() noexcept
+void Instrument::startRetirement(uint64_t order) noexcept
 {
     retirement.playingOut = true;
+    retirement.order = order;
     retirement.silentFrames = 0;
     retirement.tailFrames = 0;
 }
@@ -109,15 +110,48 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
         retirement.playingOut = false;
 }
 
-void Instrument::holdCC(int cc, const MidiState& midiState)
+void Instrument::makeHeldCCs()
 {
-    const auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
-    if (it == heldCCs.end()) {
-        heldCCs.push_back({ cc, midiState.copyCCValue(cc), HeldCC::State::held });
-    } else if (it->state != HeldCC::State::held) {
-        it->events.assign(1, { 0, midiState.getCCValue(cc) });
-        it->state = HeldCC::State::held;
+    BitArray<config::numCCs> ccs = usedCCs;
+    for (size_t cc = 0; cc < sustainOrSostenuto.bit_size(); ++cc) {
+        if (sustainOrSostenuto.test(cc))
+            ccs.set(cc);
     }
+
+    for (const auto& outputBuses : effectBuses) {
+        for (const auto& bus : outputBuses) {
+            if (bus)
+                bus->collectUsedCCs(ccs);
+        }
+    }
+
+    heldCCs.clear();
+    for (int cc = 0; cc < config::numCCs; ++cc) {
+        if (ccs.test(cc))
+            heldCCs.push_back({ cc, MidiState::makeEventVector(settingsPerVoice.samplesPerBlock), HeldCC::State::released });
+    }
+}
+
+Instrument::HeldCC* Instrument::findHeldCC(int cc) noexcept
+{
+    const auto it = absl::c_lower_bound(heldCCs, cc, [](const HeldCC& held, int number) { return held.cc < number; });
+    return it != heldCCs.end() && it->cc == cc ? &*it : nullptr;
+}
+
+void Instrument::holdCC(int cc, const MidiState& midiState) noexcept
+{
+    HeldCC* held = findHeldCC(cc);
+    if (held == nullptr)
+        return;
+
+    // If the CC was already held, or still ramps from a held value, the
+    // instrument has its own events
+    if (held->state == HeldCC::State::released) {
+        const EventVector& events = midiState.getCCEvents(cc);
+        held->events.assign(events.begin(), events.end());
+    }
+
+    held->state = HeldCC::State::held;
 }
 
 BitArray<config::numCCs> Instrument::getHeldCCs() const noexcept
@@ -133,12 +167,12 @@ BitArray<config::numCCs> Instrument::getHeldCCs() const noexcept
 
 void Instrument::releaseHeldCC(const MidiState& midiState, int delay, int cc, float value) noexcept
 {
-    const auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
-    if (it == heldCCs.end() || it->state == HeldCC::State::released)
+    HeldCC* held = findHeldCC(cc);
+    if (held == nullptr || held->state == HeldCC::State::released)
         return;
 
-    it->state = HeldCC::State::following;
-    midiState.ccEvent(it->events, delay, cc, value);
+    held->state = HeldCC::State::following;
+    midiState.ccEvent(held->events, delay, cc, value);
 }
 
 void Instrument::resetFollowingCCs(const MidiState& midiState, int delay,
@@ -161,7 +195,11 @@ void Instrument::swapHeldCCs(MidiState& midiState) noexcept
 void Instrument::flushHeldCCs(int numFrames) noexcept
 {
     for (HeldCC& held : heldCCs) {
-        if (held.state == HeldCC::State::following && !MidiState::flushEvents(held.events, numFrames))
+        if (held.state == HeldCC::State::released)
+            continue;
+
+        const bool ramping = MidiState::flushEvents(held.events, numFrames);
+        if (held.state == HeldCC::State::following && !ramping)
             held.state = HeldCC::State::released;
     }
 }
@@ -171,6 +209,8 @@ void Instrument::finishHeldCCRamps() noexcept
     for (HeldCC& held : heldCCs) {
         if (held.state == HeldCC::State::following)
             held.state = HeldCC::State::released;
+        else if (held.state == HeldCC::State::held)
+            held.events.assign(1, { 0, held.events.back().value });
     }
 }
 
@@ -196,6 +236,9 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
         voice.setSamplesPerBlock(samplesPerBlock);
 
     modMatrix.setSamplesPerBlock(samplesPerBlock);
+    for (HeldCC& held : heldCCs)
+        held.events = MidiState::makeEventVector(samplesPerBlock);
+
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
             if (bus)

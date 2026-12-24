@@ -168,9 +168,15 @@ struct Instrument {
     // tails still play
     struct {
         bool playingOut { false };
+        // Increases with each instrument that starts to play out
+        uint64_t order { 0 };
         int silentFrames { 0 };
         int tailFrames { 0 };
     } retirement;
+
+    // Counts the loads which replaced a file by another one: the instruments of
+    // a file and its reloads have the same number
+    uint64_t fileNumber { 0 };
 
     // CCs which a later load changed while this instrument plays out. It
     // keeps the values it was playing with until the host sends these CCs.
@@ -178,18 +184,27 @@ struct Instrument {
         enum class State {
             held, // Only this instrument has this value
             following, // The host sent the CC, and the ramp from the held value is not over
-            released, // The MIDI state has the same value; only kept to free no memory on the audio thread
+            released, // The MIDI state has the same value
         };
         int cc;
         EventVector events;
-        State state { State::held };
+        State state { State::released };
     };
-    std::vector<HeldCC> heldCCs; // At most one for each CC
+    // One for each CC which this instrument plays with, sorted. They are made
+    // on the control thread, so that holding a value allocates nothing.
+    std::vector<HeldCC> heldCCs;
 
     /**
-     * @brief Keep the current value of a CC before a load changes it
+     * @brief Make the held CCs, all released, once the used CCs are known
      */
-    void holdCC(int cc, const MidiState& midiState);
+    void makeHeldCCs();
+
+    /**
+     * @brief Keep the current value of a CC, and its ramp in progress, before
+     * a load changes it. Does nothing for the CCs which this instrument does
+     * not use. Real-time safe.
+     */
+    void holdCC(int cc, const MidiState& midiState) noexcept;
 
     /**
      * @brief The CCs for which this instrument has its own value, and which
@@ -221,9 +236,15 @@ struct Instrument {
     void flushHeldCCs(int numFrames) noexcept;
 
     /**
-     * @brief End the ramps of the held CCs which the host sent
+     * @brief End the ramps of the held CCs
      */
     void finishHeldCCRamps() noexcept;
+
+    /**
+     * @brief The held CC for a CC number, or nullptr if this instrument does
+     * not use this CC
+     */
+    HeldCC* findHeldCC(int cc) noexcept;
 
     /**
      * @brief Whether the instrument would still be heard if it stopped
@@ -234,7 +255,7 @@ struct Instrument {
     /**
      * @brief Start playing out after a load replaced the instrument
      */
-    void startRetirement() noexcept;
+    void startRetirement(uint64_t order) noexcept;
 
     /**
      * @brief Track the effect tail after the last voice ended, from the

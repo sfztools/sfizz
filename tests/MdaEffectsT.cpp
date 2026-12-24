@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Synth.h"
+#include "BitArray.h"
 #include "sfizz/Effects.h"
 #include "sfizz/effects/MdaEffect.h"
 #include "mda/MdaAmbience.h"
@@ -691,6 +692,22 @@ TEST_CASE("[MDA sweep] All effects")
     sweepParameters<mda::Transient>("Transient");
 }
 
+TEST_CASE("[Synth] An effect with a param_offset out of range follows no CC")
+{
+    for (const char* offset : { "511", "512", "2147483647" }) {
+        INFO(offset);
+        sfz::Synth synth;
+        REQUIRE(synth.loadSfzString(testFile("Effects/base.sfz"), std::string("<region> sample=*sine\n")
+            + "<effect> type=com.mda.Limiter param_offset=" + offset + "\n"));
+        renderOneBlock(synth);
+        auto bus = synth.getEffectBusView(0);
+        REQUIRE(bus != nullptr);
+        BitArray<sfz::config::numCCs> ccs;
+        bus->collectUsedCCs(ccs);
+        REQUIRE(ccs.any() == (std::string(offset) == "511"));
+    }
+}
+
 TEST_CASE("[Synth] All com.mda effect types load and render")
 {
     const char* types[] = {
@@ -746,6 +763,9 @@ TEST_CASE("[Synth] All com.mda effect types load and render")
 template <typename Dsp>
 static const Dsp* effectDsp(sfz::Synth& synth)
 {
+    // The effects take the set_ccN values when the synth switches to the
+    // loaded instrument, at the next audio thread call
+    renderOneBlock(synth);
     auto bus = synth.getEffectBusView(0);
     REQUIRE(bus != nullptr);
     auto* effect = dynamic_cast<const sfz::fx::MdaEffect<Dsp>*>(bus->effectView(0));

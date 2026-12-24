@@ -131,9 +131,17 @@ SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
  * file will be relative to the parent directory of the SFZ file.
  *
  * The notes that play keep playing on the previous instrument until they end,
- * and its effects ring out; new notes play on the new instrument. The load
- * fails while the allowed number of previous instruments still play (4 by
- * default, OSC /retiring/instruments).
+ * and its effects ring out; new notes play on the new instrument. Up to 4
+ * previous instruments play out at once by default (OSC
+ * /retiring/instruments); past that, the switch stops the oldest one.
+ *
+ * The load runs while the audio thread plays: the synth switches to the new
+ * instrument at the next @b RT call, and the getters show it at once. The MIDI
+ * state the instrument sets (set_ccN) and its hints take effect at the switch.
+ *
+ * Loading the path of the previous load again keeps the CCs that the host sent.
+ * Replacing it by another path sets all the CCs to the defaults of the new
+ * file, so send the ones to restore after the load.
  * @since 0.2.0
  *
  * @param synth  The synth.
@@ -144,7 +152,6 @@ SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API bool sfizz_load_file(sfizz_synth_t* synth, const char* path);
 
@@ -153,7 +160,8 @@ SFIZZ_EXPORTED_API bool sfizz_load_file(sfizz_synth_t* synth, const char* path);
  *
  * This accepts a virtual path name for the imaginary sfz file, which is not
  * required to exist on disk. The purpose of the virtual path is to locate
- * samples with relative paths.
+ * samples with relative paths. It switches instruments as
+ * sfizz_load_file() does.
  * @since 0.4.0
  *
  * @param synth  The synth.
@@ -165,7 +173,6 @@ SFIZZ_EXPORTED_API bool sfizz_load_file(sfizz_synth_t* synth, const char* path);
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text);
 
@@ -386,6 +393,11 @@ SFIZZ_EXPORTED_API size_t sfizz_get_num_preloaded_samples(sfizz_synth_t* synth);
  * @since 0.2.0
  *
  * @param synth  The synth.
+ *
+ * @par Thread-safety constraints
+ * - @b RT: the function must be invoked from the Real-time thread, or while
+ *   no thread calls @b RT functions, since the audio thread switches and
+ *   frees instruments
  */
 SFIZZ_EXPORTED_API int sfizz_get_num_active_voices(sfizz_synth_t* synth);
 
@@ -940,7 +952,9 @@ SFIZZ_EXPORTED_API int sfizz_get_oscillator_quality(sfizz_synth_t* synth, sfizz_
 SFIZZ_EXPORTED_API void sfizz_set_oscillator_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode, int quality);
 
 /**
- * @brief Set whether pressing the sustain pedal cancels the release stage
+ * @brief Set whether pressing the sustain pedal cancels the release stage.
+ * It can be called while the audio thread renders; the audio thread applies
+ * it at its next call.
  * @since 1.2.0
  *
  * @param      synth    The synth.
@@ -954,6 +968,8 @@ SFIZZ_EXPORTED_API void sfizz_set_sustain_cancels_release(sfizz_synth_t* synth, 
  * CC10 controlling the volume and the pan unless a region uses them. The CC
  * connections change on the next file load. Hosts can turn it on for projects
  * saved with older versions.
+ * It can be called while the audio thread renders; the audio thread applies
+ * it at its next call.
  * @since 1.3.0
  *
  * @param      synth    The synth.

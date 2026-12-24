@@ -13,6 +13,7 @@ namespace sfz {
 void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 {
     Impl& impl = *impl_;
+    impl.adoptPendingInstrument();
     MessagingHelper m {client, delay, path, sig, args, impl};
     Instrument& instrument = *impl.instrument_;
     using ModParam = MessagingHelper::ModParam;
@@ -636,6 +637,9 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/voice&/source_position", "") { m.reply(&Voice::getSourcePosition); } break;
         #undef MATCH
     }
+
+    // For a load on the control thread to read
+    impl.publishLoadSettings();
 }
 
 } // namespace sfz

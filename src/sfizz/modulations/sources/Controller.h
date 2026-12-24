@@ -27,7 +27,7 @@ public:
     bool generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer) override;
 
     /**
-     * @brief Reset the smoothers.
+     * @brief Reset the smoothers to the current controller values.
      */
     void resetSmoothers();
 private:

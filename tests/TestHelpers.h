@@ -247,6 +247,12 @@ bool writeMonoFloatWav(const fs::path& path, const std::vector<float>& frames, i
 std::vector<float> renderLeftChannel(sfz::Synth& synth, int numFrames);
 
 /**
+ * @brief Render one block, for the synth to switch to the instrument that a
+ * load published; the switch happens at the next audio thread call.
+ */
+void renderOneBlock(sfz::Synth& synth);
+
+/**
  * @brief Play one note at full velocity on an SFZ text and render the left output.
  *
  * The text loads as if it were the file at sfzPath, so sample paths resolve

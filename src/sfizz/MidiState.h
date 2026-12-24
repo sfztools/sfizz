@@ -164,9 +164,14 @@ public:
     void ccEvent(int delay, int ccNumber, float ccValue, bool ramp = true) noexcept;
 
     /**
-     * @brief Same as above, for events outside of the state, made by copyCCValue()
+     * @brief Same as above, for events outside of the state, made by makeEventVector()
      */
     void ccEvent(EventVector& events, int delay, int ccNumber, float ccValue, bool ramp = true) const noexcept;
+
+    /**
+     * @brief Set a CC at once, dropping its events and any ramp in progress
+     */
+    void resetCC(int ccNumber, float ccValue) noexcept;
 
     /**
      * @brief Advances the internal clock of a given amount of samples.
@@ -203,13 +208,13 @@ public:
     static bool flushEvents(EventVector& events, int numSamples) noexcept;
 
     /**
-     * @brief Make an event vector with the current value of a CC, and the room
-     * that the state needs to add events without allocating
+     * @brief Make an empty event vector with the room that the state needs to
+     * add events without allocating, for blocks of the given size
      */
-    EventVector copyCCValue(int ccNumber) const;
+    static EventVector makeEventVector(int samplesPerBlock);
 
     /**
-     * @brief Exchange the events of a CC with others, made by copyCCValue().
+     * @brief Exchange the events of a CC with others, made by makeEventVector().
      * Does not allocate.
      */
     void swapCCEvents(int ccNumber, EventVector& events) noexcept;

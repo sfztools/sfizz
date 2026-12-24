@@ -17,7 +17,10 @@
 #include "Catch.h"
 #include <absl/strings/str_cat.h>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -230,7 +233,7 @@ TEST_CASE("[Instrument switch] An effect that never goes quiet is stopped after 
     REQUIRE(renderPeak(synth) == 0.0f);
 }
 
-TEST_CASE("[Instrument switch] A load is refused while all the replaced instruments still play")
+TEST_CASE("[Instrument switch] A load past the last slot stops the oldest replaced instrument")
 {
     sfz::Synth synth;
     synth.setSamplesPerBlock(blockSize);
@@ -246,17 +249,21 @@ TEST_CASE("[Instrument switch] A load is refused while all the replaced instrume
     renderPeak(synth);
     const auto numVoices = synth.getNumActiveVoices();
     REQUIRE(numVoices == static_cast<int>(numSlots) + 1);
-    REQUIRE(!synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    renderOneBlock(synth);
 
-    // Nothing changed
-    REQUIRE(synth.getNumRegions() == 1);
-    REQUIRE(currentVoices(synth) == 1);
-    REQUIRE(synth.getNumActiveVoices() == numVoices);
+    // One replaced instrument stopped to make room for the last one
+    REQUIRE(synth.getNumRetiringInstruments() == static_cast<int>(numSlots));
+    REQUIRE(currentVoices(synth) == 0);
+    REQUIRE(synth.getNumActiveVoices() == numVoices - 1);
 
-    // Once an old instrument has ended, there is room again
+    // It was the oldest: its note 60 is gone, while note 61 still plays
     synth.noteOff(0, 60, 0);
     renderFor(synth, 0.1f);
-    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    REQUIRE(synth.getNumActiveVoices() == numVoices - 1);
+    synth.noteOff(0, 61, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == numVoices - 2);
 }
 
 TEST_CASE("[Instrument switch] Silent instruments take no room")
@@ -349,6 +356,7 @@ TEST_CASE("[Instrument switch] The old voices keep their oversampling")
 
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
     REQUIRE(synth.getInstrument().oversampling == 1);
+    REQUIRE(renderPeak(synth) > 0.0f);
     const auto voices = synth.getActiveVoices();
     REQUIRE(voices.size() == 1);
     REQUIRE(voices[0]->getInstrument()->oversampling == 2);
@@ -381,23 +389,30 @@ TEST_CASE("[Instrument switch] Releasing a key that became a keyswitch ends the 
     REQUIRE(synth.getNumActiveVoices() == 0);
 }
 
-TEST_CASE("[Instrument switch] A load frees the replaced instruments that have ended")
+TEST_CASE("[Instrument switch] The replaced instruments leave their slot when they end")
 {
     sfz::Synth synth;
     synth.setSamplesPerBlock(blockSize);
+    setRetiring(synth, "/retiring/instruments", 1);
     REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
     synth.noteOn(0, 60, 100);
     renderPeak(synth);
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+
+    // The switch happens at the next call on the audio thread
+    synth.noteOff(0, 60, 0);
     REQUIRE(synth.getNumRetiringInstruments() == 1);
 
-    synth.noteOff(0, 60, 0);
     renderFor(synth, 0.1f);
     REQUIRE(synth.getNumActiveVoices() == 0);
-
-    // The current instrument is silent, and the ended one goes too
-    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
     REQUIRE(synth.getNumRetiringInstruments() == 0);
+
+    // The slot is free again for the next note to play out
+    synth.noteOn(0, 62, 100);
+    renderPeak(synth);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
 }
 
 TEST_CASE("[Instrument switch] The host chooses how many instruments play out")
@@ -411,12 +426,19 @@ TEST_CASE("[Instrument switch] The host chooses how many instruments play out")
     REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
     synth.noteOn(0, 62, 100);
     renderPeak(synth);
-    REQUIRE(!synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
     REQUIRE(synth.getNumActiveVoices() == 2);
+
+    // One slot: the next load stops the first instrument
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    REQUIRE(currentVoices(synth) == 0);
 
     // None: a load stops the notes, as it used to
     setRetiring(synth, "/retiring/instruments", 0);
     REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    renderPeak(synth);
     REQUIRE(synth.getNumActiveVoices() == 1);
     REQUIRE(currentVoices(synth) == 0);
 }
@@ -443,6 +465,115 @@ TEST_CASE("[Instrument switch] The silence time ends an effect tail")
     REQUIRE(renderPeak(synth) == 0.0f);
 }
 
+TEST_CASE("[Instrument switch] The audio thread switches at its next call")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+
+    // The control thread sees the new instrument at once, while the old one
+    // still plays as the current one
+    REQUIRE(synth.loadSfzString(testFile("switch_two.sfz"), R"(
+        <region> sample=*saw key=60
+        <region> sample=*saw key=62
+    )"));
+    REQUIRE(synth.getNumRegions() == 2);
+    REQUIRE(synth.getNumRetiringInstruments() == 0);
+
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    REQUIRE(currentVoices(synth) == 0);
+}
+
+TEST_CASE("[Instrument switch] Only the last of several loads between two blocks plays")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    REQUIRE(synth.loadSfzString(testFile("switch_two.sfz"), R"(
+        <region> sample=*saw key=60
+        <region> sample=*saw key=62
+    )"));
+    renderPeak(synth);
+
+    // The first replacement never played: only the sine plays out
+    REQUIRE(synth.getNumRegions() == 2);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+
+    synth.noteOn(0, 62, 100);
+    renderPeak(synth);
+    REQUIRE(currentVoices(synth) == 1);
+}
+
+TEST_CASE("[Instrument switch] Loads run while another thread renders")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+
+    std::atomic<bool> running { true };
+    std::atomic<int> numBlocks { 0 };
+    std::thread audio([&]() {
+        sfz::AudioBuffer<float> buffer { 2, blockSize };
+        int block = 0;
+        while (running.load()) {
+            const int note = 60 + (block % 4);
+            synth.cc(0, 1, block % 128);
+            if (block % 3 == 0)
+                synth.noteOn(10, note, 100);
+            else
+                synth.noteOff(blockSize / 2, note - 1, 0);
+
+            synth.renderBlock(buffer);
+            ++block;
+            numBlocks.store(block);
+        }
+
+        synth.allSoundOff();
+        synth.renderBlock(buffer);
+    });
+
+    const std::string files[] = {
+        "<region> sample=*sine ampeg_release=0.05 lokey=0 hikey=127",
+        "<control> set_cc1=20 <region> sample=*saw ampeg_release=0.05 lokey=0 hikey=127 <effect> type=lofi bus=main",
+        "<region> sample=*triangle lokey=0 hikey=63 <region> sample=*square lokey=64 hikey=127 locc1=0 hicc1=60",
+    };
+
+    int numLoaded = 0;
+    for (int i = 0; i < 60; ++i) {
+        const auto& text = files[i % 3];
+        if (synth.loadSfzString(testFile(absl::StrCat("switch_threaded_", i % 3, ".sfz")), text))
+            ++numLoaded;
+
+        // The host settings can change too
+        synth.setLegacyLevels(i % 4 < 2);
+        synth.setSustainCancelsRelease(i % 2 == 0);
+
+        // The getters read the last loaded instrument
+        REQUIRE(synth.getNumRegions() >= 1);
+        REQUIRE(synth.getRegionView(0) != nullptr);
+
+        // Let the audio thread switch now and then
+        const int target = numBlocks.load() + (i % 2);
+        while (numBlocks.load() < target)
+            std::this_thread::yield();
+    }
+
+    running.store(false);
+    audio.join();
+
+    // A load stops the oldest replaced instrument when the slots are full
+    REQUIRE(numLoaded == 60);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
 namespace {
 
 // Render 40 blocks, and call the events function before each one
@@ -475,8 +606,13 @@ std::vector<float> renderAcrossLoad(const std::string& file, const std::vector<s
     for (const std::string& next : nextFiles)
         REQUIRE(synth.loadSfzString("next.sfz", next));
 
-    REQUIRE(synth.getNumRetiringInstruments() == 1);
-    return renderBlocks(synth, events);
+    // The synth switches at the first block
+    return renderBlocks(synth, [&](sfz::Synth& s, int block) {
+        if (block == 1)
+            REQUIRE(s.getNumRetiringInstruments() == 1);
+
+        events(s, block);
+    });
 }
 
 const std::string silentRegion = "<region> sample=*silence";
@@ -586,25 +722,6 @@ TEST_CASE("[Instrument switch] Resetting the controllers does not release the ol
     REQUIRE(synth.getNumActiveVoices() == 0);
 }
 
-TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan")
-{
-    // CC7 and CC10 start at 0 in the next file, which only mentions them
-    const std::string file = "<region> sample=*saw";
-    const std::string next = "<control> label_cc7=Foo label_cc10=Bar " + silentRegion;
-    const auto nothing = [](sfz::Synth&, int) {};
-    const auto expected = renderAcrossLoad(file, { silentRegion }, nothing);
-    REQUIRE(*std::max_element(expected.end() - 2 * blockSize, expected.end()) > 0.01f);
-    CHECK(renderAcrossLoad(file, { next }, nothing) == expected);
-
-    const auto sendCCs = [](sfz::Synth& synth, int block) {
-        if (block == 5)
-            synth.cc(20, 7, 60);
-        if (block == 10)
-            synth.cc(20, 10, 100);
-    };
-    CHECK(renderAcrossLoad(file, { next }, sendCCs) == renderAcrossLoad(file, { silentRegion }, sendCCs));
-}
-
 TEST_CASE("[Instrument switch] Each old instrument keeps its own value of a CC")
 {
     // The notes have the same values whether their files use the same CC,
@@ -623,8 +740,10 @@ TEST_CASE("[Instrument switch] Each old instrument keeps its own value of a CC")
         synth.noteOn(0, 67, 100);
         renderFor(synth, 0.1f);
         REQUIRE(synth.loadSfzString("last.sfz", lastControl + silentRegion));
-        REQUIRE(synth.getNumRetiringInstruments() == 2);
         return renderBlocks(synth, [&](sfz::Synth&, int block) {
+            if (block == 1)
+                REQUIRE(synth.getNumRetiringInstruments() == 2);
+
             if (block != 10)
                 return;
 
@@ -645,8 +764,8 @@ TEST_CASE("[Instrument switch] The new notes and the host see the CC values of t
     synth.noteOn(0, 60, 100);
     renderFor(synth, 0.1f);
     REQUIRE(synth.loadSfzString("next.sfz", "<control> set_cc74=0 <region> sample=*saw key=62 amplitude_oncc74=100"));
-    REQUIRE(synth.getHdcc(74) == 0.0f);
     const float oldNote = renderPeak(synth);
+    REQUIRE(synth.getHdcc(74) == 0.0f);
     REQUIRE(oldNote > 0.01f);
 
     synth.noteOff(0, 60, 0);
@@ -656,4 +775,357 @@ TEST_CASE("[Instrument switch] The new notes and the host see the CC values of t
     renderFor(synth, 0.1f);
     REQUIRE(renderPeak(synth) < 1e-5f);
     REQUIRE(synth.getHdcc(74) == 0.0f);
+}
+
+TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan")
+{
+    // CC7 and CC10 start at 0 in the next file, which only mentions them
+    const std::string file = "<region> sample=*saw";
+    const std::string next = "<control> label_cc7=Foo label_cc10=Bar " + silentRegion;
+    const auto nothing = [](sfz::Synth&, int) {};
+    const auto expected = renderAcrossLoad(file, { silentRegion }, nothing);
+    REQUIRE(*std::max_element(expected.end() - 2 * blockSize, expected.end()) > 0.01f);
+    CHECK(renderAcrossLoad(file, { next }, nothing) == expected);
+
+    const auto sendCCs = [](sfz::Synth& synth, int block) {
+        if (block == 5)
+            synth.cc(20, 7, 60);
+        if (block == 10)
+            synth.cc(20, 10, 100);
+    };
+    CHECK(renderAcrossLoad(file, { next }, sendCCs) == renderAcrossLoad(file, { silentRegion }, sendCCs));
+}
+
+TEST_CASE("[Instrument switch] Another file starts from its own CC values")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    const std::string first = "<control> set_cc20=127 set_cc21=64 <region> sample=*sine amplitude_oncc20=100 cutoff_oncc21=100";
+    const std::string second = "<control> set_cc22=127 <region> sample=*sine pan_oncc20=100 cutoff_oncc22=100";
+    const float expression = 1.0f; // CC11 starts at 1
+    const auto load = [&synth](const char* path, const std::string& text) {
+        const bool loaded = synth.loadSfzString(path, text);
+        renderPeak(synth);
+        return loaded;
+    };
+
+    SECTION("The CCs of the host and of the previous file go")
+    {
+        REQUIRE(load("first.sfz", first));
+        synth.hdcc(0, 1, 0.5f);
+        synth.hdcc(0, 11, 0.25f);
+        synth.hdcc(0, 22, 0.25f);
+        REQUIRE(load("second.sfz", second));
+        for (int cc = 0; cc < 128; ++cc) {
+            INFO(cc);
+            CHECK(synth.getHdcc(cc) == synth.getDefaultHdcc(cc));
+        }
+        CHECK(synth.getHdcc(1) == 0.0f);
+        CHECK(synth.getHdcc(11) == expression);
+        CHECK(synth.getHdcc(20) == 0.0f);
+        CHECK(synth.getHdcc(22) == 1.0f);
+    }
+
+    SECTION("The first load keeps the CCs already sent")
+    {
+        synth.hdcc(0, 22, 0.25f);
+        REQUIRE(load("second.sfz", second));
+        CHECK(synth.getHdcc(22) == 0.25f);
+    }
+
+    SECTION("Another file replaces the first before the audio thread switches")
+    {
+        synth.hdcc(0, 22, 0.25f);
+        REQUIRE(synth.loadSfzString("first.sfz", first));
+        REQUIRE(load("second.sfz", second));
+        CHECK(synth.getHdcc(22) == 1.0f);
+    }
+
+    SECTION("A CC with events in progress is set at once")
+    {
+        const sfz::MidiState& midiState = synth.getResources().getMidiState();
+        const auto isSettled = [&midiState](int cc, float value) {
+            const sfz::EventVector& events = midiState.getCCEvents(cc);
+            return events.size() == 1 && events.front().delay == 0 && events.front().value == value;
+        };
+        const std::string next = second + " <control> set_hdcc200=0.5";
+
+        // The last value is another one than the default of the next file, or
+        // the same. CC 200 does not ramp, but has an event later in the block.
+        for (float value : { 0.25f, 1.0f }) {
+            INFO(value);
+            REQUIRE(load("first.sfz", first));
+            synth.hdcc(blockSize - 10, 20, 1.0f - value);
+            synth.hdcc(blockSize - 10, 22, value);
+            synth.hdcc(blockSize - 10, 200, 0.5f * value);
+            REQUIRE(synth.loadSfzString("second.sfz", next));
+            synth.noteOn(0, 60, 100); // switches
+            CHECK(isSettled(20, 0.0f));
+            CHECK(isSettled(22, 1.0f));
+            CHECK(isSettled(200, 0.5f));
+        }
+    }
+
+    SECTION("A load right after a controller reset")
+    {
+        REQUIRE(load("first.sfz", first));
+        synth.hdcc(0, 1, 1.0f);
+        renderFor(synth, 0.1f);
+        synth.cc(blockSize - 10, 121, 0);
+        REQUIRE(synth.loadSfzString("second.sfz", second));
+        synth.noteOn(0, 60, 100);
+        CHECK(synth.getResources().getMidiState().getCCEvents(1).size() == 1);
+        CHECK(synth.getHdcc(1) == 0.0f);
+    }
+
+    SECTION("The pitch wheel and the aftertouch stay")
+    {
+        REQUIRE(load("first.sfz", first));
+        synth.hdPitchWheel(0, 0.5f);
+        synth.hdChannelAftertouch(0, 0.25f);
+        REQUIRE(load("second.sfz", second));
+        const sfz::MidiState& midiState = synth.getResources().getMidiState();
+        CHECK(midiState.getPitchBend() == 0.5f);
+        CHECK(midiState.getChannelAftertouch() == 0.25f);
+        CHECK(synth.getHdcc(sfz::ExtendedCCs::pitchBend) == 0.5f);
+    }
+
+    SECTION("A reload keeps the CCs sent since, and follows the file for the others")
+    {
+        REQUIRE(load("first.sfz", first));
+        synth.hdcc(0, 1, 0.5f);
+        synth.hdcc(0, 21, 0.25f);
+        REQUIRE(load("first.sfz", "<control> set_cc20=0 set_cc21=0 <region> sample=*sine amplitude_oncc20=100"));
+        CHECK(synth.getHdcc(1) == 0.5f);
+        CHECK(synth.getHdcc(20) == 0.0f);
+        CHECK(synth.getHdcc(21) == 0.25f);
+
+        // Without a set_ccN any more
+        REQUIRE(load("first.sfz", first));
+        CHECK(synth.getHdcc(20) == 1.0f);
+        REQUIRE(load("first.sfz", "<region> sample=*sine amplitude_oncc20=100"));
+        CHECK(synth.getHdcc(20) == 0.0f);
+        CHECK(synth.getHdcc(21) == 0.25f);
+    }
+
+    SECTION("A reload follows the file for the CCs sent before a reset")
+    {
+        REQUIRE(load("first.sfz", first));
+        synth.hdcc(0, 20, 0.5f);
+        synth.hdcc(0, 21, 0.5f);
+        synth.cc(0, 121, 0);
+        synth.hdcc(0, 21, 0.25f);
+        REQUIRE(load("first.sfz", "<control> set_cc20=0 set_cc21=0 <region> sample=*sine amplitude_oncc20=100"));
+        CHECK(synth.getHdcc(20) == 0.0f);
+        CHECK(synth.getHdcc(21) == 0.25f);
+    }
+
+    SECTION("The CCs sent after a failed load stay when the file comes back")
+    {
+        REQUIRE(load("first.sfz", first));
+        synth.hdcc(0, 22, 0.5f);
+        REQUIRE(!load("second.sfz", ""));
+        CHECK(synth.getHdcc(22) == 0.0f);
+        synth.hdcc(0, 22, 0.25f);
+        REQUIRE(load("second.sfz", second));
+        CHECK(synth.getHdcc(22) == 0.25f);
+    }
+
+    SECTION("Several loads before the audio thread switches")
+    {
+        REQUIRE(load("first.sfz", first));
+        synth.hdcc(0, 20, 0.5f);
+        // The reload replaces the first load of the second file
+        REQUIRE(synth.loadSfzString("second.sfz", second));
+        REQUIRE(load("second.sfz", second));
+        CHECK(synth.getHdcc(20) == 0.0f);
+
+        // Back to the same file, through another one which never played
+        synth.hdcc(0, 22, 0.5f);
+        REQUIRE(synth.loadSfzString("first.sfz", first));
+        REQUIRE(load("second.sfz", second));
+        CHECK(synth.getHdcc(22) == 1.0f);
+    }
+
+    SECTION("Changing the block size switches too")
+    {
+        REQUIRE(load("first.sfz", first));
+        synth.hdcc(0, 22, 0.5f);
+        REQUIRE(synth.loadSfzString("second.sfz", second));
+        synth.setSamplesPerBlock(blockSize / 2);
+        CHECK(synth.getHdcc(22) == 1.0f);
+    }
+}
+
+TEST_CASE("[Instrument switch] The old notes keep the CC values that the host sent")
+{
+    // The CCs still ramp when the next file is loaded. Loading the same path
+    // keeps them; another one sets them to its defaults.
+    const auto render = [](const std::string& opcodes, const std::string& nextPath, bool sendAfter) {
+        sfz::Synth synth;
+        synth.setSamplesPerBlock(blockSize);
+        REQUIRE(synth.loadSfzString("first.sfz", fileWithCC74(opcodes)));
+        synth.noteOn(0, 60, 100);
+        renderFor(synth, 0.1f);
+        synth.cc(blockSize - 20, 74, 50);
+        synth.cc(blockSize - 20, 7, 127);
+        REQUIRE(synth.loadSfzString(nextPath, silentRegion));
+        return renderBlocks(synth, [&](sfz::Synth& s, int block) {
+            if (block == 1)
+                REQUIRE(s.getNumRetiringInstruments() == 1);
+
+            if (sendAfter && block == 10)
+                s.cc(20, 74, 110);
+
+            if (block == 20)
+                s.noteOff(20, 60, 0);
+        });
+    };
+
+    for (const std::string& opcodes : regionsWithCC74) {
+        INFO(opcodes);
+        for (bool sendAfter : { false, true })
+            CHECK(render(opcodes, "next.sfz", sendAfter) == render(opcodes, "first.sfz", sendAfter));
+    }
+}
+
+TEST_CASE("[Instrument switch] The host's pedal holds the old notes across a load")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString("first.sfz", sineFile));
+    synth.cc(0, 64, 127);
+    synth.noteOn(0, 60, 100);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.loadSfzString("next.sfz", silentRegion));
+    renderPeak(synth);
+    REQUIRE(synth.getHdcc(64) == 0.0f);
+
+    synth.noteOff(0, 60, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.cc(0, 64, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Instrument switch] All sound off frees the slots at once")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    synth.noteOn(0, 62, 100);
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+
+    synth.allSoundOff();
+    REQUIRE(synth.getNumRetiringInstruments() == 0);
+
+    // Same through the all-notes-off CC
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    synth.noteOn(0, 60, 100);
+    renderPeak(synth);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    synth.cc(0, 123, 0);
+    REQUIRE(synth.getNumRetiringInstruments() == 0);
+}
+
+TEST_CASE("[Instrument switch] The old notes keep their CC values across a failed load")
+{
+    // The first file mentions CC10, which starts at 0; the empty instrument
+    // of a failed load brings back its default
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString("first.sfz", "<region> sample=*saw ampeg_sustain=100 pan_oncc10=100"));
+    synth.noteOn(0, 60, 100);
+    renderFor(synth, 0.1f);
+
+    const auto channelPeaks = [&synth]() {
+        sfz::AudioBuffer<float> buffer { 2, blockSize };
+        synth.renderBlock(buffer);
+        std::array<float, 2> peaks {};
+        for (size_t c = 0; c < 2; ++c) {
+            for (float x : buffer.getConstSpan(c))
+                peaks[c] = std::max(peaks[c], std::abs(x));
+        }
+        return peaks;
+    };
+    const auto before = channelPeaks();
+    REQUIRE(before[0] > 0.01f);
+    REQUIRE(before[1] == Approx(before[0]).epsilon(0.05));
+
+    REQUIRE(!synth.loadSfzString("empty.sfz", "<control> label_cc1=Foo"));
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    const auto after = channelPeaks();
+    REQUIRE(after[0] == Approx(before[0]).epsilon(0.05));
+    REQUIRE(after[1] == Approx(before[1]).epsilon(0.05));
+}
+
+TEST_CASE("[Instrument switch] Host settings apply at the next audio call")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    renderOneBlock(synth);
+
+    synth.setLegacyLevels(true);
+    synth.setSustainCancelsRelease(true);
+    REQUIRE(synth.getLegacyLevels());
+    REQUIRE(!synth.getResources().getSynthConfig().legacyLevels);
+    REQUIRE(!synth.getResources().getSynthConfig().sustainCancelsRelease);
+
+    renderOneBlock(synth);
+    REQUIRE(synth.getResources().getSynthConfig().legacyLevels);
+    REQUIRE(synth.getResources().getSynthConfig().sustainCancelsRelease);
+
+    synth.setLegacyLevels(false);
+    REQUIRE(!synth.getLegacyLevels());
+    synth.noteOn(0, 60, 100);
+    REQUIRE(!synth.getResources().getSynthConfig().legacyLevels);
+}
+
+TEST_CASE("[Instrument switch] A host setting leaves the hint of the file")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString("hint.sfz", "<control> hint_sustain_cancels_release=1 <region> sample=*sine"));
+    renderOneBlock(synth);
+    REQUIRE(synth.getResources().getSynthConfig().sustainCancelsRelease);
+
+    synth.setLegacyLevels(true);
+    renderOneBlock(synth);
+    REQUIRE(synth.getResources().getSynthConfig().legacyLevels);
+    REQUIRE(synth.getResources().getSynthConfig().sustainCancelsRelease);
+}
+
+TEST_CASE("[Instrument switch] Lowering the slot count stops the oldest instruments at the next load")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(testFile("switch_sine.sfz"), sineFile));
+    for (unsigned i = 0; i < numSlots; ++i) {
+        synth.noteOn(0, 60 + static_cast<int>(i), 100);
+        renderPeak(synth);
+        REQUIRE(synth.loadSfzString(testFile(absl::StrCat("switch_", i, ".sfz")), sineFile));
+    }
+
+    synth.noteOn(0, 70, 100);
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == static_cast<int>(numSlots));
+
+    // Only the instrument that this load replaces keeps playing out
+    setRetiring(synth, "/retiring/instruments", 1);
+    REQUIRE(synth.loadSfzString(testFile("switch_saw.sfz"), sawFile));
+    renderPeak(synth);
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    synth.noteOff(0, 70, 0);
+    renderFor(synth, 0.1f);
+    REQUIRE(synth.getNumActiveVoices() == 0);
 }

@@ -9,6 +9,7 @@
 #include "MidiState.h"
 #include <absl/container/flat_hash_map.h>
 #include <cmath>
+#include <mutex>
 
 namespace sfz {
 
@@ -35,9 +36,17 @@ static FlexEGShapes& getShapeMap()
     return shapes;
 }
 
+// The map is shared by the synths, which may load files on separate threads
+static std::mutex& getShapeMapMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
 std::shared_ptr<Curve> FlexEGs::getShapeCurve(float shape)
 {
     static FlexEGShapes& map = getShapeMap();
+    std::lock_guard<std::mutex> lock { getShapeMapMutex() };
 
     std::weak_ptr<Curve>& slot = map[shape];
 
@@ -76,6 +85,7 @@ std::shared_ptr<Curve> FlexEGs::getShapeCurve(float shape)
 void FlexEGs::clearUnusedCurves()
 {
     static FlexEGShapes& map = getShapeMap();
+    std::lock_guard<std::mutex> lock { getShapeMapMutex() };
 
     for (auto it = map.begin(); it != map.end(); ) {
         if (it->second.use_count() == 0)

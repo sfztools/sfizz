@@ -9,6 +9,8 @@
 #include "Instrument.h"
 #include "BitArray.h"
 #include <absl/functional/function_ref.h>
+#include <atomic_queue/atomic_queue.h>
+#include <atomic>
 #include <algorithm>
 #include <array>
 #include "parser/Parser.h"
@@ -49,20 +51,101 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void resetAllControllers(int delay) noexcept;
 
+    // Switching instruments while the audio thread runs. A load builds the
+    // instrument aside on the control thread (`building_`) and publishes it
+    // to `pending_`; the audio thread adopts it at its next call, and hands
+    // the instruments it no longer uses back through `toFree_`, for the
+    // control thread to delete.
+
     /**
-     * @brief Replace the instrument with an empty one and clear the parsing
-     * state, to bring back the synth in its original state.
-     *
-     * @param retiringSlot if given, the replaced instrument starts playing
-     *                     out its voices and effect tails there
-     * @return the replaced instrument if it does not play out, for the
-     *         caller to free; its voices are still playing
+     * @brief Start building an empty instrument and clear the parsing state.
      */
-    std::unique_ptr<Instrument> retireInstrument(std::unique_ptr<Instrument>* retiringSlot = nullptr);
+    void startBuilding();
+
+    /**
+     * @brief Hand an instrument over to the audio thread, on the control
+     * thread. It replaces a pending instrument the audio thread did not
+     * adopt yet.
+     */
+    void publish(std::unique_ptr<Instrument> instrument);
+
+    /**
+     * @brief Delete the instruments that the audio thread handed back, on
+     * the control thread.
+     */
+    void freeReplacedInstruments();
+
+    /**
+     * @brief Apply the host settings, then switch to the published
+     * instrument if there is one, on the audio thread. The previous one
+     * plays out (see playOut()).
+     *
+     */
+    void adoptPendingInstrument() noexcept;
+
+    /**
+     * @brief Drop the replaced instruments and switch to the published one
+     * without playing out the current one; only while the audio thread does
+     * not run, for the sample rate and block size changes.
+     */
+    void resetInstruments();
+
+    /**
+     * @brief Publish the settings that a load reads and the audio thread
+     * may change, on the audio thread.
+     */
+    void publishLoadSettings() noexcept;
+
+    /**
+     * @brief Apply the settings that the host changed from another thread
+     * (legacy levels, sustain cancels release), on the audio thread.
+     */
+    void applyHostSettings() noexcept;
+
+    /**
+     * @brief Let a replaced instrument play out in a free slot. When the
+     * slots are full, the oldest replaced instrument stops and gives up
+     * its slot. With no slots, the instrument stops.
+     */
+    void playOut(Instrument* previous) noexcept;
+
+    /**
+     * @brief Hand an instrument back to the control thread for deletion.
+     */
+    void freeLater(Instrument* instrument) noexcept;
+
+    /**
+     * @brief Bring the MIDI state and the synth-wide settings in line with
+     * the instrument just adopted, on the audio thread.
+     *
+     * @param sameFile whether the replaced instrument came from the same file,
+     *                 in which case the CCs that the host sent stay
+     */
+    void activateInstrument(bool sameFile) noexcept;
+
+    /**
+     * @brief Hand the replaced instruments that ended back to the control
+     * thread, on the audio thread.
+     */
+    void handBackEndedInstruments() noexcept;
+
+    /**
+     * @brief Delete the replaced instruments; only while the audio thread
+     * does not run.
+     */
+    void dropRetiringInstruments();
+
+    /**
+     * @brief The newest instrument a load published, for the getters on the
+     * control thread. The audio thread does not change it, and only a load
+     * replaces it.
+     */
+    Instrument& controlInstrument() noexcept { return *controlInstrument_; }
+    const Instrument& controlInstrument() const noexcept { return *controlInstrument_; }
 
     /**
      * @brief Stop the voices of the replaced instruments, on the audio
-     * thread; the next load frees them.
+     * thread; they leave their slots at once, and the next load frees them.
      */
     void stopRetiringInstruments() noexcept;
 
@@ -107,10 +190,11 @@ struct Synth::Impl final: public Parser::Listener {
     }
 
     /**
-     * @brief Set a CC to the default of the file being loaded. The replaced
-     * instruments that still play out keep their value.
+     * @brief Set a CC to the default of the instrument the audio thread
+     * switches to. The replaced instruments that still play out keep their
+     * value, and any ramp in progress.
      */
-    void setCCFromFile(int cc, float value);
+    void setCCFromFile(int cc, float value) noexcept;
 
     /**
      * @brief Call f on each active voice, of the current instrument and of
@@ -243,7 +327,7 @@ struct Synth::Impl final: public Parser::Listener {
      *
      * @param path the path of the document, real or virtual
      * @param parse calls the parser on the document
-     * @return false if the load was refused or failed
+     * @return false if the load failed
      */
     bool loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse);
 
@@ -271,7 +355,7 @@ struct Synth::Impl final: public Parser::Listener {
      * and `hint_min_samplerate`. Voices only oversample if the file asks for
      * a minimum sample rate above the current one.
      */
-    void updateOversampling();
+    void updateOversampling(Instrument& instrument);
 
     /**
      * @brief Write the loaded instrument as SFZ text.
@@ -283,13 +367,6 @@ struct Synth::Impl final: public Parser::Listener {
      * @param mode how the headers of the text are laid out
      */
     std::string exportSfz(const fs::path& directory, SfzExportMode mode);
-
-    /**
-     * @brief Notify the subscribers of SFIZZ_PATH_EVENT_LOADED that a file was loaded
-     *
-     * @param path the path of the loaded file
-     */
-    void sendLoadedEvent(const fs::path& path);
 
     /**
      * @brief Perform a CC event
@@ -346,11 +423,40 @@ struct Synth::Impl final: public Parser::Listener {
 
     // The loaded instrument (declared after the effect factory, which
     // outlives its effect buses)
-    std::unique_ptr<Instrument> instrument_;
+    // The instrument the audio thread plays, which it owns (deleted through
+    // toFree_ or by the destructor)
+    Instrument* instrument_ { nullptr };
 
     // Instruments that a load replaced while they still sounded; the render
-    // goes on playing their voices and effect tails until they end.
-    std::array<std::unique_ptr<Instrument>, config::maxRetiringInstruments> retiring_;
+    // goes on playing their voices and effect tails until they end. Owned
+    // by the audio thread.
+    std::array<Instrument*, config::maxRetiringInstruments> retiring_ {};
+
+    // Published by a load and not adopted yet
+    std::atomic<Instrument*> pending_ { nullptr };
+    // The newest published instrument, for the control thread getters only
+    Instrument* controlInstrument_ { nullptr };
+    // The instrument a load is building, on the control thread
+    std::unique_ptr<Instrument> building_;
+
+    // Instruments the audio thread no longer uses: the current one, the
+    // pending one, and the retiring ones are all that can be alive, and the
+    // control thread drains the queue at each load
+    static constexpr unsigned freeQueueCapacity = 4 * (config::maxRetiringInstruments + 2);
+    atomic_queue::AtomicQueue2<Instrument*, freeQueueCapacity> toFree_;
+
+    // Counts the instruments that started to play out, to find the oldest
+    uint64_t retirementCount_ { 0 };
+    // SynthConfig::legacyLevels for the control thread: set by
+    // setLegacyLevels(), or by the audio thread after a message
+    std::atomic<bool> legacyLevels_ { false };
+    // Set by the host setters, one bit per setting; the audio thread then
+    // applies the settings that changed
+    enum : unsigned {
+        kLegacyLevelsChanged = 1 << 0,
+        kSustainCancelsReleaseChanged = 1 << 1,
+    };
+    std::atomic<unsigned> hostSettingsChanged_ { 0 };
 
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 
@@ -366,18 +472,22 @@ struct Synth::Impl final: public Parser::Listener {
     double dispatchDuration_ { 0 };
 
     Parser parser_;
-    std::string lastPath_;
+    absl::optional<std::string> lastPath_;
+    // Instrument::fileNumber of the last load
+    uint64_t lastFileNumber_ { 0 };
     FileWatch sfzWatch_;
 
     uint32_t preloadSize_ { config::preloadSize };
     // Set by setSustainCancelsRelease(); a file's hint_sustain_cancels_release
     // replaces it until the next load
-    bool hostSustainCancelsRelease_ { Default::sustainCancelsRelease };
+    std::atomic<bool> hostSustainCancelsRelease_ { Default::sustainCancelsRelease };
 
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;
-    // Set by host CC events, persists across loads, so that the effect CCs
-    // that the file does not set keep the processor defaults
+    // The CCs that the host sent since another file was loaded, or since it
+    // reset the controllers. They keep their values when the file is reloaded,
+    // and the effect CCs in neither this nor the file keep the processor
+    // defaults.
     BitArray<config::numCCs> ccChangedByHost_;
 
     bool playheadMoved_ { false };
