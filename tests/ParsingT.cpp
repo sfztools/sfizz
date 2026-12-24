@@ -1266,3 +1266,25 @@ TEST_CASE("[Parsing] Edge cases of $ expansion")
         REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "base64data", "ab$t cd\n" }, { "key", "1" } });
     }
 }
+
+TEST_CASE("[Parsing] UTF-8 byte order mark (sfizz-ui issue #160)")
+{
+    sfz::Parser parser;
+    ParsingMocker mock;
+    parser.setListener(&mock);
+
+    SECTION("In a string")
+    {
+        parser.parseString("/bom.sfz", "\xEF\xBB\xBF#define $K 60\n<region> key=$K");
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "60" } });
+    }
+
+    SECTION("In a file and in the one it includes")
+    {
+        parser.parseFile(testFile("byte_order_mark.sfz"));
+        REQUIRE(mock.opcodes == std::vector<sfz::Opcode>{ { "key", "60" }, { "pan", "10" } });
+    }
+
+    REQUIRE(mock.errors.empty());
+    REQUIRE(mock.warnings.empty());
+}

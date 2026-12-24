@@ -1,0 +1,3 @@
+﻿#define $K 60
+#include "byte_order_mark_included.sfz"
+<region> key=$K pan=$P

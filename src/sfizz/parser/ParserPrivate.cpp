@@ -10,9 +10,19 @@
 
 namespace sfz {
 
+/// Text without the UTF-8 byte order mark which some editors put at the start
+static absl::string_view skipByteOrderMark(absl::string_view text)
+{
+    constexpr absl::string_view mark { "\xEF\xBB\xBF" };
+    if (text.substr(0, mark.size()) == mark)
+        text.remove_prefix(mark.size());
+
+    return text;
+}
+
 SourceStream::SourceStream(const fs::path& filePath, absl::string_view text)
     : _filePath(std::make_shared<fs::path>(filePath))
-    , _text(text)
+    , _text(skipByteOrderMark(text))
 {
     _levels.emplace_back();
     _traces.emplace_back();
@@ -30,7 +40,7 @@ std::unique_ptr<SourceStream> SourceStream::fromFile(const fs::path& filePath)
 
     std::unique_ptr<SourceStream> stream(new SourceStream(filePath, {}));
     stream->_fileContents = std::move(contents);
-    stream->_text = stream->_fileContents;
+    stream->_text = skipByteOrderMark(stream->_fileContents);
     return stream;
 }
 
