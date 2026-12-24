@@ -668,7 +668,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
         impl.updateLoopInformation();
         impl.speedRatio_ = static_cast<float>(impl.currentPromise_->information.sampleRate / impl.sampleRate_);
         impl.sourcePosition_ = sampleOffset(region, midiState);
-        if (resources.getSynthConfig().oversampling > 1) {
+        if (instrument.oversampling > 1) {
             for (Downsampler& downsampler : impl.downsamplers_)
                 downsampler.clear();
         }
@@ -999,7 +999,8 @@ void Voice::renderBlock(AudioSpan<float, 2> buffer) noexcept
 
     { // Fill buffer with raw data
         ScopedTiming logger { impl.dataDuration_ };
-        const int oversampling = impl.resources_.getSynthConfig().oversampling;
+        // The instrument's own factor: a later load may change the synth's
+        const int oversampling = impl.instrument_->oversampling;
         if (region->isOscillator())
             impl.fillWithGenerator(delayed_buffer);
         else if (oversampling > 1)

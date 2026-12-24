@@ -2330,7 +2330,7 @@ TEST_CASE("[Synth] Loading a new file doesn't reset the midi state")
     REQUIRE(messageList == expected);
 }
 
-TEST_CASE("[Synth] Reloading a file ignores the `set_ccN` opcodes")
+TEST_CASE("[Synth] A load does not apply the `set_ccN` opcodes to the CCs the host set")
 {
     sfz::Synth synth;
     std::vector<std::string> messageList;
@@ -2365,7 +2365,7 @@ TEST_CASE("[Synth] Reloading a file ignores the `set_ccN` opcodes")
     std::vector<std::string> expected {
         "/cc1/value,f : { 0.4 }",
         "/cc1/value,f : { 0.4 }",
-        "/cc1/value,f : { 0 }",
+        "/cc1/value,f : { 0.4 }",
     };
 
     REQUIRE(messageList == expected);
@@ -2892,6 +2892,8 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
             REQUIRE(out1x[i] == Approx(ref[i % 100]).margin(1e-5f));
 
         // 2x rate (transpose=12), loop_start=0 loop_end=99
+        // A load lets the previous note play out; stop it to hear the new one alone
+        synth.allSoundOff();
         synth.loadSfzString(testFile("loop_cont_2x.sfz"), R"(
             <region> sample=ramp_wave.wav oscillator=off sample_quality=0
             pitch_keycenter=60 transpose=12 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
@@ -2904,6 +2906,8 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
             REQUIRE(out2x[i] == Approx(ref[(2 * i) % 100]).margin(1e-5f));
 
         // 0.5x rate (transpose=-12, linear interpolation), loop_start=0 loop_end=99
+        // A load lets the previous note play out; stop it to hear the new one alone
+        synth.allSoundOff();
         synth.loadSfzString(testFile("loop_cont_half.sfz"), R"(
             <region> sample=ramp_wave.wav oscillator=off sample_quality=1
             pitch_keycenter=60 transpose=-12 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100
@@ -2918,6 +2922,8 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior")
         }
 
         // 16x rate (transpose=48) over a 10-frame loop (multi-wrap every single sample)
+        // A load lets the previous note play out; stop it to hear the new one alone
+        synth.allSoundOff();
         synth.loadSfzString(testFile("loop_cont_16x.sfz"), R"(
             <region> sample=ramp_wave.wav oscillator=off sample_quality=0
             pitch_keycenter=60 transpose=48 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100

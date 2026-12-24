@@ -586,7 +586,7 @@ public:
         if (static_cast<int>(idx) >= impl.numVoices_)
             return {};
 
-        auto& voice = impl.voiceManager_[idx];
+        auto& voice = impl.instrument_->voiceManager[idx];
         if (voice.isFree())
             return {};
 

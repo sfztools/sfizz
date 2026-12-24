@@ -18,33 +18,41 @@
 #include "Opcode.h"
 #include "RegionSet.h"
 #include "SynthConfig.h"
+#include "Voice.h"
+#include "VoiceManager.h"
 #include "VoiceStealing.h"
 #include "modulations/ModMatrix.h"
+#include "modulations/sources/ADSREnvelope.h"
+#include "modulations/sources/ChannelAftertouch.h"
 #include "modulations/sources/Controller.h"
+#include "modulations/sources/FlexEnvelope.h"
+#include "modulations/sources/LFO.h"
+#include "modulations/sources/PolyAftertouch.h"
 #include "utility/NumericId.h"
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace sfz {
 
 class Logger;
 class MidiState;
-class ModGenerator;
 class Resources;
 struct Region;
-struct VoiceManager;
 
 /**
  * @brief Everything that a loaded SFZ file defines: its regions and the runtime
  * state built from them.
  *
  * The synth holds the instrument it plays; loading a file builds a new one.
- * What does not depend on the file (voices, MIDI state, sample pool, the
- * parser's working state) stays in the synth.
+ * Each instrument has its own voices, sized for its regions. What does not
+ * depend on the file (MIDI state, sample pool, the parser's working state)
+ * stays in the synth.
  */
 struct Instrument {
     using LayerPtr = std::unique_ptr<Layer>;
@@ -52,15 +60,24 @@ struct Instrument {
     using LayerViewVector = std::vector<Layer*>;
     using EffectBusPtr = std::unique_ptr<EffectBus>;
 
-    Instrument(Resources& resources, VoiceManager& voiceManager, double sampleRate, int samplesPerBlock);
+    Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices);
     ~Instrument();
 
     // Declared in destruction order (reverse): modMatrix is destroyed before
-    // controllerSource, which is destroyed before curves.
+    // the modulation sources, which are destroyed before the voices and
+    // the curves.
     CurveSet curves { CurveSet::createPredefined() };
+    // The voices and the polyphony groups
+    VoiceManager voiceManager;
     // The controller source keeps a smoother for each CC modulation of the
-    // regions; the other modulation sources have no per-file state.
-    std::unique_ptr<ControllerSource> controllerSource;
+    // regions. The other sources keep no per-file state, but find the voices
+    // they modulate in this instrument's voice manager.
+    ControllerSource controllerSource;
+    LFOSource genLFO;
+    FlexEnvelopeSource genFlexEnvelope;
+    ADSREnvelopeSource genADSREnvelope;
+    ChannelAftertouchSource genChannelAftertouch;
+    PolyAftertouchSource genPolyAftertouch;
     ModMatrix modMatrix;
 
     // Regions and their hierarchy
@@ -103,6 +120,11 @@ struct Instrument {
     int octaveOffset { Default::octaveOffset };
     bool transposeKeyswitches { Default::transposeKeyswitches };
     float minSampleRate { Default::minSampleRate };
+    // How many times the voices oversample their sample playback, from
+    // minSampleRate and the sample rate; read by the voices of this
+    // instrument, so that it does not change under them when another file
+    // is loaded
+    int oversampling { 1 };
     bool ramBased { config::loadInRam };
     StealingAlgorithm stealingAlgorithm { StealingAlgorithm::Oldest };
     bool releaseVoicesYield { Default::releaseVoicesYield };
@@ -115,6 +137,8 @@ struct Instrument {
 
     // What the voices need to play the regions
     struct {
+        float sampleRate { config::defaultSampleRate };
+        int samplesPerBlock { config::defaultSamplesPerBlock };
         size_t maxFilters { 0 };
         size_t maxEQs { 0 };
         size_t maxLFOs { 0 };
@@ -132,6 +156,70 @@ struct Instrument {
     BitArray<config::numCCs> usedCCs;
     BitArray<128> sustainOrSostenuto;
     BitArray<config::numCCs> ccDefinedInFile;
+
+    // Whether the file has <effect> processors, and whether voices fed them
+    // since the effect buses were last cleared
+    bool hasEffects { false };
+    bool effectsFed { false };
+
+    // Set while a load replaced the instrument but its voices or effect
+    // tails still play
+    struct {
+        bool playingOut { false };
+        int silentFrames { 0 };
+        int tailFrames { 0 };
+    } retirement;
+
+    /**
+     * @brief Whether the instrument would still be heard if it stopped
+     * receiving notes now: it has voices playing, or effects that may ring.
+     */
+    bool stillSounds() const noexcept;
+
+    /**
+     * @brief Start playing out after a load replaced the instrument
+     */
+    void startRetirement() noexcept;
+
+    /**
+     * @brief Track the effect tail after the last voice ended, from the
+     * output of the instrument in this block; stops the play-out once the
+     * tail is silent or too long.
+     */
+    void updateRetirement(bool silentBlock, int numFrames, const SynthConfig& config) noexcept;
+
+    /**
+     * @brief Call f on each active voice of the instrument
+     */
+    template <class F>
+    void forEachActiveVoice(F&& f)
+    {
+        voiceManager.forEachActiveVoice(std::forward<F>(f));
+    }
+
+    bool hasActiveVoices() const noexcept { return voiceManager.getNumActiveVoices() > 0; }
+
+    /**
+     * @brief The number of active voices, not counting the overflow voices
+     * beyond the polyphony
+     */
+    int getNumActiveVoices() const noexcept
+    {
+        return std::min(voiceManager.getNumRequiredVoices(),
+            static_cast<int>(voiceManager.getNumActiveVoices()));
+    }
+
+    /**
+     * @brief Declare a polyphony group used by the regions, with its
+     * polyphony if the file sets one
+     */
+    void addPolyphonyGroup(int group, absl::optional<unsigned> polyphony = absl::nullopt);
+
+    /**
+     * @brief Hand the <control> voice hints (stealing, release voices
+     * yielding) to the voice manager
+     */
+    void applyVoiceHints();
 
     void setSampleRate(double sampleRate);
     void setSamplesPerBlock(int samplesPerBlock) noexcept;
@@ -165,13 +253,18 @@ struct Instrument {
     static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
     void collectAllUsedCCs();
 
-    void setupModMatrix(
-        ModGenerator& genLFO,
-        ModGenerator& genFlexEnvelope,
-        ModGenerator& genADSREnvelope,
-        ModGenerator& genChannelAftertouch,
-        ModGenerator& genPolyAftertouch,
-        Logger* logger = nullptr);
+    void setupModMatrix(Logger* logger = nullptr);
+
+    /**
+     * @brief Replace the voices with numVoices voices (plus the overflow
+     * ones), set up for the sample rate, the block size and the regions.
+     */
+    void resetVoices(Resources& resources, int numVoices);
+    /**
+     * @brief Set the voices up for the sample rate and the block size, and
+     * size their filters, EQs, LFOs and envelopes for the regions
+     */
+    void applySettingsPerVoice();
 };
 
 } // namespace sfz

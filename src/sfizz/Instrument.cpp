@@ -11,24 +11,110 @@
 #include "Region.h"
 #include "SIMDHelpers.h"
 #include "utility/Debug.h"
-#include <absl/memory/memory.h>
 #include <algorithm>
 
 namespace sfz {
 
-Instrument::Instrument(Resources& resources, VoiceManager& voiceManager, double sampleRate, int samplesPerBlock)
-    : controllerSource(absl::make_unique<ControllerSource>(resources, voiceManager, curves))
+Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
+    : controllerSource(resources, voiceManager, curves)
+    , genLFO(voiceManager)
+    , genFlexEnvelope(voiceManager)
+    , genADSREnvelope(voiceManager)
+    , genChannelAftertouch(voiceManager, resources.getMidiState())
+    , genPolyAftertouch(voiceManager, resources.getMidiState())
 {
+    voiceManager.setLogger(&resources.getLogger());
+    settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
+    settingsPerVoice.samplesPerBlock = samplesPerBlock;
+    resetVoices(resources, numVoices);
     modMatrix.setSampleRate(sampleRate);
     modMatrix.setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
     addEffectBusesIfNecessary(0, sampleRate, samplesPerBlock);
 }
 
-Instrument::~Instrument() = default;
+Instrument::~Instrument()
+{
+    // The voices hold views on the regions and the sample data
+    forEachActiveVoice([](Voice& voice) { voice.reset(); });
+}
+
+void Instrument::resetVoices(Resources& resources, int numVoices)
+{
+    for (auto& set : sets)
+        set->removeAllVoices();
+
+    voiceManager.requireNumVoices(numVoices, resources);
+    applySettingsPerVoice();
+}
+
+void Instrument::addPolyphonyGroup(int group, absl::optional<unsigned> polyphony)
+{
+    if (polyphony)
+        voiceManager.setGroupPolyphony(group, *polyphony);
+    else
+        voiceManager.ensureNumPolyphonyGroups(group);
+}
+
+void Instrument::applyVoiceHints()
+{
+    voiceManager.setStealingAlgorithm(stealingAlgorithm);
+    voiceManager.setReleaseVoicesYield(releaseVoicesYield);
+}
+
+void Instrument::applySettingsPerVoice()
+{
+    for (auto& voice : voiceManager) {
+        // Before the LFOs and envelopes, which take the voice's sample rate
+        voice.setSampleRate(settingsPerVoice.sampleRate);
+        voice.setSamplesPerBlock(settingsPerVoice.samplesPerBlock);
+        voice.setMaxFiltersPerVoice(settingsPerVoice.maxFilters);
+        voice.setMaxEQsPerVoice(settingsPerVoice.maxEQs);
+        voice.setMaxLFOsPerVoice(settingsPerVoice.maxLFOs);
+        voice.setMaxFlexEGsPerVoice(settingsPerVoice.maxFlexEGs);
+        voice.setPitchEGEnabledPerVoice(settingsPerVoice.havePitchEG);
+        voice.setFilterEGEnabledPerVoice(settingsPerVoice.haveFilterEG);
+        voice.setAmplitudeLFOEnabledPerVoice(settingsPerVoice.haveAmplitudeLFO);
+        voice.setPitchLFOEnabledPerVoice(settingsPerVoice.havePitchLFO);
+        voice.setFilterLFOEnabledPerVoice(settingsPerVoice.haveFilterLFO);
+    }
+}
+
+bool Instrument::stillSounds() const noexcept
+{
+    return hasActiveVoices() || effectsFed;
+}
+
+void Instrument::startRetirement() noexcept
+{
+    retirement.playingOut = true;
+    retirement.silentFrames = 0;
+    retirement.tailFrames = 0;
+}
+
+void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthConfig& config) noexcept
+{
+    if (hasActiveVoices()) {
+        retirement.silentFrames = 0;
+        retirement.tailFrames = 0;
+        return;
+    }
+
+    retirement.silentFrames = silentBlock ? retirement.silentFrames + numFrames : 0;
+    retirement.tailFrames += numFrames;
+
+    if (!effectsFed
+        || retirement.silentFrames >= static_cast<int>(config.retiringSilenceTime * settingsPerVoice.sampleRate)
+        || retirement.tailFrames >= static_cast<int>(config.retiringMaxTail * settingsPerVoice.sampleRate))
+        retirement.playingOut = false;
+}
 
 void Instrument::setSampleRate(double sampleRate)
 {
+    settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
+    for (auto& voice : voiceManager)
+        voice.setSampleRate(static_cast<float>(sampleRate));
+
     modMatrix.setSampleRate(sampleRate);
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
@@ -40,6 +126,10 @@ void Instrument::setSampleRate(double sampleRate)
 
 void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
 {
+    settingsPerVoice.samplesPerBlock = samplesPerBlock;
+    for (auto& voice : voiceManager)
+        voice.setSamplesPerBlock(samplesPerBlock);
+
     modMatrix.setSamplesPerBlock(samplesPerBlock);
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
@@ -115,6 +205,8 @@ void Instrument::clearEffectBuses() noexcept
                 bus->clear();
         }
     }
+
+    effectsFed = false;
 }
 
 void Instrument::notifyEffectBusesCC(int ccNumber, float value) noexcept
@@ -291,13 +383,7 @@ void Instrument::collectAllUsedCCs()
     usedCCs = used;
 }
 
-void Instrument::setupModMatrix(
-    ModGenerator& genLFO,
-    ModGenerator& genFlexEnvelope,
-    ModGenerator& genADSREnvelope,
-    ModGenerator& genChannelAftertouch,
-    ModGenerator& genPolyAftertouch,
-    Logger* logger)
+void Instrument::setupModMatrix(Logger* logger)
 {
     ModMatrix& mm = modMatrix;
 
@@ -326,7 +412,7 @@ void Instrument::setupModMatrix(
             switch (sourceKey.id()) {
             case ModId::Controller:
             case ModId::PerVoiceController:
-                gen = controllerSource.get();
+                gen = &controllerSource;
                 break;
             case ModId::AmpLFO:
             case ModId::PitchLFO:

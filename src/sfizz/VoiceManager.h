@@ -22,6 +22,8 @@ namespace sfz {
 
 struct VoiceManager final : public Voice::StateListener, public LoggerMixin
 {
+    VoiceManager();
+
     /**
      * @brief The voice callback which is called during a change of state.
      */
@@ -43,10 +45,6 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      */
     Voice* getVoiceById(NumericId<Voice> id) noexcept;
 
-    /**
-     * @brief Reset all voices and clear the polyphony groups
-     */
-    void reset();
 
     /**
      * @brief Check if a compatible attack voice is playing for the release region.
@@ -130,6 +128,10 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      * @return size_t
      */
     size_t getNumActiveVoices() const { return activeVoices_.size(); }
+    /**
+     * @brief The number of voices asked for, without the overflow voices
+     */
+    int getNumRequiredVoices() const noexcept { return numRequiredVoices_; }
 
     /**
      * @brief The first voice slot after `slot` whose voice is not free, or -1.
