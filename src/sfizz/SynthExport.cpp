@@ -202,7 +202,10 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
         else if (cc == 11)
             loadedDefault = 1.0f;
 
-        if (instrument.defaultCCValues[cc] != loadedDefault)
+        // The other mentions of these may not be saved, such as a label or a
+        // region without its sample
+        const bool mentioned = absl::c_linear_search(Instrument::implicitCCs, cc) && instrument.ccMentionedInFile.test(cc);
+        if (mentioned || instrument.defaultCCValues[cc] != loadedDefault)
             control.emplace_back(absl::StrCat("set_hdcc", cc), Default::loNormalized.toString(instrument.defaultCCValues[cc]));
     }
 

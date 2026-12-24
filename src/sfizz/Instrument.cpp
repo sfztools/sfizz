@@ -242,6 +242,14 @@ void Instrument::resetDefaultCCValues()
     ccLabels.set(11, "Expression");
 }
 
+void Instrument::collectMentionedCCs(const std::vector<Opcode>& opcodes) noexcept
+{
+    for (const Opcode& opcode : opcodes) {
+        if (const auto cc = opcode.getTrailingCC())
+            ccMentionedInFile.set(*cc);
+    }
+}
+
 void Instrument::setDefaultHdcc(int ccNumber, float value) noexcept
 {
     ASSERT(ccNumber >= 0);

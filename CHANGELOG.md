@@ -80,6 +80,11 @@ This project tries to adhere to [Semantic Versioning][2].
   linearly, and CC11 is no longer connected to amplitude by default. Hosts can
   restore the previous pan, width and CC11 behaviour for existing projects with
   `setLegacyLevels(true)` (`sfizz_set_legacy_levels`, OSC `/legacy_levels`).
+- CC7 and CC10 only control the volume and the pan of the files which don't
+  mention them, as in ARIA. Any opcode ending in `cc7` or `cc10`, such as
+  `set_cc7` or `label_cc7`, makes it an ordinary controller, which starts at 0
+  without a `set_ccN`. `setLegacyLevels(true)` restores the previous behaviour,
+  where only the regions using them mattered and they started at 100 and 0.5.
 - Support the ARIA `pan_law=mma|balance` region opcode.
 - New `width_law=linear|power` region opcode (sfizz extension) to choose the
   width mixing law per region. The linear width is no longer clamped, so

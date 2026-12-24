@@ -2336,8 +2336,8 @@ bool isDefaultConnection(const sfz::Region& region, const sfz::Region::Connectio
             return true;
     }
 
-    // Default controllers, added on load when the CC is not otherwise used
-    if (source.id() == ModId::Controller && connection.sourceDepth == 1.0f) {
+    // Default controllers, added on load
+    if (connection.implicitCC && source.id() == ModId::Controller && connection.sourceDepth == 1.0f) {
         const ModKey::Parameters& p = source.parameters();
         if (p.cc == 7 && p.curve == 4 && p.smooth == 10 && p.step == 0.0f && target.id() == ModId::Amplitude)
             return true;
