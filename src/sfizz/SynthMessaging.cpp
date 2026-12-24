@@ -60,9 +60,6 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/key/slots", "") {
             BitArray<128> slots;
             for (const auto& layerPtr : instrument.layers) {
-                if (layerPtr->isRemoved())
-                    continue;
-
                 const UncheckedRange<uint8_t> keyRange = layerPtr->getRegion().keyRange;
                 for (unsigned key = keyRange.getStart(); key <= keyRange.getEnd(); ++key)
                     slots.set(key);
@@ -78,9 +75,6 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/sw/last/slots", "") {
             BitArray<128> slots;
             for (const auto& layerPtr : instrument.layers) {
-                if (layerPtr->isRemoved())
-                    continue;
-
                 const Region& region = layerPtr->getRegion();
                 if (absl::optional<uint8_t> sw = region.lastKeyswitch) {
                     slots.set(*sw);
@@ -109,8 +103,6 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         //----------------------------------------------------------------------
         MATCH("/mem/buffers", "") { m.reply(BufferCounter::counter().getTotalBytes()); } break;
         //----------------------------------------------------------------------
-        MATCH("/region&/removed", "") { if (auto idx = m.sindex(0)) if (m.getRegion()) m.reply(instrument.layers[*idx]->isRemoved()); } break;
-        MATCH("/region&/removed", "T") { if (auto idx = m.sindex(0)) impl.removeLayer(instrument, *idx, delay); } break;
         //----------------------------------------------------------------------
         MATCH("/region&/delay", "") { m.reply(&Region::delay); } break;
         MATCH("/region&/delay", "f") { m.set(&Region::delay, Default::delay); } break;

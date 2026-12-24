@@ -379,16 +379,6 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false);
 
-    /**
-     * @brief Mark a layer as removed and notify the subscribers.
-     * Only sets an atomic flag on the layer; does not touch shared state
-     * read by the real-time thread. Safe to call from any thread.
-     *
-     * @param index
-     * @param delay
-     * @return true if the layer existed and was not removed yet
-     */
-    bool removeLayer(Instrument& instrument, int index, int delay) noexcept;
 
     /**
      * @brief Resets the callback duration breakdown to 0
@@ -436,8 +426,6 @@ struct Synth::Impl final: public Parser::Listener {
     std::atomic<Instrument*> pending_ { nullptr };
     // The newest published instrument, read by the control thread getters
     std::atomic<Instrument*> controlInstrument_ { nullptr };
-    // A pending instrument that the next publication replaced
-    std::unique_ptr<Instrument> stalePending_;
     // The instrument a load is building, on the control thread
     std::unique_ptr<Instrument> building_;
 

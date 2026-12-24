@@ -921,32 +921,6 @@ TEST_CASE("[Logging] Keyswitch events are sent when the current keyswitch change
     REQUIRE(keyswitchEvents() == std::vector<int> { 37, 36 });
 }
 
-TEST_CASE("[Logging] Region removed events carry the region index")
-{
-    sfz::Synth synth;
-    synth.loadSfzString(testFile("Logging/removed.sfz"), R"(
-        <region> key=60 sample=*sine
-        <region> key=60 sample=*saw
-    )");
-
-    Receiver receiver;
-    synth.subscribe(SFIZZ_PATH_EVENT_REGION_REMOVED, receiver.client);
-
-    REQUIRE(synth.removeRegion(1));
-    REQUIRE(!synth.removeRegion(1));
-
-    sfizz_arg_t args[1];
-    sfz::Client sink { nullptr };
-    synth.dispatchMessage(sink, 32, "/region0/removed", "T", args);
-
-    REQUIRE(receiver.messages.size() == 2);
-    REQUIRE(receiver.messages[0].path == SFIZZ_PATH_EVENT_REGION_REMOVED);
-    REQUIRE(receiver.messages[0].sig == "i");
-    REQUIRE(receiver.messages[0].args[0].i == 1);
-    REQUIRE(receiver.messages[1].args[0].i == 0);
-    REQUIRE(receiver.messages[1].delay == 32);
-}
-
 TEST_CASE("[Logging] Engine events reach C API clients subscribed to //*")
 {
     sfizz_synth_t* synth = sfizz_create_synth();

@@ -144,10 +144,6 @@ int sfizz_get_num_regions(sfizz_synth_t* synth)
     return synth->synth.getNumRegions();
 }
 
-bool sfizz_remove_region(sfizz_synth_t* synth, int index)
-{
-    return synth->synth.removeRegion(index);
-}
 int sfizz_get_num_groups(sfizz_synth_t* synth)
 {
     return synth->synth.getNumGroups();

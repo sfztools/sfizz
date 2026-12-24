@@ -100,9 +100,6 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 /// - SFIZZ_PATH_EVENT_KEYSWITCH: "i" (new current keyswitch, as read by
 ///   "/sw/last/current"), sent from the real-time thread when an incoming note
 ///   changes the current sw_last keyswitch.
-/// - SFIZZ_PATH_EVENT_REGION_REMOVED: "i" (index of the removed region, as in
-///   "/region<N>"), sent from the thread that removed the region, which is
-///   the real-time thread when removing through "/region<N>/removed".
 ///
 /// OSC wildcard subscriptions are supported:
 /// - A trailing "/*" matches direct children (OSC 1.0), e.g. "/log/*" for all
@@ -124,7 +121,6 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 #define SFIZZ_PATH_TRACE_VOICE_PARAMS            "/trace/voice/params"
 #define SFIZZ_PATH_EVENT_LOADED                  "/event/loaded"
 #define SFIZZ_PATH_EVENT_KEYSWITCH               "/event/keyswitch"
-#define SFIZZ_PATH_EVENT_REGION_REMOVED          "/event/region_removed"
 
 /**
  * @brief Severity level of a text log record
