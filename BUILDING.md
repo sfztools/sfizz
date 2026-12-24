@@ -64,6 +64,19 @@ ctest --preset windows-x64-test-release
 ```
 *(Use `windows-x86` / `windows-x86-test` for 32-bit `Win32` builds.)*
 
+### Portable Programs (`linux-portable`, `macos-portable`, `windows-x64-portable`, `windows-x86-portable`)
+These presets build `sfizz_render`, `sfizz_ui`, `sfizz_unrandomize`, `sfizz_importer` and `sfizz_preprocessor` so that they run without installing anything else: the C++ runtime (Visual C++ or `libstdc++`) and the dependencies are linked statically.
+```bash
+cmake --preset linux-portable
+cmake --build --preset linux-portable-release -j
+for component in render unrandomize debug-ui devtools; do
+  cmake --install build/linux-portable --config Release --component $component --prefix /tmp/sfizz-programs
+done
+scripts/check-dependencies.sh /tmp/sfizz-programs/bin # only the libraries of the system
+scripts/check-programs.sh /tmp/sfizz-programs/bin     # runs them, with the UI if CHECK_UI=1
+```
+On Linux, the programs need the glibc of the build machine or later. The CI builds them on AlmaLinux 8 with GCC 14, for glibc 2.28, see the job `build_portable_programs`. `sfizz_ui` loads the libraries for the display (X11 or Wayland), OpenGL and the audio (PulseAudio, ALSA or JACK) when it runs. `sfizz_jack` is not included, since it needs the JACK library of the system.
+
 ---
 
 ## 3. Consuming `sfizz` in Another CMake Project
@@ -304,6 +317,7 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_JACK` | `ON` on top-level desktop Linux | Build `sfizz_jack` standalone JACK client. |
 | `SFIZZ_RENDER` | `ON` on top-level desktop OSes | Build `sfizz_render` SMF-to-WAV CLI renderer. |
 | `SFIZZ_DEBUG_UI` | `OFF` | Build `sfizz_ui`, a standalone ImGui/GLFW/miniaudio debug UI (fetches `imgui`, `glfw`, `miniaudio` via CPM). |
+| `SFIZZ_DEVTOOLS` | `OFF` | Build the developer tools, such as `sfizz_importer` and `sfizz_preprocessor`. |
 | `SFIZZ_TESTS` | `OFF` | Build Catch2 v3 unit test suite (`sfizz_tests`). |
 | `SFIZZ_TEST_SFZ_SUITE` | `OFF` | Download [sfz/tests](https://github.com/sfz/tests) via CPM and run parse/load smoke tests over all 529 `.sfz` files (requires `SFIZZ_TESTS`). |
 | `SFIZZ_BENCHMARKS` | `OFF` | Build Google Benchmark suite (`sfizz_benchmarks`). |
