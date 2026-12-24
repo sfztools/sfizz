@@ -254,10 +254,6 @@ public:
      */
     int getNumCurves() const noexcept;
     /**
-     * @brief Export a MIDI Name document describing the loaded instrument
-     */
-    std::string exportMidnam(absl::string_view model = {}) const;
-    /**
      * @brief Find the layer which is associated with the given identifier.
      *
      * @param id
