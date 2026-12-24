@@ -109,6 +109,71 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
         retirement.playingOut = false;
 }
 
+void Instrument::holdCC(int cc, const MidiState& midiState)
+{
+    const auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
+    if (it == heldCCs.end()) {
+        heldCCs.push_back({ cc, midiState.copyCCValue(cc), HeldCC::State::held });
+    } else if (it->state != HeldCC::State::held) {
+        it->events.assign(1, { 0, midiState.getCCValue(cc) });
+        it->state = HeldCC::State::held;
+    }
+}
+
+BitArray<config::numCCs> Instrument::getHeldCCs() const noexcept
+{
+    BitArray<config::numCCs> ccs;
+    for (const HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::held)
+            ccs.set(held.cc);
+    }
+
+    return ccs;
+}
+
+void Instrument::releaseHeldCC(const MidiState& midiState, int delay, int cc, float value) noexcept
+{
+    const auto it = absl::c_find_if(heldCCs, [cc](const HeldCC& held) { return held.cc == cc; });
+    if (it == heldCCs.end() || it->state == HeldCC::State::released)
+        return;
+
+    it->state = HeldCC::State::following;
+    midiState.ccEvent(it->events, delay, cc, value);
+}
+
+void Instrument::resetFollowingCCs(const MidiState& midiState, int delay,
+    const std::array<float, config::numCCs>& values) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::following)
+            midiState.ccEvent(held.events, delay, held.cc, values[held.cc]);
+    }
+}
+
+void Instrument::swapHeldCCs(MidiState& midiState) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state != HeldCC::State::released)
+            midiState.swapCCEvents(held.cc, held.events);
+    }
+}
+
+void Instrument::flushHeldCCs(int numFrames) noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::following && !MidiState::flushEvents(held.events, numFrames))
+            held.state = HeldCC::State::released;
+    }
+}
+
+void Instrument::finishHeldCCRamps() noexcept
+{
+    for (HeldCC& held : heldCCs) {
+        if (held.state == HeldCC::State::following)
+            held.state = HeldCC::State::released;
+    }
+}
+
 void Instrument::setSampleRate(double sampleRate)
 {
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);

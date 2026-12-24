@@ -610,3 +610,37 @@ TEST_CASE("[RTSafety] Synth MIDI events and renderBlock are RT-safe")
     INFO("Last RT violation: " << rtTag);
     REQUIRE(rtViolations == 0);
 }
+
+TEST_CASE("[RTSafety] Playing out a replaced instrument with its own CC values is RT-safe")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    REQUIRE(synth.loadSfzString("first.sfz", "<control> set_cc74=100 set_cc75=100 <region> sample=*saw amplitude_oncc74=100 pan_oncc75=100"));
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.loadSfzString("next.sfz", "<control> set_cc74=0 set_cc75=0 <region> sample=*silence"));
+    REQUIRE(synth.getNumRetiringInstruments() == 1);
+
+    int rtViolations = 0;
+    const char* rtTag = "";
+    {
+        ScopedRTGuard guard;
+        synth.renderBlock(buffer);
+        for (int delay = 0; delay < synth.getSamplesPerBlock(); ++delay)
+            synth.hdcc(delay, 74, 0.001f * static_cast<float>(delay % 1000));
+
+        synth.renderBlock(buffer);
+        synth.renderBlock(buffer);
+        synth.cc(0, 121, 0);
+        synth.noteOff(0, 60, 0);
+        for (int block = 0; block < 4; ++block)
+            synth.renderBlock(buffer);
+
+        rtViolations = ScopedRTGuard::violations();
+        rtTag = ScopedRTGuard::lastTag();
+    }
+
+    INFO("Last RT violation: " << rtTag);
+    REQUIRE(rtViolations == 0);
+}

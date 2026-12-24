@@ -58,7 +58,9 @@ This project tries to adhere to [Semantic Versioning][2].
   0 cuts the notes as before), `/retiring/silence_level` (dB),
   `/retiring/silence_time` and `/retiring/max_tail` (seconds) set how they
   play out. A load no longer applies `set_ccN`
-  to the CCs that the host set, so the controls keep their values.
+  to the CCs that the host set, so the controls keep their values. The old
+  notes keep the CC values they were playing with, whatever the new file sets,
+  until the host sends these CCs.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
   the playing voice, matching ARIA: banks that use self-choke groups to keep
   retriggers from accumulating (e.g. drum libraries) no longer stack tails.
