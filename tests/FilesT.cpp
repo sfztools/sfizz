@@ -1362,19 +1362,31 @@ TEST_CASE("[Files] Synth::setPreloadSize reloads already-loaded regions when gro
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
     synth.noteOn(0, 60, 100);
     synth.renderBlock(buffer);
+    const std::weak_ptr<FileData> firstData = synth.getRegionView(0)->sampleData;
 
     synth.setPreloadSize(2048);
     synth.renderBlock(buffer);
+    const std::weak_ptr<FileData> secondData = synth.getRegionView(0)->sampleData;
     REQUIRE(synth.getNumPreloadedSamples() == 1);
     REQUIRE(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 2048 + 100);
     REQUIRE(synth.getRegionView(0)->sampleData.get() == synth.getRegionView(1)->sampleData.get());
 
     synth.setPreloadSize(256);
+    synth.renderBlock(buffer);
     REQUIRE(synth.getNumPreloadedSamples() == 1);
     REQUIRE(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 256 + 100);
     REQUIRE(synth.getRegionView(0)->sampleData.get() == synth.getRegionView(1)->sampleData.get());
 
-    synth.getResources().getFilePool().collectGarbage();
+    // The note still reads the first data, which goes once the note has ended
+    FilePool& filePool = synth.getResources().getFilePool();
+    filePool.waitForBackgroundLoading();
+    filePool.collectGarbage();
+    REQUIRE(synth.getNumActiveVoices() == 1);
+    REQUIRE(!firstData.expired());
+    REQUIRE(secondData.expired());
+    synth.allSoundOff();
+    filePool.collectGarbage();
+    REQUIRE(firstData.expired());
     REQUIRE(synth.getResources().getFilePool().getNumCachedFiles() == 1);
 }
 

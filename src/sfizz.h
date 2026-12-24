@@ -848,10 +848,10 @@ SFIZZ_EXPORTED_API unsigned int sfizz_get_preload_size(sfizz_synth_t* synth);
 /**
  * @brief Set the size of the preloaded data in number of floats (not bytes).
  *
- * This will disable the callbacks for the duration of the load.
- * This function takes a lock ; prefer calling it out of the RT thread.
- * It can also take a long time to return. If the new preload size is the same
- * as the current one, it will release the lock immediately and exit.
+ * This reads the start of the samples again, and can take a long time to
+ * return, unless the new preload size is the same as the current one. The notes
+ * that play go on, and the notes started after the next @b RT call use the
+ * new data.
  * @since 0.2.0
  *
  * @param      synth         The synth.
@@ -859,7 +859,6 @@ SFIZZ_EXPORTED_API unsigned int sfizz_get_preload_size(sfizz_synth_t* synth);
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size);
 
@@ -1035,6 +1034,8 @@ SFIZZ_EXPORTED_API float sfizz_get_volume(sfizz_synth_t* synth);
 /**
  * @brief Set the number of voices used by the synth.
  *
+ * The change applies at the next @b RT call, and the notes that play go on:
+ * with a lower number, they can exceed it until they end.
  * @since 0.2.0
  *
  * @param synth       The synth.
@@ -1042,7 +1043,6 @@ SFIZZ_EXPORTED_API float sfizz_get_volume(sfizz_synth_t* synth);
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 SFIZZ_EXPORTED_API void sfizz_set_num_voices(sfizz_synth_t* synth, int num_voices);
 

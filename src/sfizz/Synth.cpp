@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iostream>
+#include <iterator>
 #include <random>
 #include <utility>
 
@@ -70,6 +71,7 @@ Synth::Impl::Impl()
     effectFactory_.setLogger(&resources_.getLogger());
     instrument_ = new Instrument(resources_, sampleRate_, samplesPerBlock_, numVoices_);
     controlInstrument_ = instrument_;
+    controlVoiceSlots_ = VoiceManager::getNumSlots(numVoices_);
     resetAllControllers(0);
     // Start from settled controllers rather than ramps toward the defaults
     resources_.getMidiState().flushEvents();
@@ -80,7 +82,8 @@ Synth::Impl::~Impl()
 {
     resources_.getLogger().unsubscribeAll();
     dropRetiringInstruments();
-    delete pending_.exchange(nullptr);
+    delete pendingInstrument_.exchange(nullptr);
+    delete pendingUpdate_.exchange(nullptr);
     delete instrument_;
     freeReplacedInstruments();
 }
@@ -289,11 +292,13 @@ void Synth::Impl::startBuilding()
 void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
 {
     Instrument* published = instrument.release();
+    published->number = ++publishedCount_;
     controlInstrument_ = published;
+    controlVoiceSlots_ = VoiceManager::getNumSlots(numVoices_);
 
     // A pending instrument that the audio thread never picked up comes back;
     // it never played, so it goes at once
-    delete pending_.exchange(published, std::memory_order_acq_rel);
+    delete pendingInstrument_.exchange(published, std::memory_order_acq_rel);
 }
 
 void Synth::Impl::freeReplacedInstruments()
@@ -301,6 +306,54 @@ void Synth::Impl::freeReplacedInstruments()
     Instrument* instrument = nullptr;
     while (toFree_.try_pop(instrument))
         delete instrument;
+
+    InstrumentUpdate* update = nullptr;
+    while (usedUpdates_.try_pop(update))
+        delete update;
+}
+
+std::unique_ptr<Synth::Impl::InstrumentUpdate> Synth::Impl::startUpdate()
+{
+    // Take back an update that the audio thread did not apply yet, and add to
+    // it. An update for a replaced instrument goes.
+    std::unique_ptr<InstrumentUpdate> update { pendingUpdate_.exchange(nullptr, std::memory_order_acq_rel) };
+    const uint64_t number = controlInstrument().number;
+    if (!update || update->instrumentNumber != number) {
+        update = absl::make_unique<InstrumentUpdate>();
+        update->instrumentNumber = number;
+    }
+
+    return update;
+}
+
+void Synth::Impl::publishUpdate(std::unique_ptr<InstrumentUpdate> update)
+{
+    // startUpdate() emptied the slot
+    pendingUpdate_.store(update.release(), std::memory_order_release);
+}
+
+void Synth::Impl::applyUpdate(InstrumentUpdate* update) noexcept
+{
+    if (update == nullptr)
+        return;
+
+    // A load can replace the instrument before its update gets here; the new
+    // one was built with the new settings
+    if (update->instrumentNumber == instrument_->number) {
+        if (update->numVoices)
+            instrument_->voiceManager.changeNumVoices(*update->numVoices, absl::MakeSpan(update->voices));
+
+        // This drops the references of the regions on their previous data,
+        // while the file pool still has one
+        for (auto& sample : update->samples)
+            sample.first->sampleData = std::move(sample.second);
+    }
+
+    // The queue has more room than there can be updates. Deleting the update
+    // here instead would free memory on the audio thread.
+    const bool pushed = usedUpdates_.try_push(update);
+    ASSERT(pushed);
+    (void)pushed;
 }
 
 void Synth::Impl::adoptPendingInstrument() noexcept
@@ -308,17 +361,19 @@ void Synth::Impl::adoptPendingInstrument() noexcept
     applyHostSettings();
     resources_.getTuning().adoptPending();
 
-    if (pending_.load(std::memory_order_relaxed) == nullptr)
-        return;
+    // Take the update first: its instrument was published before it, so it is
+    // either the current one or in the pending slot by now
+    InstrumentUpdate* update = takePending(pendingUpdate_);
 
-    Instrument* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
-    if (next == nullptr)
-        return;
+    Instrument* next = takePending(pendingInstrument_);
+    if (next != nullptr) {
+        const bool sameFile = next->fileNumber == instrument_->fileNumber;
+        playOut(instrument_);
+        instrument_ = next;
+        activateInstrument(sameFile);
+    }
 
-    const bool sameFile = next->fileNumber == instrument_->fileNumber;
-    playOut(instrument_);
-    instrument_ = next;
-    activateInstrument(sameFile);
+    applyUpdate(update);
 }
 
 void Synth::Impl::resetInstruments()
@@ -326,13 +381,15 @@ void Synth::Impl::resetInstruments()
     dropRetiringInstruments();
     freeReplacedInstruments();
 
-    Instrument* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
+    Instrument* next = pendingInstrument_.exchange(nullptr, std::memory_order_acq_rel);
     if (next != nullptr) {
         const bool sameFile = next->fileNumber == instrument_->fileNumber;
         delete instrument_;
         instrument_ = next;
         activateInstrument(sameFile);
     }
+
+    applyUpdate(takePending(pendingUpdate_));
 }
 
 void Synth::Impl::publishLoadSettings() noexcept
@@ -851,19 +908,6 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
     });
 }
 
-namespace {
-
-uint32_t computeRegionMaxOffset(const Region& region) noexcept
-{
-    uint64_t sumOffsetCC = region.offset + region.offsetRandom;
-    for (const auto& offsets : region.offsetCC)
-        sumOffsetCC += offsets.data;
-
-    return static_cast<uint32_t>(Default::offsetMod.bounds.clamp(sumOffsetCC));
-}
-
-} // namespace
-
 void Synth::Impl::finalizeSfzLoad()
 {
     FilePool& filePool = resources_.getFilePool();
@@ -954,7 +998,7 @@ void Synth::Impl::finalizeSfzLoad()
             if (region.isOscillator())
                 entry.forceFull = true;
             else
-                entry.maxOffset = max(entry.maxOffset, computeRegionMaxOffset(region));
+                entry.maxOffset = max(entry.maxOffset, region.getMaxOffset());
         }
 
         ++currentRegionIndex;
@@ -1128,6 +1172,8 @@ void Synth::Impl::finalizeSfzLoad()
     building_->layers.resize(currentRegionCount);
     for (size_t i = 0; i < building_->layers.size(); ++i)
         building_->layers[i]->setIndex(static_cast<int>(i));
+
+    building_->collectPreloads();
 
     // collect all CCs used in regions, with matrix not yet connected
     BitArray<config::numCCs> usedCCs;
@@ -2040,7 +2086,8 @@ const Region* Synth::getRegionById(NumericId<Region> id) const noexcept
 const Voice* Synth::getVoiceView(int idx) const noexcept
 {
     Impl& impl = *impl_;
-    return idx < impl.numVoices_ ? &impl.instrument_->voiceManager[idx] : nullptr;
+    const int numVoices = std::min(impl.instrument_->voiceManager.getNumRequiredVoices(), getNumVoiceSlots());
+    return idx < numVoices ? &impl.instrument_->voiceManager[idx] : nullptr;
 }
 
 bool Synth::getReleaseVoicesYield() const noexcept
@@ -2214,9 +2261,26 @@ void Synth::setNumVoices(int numVoices) noexcept
     if (numVoices == impl.numVoices_)
         return;
 
+    // Runs on the control thread while the audio thread may render: the new
+    // voices are made here, and the audio thread adds them to the instrument
+    // it plays. The voices that play stay as they are.
+    impl.freeReplacedInstruments();
     impl.numVoices_ = numVoices;
-    impl.adoptPendingInstrument();
-    impl.instrument_->resetVoices(impl.resources_, numVoices);
+
+    std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
+    update->numVoices = numVoices;
+
+    // After a lower polyphony, the instrument still has all its voices
+    const int numSlots = VoiceManager::getNumSlots(numVoices);
+    if (numSlots > impl.controlVoiceSlots_) {
+        std::vector<Voice> voices = impl.controlInstrument().makeVoices(
+            impl.resources_, impl.controlVoiceSlots_, numSlots);
+        update->voices.insert(update->voices.end(),
+            std::make_move_iterator(voices.begin()), std::make_move_iterator(voices.end()));
+        impl.controlVoiceSlots_ = numSlots;
+    }
+
+    impl.publishUpdate(std::move(update));
 }
 
 void Synth::Impl::resetCallbackBreakdown()
@@ -2230,63 +2294,55 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
     if (preloadSize == impl.preloadSize_)
         return;
 
+    // Runs on the control thread while the audio thread may render: the
+    // samples are loaded here, and the audio thread hands them to the regions
+    // of the instrument it plays. The voices that play keep the data they have.
+    impl.freeReplacedInstruments();
+    const bool shrinking = preloadSize < impl.preloadSize_;
     impl.preloadSize_ = preloadSize;
-    impl.adoptPendingInstrument();
 
-    if (impl.instrument_->ramBased || impl.instrument_->layers.empty())
+    Instrument& instrument = impl.controlInstrument();
+    if (instrument.ramBased || instrument.preloads.empty())
         return;
 
-    // Reset active voices before replacing region sampleData so no active
-    // FileDataHolder can reference a retired FileData.
-    for (auto& voice : impl.instrument_->voiceManager)
-        voice.reset();
-
-    for (auto& set : impl.instrument_->sets)
-        set->removeAllVoices();
-
-    struct PendingReload {
-        uint32_t maxOffset { 0 };
-        std::vector<Region*> regions;
-    };
-    absl::flat_hash_map<FileId, PendingReload> filesToReload;
-    for (const Impl::LayerPtr& layerPtr : impl.instrument_->layers) {
-        Region& region = layerPtr->getRegion();
-        if (region.isOscillator() || !region.sampleData || region.sampleData->key.path.empty())
-            continue;
-
-        auto& entry = filesToReload[region.sampleId];
-        entry.maxOffset = max(entry.maxOffset, computeRegionMaxOffset(region));
-        entry.regions.push_back(&region);
-        // Drop the old handle before reloading so shrinking preloadSize
-        // releases memory and does not reuse the larger cached buffer.
-        region.sampleData.reset();
-    }
-
-    if (filesToReload.empty())
-        return;
-
+    FilePool& filePool = impl.resources_.getFilePool();
     FileLoader loader {
-        impl.resources_.getFilePool(),
-        impl.instrument_->rootDirectory,
-        impl.preloadSize_,
-        impl.instrument_->ramBased,
+        filePool,
+        instrument.rootDirectory,
+        preloadSize,
+        instrument.ramBased,
         {},
         &impl.resources_.getLogger()
     };
 
-    for (auto& kv : filesToReload) {
-        FileDataPtr data = loader.loadFile(kv.first, kv.second.maxOffset);
-        for (Region* r : kv.second.regions)
-            r->sampleData = data;
+    // The current data is still in the cache, so a smaller preload has to ask
+    // for the exact size to free memory
+    std::vector<FileDataPtr> replaced;
+    for (Instrument::Preload& preload : instrument.preloads) {
+        FileDataPtr data = loader.loadFile(preload.sampleId, preload.maxOffset, false, shrinking);
+        // Without the file, the regions play on with what they have
+        if (!data || data == preload.data)
+            continue;
+
+        replaced.push_back(std::move(preload.data));
+        preload.data = std::move(data);
     }
 
-    absl::flat_hash_set<const FileData*> uniqueSamples;
-    for (const Impl::LayerPtr& layerPtr : impl.instrument_->layers) {
-        const Region& region = layerPtr->getRegion();
-        if (region.sampleData)
-            uniqueSamples.insert(region.sampleData.get());
+    // The audio thread may not have applied the previous change: give it the
+    // data of every region again, and not only what changed now
+    std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
+    update->samples.clear();
+    for (const Instrument::Preload& preload : instrument.preloads) {
+        for (Region* region : preload.regions)
+            update->samples.emplace_back(region, preload.data);
     }
-    impl.instrument_->numPreloadedSamples = uniqueSamples.size();
+
+    // The pool takes its references first, so that the audio thread never
+    // drops the last one
+    for (FileDataPtr& data : replaced)
+        filePool.releaseWhenUnused(std::move(data));
+
+    impl.publishUpdate(std::move(update));
 }
 
 uint32_t Synth::getPreloadSize() const noexcept

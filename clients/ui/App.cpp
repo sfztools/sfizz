@@ -219,13 +219,6 @@ void App::audioCallback(float* out, uint32_t frameCount)
         return;
     }
 
-    if (!mutex_.try_lock()) {
-        // The UI thread is loading a file or reconfiguring the synth: output silence.
-        std::memset(out, 0, static_cast<size_t>(frameCount) * 2 * sizeof(float));
-        waterfall_.advanceClock(frameCount);
-        return;
-    }
-
     // RT-side application of UI-requested RT-only controls.
     if (volumeDirty_.exchange(false))
         synth_.setVolume(pendingVolume_.load());
@@ -262,7 +255,7 @@ void App::audioCallback(float* out, uint32_t frameCount)
         offset += chunk;
     }
 
-    mutex_.unlock();
+    activeVoices_.store(synth_.getNumActiveVoices(), std::memory_order_relaxed);
 }
 
 void App::addRecent(const std::string& path)
@@ -323,12 +316,10 @@ void App::dropTrampoline(GLFWwindow* window, int count, const char** paths)
 void App::loadSfzFile(const std::string& path)
 {
     log_.add(LogLevel::Info, "Loading SFZ file: " + path);
-    mutex_.lock();
     const bool ok = synth_.loadSfzFile(path);
-    waterfall_.pushVoicesReset(true);
+    waterfall_.changeInstrument();
     const int regions = synth_.getNumRegions();
     const auto& unknown = synth_.getUnknownOpcodes();
-    mutex_.unlock();
 
     // The engine clears its instrument before loading, even when it fails.
     resetInstrumentState();
@@ -355,11 +346,9 @@ void App::loadDefaultInstrument()
 {
     static const char* const text = "<region> sample=*sine volume=-12\n"
                                     "ampeg_attack=0.01 ampeg_decay=0.3 ampeg_sustain=70 ampeg_release=0.2\n";
-    mutex_.lock();
     const bool ok = synth_.loadSfzString("default.sfz", text);
-    waterfall_.pushVoicesReset(true);
+    waterfall_.changeInstrument();
     const int regions = synth_.getNumRegions();
-    mutex_.unlock();
 
     resetInstrumentState();
     if (!ok) {
@@ -376,6 +365,9 @@ void App::loadDefaultInstrument()
 // the queries sent on /event/loaded.
 void App::resetInstrumentState()
 {
+    // The audio thread kept answering for the previous instrument during the load
+    drainReplies();
+
     playableNotes_.fill(false);
     usedCCs_.fill(false);
     ccValues_.fill(0.0f);
@@ -697,7 +689,7 @@ void App::drawSynthSection()
         };
         row("Sample rate", "%.0f Hz", sampleRate_);
         row("Block", "%u frames", maxChunkFrames);
-        row("Active voices", "%d / %d", synth_.getNumActiveVoices(), synth_.getNumVoices());
+        row("Active voices", "%d / %d", activeVoices_.load(std::memory_order_relaxed), synth_.getNumVoices());
         row("Regions", "%d", synth_.getNumRegions());
         row("Groups", "%d", synth_.getNumGroups());
         row("Masters", "%d", synth_.getNumMasters());
@@ -719,12 +711,9 @@ void App::drawSynthSection()
         pendingVolume_.store(volume);
         volumeDirty_.store(true);
     }
-    if (ImGui::SliderInt("Max voices", &numVoices_, 1, 256)) {
-        mutex_.lock();
+    if (ImGui::SliderInt("Max voices", &numVoices_, 1, 256))
         synth_.setNumVoices(numVoices_);
-        waterfall_.pushVoicesReset(false);
-        mutex_.unlock();
-    }
+
     if (ImGui::Button("All sound off"))
         allSoundOffRequested_.store(true);
 

@@ -29,7 +29,6 @@ extern "C" {
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
 bool sfizz_load_or_import_file(sfizz_synth_t* synth, const char* path, const char** format);
 

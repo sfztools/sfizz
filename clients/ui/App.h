@@ -21,7 +21,6 @@
 #include "StructureView.h"
 #include "VoiceWaterfall.h"
 #include "sfizz.hpp"
-#include <SpinMutex.h>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -36,9 +35,9 @@ struct GLFWwindow;
  *
  * Threading follows the sfizz two-task contract: the miniaudio callback is
  * the RT thread (renderBlock + MIDI dispatch + messaging queries), the
- * GLFW/ImGui loop is the CT thread (file loading, settings). `mutex_`
- * serializes CT-side operations that are forbidden while the RT thread
- * renders; when the UI thread holds it, the audio callback outputs silence.
+ * GLFW/ImGui loop is the CT thread (file loading, settings). The engine lets
+ * the CT thread load files and change settings while the RT thread renders,
+ * so there is no lock between them.
  *
  * Engine introspection (used CCs, keyswitches, ...) goes through the
  * synth messaging client: the UI enqueues query paths, the RT thread sends
@@ -114,7 +113,6 @@ private:
     sfz::Sfizz::ClientPtr waterfallClient_; // receives the voice lifecycle for the voices pane
     static constexpr const char* voiceTracePath = "/trace/voice/*";
     AudioDevice audio_;
-    SpinMutex mutex_; // guards loadSfzFile/setNumVoices vs renderBlock
     SpscRing<MidiEvent, 2048> uiEvents_;
     SpscRing<QueryMsg, 64> queryQueue_;
     SpscRing<ReplyMsg, 256> replyQueue_;
@@ -131,6 +129,7 @@ private:
     std::atomic<float> pendingVolume_ { 0.0f };
     std::atomic<bool> volumeDirty_ { false };
     std::atomic<bool> allSoundOffRequested_ { false };
+    std::atomic<int> activeVoices_ { 0 }; // from the RT thread, for display
     static constexpr int noKeyswitchEvent = -2; // -1 is a valid "no current switch"
     std::atomic<bool> slotsDirty_ { false }; // a file was loaded: query the slots again
     std::atomic<int> keyswitchEvent_ { noKeyswitchEvent }; // latest /event/keyswitch value

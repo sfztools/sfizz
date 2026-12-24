@@ -583,10 +583,12 @@ public:
     Voice* getVoice(absl::optional<unsigned> index = {})
     {
         const auto idx = index.value_or(indices[0]);
-        if (static_cast<int>(idx) >= impl.numVoices_)
+        VoiceManager& voiceManager = impl.instrument_->voiceManager;
+        const auto numSlots = voiceManager.end() - voiceManager.begin();
+        if (static_cast<int>(idx) >= voiceManager.getNumRequiredVoices() || static_cast<int>(idx) >= numSlots)
             return {};
 
-        auto& voice = impl.instrument_->voiceManager[idx];
+        auto& voice = voiceManager[idx];
         if (voice.isFree())
             return {};
 

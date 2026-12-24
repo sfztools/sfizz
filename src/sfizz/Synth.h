@@ -286,6 +286,8 @@ public:
     /**
      * @brief Get a raw view into a specific voice. This is mostly used
      * for testing.
+     * Call it on the audio thread, or while it does not run. The voices added
+     * by setNumVoices() are there after the next call on the audio thread.
      *
      * @param idx
      * @return const Voice*
@@ -299,16 +301,19 @@ public:
     /**
      * @brief Get the number of voice slots, which includes the overflow
      * voices fading out past the polyphony. This is mostly used for testing.
+     * Call it on the audio thread, or while it does not run.
      */
     int getNumVoiceSlots() const noexcept;
     /**
      * @brief Get a raw view into a voice slot, including the overflow ones.
      * This is mostly used for testing.
+     * Call it on the audio thread, or while it does not run.
      */
     const Voice* getVoiceSlotView(int slot) const noexcept;
     /**
      * @brief Get the first voice slot after `slot` whose voice is not free,
      * or -1. This is mostly used for testing.
+     * Call it on the audio thread, or while it does not run.
      */
     int nextActiveVoiceSlot(int slot) const noexcept;
     /**
@@ -683,24 +688,22 @@ public:
      */
     int getNumVoices() const noexcept;
     /**
-     * @brief Change the number of voices (the polyphony).
-     * This function takes a lock and disables the callback; prefer calling
-     * it out of the RT thread. It can also take a long time to return.
-     * If the new number of voices is the same as the current one, it will
-     * release the lock immediately and exit.
+     * @brief Change the number of voices (the polyphony), on the control
+     * thread. The audio thread can render meanwhile, and applies the change at
+     * its next call. The notes that play go on: with a lower number, they can
+     * exceed it until they end.
      *
      * @param numVoices
      */
     void setNumVoices(int numVoices) noexcept;
 
     /**
-     * @brief Set the preloaded file size.
-     * This function takes a lock and disables the callback; prefer calling
-     * it out of the RT thread. It can also take a long time to return.
-     * If the new preload size is the same as the current one, it will
-     * release the lock immediately and exit.
+     * @brief Set the preloaded file size, on the control thread. This reads
+     * the start of the samples again and can take a long time to return. The
+     * audio thread can render meanwhile, and gives the new data to the regions
+     * at its next call. The notes that play keep the data they have.
      *
-     * @param factor
+     * @param preloadSize
      */
     void setPreloadSize(uint32_t preloadSize) noexcept;
 

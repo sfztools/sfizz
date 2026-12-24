@@ -274,7 +274,16 @@ public:
     void endFreeWheeling() noexcept;
 
     /**
-     * @brief Release streamed buffers for idle files and prune expired cache
+     * @brief Take a reference on sample data which the regions stop using, and
+     * drop it in collectGarbage() once no region and no voice has it. The
+     * audio thread can then drop its own references without freeing the data.
+     * Not real-time safe.
+     */
+    void releaseWhenUnused(FileDataPtr data);
+
+    /**
+     * @brief Release streamed buffers for idle files, drop the replaced sample
+     * data that nothing uses anymore (see releaseWhenUnused()), and prune expired cache
      * entries. Safe to call from any non-RT thread (also run periodically by
      * the background garbage thread).
      */
@@ -294,8 +303,10 @@ public:
 private:
     friend class FileLoader;
 
-    FileDataPtr findCached(const FileCacheKey& key, uint32_t minFrames, bool requireFull = false) const;
-    FileDataPtr publishCached(FileDataPtr data);
+    // With exactSize, data with more frames than asked for is not reused: it
+    // stays with those who have it, and the new one takes its place in the cache
+    FileDataPtr findCached(const FileCacheKey& key, uint32_t minFrames, bool requireFull = false, bool exactSize = false) const;
+    FileDataPtr publishCached(FileDataPtr data, bool exactSize = false);
 
     struct QueuedFileData {
         QueuedFileData() noexcept = default;
@@ -334,6 +345,9 @@ private:
 
     std::mutex lastUsedMutex_;
     std::vector<std::weak_ptr<FileData>> lastUsedFiles_;
+
+    std::mutex replacedMutex_;
+    std::vector<FileDataPtr> replacedFiles_;
 
     std::shared_ptr<ThreadPool> threadPool_;
     // Started at the end of the constructor, once every member they use exists.
@@ -388,10 +402,14 @@ public:
      *
      * Loads at least (maxOffset + preloadSize) frames, or the entire file when
      * ramBased or @p forceFull is true (or the file carries wavetable metadata).
+     *
+     * With @p exactSize, a cached entry with more frames is not reused, to
+     * free memory when the preload size goes down.
      */
     FileDataPtr loadFile(const FileId& fileId,
                          uint32_t maxOffset = 0,
-                         bool forceFull = false) noexcept;
+                         bool forceFull = false,
+                         bool exactSize = false) noexcept;
 
 private:
     fs::path samplePath(const std::string& filename) const;
