@@ -29,6 +29,8 @@ repository instead, which contains also this one in the `library` subdirectory/g
 Sfizz can be used most easily within an LV2 host such as [Carla] or [Ardour].
 It can also be integrated as a library within your own program; check out our [API] bindings for C and C++.
 Our [releases] are an immediate way to get a working library for Windows and Mac.
+The [nightly build] has the programs, such as `sfizz_render` and the debug UI, from
+the development version for Linux, Windows and Mac.
 Linux builds are available over at [OBS].
 On any operating system, you might prefer to [build from source] (see [BUILDING.md](BUILDING.md) for CMake presets, mobile cross-compilation, distro packaging, and embedding).
 
@@ -135,6 +137,7 @@ The sfizz library also uses in some subprojects:
 [libsndfile]:            http://www.mega-nerd.com/libsndfile/
 [our website]:           https://sfztools.github.io/sfizz/
 [our wiki]:              https://sfztools.github.io/sfizz-wiki/
+[nightly build]:         https://github.com/sfztools/sfizz/releases/tag/nightly
 [releases]:              https://github.com/sfztools/sfizz/releases/
 [Carla]:                 https://kx.studio/Applications:Carla
 [Ardour]:                https://ardour.org/

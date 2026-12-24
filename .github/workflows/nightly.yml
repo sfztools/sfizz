@@ -1,0 +1,62 @@
+# Publish the programs of the default branch in the "nightly" prerelease, if there
+# were changes since the last time.
+name: Nightly build
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  # Manual builds. Those of the other branches are not published.
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Look for changes
+    runs-on: ubuntu-26.04
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - name: Compare with the last nightly build
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release moves the tag last, so a failed one is tried again
+          last="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/nightly" --jq .sha || true)"
+          echo "Last build: $last"
+          echo "This one: $GITHUB_SHA"
+          if [ "$last" != "$GITHUB_SHA" ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Portable programs
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    uses: ./.github/workflows/programs.yml
+    with:
+      version: nightly
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Download the packages
+        uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-nightly.sh packages/sfizz-programs-nightly-*
