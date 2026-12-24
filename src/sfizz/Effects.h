@@ -222,6 +222,11 @@ public:
     void setCC(int ccNumber, float normValue);
 
     /**
+     * @brief Add the CCs which control the effects in the bus.
+     */
+    void collectUsedCCs(BitArray<config::numCCs>& usedCCs) const noexcept;
+
+    /**
      * @brief Apply initial CC values for ARIA-style effects with param_offset.
      * Only CCs explicitly present via set_ccN/set_hdccN in the file or a prior
      * host CC event are applied; omitted CCs keep processor constructor defaults.

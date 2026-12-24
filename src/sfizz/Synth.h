@@ -118,7 +118,9 @@ public:
      * It runs on the control thread while the audio thread renders: the
      * audio thread switches to the new instrument at its next call, and the
      * getters show it at once. The set_ccN values and the hints of the file
-     * take effect at the switch. It is not reentrant, so you should not call
+     * take effect at the switch. Loading the path of the previous load again
+     * keeps the CCs that the host sent; replacing it by another path sets all
+     * the CCs to the defaults of the new file. It is not reentrant, so you should not call
      * it from concurrent threads.
      *
      * @param file

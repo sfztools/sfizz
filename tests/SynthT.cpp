@@ -2037,17 +2037,20 @@ TEST_CASE("[Synth] CC7 and CC10 start at 0 once the file mentions them")
         REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
     }
 
-    SECTION("The values from the host stay")
+    SECTION("The values from the host only stay for the same file")
     {
-        load("plain.sfz", plain);
-        synth.hdcc(0, 7, 0.75f);
+        load("mapped.sfz", mapped);
+        synth.hdcc(0, 7, 0.0f);
         synth.automateHdcc(0, 10, 0.125f);
         load("mapped.sfz", mapped);
-        REQUIRE(synth.getHdcc(7) == 0.75f);
+        REQUIRE(synth.getHdcc(7) == 0.0f);
         REQUIRE(synth.getHdcc(10) == 0.125f);
-        load("mapped.sfz", mapped); // reloaded
-        REQUIRE(synth.getHdcc(7) == 0.75f);
-        REQUIRE(synth.getHdcc(10) == 0.125f);
+        // The CC7 of the other file must not mute this one
+        load("plain.sfz", plain);
+        requireCCs(100_norm, 0.5f);
+        synth.hdcc(0, 7, 0.75f);
+        load("mapped.sfz", mapped);
+        requireCCs(0.0f, 0.0f);
     }
 
     SECTION("Legacy levels")
@@ -2375,7 +2378,7 @@ TEST_CASE("[Synth] Default CC values")
     REQUIRE(messageList == expected);
 }
 
-TEST_CASE("[Synth] Loading a new file doesn't reset the midi state")
+TEST_CASE("[Synth] Loading a new file resets the CCs, but not the pitch wheel and aftertouch")
 {
     sfz::Synth synth;
     std::vector<std::string> messageList;
@@ -2422,10 +2425,10 @@ TEST_CASE("[Synth] Loading a new file doesn't reset the midi state")
         "/aftertouch,f : { 0.1 }",
         "/poly_aftertouch/64,f : { 0.2 }",
         "/pitch_bend,f : { 0.3 }",
-        "/cc63/value,f : { 0.4 }",
-        "/cc7/value,f : { 0.41 }",
-        "/cc10/value,f : { 0.42 }",
-        "/cc11/value,f : { 0.43 }",
+        "/cc63/value,f : { 0 }",
+        "/cc7/value,f : { 0.787402 }",
+        "/cc10/value,f : { 0.5 }",
+        "/cc11/value,f : { 1 }",
         "/aftertouch,f : { 0.1 }",
         "/poly_aftertouch/64,f : { 0.2 }",
         "/pitch_bend,f : { 0.3 }",
@@ -2433,7 +2436,7 @@ TEST_CASE("[Synth] Loading a new file doesn't reset the midi state")
     REQUIRE(messageList == expected);
 }
 
-TEST_CASE("[Synth] A load does not apply the `set_ccN` opcodes to the CCs the host set")
+TEST_CASE("[Synth] A reload keeps the CCs the host set, and another file applies its `set_ccN`")
 {
     sfz::Synth synth;
     std::vector<std::string> messageList;
@@ -2468,7 +2471,7 @@ TEST_CASE("[Synth] A load does not apply the `set_ccN` opcodes to the CCs the ho
     std::vector<std::string> expected {
         "/cc1/value,f : { 0.4 }",
         "/cc1/value,f : { 0.4 }",
-        "/cc1/value,f : { 0.4 }",
+        "/cc1/value,f : { 0 }",
     };
 
     REQUIRE(messageList == expected);

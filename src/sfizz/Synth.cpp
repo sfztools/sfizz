@@ -273,6 +273,7 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
 void Synth::Impl::startBuilding()
 {
     building_ = absl::make_unique<Instrument>(resources_, sampleRate_, samplesPerBlock_, numVoices_);
+    building_->fileNumber = lastFileNumber_;
     currentSet_ = nullptr;
     globalOpcodes_.clear();
     masterOpcodes_.clear();
@@ -313,10 +314,10 @@ void Synth::Impl::adoptPendingInstrument() noexcept
     if (next == nullptr)
         return;
 
+    const bool sameFile = next->fileNumber == instrument_->fileNumber;
     playOut(instrument_);
     instrument_ = next;
-    activateInstrument();
-    updateRetirementStatus();
+    activateInstrument(sameFile);
 }
 
 void Synth::Impl::resetInstruments()
@@ -326,12 +327,11 @@ void Synth::Impl::resetInstruments()
 
     Instrument* next = pending_.exchange(nullptr, std::memory_order_acq_rel);
     if (next != nullptr) {
+        const bool sameFile = next->fileNumber == instrument_->fileNumber;
         delete instrument_;
         instrument_ = next;
-        activateInstrument();
+        activateInstrument(sameFile);
     }
-
-    updateRetirementStatus();
 }
 
 void Synth::Impl::publishLoadSettings() noexcept
@@ -398,24 +398,29 @@ void Synth::Impl::freeLater(Instrument* instrument) noexcept
     (void)pushed;
 }
 
-void Synth::Impl::activateInstrument() noexcept
+void Synth::Impl::activateInstrument(bool sameFile) noexcept
 {
     Instrument& instrument = *instrument_;
     MidiState& midiState = resources_.getMidiState();
     SynthConfig& synthConfig = resources_.getSynthConfig();
 
     // The switch can happen between two events of a block: the events, the
-    // ramps and the cycle state carry on as they are. The CCs set below are
-    // only those the host never sent, so none of them ramps.
+    // ramps and the cycle state of the CCs not set below carry on as they are.
 
-    // Apply the file-defined set_ccN/set_hdccN values. The CCs with an
-    // implicit target also follow the default of each file, or one where they
-    // start at 0 would mute the next. A CC that the host set keeps its value,
-    // so that the controls do not jump under the player's hands. The
-    // replaced instruments that play out keep theirs.
-    const BitArray<config::numCCs> ccsToSet = instrument.getCCsWithDefault() & ~ccChangedByHost_;
+    // Another file starts from its own defaults, as the same CC can have
+    // nothing to do with what it was in the previous one: a CC7 which was at 0
+    // for some effect would mute a file where it is the volume.
+    if (!sameFile)
+        ccChangedByHost_.clear();
+
+    // The CCs follow the defaults of the file, except those that the host sent
+    // since it was loaded: reloading it does not move the controls under the
+    // player's hands. The extended CCs come from the notes, the pitch wheel
+    // and the aftertouch, and only change if the file sets them. The replaced
+    // instruments that play out keep their values.
     for (int cc = 0; cc < config::numCCs; ++cc) {
-        if (ccsToSet.test(cc))
+        const bool followsFile = !isExtendedCC(cc) || instrument.ccDefinedInFile.test(cc);
+        if (followsFile && !ccChangedByHost_.test(cc))
             setCCFromFile(cc, instrument.defaultCCValues[cc]);
     }
 
@@ -433,22 +438,14 @@ void Synth::Impl::activateInstrument() noexcept
         hostSustainCancelsRelease_.load(std::memory_order_relaxed));
 }
 
-void Synth::Impl::updateRetirementStatus() noexcept
+void Synth::Impl::handBackEndedInstruments() noexcept
 {
-    int playingOut = 0;
     for (Instrument*& retiring : retiring_) {
-        if (retiring == nullptr)
-            continue;
-
-        if (retiring->retirement.playingOut) {
-            ++playingOut;
-        } else {
+        if (retiring != nullptr && !retiring->retirement.playingOut) {
             freeLater(retiring);
             retiring = nullptr;
         }
     }
-
-    numPlayingOut_.store(playingOut, std::memory_order_relaxed);
 }
 
 void Synth::Impl::dropRetiringInstruments()
@@ -457,39 +454,31 @@ void Synth::Impl::dropRetiringInstruments()
         delete retiring;
         retiring = nullptr;
     }
-
-    numPlayingOut_.store(0, std::memory_order_relaxed);
 }
 
 void Synth::Impl::setCCFromFile(int cc, float value) noexcept
 {
     MidiState& midiState = resources_.getMidiState();
-    if (midiState.getCCValue(cc) == value)
+    // A CC can be on its way to this value, with a ramp or an event later in
+    // the block
+    const EventVector& events = midiState.getCCEvents(cc);
+    if (events.size() == 1 && events.front().value == value)
         return;
 
-    // The held values come from the spares that the load made
-    std::vector<Instrument::HeldCC>& spares = instrument_->spareHeldCCs;
-    forEachRetiringInstrument([&](Instrument& retiring) {
-        if (!retiring.holdCC(cc, midiState, spares)) {
-            resources_.getLogger().log(LogMessage::Warning,
-                "No room to keep the value of CC %d for a replaced instrument", cc);
-        }
-    });
-    midiState.ccEvent(0, cc, value, false);
+    forEachRetiringInstrument([&](Instrument& retiring) { retiring.holdCC(cc, midiState); });
+    midiState.resetCC(cc, value);
 }
 
 void Synth::Impl::stopRetiringInstruments() noexcept
 {
-    for (auto& retiring : retiring_) {
-        if (!retiring || !retiring->retirement.playingOut)
+    for (Instrument*& retiring : retiring_) {
+        if (retiring == nullptr)
             continue;
 
         retiring->forEachActiveVoice([](Voice& voice) { voice.reset(); });
-        retiring->retirement.playingOut = false;
+        freeLater(retiring);
+        retiring = nullptr;
     }
-
-    // They leave their slot at once, so that a load does not count them
-    updateRetirementStatus();
 }
 
 void Synth::Impl::handleMasterOpcodes(const std::vector<Opcode>& members)
@@ -791,10 +780,15 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     freeReplacedInstruments();
 
     std::string newPath = path.string();
-    if (lastPath_ == newPath)
+    if (lastPath_ == newPath) {
         resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
-    else
+    } else {
+        // The first file replaces none, and keeps the CCs already sent
+        if (lastPath_)
+            ++lastFileNumber_;
+
         lastPath_ = std::move(newPath);
+    }
 
     // The current instrument keeps its samples loaded while it plays, so
     // the new one shares the files they have in common
@@ -813,15 +807,6 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
         // A failed load leaves an empty instrument, as before
         startBuilding();
     }
-
-    // Every replaced instrument that plays out at the switch may hold the
-    // CCs the instrument sets, an empty one included: those playing out now,
-    // the current one, and a pending one that the audio thread may still
-    // switch to first. The slots only grow at a switch.
-    const int numSwitches = pending_.load(std::memory_order_acquire) != nullptr ? 2 : 1;
-    building_->reserveHeldCCs(resources_.getMidiState(),
-        min(static_cast<int>(config::maxRetiringInstruments),
-            numPlayingOut_.load(std::memory_order_relaxed) + numSwitches));
 
     publish(std::move(building_));
 
@@ -1197,6 +1182,7 @@ void Synth::Impl::finalizeSfzLoad()
 
     // cache the set of used CCs for future access
     building_->collectAllUsedCCs();
+    building_->makeHeldCCs();
 }
 
 void Synth::Impl::updateOversampling(Instrument& instrument)
@@ -1408,7 +1394,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
         });
     }
 
-    impl.updateRetirementStatus();
+    impl.handBackEndedInstruments();
 
     ASSERT(!hasNanInf(buffer.getConstSpan(0)));
     ASSERT(!hasNanInf(buffer.getConstSpan(1)));
@@ -1800,6 +1786,7 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
     if (asMidi) {
         if (ccNumber == config::resetCC) {
             resetAllControllers(delay);
+            ccChangedByHost_.clear();
             return;
         }
 
@@ -2229,7 +2216,6 @@ void Synth::setNumVoices(int numVoices) noexcept
     impl.numVoices_ = numVoices;
     impl.adoptPendingInstrument();
     impl.instrument_->resetVoices(impl.resources_, numVoices);
-    impl.updateRetirementStatus();
 }
 
 void Synth::Impl::resetCallbackBreakdown()
@@ -2256,7 +2242,6 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
 
     for (auto& set : impl.instrument_->sets)
         set->removeAllVoices();
-    impl.updateRetirementStatus();
 
     struct PendingReload {
         uint32_t maxOffset { 0 };
