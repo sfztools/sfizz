@@ -299,6 +299,20 @@ void Instrument::setSampleRate(double sampleRate)
     }
 }
 
+void Instrument::updateOversampling(Logger& logger)
+{
+    int factor = 1;
+    while (factor < config::maxOversampling && settingsPerVoice.sampleRate * factor < minSampleRate)
+        factor *= 2;
+
+    if (factor != oversampling)
+        logger.log(LogMessage::Info, "Oversampling sample playback by %d", factor);
+
+    // The buffer pool is sized for the largest factor, so that a load never
+    // has to resize it while the audio thread uses it
+    oversampling = factor;
+}
+
 void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
 {
     settingsPerVoice.samplesPerBlock = samplesPerBlock;
