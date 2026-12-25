@@ -20,9 +20,9 @@ struct FileCloser {
     void operator()(FILE* file) const noexcept { fclose(file); }
 };
 
-class FileSystemReader : public FileReader {
+class FileSystemFile : public OpenFile {
 public:
-    explicit FileSystemReader(FILE* file)
+    explicit FileSystemFile(FILE* file)
         : file_(file)
     {
     }
@@ -71,7 +71,7 @@ class FileSystemSource : public FileSource {
 public:
     bool findName(const fs::path& directory, std::string& name, std::string& error) const override;
     absl::optional<ResolvedFile> resolve(const fs::path& directory, const std::string& name) const override;
-    std::unique_ptr<FileReader> open(const fs::path& path) const override;
+    std::unique_ptr<OpenFile> open(const fs::path& path) const override;
     bool hasNativePaths() const override { return true; }
 };
 
@@ -170,7 +170,7 @@ absl::optional<FileSource::ResolvedFile> FileSystemSource::resolve(const fs::pat
     return file;
 }
 
-std::unique_ptr<FileReader> FileSystemSource::open(const fs::path& path) const
+std::unique_ptr<OpenFile> FileSystemSource::open(const fs::path& path) const
 {
 #if defined(_WIN32)
     FILE* file = _wfopen(extendedLengthPath(path).c_str(), L"rb");
@@ -180,7 +180,7 @@ std::unique_ptr<FileReader> FileSystemSource::open(const fs::path& path) const
     if (!file)
         return {};
 
-    return absl::make_unique<FileSystemReader>(file);
+    return absl::make_unique<FileSystemFile>(file);
 }
 
 } // namespace

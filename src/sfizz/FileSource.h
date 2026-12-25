@@ -17,9 +17,9 @@ namespace sfz {
 /**
  * @brief An open file of a FileSource. Used by one thread at a time.
  */
-class FileReader {
+class OpenFile {
 public:
-    virtual ~FileReader() = default;
+    virtual ~OpenFile() = default;
 
     /**
      * @brief Read up to @p count bytes from @p offset, which may be past the end.
@@ -74,7 +74,7 @@ public:
      * @param path a path given by resolve(), or that of an SFZ file or of a
      *             file that it includes, which are not resolved first
      */
-    virtual std::unique_ptr<FileReader> open(const fs::path& path) const = 0;
+    virtual std::unique_ptr<OpenFile> open(const fs::path& path) const = 0;
 
     /**
      * @brief Whether the paths are those of ordinary files, that a library can

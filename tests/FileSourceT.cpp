@@ -28,9 +28,10 @@ namespace {
 
 using FileContents = std::shared_ptr<const std::string>;
 
-class MemoryReader : public FileReader {
+// With its namespace, since Windows has an OpenFile function
+class MemoryFile : public sfz::OpenFile {
 public:
-    explicit MemoryReader(FileContents contents)
+    explicit MemoryFile(FileContents contents)
         : contents_(std::move(contents))
     {
     }
@@ -92,14 +93,14 @@ public:
         return file;
     }
 
-    std::unique_ptr<FileReader> open(const fs::path& path) const override
+    std::unique_ptr<sfz::OpenFile> open(const fs::path& path) const override
     {
         const auto it = files_.find(path.generic_string());
         if (it == files_.end())
             return {};
 
         ++numOpened;
-        return std::make_unique<MemoryReader>(it->second);
+        return std::make_unique<MemoryFile>(it->second);
     }
 
     mutable std::atomic<int> numOpened { 0 };

@@ -29,7 +29,7 @@ SourceStream::SourceStream(const fs::path& filePath, absl::string_view text)
 
 std::unique_ptr<SourceStream> SourceStream::fromFile(const FileSource& source, const fs::path& filePath)
 {
-    const std::unique_ptr<FileReader> file = source.open(filePath);
+    const std::unique_ptr<OpenFile> file = source.open(filePath);
     if (!file)
         return nullptr;
 

@@ -617,8 +617,11 @@ bool MetadataReader::Impl::extractUheWavetable(WavetableInfo &wt)
 }
 
 struct FileMetadataReader::Impl {
+    // When reading a file of the system
     fs::path path;
-    std::shared_ptr<FileReader> file;
+    std::unique_ptr<OpenFile> ownFile;
+
+    OpenFile* file { nullptr };
     int64_t position { 0 };
 };
 
@@ -628,10 +631,10 @@ FileMetadataReader::FileMetadataReader(const fs::path& path)
     impl_->path = path;
 }
 
-FileMetadataReader::FileMetadataReader(std::shared_ptr<FileReader> file)
+FileMetadataReader::FileMetadataReader(OpenFile& file)
     : impl_(new Impl)
 {
-    impl_->file = std::move(file);
+    impl_->file = &file;
 }
 
 FileMetadataReader::~FileMetadataReader()
@@ -640,15 +643,20 @@ FileMetadataReader::~FileMetadataReader()
 
 void FileMetadataReader::doClose()
 {
-    // Keep the file, which may be shared and which open() uses again. It
-    // closes along with its last owner.
+    Impl& impl = *impl_;
+    if (impl.ownFile) {
+        impl.ownFile.reset();
+        impl.file = nullptr;
+    }
 }
 
 bool FileMetadataReader::doOpen()
 {
     Impl& impl = *impl_;
-    if (!impl.file)
-        impl.file = FileSource::fileSystem()->open(impl.path);
+    if (!impl.file) {
+        impl.ownFile = FileSource::fileSystem()->open(impl.path);
+        impl.file = impl.ownFile.get();
+    }
 
     impl.position = 0;
     return impl.file != nullptr;
