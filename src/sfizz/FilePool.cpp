@@ -662,7 +662,7 @@ FileDataPtr FileLoader::loadFromMemory(const FileId& id,
                                        absl::Span<const char> bytes,
                                        Logger* logger) noexcept
 {
-    auto reader = createAudioReaderFromMemory(bytes.data(), bytes.size(), id.isReverse());
+    auto reader = createAudioReaderFromMemory(bytes.data(), bytes.size(), id.filename(), id.isReverse());
     auto fileInformation = getReaderInformation(reader.get());
     if (!fileInformation) {
         if (logger) {

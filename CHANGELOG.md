@@ -179,6 +179,8 @@ This project tries to adhere to [Semantic Versioning][2].
   negative values (undefined behaviour; from the oscairn fork)
 - AIFF files whose markers have no name lost their loop points, or crashed when
   embedded in an SFZ file
+- AIFF and headerless `.audio` samples embedded in an SFZ file could not be
+  read, and embedded WavPack samples got a random format and length
 - The file pool started its background threads before the members they use
   were constructed (from the oscairn fork)
 - Outside x86, the windowed-sinc table lookups read 4-byte aligned float

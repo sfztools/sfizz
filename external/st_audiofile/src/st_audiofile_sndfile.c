@@ -20,9 +20,6 @@ struct st_audio_file {
     // What the virtual IO reads from, and the position in it
     st_io io;
     sf_count_t offset;
-    // Set when opened with st_open_memory
-    const unsigned char* memory;
-    size_t memory_size;
 };
 
 static sf_count_t sndfile_io_get_filelen(void* user_data)
@@ -77,10 +74,17 @@ static sf_count_t sndfile_io_tell(void* user_data)
     return af->offset;
 }
 
-// Opens the file which `af->io` reads, and frees `af` on failure
-static st_audio_file* st_open_virtual(st_audio_file* af)
+st_audio_file* st_open_io(const st_io* io, const char* name)
 {
+    // libsndfile only takes a name along with a file that it opens itself
+    (void)name;
+
+    st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
+    if (!af)
+        return NULL;
+
     memset(&af->info, 0, sizeof(SF_INFO));
+    af->io = *io;
     af->offset = 0;
 
     SF_VIRTUAL_IO virtual_io = {
@@ -98,52 +102,6 @@ static st_audio_file* st_open_virtual(st_audio_file* af)
     }
 
     return af;
-}
-
-st_audio_file* st_open_io(const st_io* io, const char* name)
-{
-    // libsndfile only takes a name along with a file that it opens itself
-    (void)name;
-
-    st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
-    if (!af)
-        return NULL;
-
-    af->io = *io;
-    return st_open_virtual(af);
-}
-
-static int64_t st_memory_read(void* user_data, uint64_t offset, void* buffer, size_t count)
-{
-    const struct st_audio_file* af = user_data;
-    if (offset >= af->memory_size)
-        return 0;
-
-    const size_t remaining = af->memory_size - (size_t)offset;
-    if (count > remaining)
-        count = remaining;
-
-    memcpy(buffer, af->memory + offset, count);
-    return (int64_t)count;
-}
-
-static int64_t st_memory_size(void* user_data)
-{
-    const struct st_audio_file* af = user_data;
-    return (int64_t)af->memory_size;
-}
-
-st_audio_file* st_open_memory(const void* memory, size_t length)
-{
-    st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
-    if (!af)
-        return NULL;
-
-    const st_io io = { af, &st_memory_read, &st_memory_size };
-    af->io = io;
-    af->memory = (const unsigned char*)memory;
-    af->memory_size = length;
-    return st_open_virtual(af);
 }
 
 st_audio_file* st_open_file(const char* filename)

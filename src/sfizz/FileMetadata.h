@@ -177,19 +177,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-class MemoryMetadataReader: public MetadataReader {
-public:
-    MemoryMetadataReader(const void* memory, size_t length);
-    ~MemoryMetadataReader();
-private:
-    bool doOpen() override;
-    void doClose() override;
-    size_t doRead(void* ptr, size_t size, size_t n) override;
-    int doSeek(long off, int whence) override;
-    void doRewind() override;
-    long doTell() override;
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
-
 } // namespace sfz
