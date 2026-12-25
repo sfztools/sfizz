@@ -1290,8 +1290,8 @@ SFIZZ_EXPORTED_API int sfizz_get_key_label_number(sfizz_synth_t* synth, int labe
  * @brief Get the key text for the label registered at index label_index.
  * @since 0.4.0
  *
- * The text belongs to the synth, and is valid until the next SFZ file or string
- * is loaded or the synth is freed.
+ * The text belongs to the synth, and is valid until the next call that loads an
+ * SFZ file or string, even if that load fails, or until the synth is freed.
  *
  * @param synth        The synth.
  * @param label_index  The label index.
@@ -1323,8 +1323,8 @@ SFIZZ_EXPORTED_API int sfizz_get_cc_label_number(sfizz_synth_t* synth, int label
  * @brief Get the CC text for the label registered at index label_index.
  * @since 0.4.0
  *
- * The text belongs to the synth, and is valid until the next SFZ file or string
- * is loaded or the synth is freed.
+ * The text belongs to the synth, and is valid until the next call that loads an
+ * SFZ file or string, even if that load fails, or until the synth is freed.
  *
  * @param synth        The synth.
  * @param label_index  The label index.

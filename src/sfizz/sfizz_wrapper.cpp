@@ -367,7 +367,7 @@ void sfizz_disable_freewheeling(sfizz_synth_t* synth)
 
 char* sfizz_get_unknown_opcodes(sfizz_synth_t* synth)
 {
-    const auto unknownOpcodes = synth->synth.getUnknownOpcodes();
+    const auto& unknownOpcodes = synth->synth.getUnknownOpcodes();
     size_t totalLength = 0;
     for (auto& opcode: unknownOpcodes)
         totalLength += opcode.length() + 1;

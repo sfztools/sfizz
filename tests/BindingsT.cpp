@@ -73,7 +73,7 @@ TEST_CASE("[Bindings] Label texts in C stay valid after the call")
     sfizz_synth_t* synth = sfizz_create_synth();
     REQUIRE(sfizz_load_string(synth, "labels.sfz", sfz.c_str()));
     REQUIRE(sfizz_get_num_key_labels(synth) == 2);
-    // The labels of the file come after the default ones
+    // The default labels (CC 7, 10 and 11) come before those of the file
     const int numCCs = static_cast<int>(sfizz_get_num_cc_labels(synth));
     REQUIRE(numCCs >= 2);
 
@@ -92,5 +92,19 @@ TEST_CASE("[Bindings] Label texts in C stay valid after the call")
     REQUIRE(sfizz_get_key_label_text(synth, 2) == nullptr);
     REQUIRE(sfizz_get_cc_label_text(synth, -1) == nullptr);
     REQUIRE(sfizz_get_cc_label_text(synth, numCCs) == nullptr);
+    sfizz_free(synth);
+}
+
+TEST_CASE("[Bindings] Unknown opcodes in C")
+{
+    sfizz_synth_t* synth = sfizz_create_synth();
+    REQUIRE(sfizz_load_string(synth, "known.sfz", "<region> sample=*sine"));
+    REQUIRE(sfizz_get_unknown_opcodes(synth) == nullptr);
+
+    REQUIRE(sfizz_load_string(synth, "unknown.sfz", "<region> sample=*sine foo=1 bar=2 foo=3"));
+    char* opcodes = sfizz_get_unknown_opcodes(synth);
+    REQUIRE(opcodes != nullptr);
+    REQUIRE(std::string(opcodes) == "foo,bar");
+    sfizz_free_memory(opcodes);
     sfizz_free(synth);
 }
