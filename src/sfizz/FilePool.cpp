@@ -223,10 +223,13 @@ FileData::FileData(FileCacheKey key,
 // FilePool
 // =============================================================================
 
-FilePool::FilePool()
+FilePool::FilePool(bool useThreads)
     : filesToLoad_(alignedNew<FileQueue>())
-    , threadPool_(globalThreadPool())
+    , threadPool_(useThreads ? globalThreadPool() : nullptr)
 {
+    if (!useThreads)
+        return;
+
     loadingJobs_.reserve(config::maxVoices);
     lastUsedFiles_.reserve(config::maxVoices);
     dispatchThread_ = std::thread(&FilePool::dispatchingJob, this);
@@ -235,6 +238,9 @@ FilePool::FilePool()
 
 FilePool::~FilePool()
 {
+    if (!usesThreads())
+        return;
+
     std::error_code ec;
 
     garbageFlag_.store(false, std::memory_order_release);
@@ -331,7 +337,9 @@ FileDataHolder FilePool::getFilePromise(const FileDataPtr& fileData,
     // Pin readerCount BEFORE inspecting status (pairs with collectGarbage's seq_cst CAS).
     FileDataHolder holder { fileData.get() };
 
-    if (!fileData->fullyLoaded) {
+    // Without threads, the loaders only make fully loaded data
+    ASSERT(fileData->fullyLoaded || usesThreads());
+    if (!fileData->fullyLoaded && usesThreads()) {
         const auto status = fileData->status.load(std::memory_order_seq_cst);
         const bool needsLoading = status == FileData::Status::Preloaded
             || status == FileData::Status::GarbageCollecting;
@@ -656,6 +664,8 @@ FileLoader::FileLoader(FilePool& pool,
     , logger_(logger)
     , source_(std::move(source))
 {
+    if (!pool_.usesThreads())
+        pool_.collectGarbage();
 }
 
 FileDataPtr FileLoader::loadFromMemory(const FileId& id,
@@ -746,7 +756,7 @@ FileDataPtr FileLoader::loadFile(const FileId& fileId, uint32_t maxOffset, bool 
     if (!key)
         return {};
 
-    const bool loadFull = forceFull || ramBased_;
+    const bool loadFull = forceFull || ramBased_ || !pool_.usesThreads();
     const uint64_t requestedFrames = static_cast<uint64_t>(maxOffset) + preloadSize_;
     const uint32_t minFrames = loadFull
         ? 0u

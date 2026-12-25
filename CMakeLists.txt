@@ -60,6 +60,7 @@ option_ex(SFIZZ_INSTALL                    "Generate installation targets" PROJE
 option_ex(SFIZZ_MSVC_STATIC_RUNTIME        "Use static MSVC runtime (/MT) on Windows" OFF)
 option_ex(SFIZZ_OPENMP_SIMD                "Enable OpenMP SIMD pragma vectorization" ON)
 option_ex(SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY "Only download dependencies into CPM cache if needed" OFF)
+option_ex(SFIZZ_THREADS                    "Stream the samples from background threads; without them, samples load in full" ON)
 option_ex(SFIZZ_USE_SNDFILE                "Enable use of the sndfile library" OFF)
 option_ex(SFIZZ_SNDFILE_STATIC             "Link the sndfile library statically" OFF)
 option_ex(SFIZZ_USE_SYSTEM_DEPS            "Prefer system packages for CPM dependencies" OFF)

@@ -274,6 +274,7 @@ bool RTSemaphore::try_wait(std::error_code& ec) noexcept
     } while (1);
 }
 
+#if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
 static bool absolute_timeout(uint32_t milliseconds, timespec &result, std::error_code& ec)
 {
     timespec now;
@@ -293,9 +294,15 @@ static bool absolute_timeout(uint32_t milliseconds, timespec &result, std::error
     result = abs;
     return true;
 }
+#endif
 
 bool RTSemaphore::timed_wait(uint32_t milliseconds, std::error_code& ec) noexcept
 {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    // There is no sem_timedwait() without threads, and no one to post during the wait
+    (void)milliseconds;
+    return try_wait(ec);
+#else
     ec.clear();
     timespec abs;
     if (!absolute_timeout(milliseconds, abs, ec))
@@ -314,5 +321,6 @@ bool RTSemaphore::timed_wait(uint32_t milliseconds, std::error_code& ec) noexcep
             return false;
         }
     } while (1);
+#endif
 }
 #endif

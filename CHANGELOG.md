@@ -30,6 +30,9 @@ This project tries to adhere to [Semantic Versioning][2].
   nightly prerelease.
 - WebAssembly builds with Emscripten, with threads: `wasm` and `wasm-test` CMake
   presets, and a CI job which runs smoke tests under Node.
+- `SFIZZ_THREADS` CMake option: when `OFF`, the library starts no threads and
+  loads every sample in full. The `wasm-nothreads` and `wasm-nothreads-test`
+  presets use it, for web pages which cannot be cross-origin isolated.
 - C++20 Support (#1235 by @KKQ-KKQ)
 - `hint_min_samplerate` (`<control>`): when the host runs below this rate, sample
   playback is oversampled by the next power of 2 (at most 8x) and decimated, so

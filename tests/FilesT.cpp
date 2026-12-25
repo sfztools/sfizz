@@ -925,6 +925,9 @@ TEST_CASE("[Files] FileDataHolder move assignment releases previous file")
 
 TEST_CASE("[Files] Waiting for background loading includes files not yet dispatched")
 {
+    if (!sfz::config::useThreads)
+        SKIP("Nothing streams without threads");
+
     // A file promise queues the file for the background dispatching thread.
     // When freewheeling, `waitForBackgroundLoading` must wait for that file
     // even if the dispatching thread has not picked it up yet; otherwise
@@ -948,6 +951,9 @@ TEST_CASE("[Files] Waiting for background loading includes files not yet dispatc
 
 TEST_CASE("[Files] Files loaded when freewheeling are collected once live again")
 {
+    if (!sfz::config::useThreads)
+        SKIP("Nothing streams without threads");
+
     sfz::Synth synth;
     synth.setPreloadSize(1024);
     REQUIRE(synth.loadSfzString(testFile("freewheel_collection.sfz"),
@@ -1113,6 +1119,9 @@ TEST_CASE("[Files] Many promises for one file in a burst all get the file")
 
 TEST_CASE("[Files] A voice reads only the frames streamed so far")
 {
+    if (!sfz::config::useThreads)
+        SKIP("Nothing streams without threads");
+
     // While a file streams, the frames past those published are being
     // written by the loader. Make them NaN, publish only a part of the file,
     // and play it fast so the voice catches up with the "loader": no tap of
@@ -1216,6 +1225,9 @@ TEST_CASE("[Files] Embedded samples with the same name do not collide across loa
 
 TEST_CASE("[Files] Longer preload or RAM loading never mutates existing FileData")
 {
+    if (!sfz::config::useThreads)
+        SKIP("Nothing streams without threads");
+
     FilePool pool;
     FileLoader shortLoader { pool, testFilesDir(), 256, false };
     FileDataPtr shortData = shortLoader.loadFile(FileId("looped_flute.wav"), 0);
@@ -1279,6 +1291,59 @@ TEST_CASE("[Files] Dropping all FileDataPtrs and collecting garbage prunes the c
 
     pool.collectGarbage();
     REQUIRE(pool.getNumCachedFiles() == 0);
+}
+
+TEST_CASE("[Files] A pool without threads loads the samples in full")
+{
+    TempDir tempDir { "sfizz_no_threads" };
+    std::vector<float> frames(20000);
+    for (size_t i = 0; i < frames.size(); ++i)
+        frames[i] = static_cast<float>(i) / frames.size();
+
+    REQUIRE(writeMonoFloatWav(tempDir.path / "ramp.wav", frames, 44100));
+
+    FilePool pool { false };
+    REQUIRE_FALSE(pool.usesThreads());
+    FileLoader loader { pool, tempDir.path, 512, false };
+    FileDataPtr data = loader.loadFile(FileId("ramp.wav"), 0);
+    REQUIRE(data);
+    REQUIRE(data->fullyLoaded);
+    // Another preload size has nothing to change
+    FileLoader smaller { pool, tempDir.path, 256, false };
+    REQUIRE(smaller.loadFile(FileId("ramp.wav"), 0, false, true) == data);
+
+    // The whole sample is there at once, and there is nothing to wait for
+    FileDataHolder holder = pool.getFilePromise(data);
+    REQUIRE(holder);
+    const AudioSpan<const float> span = holder->getData();
+    REQUIRE(span.getNumFrames() == frames.size());
+    REQUIRE(span.getConstSpan(0)[frames.size() - 1] == Approx(frames.back()));
+    pool.beginFreeWheeling();
+    pool.waitForBackgroundLoading();
+    pool.endFreeWheeling();
+}
+
+TEST_CASE("[Files] A pool without threads collects its garbage at the next load")
+{
+    FilePool pool { false };
+    std::weak_ptr<FileData> weak;
+    FileDataHolder holder;
+    {
+        FileLoader loader { pool, testFilesDir(), 512, false };
+        FileDataPtr data = loader.loadFile(FileId("kick.wav"), 0);
+        REQUIRE(data);
+        weak = data;
+        holder = pool.getFilePromise(data);
+        pool.releaseWhenUnused(std::move(data));
+    }
+
+    // A voice still reads the data
+    FileLoader { pool, testFilesDir(), 512, false };
+    REQUIRE_FALSE(weak.expired());
+
+    holder.reset();
+    FileLoader { pool, testFilesDir(), 512, false };
+    REQUIRE(weak.expired());
 }
 
 TEST_CASE("[Files] Reloading an SFZ reuses unchanged samples, drops removed ones, and reloads edited ones")
@@ -1349,6 +1414,9 @@ TEST_CASE("[Files] WavetablePool::createFileWave does not pin raw PCM in FilePoo
 
 TEST_CASE("[Files] Synth::setPreloadSize reloads already-loaded regions when growing or shrinking")
 {
+    if (!sfz::config::useThreads)
+        SKIP("Nothing streams without threads");
+
     sfz::Synth synth;
     synth.setPreloadSize(512);
     REQUIRE(synth.loadSfzString(testFile("preload_reload.sfz"), R"(

@@ -14,7 +14,7 @@ This document describes all supported ways to build, package, cross-compile, and
 | **macOS** | **10.15 (Catalina)+** | Supports native and single-pass Universal Binaries (`arm64;x86_64`). |
 | **iOS** | **13.0+** | Static library target by default (`sfizz::static`); CLI clients disabled automatically. |
 | **Android** | **API 24+ / NDK r22+** | Unversioned `SONAME` (`libsfizz.so`) for JNI/`System.loadLibrary`, plus bundled static `libsfizz.a`. |
-| **WebAssembly** | **Emscripten 7.0.5** (the version of the CI) | Static library with threads, SIMD and WebAssembly exceptions. |
+| **WebAssembly** | **Emscripten 7.0.5** (the version of the CI) | Static library with SIMD and WebAssembly exceptions, with or without threads. |
 | **Windows** | **Windows 10+ (MSVC x64 & x86)** | Defaults to dynamic CRT (`/MD`, `/MDd`); static CRT (`/MT`) is opt-in via `SFIZZ_MSVC_STATIC_RUNTIME=ON`. |
 
 ### Dependency Management (`CPM.cmake`)
@@ -198,11 +198,12 @@ cmake --build --preset ios-release -j
 
 ### WebAssembly (Emscripten)
 - Builds a self-contained bundled static archive (`libsfizz.a`). The shared library and the CLI clients default to `OFF`.
-- All the objects use `-pthread -fwasm-exceptions -msimd128 -msse2`, dependencies included. The library needs threads to load the samples, and catches exceptions when it reads tuning files.
+- All the objects use `-pthread -fwasm-exceptions -msimd128 -msse2`, dependencies included. The library uses threads to stream the samples, and catches exceptions when it reads tuning files.
 - `sfizz::static` passes `-pthread` and `-fwasm-exceptions` to the program. Without CMake, add them yourself.
 - Files are read from the [file system of Emscripten](https://emscripten.org/docs/porting/files/index.html).
 - In a browser, [the page must be cross-origin isolated](https://emscripten.org/docs/porting/pthreads.html) to use threads. The CI only runs the library under Node.
 - Do not block the main thread while sfizz starts its threads. The smoke tests use `-sPROXY_TO_PTHREAD` for this, see [`tests/CMakeLists.txt`](tests/CMakeLists.txt).
+- The `wasm-nothreads` presets set `SFIZZ_THREADS=OFF`, for pages which cannot be isolated. Nothing uses `-pthread` then, and every sample is loaded in full as 32-bit floats: twice the size of 16-bit WAV files, and more for compressed ones. A load blocks the thread that calls it, and with it the audio if both run on the same thread. A program with threads cannot link this library.
 
 ```bash
 source /path/to/emsdk/emsdk_env.sh
@@ -213,6 +214,11 @@ cmake --build --preset wasm-release -j
 emcmake cmake --preset wasm-test
 cmake --build --preset wasm-test-release -j
 ctest --preset wasm-test-release
+
+# Without threads
+emcmake cmake --preset wasm-nothreads-test
+cmake --build --preset wasm-nothreads-test-release -j
+ctest --preset wasm-nothreads-test-release
 ```
 
 ---
@@ -346,6 +352,7 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_TEST_SFZ_SUITE` | `OFF` | Download [sfz/tests](https://github.com/sfz/tests) via CPM and run parse/load smoke tests over all 529 `.sfz` files (requires `SFIZZ_TESTS`). |
 | `SFIZZ_BENCHMARKS` | `OFF` | Build Google Benchmark suite (`sfizz_benchmarks`). |
 | `SFIZZ_DEMOS` | `OFF` | Build feature demos (CLI demos always; GUI demos when `Qt5`/`JACK` are available). |
+| `SFIZZ_THREADS` | `ON` | Stream the samples from background threads. When `OFF`, the library starts no threads and loads every sample in full. |
 | `SFIZZ_USE_SNDFILE` | `OFF` | Use `libsndfile` instead of built-in `dr_libs`/`libaiff`/`WavPack` codecs. |
 | `SFIZZ_USE_SYSTEM_DEPS` | `OFF` | Prefer system packages via `CPM_USE_LOCAL_PACKAGES` before falling back to CPM. |
 | `SFIZZ_USE_SYSTEM_<PKG>` | `OFF` | Force system package (`REQUIRED`) for `ABSEIL`, `SIMDE`, `PUGIXML`, `CXXOPTS`, `CATCH`, `WAVPACK`, `KISS_FFT`. |

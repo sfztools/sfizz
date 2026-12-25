@@ -368,6 +368,9 @@ TEST_CASE("[FileSource] AIFF and raw PCM decode from a source")
 
 TEST_CASE("[FileSource] The loader finds, loads and streams from its source")
 {
+    if (!sfz::config::useThreads)
+        SKIP("Nothing streams without threads");
+
     FilePool pool;
     auto source = std::make_shared<MemorySource>();
     source->add("/nowhere/samples/Kick.wav", readTestFile("kick.wav"));
