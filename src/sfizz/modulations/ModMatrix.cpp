@@ -8,6 +8,17 @@
 #include "ModId.h"
 #include "ModKey.h"
 #include "ModGenerator.h"
+#include "sources/ADSREnvelope.h"
+#include "sources/ChannelAftertouch.h"
+#include "sources/Controller.h"
+#include "sources/FlexEnvelope.h"
+#include "sources/LFO.h"
+#include "sources/PolyAftertouch.h"
+#include "../Layer.h"
+#include "../Logger.h"
+#include "../Region.h"
+#include "../Resources.h"
+#include "../VoiceManager.h"
 #include "Buffer.h"
 #include "Config.h"
 #include "SIMDHelpers.h"
@@ -22,6 +33,31 @@
 namespace sfz {
 
 struct ModMatrix::Impl {
+    Impl(Resources& resources, VoiceManager& voiceManager, const CurveSet& curves)
+        : controllerSource_(resources, voiceManager, curves)
+        , lfoSource_(voiceManager)
+        , flexEnvelopeSource_(voiceManager)
+        , adsrEnvelopeSource_(voiceManager)
+        , channelAftertouchSource_(voiceManager, resources.getMidiState())
+        , polyAftertouchSource_(voiceManager, resources.getMidiState())
+    {
+    }
+
+    // The controller source keeps a smoother for each CC modulation of the
+    // regions. The other sources keep no state of their own, but find the
+    // voices they modulate in the voice manager.
+    ControllerSource controllerSource_;
+    LFOSource lfoSource_;
+    FlexEnvelopeSource flexEnvelopeSource_;
+    ADSREnvelopeSource adsrEnvelopeSource_;
+    ChannelAftertouchSource channelAftertouchSource_;
+    PolyAftertouchSource polyAftertouchSource_;
+
+    /**
+     * @brief The generator of a source, or null if it is not a source
+     */
+    ModGenerator* findGenerator(ModId id) noexcept;
+
     double sampleRate_ {};
     uint32_t samplesPerBlock_ {};
 
@@ -64,7 +100,15 @@ struct ModMatrix::Impl {
     std::vector<uint32_t> sourceIndicesForGlobal_;
     std::vector<uint32_t> targetIndicesForGlobal_;
 
+    // The regions of the matrix have ids from the first to the last one, and
+    // the vectors below start from the first
+    int firstRegionIdx_ { -1 };
     int maxRegionIdx_ { -1 };
+    void registerRegion(NumericId<Region> region) noexcept;
+    size_t regionIndex(NumericId<Region> region) const noexcept
+    {
+        return static_cast<size_t>(region.number() - firstRegionIdx_);
+    }
     std::vector<std::vector<uint32_t>> sourceIndicesForRegion_;
     std::vector<std::vector<uint32_t>> targetIndicesForRegion_;
 
@@ -72,8 +116,43 @@ struct ModMatrix::Impl {
     std::vector<Target> targets_;
 };
 
-ModMatrix::ModMatrix()
-    : impl_(new Impl)
+void ModMatrix::Impl::registerRegion(NumericId<Region> region) noexcept
+{
+    if (!region)
+        return;
+
+    firstRegionIdx_ = firstRegionIdx_ < 0 ? region.number() : std::min(firstRegionIdx_, region.number());
+    maxRegionIdx_ = std::max(maxRegionIdx_, region.number());
+}
+
+ModGenerator* ModMatrix::Impl::findGenerator(ModId id) noexcept
+{
+    switch (id) {
+    case ModId::Controller:
+    case ModId::PerVoiceController:
+        return &controllerSource_;
+    case ModId::AmpLFO:
+    case ModId::PitchLFO:
+    case ModId::FilLFO:
+    case ModId::LFO:
+        return &lfoSource_;
+    case ModId::Envelope:
+        return &flexEnvelopeSource_;
+    case ModId::AmpEG:
+    case ModId::PitchEG:
+    case ModId::FilEG:
+        return &adsrEnvelopeSource_;
+    case ModId::ChannelAftertouch:
+        return &channelAftertouchSource_;
+    case ModId::PolyAftertouch:
+        return &polyAftertouchSource_;
+    default:
+        return nullptr;
+    }
+}
+
+ModMatrix::ModMatrix(Resources& resources, VoiceManager& voiceManager, const CurveSet& curves)
+    : impl_(new Impl(resources, voiceManager, curves))
 {
     setSampleRate(config::defaultSampleRate);
     setSamplesPerBlock(config::defaultSamplesPerBlock);
@@ -95,6 +174,7 @@ void ModMatrix::clear()
     impl.targetIndicesForGlobal_.clear();
     impl.sourceIndicesForRegion_.clear();
     impl.targetIndicesForRegion_.clear();
+    impl.firstRegionIdx_ = -1;
     impl.maxRegionIdx_ = -1;
 }
 
@@ -128,6 +208,69 @@ void ModMatrix::setSamplesPerBlock(unsigned samplesPerBlock)
         target.buffer.resize(samplesPerBlock);
 }
 
+void ModMatrix::connectRegions(absl::Span<const std::unique_ptr<Layer>> layers, Logger* logger)
+{
+    for (const std::unique_ptr<Layer>& layer : layers) {
+        const Region& region = layer->getRegion();
+
+        for (const Region::Connection& conn : region.connections) {
+            // skip CC connections which only carry smoothcc/stepcc/curvecc
+            // parameters and were never given an explicit oncc depth
+            if (!conn.sourceDepthSet)
+                continue;
+
+            ModKey sourceKey = conn.source;
+            ModKey targetKey = conn.target;
+
+            // normalize the stepcc to 0-1
+            if (sourceKey.id() == ModId::Controller) {
+                ModKey::Parameters p = sourceKey.parameters();
+                p.step = (conn.sourceDepth <= 0.0f) ? 0.0f :
+                    (p.step / conn.sourceDepth);
+                sourceKey = ModKey::createCC(p.cc, p.curve, p.smooth, p.step);
+            }
+
+            ModGenerator* gen = impl_->findGenerator(sourceKey.id());
+            ASSERT(gen);
+            if (!gen) {
+                if (logger)
+                    logger->log(LogMessage::Warning, "Unknown type of source generator");
+                continue;
+            }
+
+            const SourceId source = registerSource(sourceKey, *gen);
+            const TargetId target = registerTarget(targetKey);
+
+            ASSERT(source);
+            if (!source) {
+                if (logger)
+                    logger->log(LogMessage::Warning, "Failed to register modulation source");
+                continue;
+            }
+
+            ASSERT(target);
+            if (!target) {
+                if (logger)
+                    logger->log(LogMessage::Warning, "Failed to register modulation target");
+                continue;
+            }
+
+            if (!connect(source, target, conn.sourceDepth, conn.sourceDepthMod, conn.velToDepth)) {
+                if (logger)
+                    logger->log(LogMessage::Warning, "Failed to connect modulation source and target");
+                ASSERTFALSE;
+            }
+        }
+    }
+
+    init();
+}
+
+void ModMatrix::resetSmoothers()
+{
+    impl_->controllerSource_.resetSmoothers();
+}
+
 ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& gen)
 {
     Impl& impl = *impl_;
@@ -148,8 +291,7 @@ ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& g
     source.buffer.resize(impl.samplesPerBlock_);
 
     impl.sourceIndex_[key] = id.number();
-    if (key.region().number() > impl.maxRegionIdx_)
-        impl.maxRegionIdx_ = key.region().number();
+    impl.registerRegion(key.region());
 
     gen.setSampleRate(impl.sampleRate_);
     gen.setSamplesPerBlock(impl.samplesPerBlock_);
@@ -174,8 +316,7 @@ ModMatrix::TargetId ModMatrix::registerTarget(const ModKey& key)
     target.buffer.resize(impl.samplesPerBlock_);
 
     impl.targetIndex_[key] = id.number();
-    if (key.region().number() > impl.maxRegionIdx_)
-        impl.maxRegionIdx_ = key.region().number();
+    impl.registerRegion(key.region());
 
     return id;
 }
@@ -236,7 +377,7 @@ void ModMatrix::init()
     Impl& impl = *impl_;
 
     if (impl.maxRegionIdx_ >= 0) {
-        const size_t numRegions = impl.maxRegionIdx_ + 1;
+        const size_t numRegions = impl.maxRegionIdx_ - impl.firstRegionIdx_ + 1;
         impl.sourceIndicesForRegion_.resize(numRegions);
         impl.targetIndicesForRegion_.resize(numRegions);
     }
@@ -251,7 +392,7 @@ void ModMatrix::init()
         }
         else if (flags & kModIsPerVoice) {
             ASSERT(source.key.region());
-            impl.sourceIndicesForRegion_[source.key.region().number()].push_back(i);
+            impl.sourceIndicesForRegion_[impl.regionIndex(source.key.region())].push_back(i);
         }
     }
 
@@ -264,7 +405,7 @@ void ModMatrix::init()
         }
         else if (flags & kModIsPerVoice) {
             ASSERT(target.key.region());
-            impl.targetIndicesForRegion_[target.key.region().number()].push_back(i);
+            impl.targetIndicesForRegion_[impl.regionIndex(target.key.region())].push_back(i);
         }
     }
 }
@@ -273,9 +414,9 @@ void ModMatrix::initVoice(NumericId<Voice> voiceId, NumericId<Region> regionId, 
 {
     Impl& impl = *impl_;
     ASSERT(regionId);
-    ASSERT(static_cast<size_t>(regionId.number()) < impl.sourceIndicesForRegion_.size());
+    ASSERT(impl.regionIndex(regionId) < impl.sourceIndicesForRegion_.size());
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         const Impl::Source& source = impl.sources_[idx];
         source.gen->init(source.key, voiceId, delay);
@@ -288,7 +429,7 @@ void ModMatrix::releaseVoice(NumericId<Voice> voiceId, NumericId<Region> regionI
 
     ASSERT(regionId);
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         const Impl::Source& source = impl.sources_[idx];
         source.gen->release(source.key, voiceId, delay);
@@ -301,7 +442,7 @@ void ModMatrix::cancelRelease(NumericId<Voice> voiceId, NumericId<Region> region
 
     ASSERT(regionId);
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         const Impl::Source& source = impl.sources_[idx];
         source.gen->cancelRelease(source.key, voiceId, delay);
@@ -353,7 +494,7 @@ void ModMatrix::beginVoice(NumericId<Voice> voiceId, NumericId<Region> regionId,
 
     ASSERT(regionId);
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         Impl::Source& source = impl.sources_[idx];
         source.bufferReady = false;
@@ -373,9 +514,9 @@ void ModMatrix::endVoice()
     const NumericId<Region> regionId = impl.currentRegionId_;
 
     ASSERT(regionId);
-    ASSERT(static_cast<size_t>(regionId.number()) < impl.sourceIndicesForRegion_.size());
+    ASSERT(impl.regionIndex(regionId) < impl.sourceIndicesForRegion_.size());
 
-    const auto idNumber = static_cast<size_t>(regionId.number());
+    const auto idNumber = impl.regionIndex(regionId);
 
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         Impl::Source& source = impl.sources_[idx];

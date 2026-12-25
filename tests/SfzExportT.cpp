@@ -246,7 +246,7 @@ TEST_CASE("[SfzExport] Implicit volume and pan controllers")
         INFO(std::string(sfz));
         Synth synth;
         REQUIRE(synth.loadSfzString("/implicit.sfz", sfz));
-        return absl::StrCat(synth.getInstrument().modMatrix.toDotGraph(),
+        return absl::StrCat(synth.getInstrument().modMatrix->toDotGraph(),
             synth.getDefaultHdcc(7), " ", synth.getDefaultHdcc(10));
     };
 

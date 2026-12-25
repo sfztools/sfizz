@@ -16,9 +16,11 @@
  */
 
 #include "sfizz/Synth.h"
+#include "sfizz/Curve.h"
 #include "sfizz/LFO.h"
 #include "sfizz/Region.h"
 #include "sfizz/LFODescription.h"
+#include "sfizz/VoiceManager.h"
 #include "sfizz/modulations/ModMatrix.h"
 #include "sfizz/MathHelpers.h"
 #include "cxxopts.hpp"
@@ -120,7 +122,9 @@ int main(int argc, char* argv[])
     constexpr size_t bufferSize = 1024;
     sfz::Resources resources;
     resources.setSamplesPerBlock(bufferSize);
-    sfz::ModMatrix modMatrix;
+    sfz::VoiceManager voiceManager;
+    const sfz::CurveSet curves;
+    sfz::ModMatrix modMatrix { resources, voiceManager, curves };
     modMatrix.setSamplesPerBlock(bufferSize);
 
     size_t numLfos = desc.size();

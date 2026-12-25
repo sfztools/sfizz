@@ -19,19 +19,14 @@
 namespace sfz {
 
 Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
-    : controllerSource(resources, voiceManager, curves)
-    , genLFO(voiceManager)
-    , genFlexEnvelope(voiceManager)
-    , genADSREnvelope(voiceManager)
-    , genChannelAftertouch(voiceManager, resources.getMidiState())
-    , genPolyAftertouch(voiceManager, resources.getMidiState())
+    : modMatrix(std::make_shared<ModMatrix>(resources, voiceManager, curves))
 {
     voiceManager.setLogger(&resources.getLogger());
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
     settingsPerVoice.samplesPerBlock = samplesPerBlock;
     resetVoices(resources, numVoices);
-    modMatrix.setSampleRate(sampleRate);
-    modMatrix.setSamplesPerBlock(samplesPerBlock);
+    modMatrix->setSampleRate(sampleRate);
+    modMatrix->setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
     addEffectBusesIfNecessary(0, sampleRate, samplesPerBlock);
 }
@@ -295,7 +290,7 @@ void Instrument::setSampleRate(double sampleRate)
     for (auto& voice : voiceManager)
         voice.setSampleRate(static_cast<float>(sampleRate));
 
-    modMatrix.setSampleRate(sampleRate);
+    modMatrix->setSampleRate(sampleRate);
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
             if (bus)
@@ -310,7 +305,7 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
     for (auto& voice : voiceManager)
         voice.setSamplesPerBlock(samplesPerBlock);
 
-    modMatrix.setSamplesPerBlock(samplesPerBlock);
+    modMatrix->setSamplesPerBlock(samplesPerBlock);
     for (HeldCC& held : heldCCs)
         held.events = MidiState::makeEventVector(samplesPerBlock);
 
@@ -565,97 +560,8 @@ void Instrument::collectAllUsedCCs()
         sustainOrSostenuto.set(layerPtr->region_.sustainCC);
         sustainOrSostenuto.set(layerPtr->region_.sostenutoCC);
     }
-    collectUsedCCsFromModulations(used, modMatrix);
+    collectUsedCCsFromModulations(used, *modMatrix);
     usedCCs = used;
-}
-
-void Instrument::setupModMatrix(Logger* logger)
-{
-    ModMatrix& mm = modMatrix;
-
-    for (const LayerPtr& layerPtr : layers) {
-        const Region& region = layerPtr->getRegion();
-
-        for (const Region::Connection& conn : region.connections) {
-            // skip CC connections which only carry smoothcc/stepcc/curvecc
-            // parameters and were never given an explicit oncc depth
-            if (!conn.sourceDepthSet)
-                continue;
-
-            ModGenerator* gen = nullptr;
-
-            ModKey sourceKey = conn.source;
-            ModKey targetKey = conn.target;
-
-            // normalize the stepcc to 0-1
-            if (sourceKey.id() == ModId::Controller) {
-                ModKey::Parameters p = sourceKey.parameters();
-                p.step = (conn.sourceDepth <= 0.0f) ? 0.0f :
-                    (p.step / conn.sourceDepth);
-                sourceKey = ModKey::createCC(p.cc, p.curve, p.smooth, p.step);
-            }
-
-            switch (sourceKey.id()) {
-            case ModId::Controller:
-            case ModId::PerVoiceController:
-                gen = &controllerSource;
-                break;
-            case ModId::AmpLFO:
-            case ModId::PitchLFO:
-            case ModId::FilLFO:
-            case ModId::LFO:
-                gen = &genLFO;
-                break;
-            case ModId::Envelope:
-                gen = &genFlexEnvelope;
-                break;
-            case ModId::AmpEG:
-            case ModId::PitchEG:
-            case ModId::FilEG:
-                gen = &genADSREnvelope;
-                break;
-            case ModId::ChannelAftertouch:
-                gen = &genChannelAftertouch;
-                break;
-            case ModId::PolyAftertouch:
-                gen = &genPolyAftertouch;
-                break;
-            default:
-                if (logger)
-                    logger->log(LogMessage::Warning, "Unknown type of source generator");
-                break;
-            }
-
-            ASSERT(gen);
-            if (!gen)
-                continue;
-
-            ModMatrix::SourceId source = mm.registerSource(sourceKey, *gen);
-            ModMatrix::TargetId target = mm.registerTarget(targetKey);
-
-            ASSERT(source);
-            if (!source) {
-                if (logger)
-                    logger->log(LogMessage::Warning, "Failed to register modulation source");
-                continue;
-            }
-
-            ASSERT(target);
-            if (!target) {
-                if (logger)
-                    logger->log(LogMessage::Warning, "Failed to register modulation target");
-                continue;
-            }
-
-            if (!mm.connect(source, target, conn.sourceDepth, conn.sourceDepthMod, conn.velToDepth)) {
-                if (logger)
-                    logger->log(LogMessage::Warning, "Failed to connect modulation source and target");
-                ASSERTFALSE;
-            }
-        }
-    }
-
-    mm.init();
 }
 
 } // namespace sfz
