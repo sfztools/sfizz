@@ -476,7 +476,7 @@ bool Instrument::hasActiveKeyswitch(int noteNumber) const noexcept
 
 Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept
 {
-    const size_t size = layers.size();
+    const size_t size = controlLayers.layers.size();
     if (size == 0 || !id.valid())
         return nullptr;
 
@@ -484,11 +484,11 @@ Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept
     size_t index = static_cast<size_t>(id.number());
     index = std::min(index, size - 1);
 
-    while (index > 0 && layers[index]->getRegion().getId().number() > id.number())
+    while (index > 0 && controlLayers.layers[index]->getRegion().getId().number() > id.number())
         --index;
 
-    return (layers[index]->getRegion().getId() == id) ?
-        layers[index].get() : nullptr;
+    return (controlLayers.layers[index]->getRegion().getId() == id) ?
+        controlLayers.layers[index] : nullptr;
 }
 
 bool Instrument::VoiceSettings::addRegion(const Region& region) noexcept

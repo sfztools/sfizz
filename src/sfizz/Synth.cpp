@@ -833,7 +833,7 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     if (success && logger.hasSubscribers(LogMessage::Loaded)) {
         const std::string pathString = u8EncodedString(path);
         logger.send(LogMessage::Loaded, pathString.c_str(),
-            static_cast<int32_t>(controlInstrument().layers.size()));
+            static_cast<int32_t>(controlInstrument().controlLayers.layers.size()));
     }
 
     return success;
@@ -1927,7 +1927,7 @@ void Synth::playbackState(int delay, int playbackState)
 int Synth::getNumRegions() const noexcept
 {
     Impl& impl = *impl_;
-    return static_cast<int>(impl.controlInstrument().layers.size());
+    return static_cast<int>(impl.controlInstrument().controlLayers.layers.size());
 }
 
 int Synth::getNumGroups() const noexcept
@@ -1952,7 +1952,7 @@ const Layer* Synth::getLayerView(int idx) const noexcept
 {
     Impl& impl = *impl_;
     const Instrument& instrument = impl.controlInstrument();
-    return (size_t)idx < instrument.layers.size() ? instrument.layers[idx].get() : nullptr;
+    return (size_t)idx < instrument.controlLayers.layers.size() ? instrument.controlLayers.layers[idx] : nullptr;
 }
 
 const Region* Synth::getRegionView(int idx) const noexcept
