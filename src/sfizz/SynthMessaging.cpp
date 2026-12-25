@@ -185,20 +185,16 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             }
         } break;
         MATCH("/region&/sw_last", "i") {
-            if (auto layer = m.getLayer()) {
-                impl.changeActivation(*layer, [&](Region& region) {
-                    m.set(&Region::lastKeyswitch, Default::key);
-                    region.lastKeyswitchRange.reset();
-                });
-            }
+            m.changeActivation([&](Region& region) {
+                m.set(&Region::lastKeyswitch, Default::key);
+                region.lastKeyswitchRange.reset();
+            });
         } break;
         MATCH("/region&/sw_last", "ii") {
-            if (auto layer = m.getLayer()) {
-                impl.changeActivation(*layer, [&](Region& region) {
-                    region.lastKeyswitch.reset();
-                    m.set(&Region::lastKeyswitchRange, Default::key, Default::key);
-                });
-            }
+            m.changeActivation([&](Region& region) {
+                region.lastKeyswitch.reset();
+                m.set(&Region::lastKeyswitchRange, Default::key, Default::key);
+            });
         } break;
         MATCH("/region&/sw_label", "") { m.reply(&Region::keyswitchLabel); } break;
         MATCH("/region&/sw_label", "s") { m.set(&Region::keyswitchLabel); } break;
@@ -234,12 +230,10 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/trigger", "s") { m.setActivation(&Region::trigger, Default::trigger); } break;
         MATCH("/region&/start_cc_range&", "") { m.reply(&Region::ccTriggers, false); } break;
         MATCH("/region&/start_cc_range&", "ff") {
-            if (auto layer = m.getLayer()) {
-                impl.changeActivation(*layer, [&](Region& region) {
-                    m.set(&Region::ccTriggers);
-                    region.triggerOnCC = true;
-                });
-            }
+            m.changeActivation([&](Region& region) {
+                m.set(&Region::ccTriggers);
+                region.triggerOnCC = true;
+            });
         } break;
         MATCH("/region&/volume", "") { m.reply(&Region::volume); } break;
         MATCH("/region&/volume", "f") { m.set(&Region::volume, Default::volume); } break;

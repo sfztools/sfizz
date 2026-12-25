@@ -17,6 +17,7 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
 #include <algorithm>
+#include <tuple>
 
 namespace sfz {
 
@@ -71,6 +72,25 @@ void Instrument::changeGroup(Region& region, int64_t group)
             next.registerVoice(&voice);
         }
     });
+}
+
+void Instrument::changeActivation(Layer& layer, float tempo, absl::FunctionRef<void(Region&)> change)
+{
+    Region& region = layer.getRegion();
+    const auto keyswitches = [&region] {
+        return std::make_tuple(region.lastKeyswitch, region.lastKeyswitchRange,
+            region.upKeyswitch, region.downKeyswitch, region.previousKeyswitch);
+    };
+
+    const auto previousKeyswitches = keyswitches();
+    activationLists.remove(layer);
+    change(region);
+    activationLists.add(layer);
+    layer.reserveDelayedReleases();
+    if (keyswitches() != previousKeyswitches)
+        layer.resetKeyswitches(currentSwitch);
+
+    layer.syncWithMidiState(tempo);
 }
 
 void Instrument::applyVoiceHints()
