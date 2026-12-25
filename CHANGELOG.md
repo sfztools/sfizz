@@ -41,6 +41,8 @@ This project tries to adhere to [Semantic Versioning][2].
   `<global>`/`<master>`/`<group>` headers. The text is also available as a
   string (`sfizz_export_string`, `sfz::Sfizz::exportSfzString`) for hosts that
   store it themselves. Based on work by Jesse Chappell.
+- Add regions to the loaded instrument while it plays (`sfizz_add_regions`,
+  `sfz::Sfizz::addRegions`).
 - `hint_release_voices_yield` (`<control>`): at the engine polyphony, the voices
   started by a note-off make room first, then the released notes, before any
   held note. A voice started by a note-off never takes a held note, and does

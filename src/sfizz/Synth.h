@@ -144,6 +144,24 @@ public:
     bool loadSfzString(const fs::path& path, absl::string_view text);
 
     /**
+     * @brief Add regions to the loaded instrument while it plays.
+     *
+     * The text is read as if it came at the end of the loaded file: its samples
+     * are found from the same directory and default_path, and it can use the
+     * curves and embedded samples of the file. It can have <global>, <master>,
+     * <group> and <region> headers, but not the others, and its regions only
+     * get the opcodes of its own headers.
+     *
+     * The audio thread adds the regions at its next call, and the notes that
+     * play go on. The next load drops the changes.
+     *
+     * @param text one or more regions, as SFZ text
+     * @return false if a header is not allowed, there is no region, or one of
+     *         them can't be loaded. Nothing changes then.
+     */
+    bool addRegions(absl::string_view text);
+
+    /**
      * @brief Save the loaded instrument to an SFZ file.
      *
      * The file is written from the regions as they are now, including the

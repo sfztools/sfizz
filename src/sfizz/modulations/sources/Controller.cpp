@@ -46,11 +46,15 @@ float ControllerSource::Impl::getLastTransformedValue(uint16_t cc, uint8_t curve
     return curve.evalNormalized(lastCCValue);
 }
 
-void ControllerSource::resetSmoothers()
+void ControllerSource::resetSmoothers(bool atBlockStart)
 {
+    const MidiState& midiState = impl_->res_->getMidiState();
     for (auto& item : impl_->smoother_) {
         const ModKey::Parameters p = item.first.parameters();
-        item.second.reset(impl_->getLastTransformedValue(p.cc, p.curve));
+        if (atBlockStart)
+            item.second.reset(impl_->curves_->getCurve(p.curve).evalNormalized(midiState.getCCEvents(p.cc).front().value));
+        else
+            item.second.reset(impl_->getLastTransformedValue(p.cc, p.curve));
     }
 }
 

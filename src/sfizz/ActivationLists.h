@@ -34,6 +34,16 @@ struct ActivationLists {
     void add(Layer& layer);
     void remove(Layer& layer) noexcept;
 
+    /**
+     * @brief Reserve room for `size` layers in the lists that a layer belongs to
+     */
+    void reserveFor(const Layer& layer, size_t size);
+    /**
+     * @brief Take the room of other lists, which are empty, where they have
+     * more. Real-time safe.
+     */
+    void takeRoom(ActivationLists& other) noexcept;
+
 private:
     /**
      * @brief Call f once on each list that the layer belongs to

@@ -308,6 +308,12 @@ public:
      */
     const Layer* getLayer() const noexcept;
     /**
+     * @brief Take the filters, EQs, LFOs and envelopes that this voice misses
+     * from another one, set up for more of them. The ones it has go on.
+     * Real-time safe.
+     */
+    void takeProcessors(Voice& larger) noexcept;
+    /**
      * @brief The instrument of the region being played, or nullptr if the
      * voice is idle.
      */

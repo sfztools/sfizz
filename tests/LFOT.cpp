@@ -241,7 +241,7 @@ TEST_CASE("[LFO] Advancing an LFO with constant rate and phase modulation")
             if (movingCc)
                 midiState.ccEvent(blockSize / 2, 112, 100_norm, false);
 
-            modulations.beginCycle(blockSize);
+            synth.getInstrument().beginCycle(blockSize);
             modulations.beginVoice(voiceId, regionId, 1.0f);
 
             processed.process(absl::MakeSpan(expected));
@@ -258,7 +258,7 @@ TEST_CASE("[LFO] Advancing an LFO with constant rate and phase modulation")
             }
 
             modulations.endVoice();
-            modulations.endCycle();
+            synth.getInstrument().endCycle();
             midiState.advanceTime(blockSize);
         }
     }

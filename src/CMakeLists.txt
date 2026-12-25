@@ -121,6 +121,7 @@ set(SFIZZ_HEADERS
     sfizz/SynthPrivate.h
     sfizz/ActivationLists.h
     sfizz/ModulationSet.h
+    sfizz/utility/GrowInto.h
     sfizz/Instrument.h
     sfizz/LabelTable.h
     sfizz/Tuning.h

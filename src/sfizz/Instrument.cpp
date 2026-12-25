@@ -10,6 +10,7 @@
 #include "MathHelpers.h"
 #include "MidiState.h"
 #include "Region.h"
+#include "Resources.h"
 #include "SIMDHelpers.h"
 #include "utility/Debug.h"
 #include <absl/container/flat_hash_map.h>
@@ -128,11 +129,13 @@ std::vector<Voice> Instrument::makeVoices(Resources& resources, int first, int l
     return voices;
 }
 
-void Instrument::collectPreloads()
+void Instrument::addPreloads(absl::Span<const LayerPtr> added, FilePool& filePool)
 {
-    preloads.clear();
     absl::flat_hash_map<FileId, size_t> indices;
-    for (const LayerPtr& layer : layers) {
+    for (size_t i = 0; i < preloads.size(); ++i)
+        indices.emplace(preloads[i].sampleId, i);
+
+    for (const LayerPtr& layer : added) {
         Region& region = layer->getRegion();
         if (region.isOscillator() || !region.sampleData)
             continue;
@@ -141,10 +144,18 @@ void Instrument::collectPreloads()
         if (inserted.second) {
             preloads.emplace_back();
             preloads.back().sampleId = region.sampleId;
-            preloads.back().data = region.sampleData;
         }
 
         Preload& preload = preloads[inserted.first->second];
+        if (preload.data != region.sampleData) {
+            // The audio thread must not drop the last reference when the regions
+            // which have the previous data get another one
+            if (preload.data)
+                filePool.releaseWhenUnused(std::move(preload.data));
+
+            preload.data = region.sampleData;
+        }
+
         preload.maxOffset = std::max(preload.maxOffset, region.getMaxOffset());
         preload.regions.push_back(&region);
     }
@@ -167,6 +178,25 @@ void Instrument::updateControlRegions()
         samples.insert(preload.data.get());
 
     table.numPreloadedSamples = samples.size();
+}
+
+void Instrument::resetSmoothers() noexcept
+{
+    // The other sets start again from the MIDI state at their next cycle
+    modulations->resetSmoothers(++cycle);
+}
+
+void Instrument::beginCycle(unsigned numFrames) noexcept
+{
+    ++cycle;
+    modulations->beginCycle(cycle, numFrames);
+}
+
+void Instrument::endCycle() noexcept
+{
+    // The sets of the added regions take part if one of their voices plays
+    modulations->endCycle(cycle);
+    forEachActiveVoice([this](Voice& voice) { voice.getLayer()->modulations->endCycle(cycle); });
 }
 
 bool Instrument::stillSounds() const noexcept
@@ -199,27 +229,30 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
         retirement.playingOut = false;
 }
 
-void Instrument::makeHeldCCs()
+std::vector<Instrument::HeldCC> Instrument::makeHeldCCs(const BitArray<config::numCCs>& others)
 {
-    BitArray<config::numCCs> ccs = controlRegions.usedCCs;
+    BitArray<config::numCCs> ccs = controlRegions.usedCCs | others;
     const BitArray<128>& pedals = controlRegions.sustainOrSostenuto;
     for (size_t cc = 0; cc < pedals.bit_size(); ++cc) {
         if (pedals.test(cc))
             ccs.set(cc);
     }
 
-    for (const auto& outputBuses : effectBuses) {
-        for (const auto& bus : outputBuses) {
-            if (bus)
-                bus->collectUsedCCs(ccs);
-        }
+    bool hasNewCCs = false;
+    for (int cc = 0; cc < config::numCCs; ++cc)
+        hasNewCCs = hasNewCCs || (ccs.test(cc) && !controlHeldCCs.test(cc));
+
+    std::vector<HeldCC> held;
+    if (!hasNewCCs)
+        return held;
+
+    controlHeldCCs = controlHeldCCs | ccs;
+    for (int cc = 0; cc < config::numCCs; ++cc) {
+        if (controlHeldCCs.test(cc))
+            held.push_back({ cc, MidiState::makeEventVector(settingsPerVoice.samplesPerBlock), HeldCC::State::released });
     }
 
-    heldCCs.clear();
-    for (int cc = 0; cc < config::numCCs; ++cc) {
-        if (ccs.test(cc))
-            heldCCs.push_back({ cc, MidiState::makeEventVector(settingsPerVoice.samplesPerBlock), HeldCC::State::released });
-    }
+    return held;
 }
 
 Instrument::HeldCC* Instrument::findHeldCC(int cc) noexcept
@@ -310,7 +343,11 @@ void Instrument::setSampleRate(double sampleRate)
     for (auto& voice : voiceManager)
         voice.setSampleRate(static_cast<float>(sampleRate));
 
+    // Those of the file, then those of the regions added since
     modulations->setSampleRate(sampleRate);
+    for (const LayerPtr& layer : layers)
+        layer->modulations->setSampleRate(sampleRate);
+
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
             if (bus)
@@ -326,6 +363,9 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
         voice.setSamplesPerBlock(samplesPerBlock);
 
     modulations->setSamplesPerBlock(samplesPerBlock);
+    for (const LayerPtr& layer : layers)
+        layer->modulations->setSamplesPerBlock(samplesPerBlock);
+
     for (HeldCC& held : heldCCs)
         held.events = MidiState::makeEventVector(samplesPerBlock);
 
@@ -338,6 +378,12 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
 }
 
 void Instrument::addEffectBusesIfNecessary(uint16_t output, double sampleRate, int samplesPerBlock)
+{
+    addEffectBuses(effectBuses, output, sampleRate, samplesPerBlock);
+}
+
+void Instrument::addEffectBuses(std::vector<std::vector<EffectBusPtr>>& effectBuses,
+    uint16_t output, double sampleRate, int samplesPerBlock)
 {
     while (effectBuses.size() <= output) {
         // Add output

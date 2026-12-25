@@ -14,6 +14,7 @@
 #include "modulations/sources/LFO.h"
 #include "modulations/sources/PolyAftertouch.h"
 #include <absl/types/span.h>
+#include <cstdint>
 
 namespace sfz {
 
@@ -27,7 +28,8 @@ struct VoiceManager;
  * @brief The modulations of some regions of an instrument: their matrix and its
  * sources.
  *
- * The regions of a file share one.
+ * The regions of a file share one. The regions which are added later get their
+ * own, so that the audio thread goes on using the others in the meantime.
  */
 class ModulationSet {
 public:
@@ -47,8 +49,10 @@ public:
 
     /**
      * @brief End the smoothing of the controllers
+     *
+     * @param cycle the last cycle, for the next one to go on from here
      */
-    void resetSmoothers() { controllerSource_.resetSmoothers(); }
+    void resetSmoothers(uint64_t cycle);
 
     // What the voices, their filters and their LFOs need from the matrix. See
     // ModMatrix for what each one does.
@@ -59,9 +63,16 @@ public:
     void releaseVoice(NumericId<Voice> voice, NumericId<Region> region, unsigned delay) { modMatrix_.releaseVoice(voice, region, delay); }
     void cancelRelease(NumericId<Voice> voice, NumericId<Region> region, unsigned delay) { modMatrix_.cancelRelease(voice, region, delay); }
 
-    // Rendering a block, and each voice in it
-    void beginCycle(unsigned numFrames) { modMatrix_.beginCycle(numFrames); }
-    void endCycle() { modMatrix_.endCycle(); }
+    /**
+     * @brief Take part in a block, if the set does not already. The instrument
+     * numbers its blocks: a set whose voices did not play in the last one starts
+     * from the current controller values.
+     */
+    void beginCycle(uint64_t cycle, unsigned numFrames);
+    /**
+     * @brief End the block, if the set takes part in it and did not end it yet
+     */
+    void endCycle(uint64_t cycle);
     void beginVoice(NumericId<Voice> voice, NumericId<Region> region, float triggerValue) { modMatrix_.beginVoice(voice, region, triggerValue); }
     void endVoice() { modMatrix_.endVoice(); }
 
@@ -79,6 +90,10 @@ private:
     PolyAftertouchSource genPolyAftertouch_;
     // Declared after the sources, which outlive it
     ModMatrix modMatrix_;
+
+    // The last cycles which began and ended for this set
+    uint64_t begunCycle_ { 0 };
+    uint64_t endedCycle_ { 0 };
 };
 
 } // namespace sfz

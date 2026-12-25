@@ -58,9 +58,10 @@ struct Synth::Impl final: public Parser::Listener {
     // call, and gives back the instruments it no longer uses.
 
     /**
-     * @brief Start building an empty instrument and clear the parsing state.
+     * @brief Start building an empty instrument and clear the parsing state of
+     * its headers.
      */
-    void startBuilding();
+    void startBuilding(int numVoices);
 
     /**
      * @brief Hand an instrument over to the audio thread, on the control
@@ -75,10 +76,11 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void freeReplacedInstruments();
 
-    // Changing the number of voices or the preload size while the audio thread
-    // plays the instrument. The control thread makes the voices and loads the
-    // samples, and the audio thread puts them in place at its next call. The
-    // notes that play keep their voices and their sample data.
+    // Changing the number of voices, the preload size or the regions while the
+    // audio thread plays the instrument. The control thread makes the voices,
+    // the layers and their processors and loads the samples, and the audio
+    // thread puts them in place at its next call. The notes that play keep
+    // their voices, their regions and their sample data.
     struct InstrumentUpdate {
         // Instrument::number of the instrument to update
         uint64_t instrumentNumber { 0 };
@@ -87,6 +89,21 @@ struct Synth::Impl final: public Parser::Listener {
         absl::optional<int> numVoices;
         std::vector<Voice> voices;
         std::vector<std::pair<Region*, FileDataPtr>> samples;
+
+        // The regions to put in place, or null if they did not change. The
+        // instrument owns the layers (see Instrument::layers).
+        std::unique_ptr<Instrument::RegionTable> regions;
+        std::vector<Layer*> added;
+        // What the added regions need from the instrument: sw_default,
+        // polyphony groups, room in the activation lists, and, only if there
+        // are more than before, held CCs, outputs, and voices to take the
+        // missing filters, EQs, LFOs and envelopes from
+        absl::optional<uint8_t> currentSwitch;
+        VoiceManager::PolyphonyGroups polyphonyGroups;
+        ActivationLists activationLists;
+        std::vector<Instrument::HeldCC> heldCCs;
+        std::vector<std::vector<Instrument::EffectBusPtr>> effectBuses;
+        std::vector<Voice> processors;
     };
 
     /**
@@ -100,6 +117,15 @@ struct Synth::Impl final: public Parser::Listener {
      * on the audio thread.
      */
     void applyUpdate(InstrumentUpdate& update) noexcept;
+    void applyRegions(InstrumentUpdate& update) noexcept;
+
+    /**
+     * @brief Add the regions of an SFZ text to the newest instrument, on the
+     * control thread. If one of them can't be loaded, nothing changes.
+     *
+     * @return false if nothing changed
+     */
+    bool addRegions(absl::string_view text);
 
     /**
      * @brief Apply the host settings and the loaded tuning, then switch to
@@ -431,6 +457,9 @@ struct Synth::Impl final: public Parser::Listener {
     bool masterOpcodesLogged_ { false };
     bool groupOpcodesLogged_ { false };
     std::string defaultPath_;
+    // While parsing regions to add, which can't come with the other headers
+    bool addingRegions_ { false };
+    bool otherHeaderFound_ { false };
 
     using RegionViewVector = std::vector<Region*>;
     using VoiceViewVector = std::vector<Voice*>;
@@ -470,7 +499,7 @@ struct Synth::Impl final: public Parser::Listener {
     // The instrument a load is building, on the control thread
     std::unique_ptr<Instrument> building_;
 
-    // Changes of the voices and the preload size
+    // Changes of the voices, the preload size and the regions
     Handoff<InstrumentUpdate> updateHandoff_;
 
     // Counts the instruments that started to play out, to find the oldest
@@ -489,8 +518,9 @@ struct Synth::Impl final: public Parser::Listener {
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 
     // The host can change the sample rate and the block size on one thread
-    // while another one loads a file: this keeps an instrument or an update
-    // from being published with the previous values. Held briefly, and never by
+    // while another one loads a file or changes its regions: this keeps an
+    // instrument or an update from being published with the previous values,
+    // and the layers from changing in the meantime. Held briefly, and never by
     // the audio thread.
     std::mutex audioSettingsMutex_;
     int samplesPerBlock_ { config::defaultSamplesPerBlock };

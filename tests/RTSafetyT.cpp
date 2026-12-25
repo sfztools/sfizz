@@ -722,3 +722,50 @@ TEST_CASE("[RTSafety] Applying a new number of voices and preload size is RT-saf
 
     synth.getResources().getFilePool().waitForBackgroundLoading();
 }
+
+TEST_CASE("[RTSafety] Adding regions is RT-safe")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    REQUIRE(synth.loadSfzString(testFile("rt_safety_regions.sfz"), R"(
+        <region> sample=looped_flute.wav
+        <region> sample=*sine trigger=release
+    )"));
+
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+
+    const auto countViolations = [&]() {
+        ScopedRTGuard guard;
+        for (int key = 50; key < 80; ++key) {
+            synth.noteOn(0, key, 100);
+            synth.cc(1, 20, key);
+            synth.noteOff(2, key, 0);
+        }
+
+        for (int block = 0; block < 4; ++block)
+            synth.renderBlock(buffer);
+
+        return ScopedRTGuard::violations();
+    };
+
+    // Everything that the instrument does not have yet
+    REQUIRE(synth.addRegions(R"(
+        <master> polyphony=20 <group> group=2 polyphony=10
+        <region> sample=*saw output=2 sw_last=30 sw_default=30 sw_lokey=30 sw_hikey=40 sw_label=A_long_enough_label_for_the_heap
+            cutoff=500 cutoff2=2000 cutoff_oncc20=1200 cutoff_smoothcc20=50 eq1_gain=3 eq2_gain=4 eq3_gain=5 eq4_gain=3
+            lfo01_freq=1 lfo02_freq=2 lfo03_freq=3 lfo03_pitch=100 eg01_level1=1 eg01_time1=0.1 eg01_volume=3
+            pitcheg_depth=100 amplfo_depth=3 pitchlfo_depth=20 fillfo_depth=100 fileg_depth=300
+        <region> sample=kick.wav on_locc20=64 on_hicc20=127 trigger=release
+    )"));
+    CHECK(countViolations() == 0);
+
+    // More layers than the lists had room for
+    for (int i = 0; i < 100; ++i)
+        REQUIRE(synth.addRegions("<region> sample=*sine locc21=64"));
+
+    CHECK(countViolations() == 0);
+
+    synth.getResources().getFilePool().waitForBackgroundLoading();
+}

@@ -260,6 +260,28 @@ public:
     bool loadSfzString(const std::string& path, const std::string& text);
 
     /**
+     * @brief Add regions to the loaded instrument while it plays.
+     *
+     * The text is read as if it came at the end of the loaded file: its samples
+     * are found from the same directory and default_path, and it can use the
+     * curves and embedded samples of the file. It can have <global>, <master>,
+     * <group> and <region> headers, but not the others, and its regions only
+     * get the opcodes of its own headers.
+     *
+     * The audio thread adds the regions at its next call, and the notes that
+     * play go on. The next load drops the changes.
+     * @since 1.3.0
+     *
+     * @param text one or more regions, as SFZ text
+     * @return false if a header is not allowed, there is no region, or one of
+     *         them can't be loaded. Nothing changes then.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    bool addRegions(const std::string& text);
+
+    /**
      * @brief How saveSfzFile() lays out the headers of the saved file.
      * @since 1.3.0
      */
@@ -482,8 +504,8 @@ public:
      * The actual size can be lower in each callback but should not be larger
      * than this value.
      *
-     * Another thread can load a file, or change the number of voices or the
-     * preload size, at the same time: this does not wait for it.
+     * Another thread can load a file, or change its regions, the number of
+     * voices or the preload size, at the same time: this does not wait for it.
      *
      * @since 0.2.0
      *
@@ -500,8 +522,8 @@ public:
      *
      * If you do not call it it is initialized to `sfz::config::defaultSampleRate`.
      *
-     * Another thread can load a file, or change the number of voices or the
-     * preload size, at the same time: this does not wait for it.
+     * Another thread can load a file, or change its regions, the number of
+     * voices or the preload size, at the same time: this does not wait for it.
      *
      * @since 0.2.0
      *

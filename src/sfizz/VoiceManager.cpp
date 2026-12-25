@@ -29,7 +29,7 @@ void VoiceManager::onVoiceStateChanging(NumericId<Voice> id, Voice::State state)
         const uint32_t group = region->group;
         RegionSet::removeVoiceFromHierarchy(region, voice);
         swapAndPopFirst(activeVoices_, [voice](const Voice* v) { return v == voice; });
-        ASSERT(polyphonyGroups_.contains(group));
+        ASSERT(polyphonyGroups_.count(group) > 0);
         polyphonyGroups_[group].removeVoice(voice);
     } else if (state == Voice::State::playing) {
         Voice* voice = getVoiceById(id);
@@ -37,7 +37,7 @@ void VoiceManager::onVoiceStateChanging(NumericId<Voice> id, Voice::State state)
         const uint32_t group = region->group;
         activeVoices_.push_back(voice);
         RegionSet::registerVoiceInHierarchy(region, voice);
-        ASSERT(polyphonyGroups_.contains(group));
+        ASSERT(polyphonyGroups_.count(group) > 0);
         polyphonyGroups_[group].registerVoice(voice);
     }
 }
@@ -93,7 +93,7 @@ bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
 
 void VoiceManager::ensureNumPolyphonyGroups(int groupIdx) noexcept
 {
-    if (!polyphonyGroups_.contains(groupIdx))
+    if (polyphonyGroups_.count(groupIdx) == 0)
         polyphonyGroups_.emplace(groupIdx, PolyphonyGroup{});
 }
 
@@ -103,16 +103,26 @@ void VoiceManager::setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept
     polyphonyGroups_[groupIdx].setPolyphonyLimit(polyphony);
 }
 
+void VoiceManager::addPolyphonyGroups(PolyphonyGroups& groups, PolyphonyGroups& added) noexcept
+{
+    for (const auto& group : added) {
+        const auto it = groups.find(group.first);
+        if (it != groups.end() && group.second.getPolyphonyLimit() != config::maxVoices)
+            it->second.setPolyphonyLimit(group.second.getPolyphonyLimit());
+    }
+
+    groups.merge(added);
+}
 
 PolyphonyGroup& VoiceManager::getPolyphonyGroup(int idx) noexcept
 {
-    ASSERT(polyphonyGroups_.contains(idx));
+    ASSERT(polyphonyGroups_.count(idx) > 0);
     return polyphonyGroups_[idx];
 }
 
 const PolyphonyGroup* VoiceManager::getPolyphonyGroupView(int idx) noexcept
 {
-    if (!polyphonyGroups_.contains(idx))
+    if (polyphonyGroups_.count(idx) == 0)
         return {};
 
     return &polyphonyGroups_[idx];

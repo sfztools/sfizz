@@ -6,6 +6,7 @@
 
 #include "SynthPrivate.h"
 #include "Config.h"
+#include "utility/GrowInto.h"
 #include "utility/Debug.h"
 #include "utility/Macros.h"
 #include "utility/U8Strings.h"
@@ -96,9 +97,17 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         currentSet_ = building_->sets.back().get();
     };
 
+    const uint64_t headerHash = hash(header);
+    if (addingRegions_ && headerHash != hash("global") && headerHash != hash("master")
+        && headerHash != hash("group") && headerHash != hash("region")) {
+        resources_.getLogger().log(LogMessage::Error, "Cannot add a <%s> along with regions", header.c_str());
+        otherHeaderFound_ = true;
+        return;
+    }
+
     building_->collectMentionedCCs(members);
 
-    switch (hash(header)) {
+    switch (headerHash) {
     case hash("global"):
         globalOpcodes_ = members;
         globalOpcodesLogged_ = false;
@@ -164,7 +173,7 @@ void Synth::Impl::onParseWarning(const SourceRange& range, const std::string& me
 
 void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
 {
-    int regionNumber = static_cast<int>(building_->layers.size());
+    const int regionNumber = building_->nextRegionId++;
     MidiState& midiState = resources_.getMidiState();
     Layer* lastLayer = new Layer(regionNumber, defaultPath_, midiState);
     building_->layers.emplace_back(lastLayer);
@@ -246,7 +255,7 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
     lastLayer->initializeActivations();
 }
 
-void Synth::Impl::startBuilding()
+void Synth::Impl::startBuilding(int numVoices)
 {
     float sampleRate;
     int samplesPerBlock;
@@ -256,7 +265,7 @@ void Synth::Impl::startBuilding()
         samplesPerBlock = samplesPerBlock_;
     }
 
-    building_ = absl::make_unique<Instrument>(resources_, sampleRate, samplesPerBlock, numVoices_);
+    building_ = absl::make_unique<Instrument>(resources_, sampleRate, samplesPerBlock, numVoices);
     building_->fileNumber = lastFileNumber_;
     currentSet_ = nullptr;
     globalOpcodes_.clear();
@@ -265,8 +274,6 @@ void Synth::Impl::startBuilding()
     globalOpcodesLogged_ = false;
     masterOpcodesLogged_ = false;
     groupOpcodesLogged_ = false;
-    defaultPath_.clear();
-    sfzWatch_.clear();
 }
 
 void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
@@ -320,10 +327,45 @@ void Synth::Impl::applyUpdate(InstrumentUpdate& update) noexcept
     if (update.numVoices)
         instrument_->voiceManager.changeNumVoices(*update.numVoices, absl::MakeSpan(update.voices));
 
+    if (update.regions)
+        applyRegions(update);
+
     // This drops the references of the regions on their previous data,
     // while the file pool still has one
     for (auto& sample : update.samples)
         sample.first->sampleData = std::move(sample.second);
+}
+
+void Synth::Impl::applyRegions(InstrumentUpdate& update) noexcept
+{
+    Instrument& instrument = *instrument_;
+    VoiceManager& voiceManager = instrument.voiceManager;
+
+    for (size_t i = 0; i < update.processors.size(); ++i)
+        voiceManager[i].takeProcessors(update.processors[i]);
+
+    growInto(instrument.effectBuses, update.effectBuses);
+    VoiceManager::addPolyphonyGroups(voiceManager.getPolyphonyGroups(), update.polyphonyGroups);
+    if (!update.heldCCs.empty())
+        instrument.heldCCs.swap(update.heldCCs);
+
+    // sw_default only sets the keyswitch to start with
+    if (update.currentSwitch && !instrument.currentSwitch) {
+        instrument.currentSwitch = update.currentSwitch;
+        for (Layer* layer : instrument.regions->layers)
+            layer->registerLastKeyswitch(*instrument.currentSwitch);
+    }
+
+    // The new layers start as if they had seen the events so far
+    instrument.activationLists.takeRoom(update.activationLists);
+    const float tempo = static_cast<float>(resources_.getBeatClock().getBeatsPerSecond());
+    for (Layer* layer : update.added) {
+        layer->resetKeyswitches(instrument.currentSwitch);
+        layer->syncWithMidiState(tempo);
+        instrument.activationLists.add(*layer);
+    }
+
+    instrument.regions.swap(update.regions);
 }
 
 void Synth::Impl::adoptPendingInstrument() noexcept
@@ -442,7 +484,7 @@ void Synth::Impl::activateInstrument(bool sameFile) noexcept
 
     // The layers, the smoothed controllers and the effects start from the
     // current MIDI state
-    instrument.modulations->resetSmoothers();
+    instrument.resetSmoothers();
     const float tempo = static_cast<float>(resources_.getBeatClock().getBeatsPerSecond());
     for (Layer* layer : instrument.regions->layers)
         layer->syncWithMidiState(tempo);
@@ -810,7 +852,9 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
 
     // The current instrument keeps its samples loaded while it plays, so
     // the new one shares the files they have in common
-    startBuilding();
+    startBuilding(numVoices_);
+    defaultPath_.clear();
+    sfzWatch_.clear();
     parse(parser_);
 
     // permissive parsing for compatibility
@@ -822,8 +866,11 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     } else {
         resources_.getLogger().log(LogMessage::Error, "Loading failed");
         parser_.clear();
-        // A failed load leaves an empty instrument, as before
-        startBuilding();
+        // A failed load leaves an empty instrument, as before. The regions added
+        // to it find their samples from the path of the file.
+        startBuilding(numVoices_);
+        building_->rootDirectory = parser_.originalDirectory();
+        building_->rootPath = u8EncodedString(building_->rootDirectory);
     }
 
     publish(std::move(building_));
@@ -896,7 +943,7 @@ void Synth::Impl::finalizeSfzLoad()
         building_->activationLists.add(*layer);
     }
 
-    building_->collectPreloads();
+    building_->addPreloads(building_->layers, resources_.getFilePool());
     building_->updateControlRegions();
     sfzWatch_.watchAll(parser_.getIncludedFiles());
 
@@ -904,13 +951,19 @@ void Synth::Impl::finalizeSfzLoad()
     building_->applySettingsPerVoice();
     building_->addEffectBusesIfNecessary(building_->controlRegions.numOutputs,
         building_->settingsPerVoice.sampleRate, building_->settingsPerVoice.samplesPerBlock);
+    BitArray<config::numCCs> effectCCs;
     for (const auto& outputBuses : building_->effectBuses) {
-        for (const auto& bus : outputBuses)
-            building_->hasEffects = building_->hasEffects || (bus && bus->numEffects() > 0);
+        for (const auto& bus : outputBuses) {
+            if (!bus)
+                continue;
+
+            building_->hasEffects = building_->hasEffects || bus->numEffects() > 0;
+            bus->collectUsedCCs(effectCCs);
+        }
     }
 
     building_->modulations->connect(layers, &resources_.getLogger());
-    building_->makeHeldCCs();
+    building_->heldCCs = building_->makeHeldCCs(effectCCs);
 }
 
 void Synth::Impl::prepareRegions()
@@ -1121,7 +1174,8 @@ void Synth::Impl::prepareRegions()
         connection.implicitCC = true;
     };
     const bool legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
-    const BitArray<config::numCCs>& takenCCs = legacyLevels ? usedCCs : building_->ccMentionedInFile;
+    BitArray<config::numCCs>& takenCCs = building_->ccWithoutImplicitTarget;
+    takenCCs = takenCCs | (legacyLevels ? usedCCs : building_->ccMentionedInFile);
     for (const LayerPtr& layerPtr : building_->layers) {
         Region& region = layerPtr->getRegion();
         constexpr unsigned defaultSmoothness = 10;
@@ -1138,6 +1192,126 @@ void Synth::Impl::prepareRegions()
         layerPtr->pedalCCs.set(region.sustainCC);
         layerPtr->pedalCCs.set(region.sostenutoCC);
     }
+}
+
+bool Synth::Impl::addRegions(absl::string_view text)
+{
+    // Runs on the control thread while the audio thread may render: the regions
+    // are made here, and the audio thread adds them to the instrument it plays
+    freeReplacedInstruments();
+    Instrument& instrument = controlInstrument();
+    Logger& logger = resources_.getLogger();
+
+    // Read the text into an instrument of its own, set up like the current one
+    startBuilding(0);
+    const std::unique_ptr<Instrument>& source = building_;
+    source->noteOffset = instrument.noteOffset;
+    source->octaveOffset = instrument.octaveOffset;
+    source->transposeKeyswitches = instrument.transposeKeyswitches;
+    source->ramBased = instrument.ramBased;
+    source->rootDirectory = instrument.rootDirectory;
+    source->embeddedSamples = instrument.embeddedSamples;
+    source->unknownOpcodes = instrument.unknownOpcodes;
+    source->ccWithoutImplicitTarget = instrument.ccWithoutImplicitTarget;
+    source->nextRegionId = instrument.nextRegionId;
+
+    // The name has no directory, to stay in the one of the loaded file
+    addingRegions_ = true;
+    otherHeaderFound_ = false;
+    parser_.parseString("added regions", text);
+    addingRegions_ = false;
+
+    const size_t numRegions = source->layers.size();
+    bool success = !otherHeaderFound_ && (loaderParsesPermissively || parser_.getErrorCount() == 0);
+    if (success && numRegions == 0) {
+        logger.log(LogMessage::Error, "Expected at least one region");
+        success = false;
+    }
+
+    if (success) {
+        prepareRegions();
+        success = source->layers.size() == numRegions;
+    }
+
+    if (!success) {
+        logger.log(LogMessage::Error, "The regions were not changed");
+        building_.reset();
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
+    std::unique_ptr<InstrumentUpdate> update = startUpdate();
+
+    // Where the regions go
+    for (size_t i = 0; i < numRegions; ++i)
+        source->layers[i]->setIndex(static_cast<int>(instrument.layers.size() + i));
+
+    // Their modulations, apart from those that the audio thread uses
+    auto modulations = std::make_shared<ModulationSet>(resources_, instrument.voiceManager, instrument.curves);
+    modulations->setSampleRate(sampleRate_);
+    modulations->setSamplesPerBlock(samplesPerBlock_);
+    std::vector<Layer*> added;
+    for (const LayerPtr& layer : source->layers) {
+        layer->modulations = modulations;
+        added.push_back(layer.get());
+    }
+    modulations->connect(added, &logger);
+
+    // What they need from the instrument
+    bool needsProcessors = false;
+    for (Layer* layer : added)
+        needsProcessors = instrument.settingsPerVoice.addRegion(layer->getRegion()) || needsProcessors;
+
+    if (needsProcessors)
+        update->processors = instrument.makeVoices(resources_, 0, controlVoiceSlots_);
+
+    Instrument::RegionTable& table = instrument.controlRegions;
+    const Instrument::RegionTable& addedTable = source->controlRegions;
+    if (addedTable.numOutputs > table.numOutputs) {
+        table.numOutputs = addedTable.numOutputs;
+        update->effectBuses.clear();
+        Instrument::addEffectBuses(update->effectBuses, table.numOutputs, sampleRate_, samplesPerBlock_);
+    }
+
+    table.numGroups += addedTable.numGroups;
+    table.numMasters += addedTable.numMasters;
+    for (const auto& label : addedTable.keyswitchLabels.entries())
+        table.keyswitchLabels.set(label.first, label.second);
+
+    if (source->currentSwitch)
+        update->currentSwitch = source->currentSwitch;
+
+    VoiceManager::addPolyphonyGroups(update->polyphonyGroups, source->voiceManager.getPolyphonyGroups());
+
+    // Hand them over
+    instrument.nextRegionId = source->nextRegionId;
+    instrument.unknownOpcodes = std::move(source->unknownOpcodes);
+    instrument.addPreloads(source->layers, resources_.getFilePool());
+    std::move(source->sets.begin(), source->sets.end(), std::back_inserter(instrument.sets));
+    std::move(source->layers.begin(), source->layers.end(), std::back_inserter(instrument.layers));
+    building_.reset();
+
+    instrument.updateControlRegions();
+    std::vector<Instrument::HeldCC> heldCCs = instrument.makeHeldCCs();
+    if (!heldCCs.empty())
+        update->heldCCs = std::move(heldCCs);
+
+    // A list never has more layers than the instrument. Round up, so that the
+    // next additions find enough room.
+    constexpr size_t roomStep = 64;
+    const size_t room = (instrument.layers.size() / roomStep + 1) * roomStep;
+    update->added.insert(update->added.end(), added.begin(), added.end());
+    for (const Layer* layer : added)
+        update->activationLists.reserveFor(*layer, room);
+
+    update->regions = absl::make_unique<Instrument::RegionTable>(table);
+    updateHandoff_.publish(std::move(update));
+    return true;
+}
+
+bool Synth::addRegions(absl::string_view text)
+{
+    return impl_->addRegions(text);
 }
 
 void Synth::Impl::updateOversampling(Instrument& instrument)
@@ -1317,7 +1491,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
     impl.forEachInstrumentWithCCs([&](Instrument& instrument) {
         if (resetSmoothers)
-            instrument.modulations->resetSmoothers();
+            instrument.resetSmoothers();
 
         const bool silent = impl.renderInstrument(instrument, buffer, *tempSpan, *tempMixSpan);
         if (instrument.retirement.playingOut)
@@ -1363,8 +1537,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
     AudioSpan<float> tempSpan, AudioSpan<float> tempMixSpan) noexcept
 {
     const size_t numFrames = buffer.getNumFrames();
-    ModulationSet& modulations = *instrument.modulations;
-    modulations.beginCycle(numFrames);
+    instrument.beginCycle(static_cast<unsigned>(numFrames));
 
     { // Clear effect busses
         ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
@@ -1382,6 +1555,8 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
             const Region* region = voice.getRegion();
             ASSERT(region != nullptr);
 
+            ModulationSet& modulations = *voice.getLayer()->modulations;
+            modulations.beginCycle(instrument.cycle, static_cast<unsigned>(numFrames));
             modulations.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
 
             const auto effectBuses = instrument.getEffectBusesForOutput(region->output);
@@ -1451,7 +1626,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
     }
 
     // Perform any remaining modulators
-    modulations.endCycle();
+    instrument.endCycle();
 
     return silent;
 }

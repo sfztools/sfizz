@@ -177,6 +177,29 @@ SFIZZ_EXPORTED_API bool sfizz_load_file(sfizz_synth_t* synth, const char* path);
 SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text);
 
 /**
+ * @brief Add regions to the loaded instrument while it plays.
+ *
+ * The text is read as if it came at the end of the loaded file: its samples
+ * are found from the same directory and default_path, and it can use the
+ * curves and embedded samples of the file. It can have <global>, <master>,
+ * <group> and <region> headers, but not the others, and its regions only
+ * get the opcodes of its own headers.
+ *
+ * The audio thread adds the regions at its next call, and the notes that
+ * play go on. The next load drops the changes.
+ * @since 1.3.0
+ *
+ * @param synth  The synth.
+ * @param text   one or more regions, as SFZ text
+ * @return false if a header is not allowed, there is no region, or one of
+ *         them can't be loaded. Nothing changes then.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_add_regions(sfizz_synth_t* synth, const char* text);
+
+/**
  * @brief Saves the loaded instrument to an SFZ file.
  *
  * The file is written from the regions as they are now, including the changes
@@ -415,8 +438,8 @@ SFIZZ_EXPORTED_API int sfizz_get_num_active_voices(sfizz_synth_t* synth);
  * If unsure, give an upper bound since right now ugly things may happen if you
  * go over this number.
  *
- * Another thread can load a file, or change the number of voices or the preload
- * size, at the same time: this does not wait for it.
+ * Another thread can load a file, or change its regions, the number of voices
+ * or the preload size, at the same time: this does not wait for it.
  * @since 0.2.0
  *
  * @param synth              The synth.
@@ -433,8 +456,8 @@ SFIZZ_EXPORTED_API void sfizz_set_samples_per_block(sfizz_synth_t* synth, int sa
  *
  * This is the output sample rate. This setting does not affect the internal processing.
  *
- * Another thread can load a file, or change the number of voices or the preload
- * size, at the same time: this does not wait for it.
+ * Another thread can load a file, or change its regions, the number of voices
+ * or the preload size, at the same time: this does not wait for it.
  * @since 0.2.0
  *
  * @param synth        The synth

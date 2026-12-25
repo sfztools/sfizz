@@ -39,6 +39,7 @@
 #include "BufferPool.h"
 #include "Logger.h"
 #include "SynthConfig.h"
+#include "utility/GrowInto.h"
 #include "utility/Macros.h"
 #include "utility/Timing.h"
 #include <absl/algorithm/container.h>
@@ -427,8 +428,8 @@ struct Voice::Impl
 
     Resources& resources_;
 
-    std::vector<FilterHolder> filters_;
-    std::vector<EQHolder> equalizers_;
+    std::vector<std::unique_ptr<FilterHolder>> filters_;
+    std::vector<std::unique_ptr<EQHolder>> equalizers_;
     std::vector<std::unique_ptr<LFO>> lfos_;
     std::vector<std::unique_ptr<FlexEnvelope>> flexEGs_;
 
@@ -542,10 +543,10 @@ Voice::Impl::Impl(int voiceNumber, Resources& resources)
 : id_ { voiceNumber }, stateListener_(nullptr), resources_(resources)
 {
     for (unsigned i = 0; i < config::filtersPerVoice; ++i)
-        filters_.emplace_back(resources);
+        filters_.push_back(absl::make_unique<FilterHolder>(resources));
 
     for (unsigned i = 0; i < config::eqsPerVoice; ++i)
-        equalizers_.emplace_back(resources);
+        equalizers_.push_back(absl::make_unique<EQHolder>(resources));
 
     for (WavetableOscillator& osc : waveOscillators_)
         osc.init(sampleRate_);
@@ -695,11 +696,11 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.resetCrossfades();
 
     for (unsigned i = 0; i < region.filters.size(); ++i) {
-        impl.filters_[i].setup(*layer.modulations, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.filters_[i]->setup(*layer.modulations, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     for (unsigned i = 0; i < region.equalizers.size(); ++i) {
-        impl.equalizers_[i].setup(*layer.modulations, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.equalizers_[i]->setup(*layer.modulations, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     impl.baseFrequency_ = tuning.getFrequencyOfKey(impl.triggerEvent_.number);
@@ -966,10 +967,10 @@ void Voice::setSampleRate(float sampleRate) noexcept
         lfo->setSampleRate(sampleRate);
 
     for (auto& filter : impl.filters_)
-        filter.setSampleRate(sampleRate);
+        filter->setSampleRate(sampleRate);
 
     for (auto& eq : impl.equalizers_)
-        eq.setSampleRate(sampleRate);
+        eq->setSampleRate(sampleRate);
 
     impl.powerFollower_.setSampleRate(sampleRate);
 }
@@ -1310,11 +1311,11 @@ void Voice::Impl::filterStageMono(AudioSpan<float> buffer) noexcept
     const float* inputChannel[1] { leftBuffer.data() };
     float* outputChannel[1] { leftBuffer.data() };
     for (unsigned i = 0; i < region_->filters.size(); ++i) {
-        filters_[i].process(inputChannel, outputChannel, numSamples);
+        filters_[i]->process(inputChannel, outputChannel, numSamples);
     }
 
     for (unsigned i = 0; i < region_->equalizers.size(); ++i) {
-        equalizers_[i].process(inputChannel, outputChannel, numSamples);
+        equalizers_[i]->process(inputChannel, outputChannel, numSamples);
     }
 }
 
@@ -1329,11 +1330,11 @@ void Voice::Impl::filterStageStereo(AudioSpan<float> buffer) noexcept
     float* outputChannels[2] { leftBuffer.data(), rightBuffer.data() };
 
     for (unsigned i = 0; i < region_->filters.size(); ++i) {
-        filters_[i].process(inputChannels, outputChannels, numSamples);
+        filters_[i]->process(inputChannels, outputChannels, numSamples);
     }
 
     for (unsigned i = 0; i < region_->equalizers.size(); ++i) {
-        equalizers_[i].process(inputChannels, outputChannels, numSamples);
+        equalizers_[i]->process(inputChannels, outputChannels, numSamples);
     }
 }
 
@@ -2239,10 +2240,10 @@ void Voice::reset() noexcept
     impl.powerFollower_.clear();
 
     for (auto& filter : impl.filters_)
-        filter.reset();
+        filter->reset();
 
     for (auto& eq : impl.equalizers_)
-        eq.reset();
+        eq->reset();
 
     impl.egAmplitude_.clear();
     if (impl.egPitch_)
@@ -2276,6 +2277,26 @@ void Voice::reset() noexcept
     }
 
     removeVoiceFromRing();
+}
+
+void Voice::takeProcessors(Voice& larger) noexcept
+{
+    Impl& impl = *impl_;
+    Impl& other = *larger.impl_;
+    growInto(impl.filters_, other.filters_);
+    growInto(impl.equalizers_, other.equalizers_);
+    growInto(impl.lfos_, other.lfos_);
+    growInto(impl.flexEGs_, other.flexEGs_);
+
+    const auto takeMissing = [](auto& current, auto& added) {
+        if (!current)
+            current.swap(added);
+    };
+    takeMissing(impl.egPitch_, other.egPitch_);
+    takeMissing(impl.egFilter_, other.egFilter_);
+    takeMissing(impl.lfoAmplitude_, other.lfoAmplitude_);
+    takeMissing(impl.lfoPitch_, other.lfoPitch_);
+    takeMissing(impl.lfoFilter_, other.lfoFilter_);
 }
 
 const Layer* Voice::getLayer() const noexcept
@@ -2375,8 +2396,8 @@ void Voice::setMaxFiltersPerVoice(size_t numFilters)
 
     impl.filters_.clear();
     for (unsigned i = 0; i < numFilters; ++i) {
-        impl.filters_.emplace_back(impl.resources_);
-        impl.filters_.back().setSampleRate(impl.sampleRate_);
+        impl.filters_.push_back(absl::make_unique<FilterHolder>(impl.resources_));
+        impl.filters_.back()->setSampleRate(impl.sampleRate_);
     }
 }
 
@@ -2388,8 +2409,8 @@ void Voice::setMaxEQsPerVoice(size_t numFilters)
 
     impl.equalizers_.clear();
     for (unsigned i = 0; i < numFilters; ++i) {
-        impl.equalizers_.emplace_back(impl.resources_);
-        impl.equalizers_.back().setSampleRate(impl.sampleRate_);
+        impl.equalizers_.push_back(absl::make_unique<EQHolder>(impl.resources_));
+        impl.equalizers_.back()->setSampleRate(impl.sampleRate_);
     }
 }
 

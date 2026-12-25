@@ -36,6 +36,34 @@ void ModulationSet::setSamplesPerBlock(unsigned samplesPerBlock)
     modMatrix_.setSamplesPerBlock(samplesPerBlock);
 }
 
+void ModulationSet::resetSmoothers(uint64_t cycle)
+{
+    controllerSource_.resetSmoothers();
+    endedCycle_ = cycle;
+}
+
+void ModulationSet::beginCycle(uint64_t cycle, unsigned numFrames)
+{
+    if (begunCycle_ == cycle)
+        return;
+
+    // The smoothers do not follow the CCs while none of the voices play
+    if (endedCycle_ + 1 != cycle)
+        controllerSource_.resetSmoothers(true);
+
+    begunCycle_ = cycle;
+    modMatrix_.beginCycle(numFrames);
+}
+
+void ModulationSet::endCycle(uint64_t cycle)
+{
+    if (begunCycle_ != cycle || endedCycle_ == cycle)
+        return;
+
+    modMatrix_.endCycle();
+    endedCycle_ = cycle;
+}
+
 void ModulationSet::connect(absl::Span<Layer* const> layers, Logger* logger)
 {
     ModMatrix& mm = modMatrix_;

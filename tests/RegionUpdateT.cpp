@@ -6,13 +6,19 @@
 
 #include "sfizz/Synth.h"
 #include "sfizz/AudioBuffer.h"
+#include "sfizz/FilePool.h"
+#include "sfizz/Resources.h"
 #include "sfizz/Messaging.h"
 #include "sfizz/Region.h"
 #include "sfizz/Voice.h"
 #include "TestHelpers.h"
 #include "Catch.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <initializer_list>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -184,6 +190,403 @@ TEST_CASE("[Region update] The other regions keep their order and their keys")
     CHECK(playingSamples(synth) == std::vector<std::string> { "*sine", "*saw", "*triangle" });
     CHECK(voicesOn(synth, 62) == 1);
     CHECK(voicesOn(synth, 70) == 0);
+}
+
+namespace {
+
+constexpr int blockSize = 256;
+
+// Render some blocks, and return the left channel
+std::vector<float> renderBlocks(sfz::Synth& synth, int numBlocks)
+{
+    std::vector<float> output;
+    sfz::AudioBuffer<float> buffer { 2, blockSize };
+    for (int block = 0; block < numBlocks; ++block) {
+        synth.renderBlock(buffer);
+        const auto left = buffer.getConstSpan(0);
+        output.insert(output.end(), left.begin(), left.end());
+    }
+
+    return output;
+}
+
+} // namespace
+
+TEST_CASE("[Region update] Adding regions leaves the other notes as they are")
+{
+    const char* text = R"(
+        <region> key=60 sample=*saw cutoff=800 fileg_depth=1200 fileg_attack=0.1 cutoff_oncc20=1200
+            cutoff_smoothcc20=100 lfo01_freq=5 lfo01_pitch=30 amplitude_oncc21=50
+        <region> key=62 sample=*sine
+    )";
+    const auto play = [text](bool edit) {
+        sfz::Synth synth;
+        synth.setSamplesPerBlock(blockSize);
+        synth.loadSfzString("/region_update.sfz", text);
+        synth.noteOn(0, 60, 100);
+        std::vector<float> output = renderBlocks(synth, 10);
+        synth.hdcc(10, 20, 0.7f);
+        const auto next = [&](int numBlocks) {
+            const std::vector<float> blocks = renderBlocks(synth, numBlocks);
+            output.insert(output.end(), blocks.begin(), blocks.end());
+        };
+
+        // More of everything than the voices have
+        if (edit) {
+            REQUIRE(synth.addRegions(R"(
+                <group> group=3 polyphony=2
+                <region> key=64 sample=*sine cutoff=500 cutoff2=2000 eq1_gain=3 eq2_gain=4 eq3_gain=5 eq4_gain=3
+                    amplfo_depth=3 amplfo_freq=3 pitchlfo_depth=20 pitchlfo_freq=2 fillfo_depth=100 fillfo_freq=2
+                    lfo01_freq=1 lfo02_freq=2 lfo03_freq=3 lfo03_pitch=100 eg01_level1=1 eg01_time1=0.1 eg01_volume=3
+                    pitcheg_depth=100 output=2
+            )"));
+        }
+
+        next(9);
+        synth.hdcc(10, 21, 0.4f);
+        synth.noteOff(20, 60, 0);
+        next(10);
+        return output;
+    };
+
+    CHECK(play(true) == play(false));
+}
+
+TEST_CASE("[Region update] Added regions play as if the file had them")
+{
+    const std::string file = R"(
+        <control> note_offset=1
+        <global> ampeg_release=0.2
+        <region> key=60 sample=*sine
+    )";
+    // All that regions can use, after a header of their own
+    const std::string added = R"(
+        <global>
+        <region> key=60 sample=*saw pitcheg_depth=100 pitcheg_decay=0.2 fileg_depth=300 fileg_attack=0.1
+            amplfo_depth=3 amplfo_freq=3 pitchlfo_depth=20 pitchlfo_freq=2 fillfo_depth=100 fillfo_freq=2
+            cutoff=500 cutoff2=2000 cutoff_oncc20=1200 cutoff_smoothcc20=50 fil2_type=hpf_2p
+            eq1_gain=3 eq2_gain=4 eq3_gain=5 eq4_gain=3 eq4_freq=300 eq4_bw=1 eq4_gain_oncc20=3
+            lfo01_freq=1 lfo02_freq=2 lfo03_freq=3 lfo03_pitch=100 eg01_level1=1 eg01_time1=0.1 eg01_volume=3 output=1
+        <region> key=60 sample=*triangle pan_oncc22=100 pan_smoothcc22=30 bend_up=300
+    )";
+
+    const auto play = [&](bool edit) {
+        sfz::Synth synth;
+        synth.setSamplesPerBlock(blockSize);
+        REQUIRE(synth.loadSfzString("/region_update.sfz", edit ? file : file + added));
+        synth.hdcc(0, 20, 0.3f);
+        synth.hdcc(0, 22, 0.9f);
+        synth.hdPitchWheel(0, 0.5f);
+        renderBlocks(synth, 20);
+        if (edit)
+            REQUIRE(synth.addRegions(added));
+
+        CHECK(synth.getNumRegions() == 3);
+        CHECK(synth.getNumMasters() == 0);
+        renderBlocks(synth, 2);
+        synth.noteOn(5, 61, 100);
+        std::vector<float> output = renderBlocks(synth, 5);
+        CHECK(synth.getNumActiveVoices() == 3);
+        synth.hdcc(10, 20, 0.7f);
+        synth.hdcc(10, 22, 0.1f);
+        for (int note = 0; note < 3; ++note) {
+            const std::vector<float> blocks = renderBlocks(synth, 5);
+            output.insert(output.end(), blocks.begin(), blocks.end());
+            synth.noteOff(20, 61, 0);
+            synth.noteOn(30, 61, 80);
+        }
+
+        return output;
+    };
+
+    const std::vector<float> expected = play(false);
+    const std::vector<float> output = play(true);
+    REQUIRE(output.size() == expected.size());
+    float difference = 0.0f;
+    float level = 0.0f;
+    for (size_t i = 0; i < output.size(); ++i) {
+        difference = std::max(difference, std::abs(output[i] - expected[i]));
+        level = std::max(level, std::abs(expected[i]));
+    }
+
+    CHECK(level > 0.1f);
+    CHECK(difference < 1e-4f);
+}
+
+TEST_CASE("[Region update] Changes apply at the next call of the audio thread, together")
+{
+    sfz::Synth synth;
+    synth.loadSfzString("/region_update.sfz", "<region> key=60 sample=*sine <region> key=62 sample=*sine");
+
+    SECTION("Before the file plays") { }
+    SECTION("While it plays") { render(synth); }
+
+    REQUIRE(synth.addRegions("<region> key=64 sample=*sine"));
+    REQUIRE(synth.addRegions("<region> key=66 sample=*sine <region> key=67 sample=*sine"));
+    synth.setNumVoices(100);
+
+    REQUIRE(synth.getNumRegions() == 5);
+    CHECK(synth.getRegionView(2)->keyRange.getStart() == 64);
+    CHECK(synth.getRegionView(4)->keyRange.getStart() == 67);
+
+    for (int key = 60; key < 68; ++key)
+        CHECK(voicesOn(synth, key) == (key == 61 || key == 63 || key == 65 ? 0 : 1));
+}
+
+TEST_CASE("[Region update] Groups work across changes")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    synth.loadSfzString("/region_update.sfz", "<group> group=1 <region> key=60 sample=*sine");
+    synth.noteOn(0, 60, 100);
+    render(synth);
+
+    SECTION("An added region chokes a note")
+    {
+        REQUIRE(synth.addRegions("<region> key=62 sample=*sine group=2 off_by=9 <region> key=64 sample=*sine group=9"));
+        synth.noteOn(0, 62, 100);
+        CHECK(numPlayingVoices(synth) == 2);
+        synth.noteOn(0, 64, 100);
+        CHECK(numPlayingVoices(synth) == 2);
+    }
+
+    SECTION("An added header limits an existing group")
+    {
+        REQUIRE(synth.addRegions("<group> group=1 polyphony=1 <region> key=62 sample=*sine"));
+        synth.noteOn(0, 62, 100);
+        CHECK(numPlayingVoices(synth) == 1);
+    }
+}
+
+TEST_CASE("[Region update] Added regions start with the state of the others")
+{
+    sfz::Synth synth;
+
+    SECTION("Keyswitches")
+    {
+        synth.loadSfzString("/region_update.sfz", R"(
+            <global> sw_lokey=20 sw_hikey=30 sw_default=20
+            <region> key=60 sample=*sine sw_last=20
+            <region> key=60 sample=*saw sw_last=21)");
+        synth.noteOn(0, 21, 100);
+        synth.noteOff(0, 21, 0);
+        REQUIRE(synth.addRegions("<region> key=60 sample=*noise sw_lokey=20 sw_hikey=30 sw_last=21 sw_default=20 sw_label=New"));
+        synth.noteOn(0, 60, 100);
+        CHECK(playingSamples(synth) == std::vector<std::string> { "*saw", "*noise" });
+        synth.allSoundOff();
+        synth.noteOn(0, 20, 100);
+        synth.noteOn(0, 60, 100);
+        CHECK(playingSamples(synth) == std::vector<std::string> { "*sine" });
+    }
+
+    SECTION("sw_default of an addition, when there was none")
+    {
+        synth.loadSfzString("/region_update.sfz", "<region> key=60 sample=*sine sw_lokey=20 sw_hikey=30 sw_last=20");
+        CHECK(voicesOn(synth, 60) == 0);
+        REQUIRE(synth.addRegions("<region> key=60 sample=*saw sw_lokey=20 sw_hikey=30 sw_last=20 sw_default=20"));
+        CHECK(voicesOn(synth, 60) == 2);
+    }
+
+    SECTION("CC conditions")
+    {
+        synth.loadSfzString("/region_update.sfz", "<region> key=62 sample=*sine");
+        synth.cc(0, 30, 100);
+        REQUIRE(synth.addRegions("<region> key=60 sample=*sine locc30=64"));
+        CHECK(voicesOn(synth, 60) == 1);
+        synth.cc(0, 30, 10);
+        CHECK(voicesOn(synth, 60) == 0);
+    }
+}
+
+TEST_CASE("[Region update] Changes made by messages stay when regions are added")
+{
+    sfz::Synth synth;
+    synth.loadSfzString("/region_update.sfz", "<region> key=60 sample=*sine <region> key=62 sample=*sine");
+    send(synth, "/region0/key_range", "ii", { intArg(65), intArg(65) });
+    REQUIRE(synth.addRegions("<region> key=64 sample=*sine"));
+    CHECK(voicesOn(synth, 65) == 1);
+    CHECK(voicesOn(synth, 60) == 0);
+    send(synth, "/region2/key_range", "ii", { intArg(66), intArg(66) });
+    CHECK(voicesOn(synth, 66) == 1);
+    CHECK(voicesOn(synth, 64) == 0);
+}
+
+TEST_CASE("[Region update] A text that can't be used changes nothing")
+{
+    sfz::Synth synth;
+    REQUIRE(synth.loadSfzString(testFile("region_update.sfz"), "<region> key=60 sample=*sine"));
+    render(synth);
+    const sfz::Region* region = synth.getRegionView(0);
+
+    CHECK_FALSE(synth.addRegions(""));
+    CHECK_FALSE(synth.addRegions("<group> key=60"));
+    CHECK_FALSE(synth.addRegions("<control> note_offset=1 <region> key=62 sample=*sine"));
+    CHECK_FALSE(synth.addRegions("<region> key=62 sample=*sine <effect> type=reverb"));
+    CHECK_FALSE(synth.addRegions("<region> key=62 sample=*sine <region> key=62 sample=missing.wav"));
+    CHECK(synth.getNumRegions() == 1);
+    CHECK(synth.getRegionView(0) == region);
+    CHECK(voicesOn(synth, 60) == 1);
+    CHECK(voicesOn(synth, 62) == 0);
+}
+
+TEST_CASE("[Region update] Regions can start an empty instrument")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+
+    SECTION("Without a file")
+    {
+        REQUIRE(synth.addRegions("<region> key=60 sample=*sine cutoff=500"));
+        CHECK(voicesOn(synth, 60) == 1);
+    }
+
+    SECTION("In the directory of an empty file")
+    {
+        synth.loadSfzString(testFile("region_update.sfz"), "");
+        REQUIRE(synth.addRegions("<region> key=60 sample=kick.wav"));
+        CHECK(voicesOn(synth, 60) == 1);
+        CHECK(synth.getNumPreloadedSamples() == 1);
+    }
+}
+
+TEST_CASE("[Region update] Samples of added regions")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    synth.setPreloadSize(512);
+    REQUIRE(synth.loadSfzString(testFile("region_update.sfz"), R"(
+        <control> default_path=./
+        <region> key=60 sample=looped_flute.wav
+        <region> key=61 sample=kick.wav)"));
+    render(synth);
+    CHECK(synth.getNumPreloadedSamples() == 2);
+
+    REQUIRE(synth.addRegions("<region> key=62 sample=looped_flute.wav offset=300"));
+    CHECK(synth.getNumPreloadedSamples() == 2);
+    CHECK(synth.getRegionView(2)->sampleData->preloadedData.getNumFrames() >= 812);
+
+    // The preload size reaches the regions there are now
+    synth.noteOn(0, 60, 100);
+    synth.setPreloadSize(1024);
+    render(synth);
+    CHECK(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 1324);
+    CHECK(synth.getRegionView(0)->sampleData == synth.getRegionView(2)->sampleData);
+    synth.setPreloadSize(256);
+    render(synth);
+    CHECK(synth.getRegionView(2)->sampleData->preloadedData.getNumFrames() == 556);
+    synth.getResources().getFilePool().waitForBackgroundLoading();
+}
+
+TEST_CASE("[Region update] Regions are added while another thread renders")
+{
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    const std::string file = R"(
+        <global> volume=-20
+        <region> sample=looped_flute.wav ampeg_release=0.05 cutoff=500
+        <region> sample=kick.wav trigger=release)";
+    REQUIRE(synth.loadSfzString(testFile("region_threaded_0.sfz"), file));
+
+    std::atomic<bool> running { true };
+    std::atomic<int> numBlocks { 0 };
+    std::thread audio([&]() {
+        sfz::AudioBuffer<float> buffer { 2, blockSize };
+        for (int block = 0; running.load(); ++block) {
+            synth.noteOn(10, 40 + block % 40, 100);
+            synth.hdcc(20, 20 + block % 3, 0.01f * static_cast<float>(block % 100));
+            synth.noteOff(blockSize / 2, 40 + (block + 20) % 40, 0);
+            synth.renderBlock(buffer);
+            numBlocks.store(block + 1);
+        }
+
+        synth.allSoundOff();
+        synth.renderBlock(buffer);
+    });
+
+    const std::string texts[] = {
+        "<global> volume=-20 <region> sample=*saw cutoff_cc20=1200 cutoff=300 cutoff2=600 ampeg_release=0.05",
+        "<global> volume=-20 <group> group=1 polyphony=3 <region> lokey=50 sample=looped_flute.wav offset=100 off_by=2 lfo01_freq=3 lfo01_pitch=20",
+        "<global> volume=-20 <region> sample=kick.wav group=2 amplitude_oncc21=100 amplitude_smoothcc21=20 output=1",
+        "<global> volume=-20 <region> sample=*sine trigger=release ampeg_release=0.1 eq1_gain_oncc22=5 eg01_level1=1 eg01_time1=0.01 eg01_pan=20",
+    };
+    sfz::FilePool& filePool = synth.getResources().getFilePool();
+    for (int i = 0; i < 300; ++i) {
+        const std::string& text = texts[i % 4];
+        const int numRegions = synth.getNumRegions();
+        CHECK(synth.addRegions(text));
+        CHECK(synth.getNumRegions() == numRegions + 1);
+
+        if (i % 11 == 0)
+            synth.setNumVoices(1 + (i * 37) % 200);
+
+        if (i % 13 == 0)
+            synth.setPreloadSize(static_cast<uint32_t>(128 << (i % 5)));
+
+        if (i % 60 == 59)
+            synth.loadSfzString(testFile(i % 120 == 59 ? "region_threaded_1.sfz" : "region_threaded_0.sfz"), file);
+
+        filePool.collectGarbage();
+
+        const int target = numBlocks.load() + (i % 3);
+        while (numBlocks.load() < target)
+            std::this_thread::yield();
+    }
+
+    running.store(false);
+    audio.join();
+    CHECK(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Region update] The sample rate and the block size change while another thread changes the regions")
+{
+    constexpr float sampleRate = 44100.0f;
+    const std::string text = "<region> sample=*sine key=62 <region> sample=*saw key=64 cutoff=500";
+    const auto edit = [](sfz::Synth& synth) {
+        bool ok = true;
+        for (int i = 0; i < 20; ++i)
+            ok = synth.addRegions("<region> sample=*sine key=61 lfo01_freq=3 lfo01_pitch=20") && ok;
+
+        ok = synth.addRegions("<region> sample=*saw key=60 cutoff=800 eq1_freq=500 eq1_gain=6 output=1") && ok;
+        ok = synth.addRegions("<region> sample=*saw key=60 cutoff_oncc20=1200 cutoff=300 cutoff2=900 lfo01_freq=5 lfo01_pitch=30 pitcheg_depth=100 pitcheg_attack=0.1") && ok;
+        return ok;
+    };
+    const auto play = [](sfz::Synth& synth) {
+        synth.noteOn(0, 60, 100);
+        return renderBlocks(synth, 20);
+    };
+
+    sfz::Synth reference;
+    reference.setSampleRate(sampleRate);
+    reference.setSamplesPerBlock(blockSize);
+    REQUIRE(reference.loadSfzString("/region_update.sfz", text));
+    REQUIRE(edit(reference));
+    const std::vector<float> expected = play(reference);
+
+    for (int i = 0; i < 30; ++i) {
+        sfz::Synth synth;
+        REQUIRE(synth.loadSfzString("/region_update.sfz", text));
+        std::atomic<bool> edited { false };
+        bool ok = false;
+        std::thread editor([&]() {
+            ok = edit(synth);
+            edited.store(true);
+        });
+
+        for (int change = 0; change < i && !edited.load(); ++change) {
+            synth.setSampleRate(change % 2 ? 22050.0f : 96000.0f);
+            synth.setSamplesPerBlock(change % 2 ? 64 : 1024);
+            sfz::AudioBuffer<float> buffer { 2, 64 };
+            synth.renderBlock(buffer);
+        }
+
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+        editor.join();
+        REQUIRE(ok);
+        // Not in the macro, which would print all of it
+        const bool same = play(synth) == expected;
+        REQUIRE(same);
+    }
 }
 
 TEST_CASE("[Region update] A keyswitch range set by a message stays within the keys")
