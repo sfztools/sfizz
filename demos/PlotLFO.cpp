@@ -16,12 +16,12 @@
  */
 
 #include "sfizz/Synth.h"
+#include "sfizz/Curve.h"
 #include "sfizz/LFO.h"
 #include "sfizz/Region.h"
 #include "sfizz/LFODescription.h"
-#include "sfizz/Curve.h"
-#include "sfizz/ModulationSet.h"
 #include "sfizz/VoiceManager.h"
+#include "sfizz/modulations/ModMatrix.h"
 #include "sfizz/MathHelpers.h"
 #include "cxxopts.hpp"
 #include <absl/types/span.h>
@@ -124,8 +124,8 @@ int main(int argc, char* argv[])
     resources.setSamplesPerBlock(bufferSize);
     sfz::VoiceManager voiceManager;
     const sfz::CurveSet curves;
-    sfz::ModulationSet modulations { resources, voiceManager, curves };
-    modulations.setSamplesPerBlock(bufferSize);
+    sfz::ModMatrix modMatrix { resources, voiceManager, curves };
+    modMatrix.setSamplesPerBlock(bufferSize);
 
     size_t numLfos = desc.size();
     std::vector<std::unique_ptr<sfz::LFO>> lfos(numLfos);
@@ -134,7 +134,7 @@ int main(int argc, char* argv[])
         sfz::LFO* lfo = new sfz::LFO(resources);
         lfos[l].reset(lfo);
         lfo->setSampleRate(sampleRate);
-        lfo->configure(&desc[l], modulations);
+        lfo->configure(&desc[l], modMatrix);
     }
 
     size_t numFrames = (size_t)std::ceil(sampleRate * duration);
