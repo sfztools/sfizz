@@ -520,7 +520,7 @@ public:
     Layer* getLayer(absl::optional<unsigned> index = {})
     {
         const auto idx = index.value_or(indices[0]);
-        const std::vector<Layer*>& layers = impl.instrument_->regions->layers;
+        const std::vector<Layer*>& layers = impl.instrument_->audioLayers->layers;
         return idx < layers.size() ? layers[idx] : nullptr;
     }
 

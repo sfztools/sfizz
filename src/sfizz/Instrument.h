@@ -70,12 +70,12 @@ struct Instrument {
     std::shared_ptr<ModulationSet> modulations;
 
     // Regions and their hierarchy, for the control thread, which owns them. The
-    // audio thread plays the ones in `regions`.
+    // audio thread plays the ones in `audioLayers`.
     std::vector<LayerPtr> layers;
     std::vector<RegionSetPtr> sets;
 
-    // What the regions make together
-    struct RegionTable {
+    // The layers in the order of their index, and what their regions make together
+    struct LayerTable {
         std::vector<Layer*> layers;
         int numGroups { 0 };
         int numMasters { 0 };
@@ -86,10 +86,11 @@ struct Instrument {
         BitArray<128> sustainOrSostenuto;
         LabelTable<uint8_t> keyswitchLabels;
     };
-    // The regions that the audio thread plays, and the newest ones for the
-    // control thread
-    std::unique_ptr<RegionTable> regions { new RegionTable };
-    RegionTable controlRegions;
+    // There are two, so that the control thread can change the layers while the
+    // audio thread goes through them: the audio thread plays audioLayers, and the
+    // control thread reads controlLayers. A load makes them the same.
+    std::unique_ptr<LayerTable> audioLayers { new LayerTable };
+    LayerTable controlLayers;
 
     // Layers to look at for each kind of event
     ActivationLists activationLists;
@@ -376,10 +377,10 @@ struct Instrument {
     static BitArray<config::numCCs> findUsedCCs(const Region& region);
 
     /**
-     * @brief Update the control regions after changing the layers and the
+     * @brief Update controlLayers after changing the layers and the
      * preloads. The counts of headers and outputs and the labels stay.
      */
-    void updateControlRegions();
+    void updateControlLayers();
 
     /**
      * @brief Replace the voices with numVoices voices (plus the overflow

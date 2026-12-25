@@ -150,9 +150,9 @@ void Instrument::collectPreloads()
     }
 }
 
-void Instrument::updateControlRegions()
+void Instrument::updateControlLayers()
 {
-    RegionTable& table = controlRegions;
+    LayerTable& table = controlLayers;
     table.layers.clear();
     table.usedCCs.clear();
     table.sustainOrSostenuto.clear();
@@ -201,8 +201,8 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
 
 void Instrument::makeHeldCCs()
 {
-    BitArray<config::numCCs> ccs = controlRegions.usedCCs;
-    const BitArray<128>& pedals = controlRegions.sustainOrSostenuto;
+    BitArray<config::numCCs> ccs = controlLayers.usedCCs;
+    const BitArray<128>& pedals = controlLayers.sustainOrSostenuto;
     for (size_t cc = 0; cc < pedals.bit_size(); ++cc) {
         if (pedals.test(cc))
             ccs.set(cc);

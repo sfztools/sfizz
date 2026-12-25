@@ -120,14 +120,14 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         groupOpcodes_.clear();
         groupOpcodesLogged_ = false;
         handleMasterOpcodes(members);
-        building_->controlRegions.numMasters++;
+        building_->controlLayers.numMasters++;
         break;
     case hash("group"):
         groupOpcodes_ = members;
         groupOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeGroup);
         handleGroupOpcodes(members, masterOpcodes_);
-        building_->controlRegions.numGroups++;
+        building_->controlLayers.numGroups++;
         break;
     case hash("region"):
         buildRegion(members);
@@ -284,7 +284,7 @@ void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
         instrument->setSamplesPerBlock(samplesPerBlock_);
 
     instrument->number = ++publishedCount_;
-    *instrument->regions = instrument->controlRegions;
+    *instrument->audioLayers = instrument->controlLayers;
     controlInstrument_ = instrument.get();
     controlVoiceSlots_ = VoiceManager::getNumSlots(numVoices_);
     instrumentHandoff_.publish(std::move(instrument));
@@ -444,7 +444,7 @@ void Synth::Impl::activateInstrument(bool sameFile) noexcept
     // current MIDI state
     instrument.modulations->resetSmoothers();
     const float tempo = static_cast<float>(resources_.getBeatClock().getBeatsPerSecond());
-    for (Layer* layer : instrument.regions->layers)
+    for (Layer* layer : instrument.audioLayers->layers)
         layer->syncWithMidiState(tempo);
 
     instrument.syncEffectCCs(midiState, ccChangedByHost_);
@@ -897,12 +897,12 @@ void Synth::Impl::finalizeSfzLoad()
     }
 
     building_->collectPreloads();
-    building_->updateControlRegions();
+    building_->updateControlLayers();
     sfzWatch_.watchAll(parser_.getIncludedFiles());
 
     updateOversampling(*building_);
     building_->applySettingsPerVoice();
-    building_->addEffectBusesIfNecessary(building_->controlRegions.numOutputs,
+    building_->addEffectBusesIfNecessary(building_->controlLayers.numOutputs,
         building_->settingsPerVoice.sampleRate, building_->settingsPerVoice.samplesPerBlock);
     for (const auto& outputBuses : building_->effectBuses) {
         for (const auto& bus : outputBuses)
@@ -976,7 +976,7 @@ void Synth::Impl::prepareRegions()
         kv.second.data = loader.loadFile(kv.first, kv.second.maxOffset, kv.second.forceFull);
 
     // Pass 3: configure regions using the loaded FileData.
-    Instrument::RegionTable& table = building_->controlRegions;
+    Instrument::LayerTable& table = building_->controlLayers;
     currentRegionIndex = 0;
     while (currentRegionIndex < currentRegionCount) {
         Layer& layer = *building_->layers[currentRegionIndex];
@@ -1418,7 +1418,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
         ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
 
         const int numChannels = static_cast<int>(buffer.getNumChannels());
-        for (int i = 0; i < instrument.regions->numOutputs; ++i) {
+        for (int i = 0; i < instrument.audioLayers->numOutputs; ++i) {
             const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
             auto outputSpan = buffer.getStereoSpan(outputStart);
             AudioSpan<float> mainSpan = checkSilence ? tempSpan : AudioSpan<float>(outputSpan);
@@ -1804,7 +1804,7 @@ void Synth::hdPitchWheel(int delay, float normalizedPitch) noexcept
     ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
     impl.resources_.getMidiState().pitchBendEvent(delay, normalizedPitch);
 
-    for (Layer* layer : impl.instrument_->regions->layers) {
+    for (Layer* layer : impl.instrument_->audioLayers->layers) {
         layer->registerPitchWheel(normalizedPitch);
     }
 
@@ -1820,7 +1820,7 @@ void Synth::programChange(int delay, int program) noexcept
     Impl& impl = *impl_;
     impl.adoptPendingInstrument();
     impl.resources_.getMidiState().programChangeEvent(delay, program);
-    for (Layer* layer : impl.instrument_->regions->layers)
+    for (Layer* layer : impl.instrument_->audioLayers->layers)
         layer->registerProgramChange(program);
 }
 
@@ -1839,7 +1839,7 @@ void Synth::hdChannelAftertouch(int delay, float normAftertouch) noexcept
 
     impl.resources_.getMidiState().channelAftertouchEvent(delay, normAftertouch);
 
-    for (Layer* layer : impl.instrument_->regions->layers) {
+    for (Layer* layer : impl.instrument_->audioLayers->layers) {
         layer->registerAftertouch(normAftertouch);
     }
 
@@ -1933,13 +1933,13 @@ int Synth::getNumRegions() const noexcept
 int Synth::getNumGroups() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.controlInstrument().controlRegions.numGroups;
+    return impl.controlInstrument().controlLayers.numGroups;
 }
 
 int Synth::getNumMasters() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.controlInstrument().controlRegions.numMasters;
+    return impl.controlInstrument().controlLayers.numMasters;
 }
 
 int Synth::getNumCurves() const noexcept
@@ -2037,7 +2037,7 @@ const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
 size_t Synth::getNumPreloadedSamples() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.controlInstrument().controlRegions.numPreloadedSamples;
+    return impl.controlInstrument().controlLayers.numPreloadedSamples;
 }
 
 int Synth::getSampleQuality(ProcessMode mode)
@@ -2311,7 +2311,7 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
         }
     });
 
-    for (Layer* layer : instrument_->regions->layers) {
+    for (Layer* layer : instrument_->audioLayers->layers) {
         for (int cc = 0; cc < config::numCCs; ++cc)
             layer->updateCCState(cc, defaultCCValues[cc]);
     }
@@ -2369,7 +2369,7 @@ void Synth::clearExternalDefinitions()
 const BitArray<config::numCCs>& Synth::getUsedCCs() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.controlInstrument().controlRegions.usedCCs;
+    return impl.controlInstrument().controlLayers.usedCCs;
 }
 
 void sfz::Synth::subscribe(absl::string_view path, Client& client)
