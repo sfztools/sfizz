@@ -1645,9 +1645,8 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
             ASSERT(region != nullptr);
 
             ModulationSet& modulations = *voice.getLayer()->modulations;
-            instrument.beginModulations(modulations, static_cast<unsigned>(numFrames));
-            ModMatrix& mm = modulations.modMatrix;
-            mm.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
+            modulations.beginCycle(instrument.cycle, static_cast<unsigned>(numFrames));
+            modulations.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
 
             const auto effectBuses = instrument.getEffectBusesForOutput(region->output);
 
@@ -1663,7 +1662,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
             callbackBreakdown_.filters += voice.getLastFilterDuration();
             callbackBreakdown_.panning += voice.getLastPanningDuration();
 
-            mm.endVoice();
+            modulations.endVoice();
 
             if (voice.toBeCleanedUp())
                 voice.reset();

@@ -205,42 +205,21 @@ void Instrument::freeRemovedLayers()
 void Instrument::resetSmoothers() noexcept
 {
     // The other sets start again from the MIDI state at their next cycle
-    modulations->controllerSource.resetSmoothers();
-    modulations->ended = ++cycle;
+    modulations->resetSmoothers(++cycle);
 }
 
 void Instrument::beginCycle(unsigned numFrames) noexcept
 {
     ++cycle;
-    beginModulations(*modulations, numFrames);
-}
-
-void Instrument::beginModulations(ModulationSet& set, unsigned numFrames) noexcept
-{
-    if (set.cycle == cycle)
-        return;
-
-    // The smoothers of a set do not follow the CCs while none of its voices play
-    if (set.ended + 1 != cycle)
-        set.controllerSource.resetSmoothers(true);
-
-    set.cycle = cycle;
-    set.modMatrix.beginCycle(numFrames);
+    modulations->beginCycle(cycle, numFrames);
 }
 
 void Instrument::endCycle() noexcept
 {
     // Only go through the voices which still play for the sets of the added
     // regions: the control thread can free the others
-    modulations->modMatrix.endCycle();
-    modulations->ended = cycle;
-    forEachActiveVoice([this](Voice& voice) {
-        ModulationSet& set = *voice.getLayer()->modulations;
-        if (set.cycle == cycle && set.ended != cycle) {
-            set.modMatrix.endCycle();
-            set.ended = cycle;
-        }
-    });
+    modulations->endCycle(cycle);
+    forEachActiveVoice([this](Voice& voice) { voice.getLayer()->modulations->endCycle(cycle); });
 }
 
 bool Instrument::stillSounds() const noexcept

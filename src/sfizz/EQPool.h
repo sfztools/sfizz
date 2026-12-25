@@ -8,7 +8,7 @@
 namespace sfz {
 struct Region;
 class Resources;
-class ModMatrix;
+class ModulationSet;
 struct EQDescription;
 
 class EQHolder
@@ -19,13 +19,13 @@ public:
     /**
      * @brief Setup a new EQ from a region and an index
      *
-     * @param modMatrix     the modulation matrix of the instrument the region belongs to
+     * @param modulations   the modulations of the region
      * @param region        the region from which we take the EQ
      * @param eqId          the EQ index in the region
      * @param noteNumber    the triggering note number
      * @param velocity      the triggering velocity/value
      */
-    void setup(ModMatrix& modMatrix, const Region& region, unsigned eqId, int noteNumber, float velocity);
+    void setup(ModulationSet& modulations, const Region& region, unsigned eqId, int noteNumber, float velocity);
     /**
      * @brief Process a block of stereo inputs
      *
@@ -46,7 +46,7 @@ public:
     void reset();
 private:
     Resources& resources;
-    ModMatrix* modMatrix { nullptr };
+    ModulationSet* modulations { nullptr };
     const EQDescription* description { nullptr };
     std::unique_ptr<FilterEq> eq;
     float baseBandwidth { Default::eqBandwidth };

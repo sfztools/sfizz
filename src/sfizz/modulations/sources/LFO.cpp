@@ -62,7 +62,7 @@ void LFOSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned
         return;
     }
 
-    lfo->configure(desc, voice->getLayer()->modulations->modMatrix);
+    lfo->configure(desc, *voice->getLayer()->modulations);
     lfo->start(delay);
 }
 

@@ -444,7 +444,6 @@ struct Instrument {
     // The modulation matrices render in cycles, one for each block. The sets of
     // the added regions only take part when one of their voices plays.
     void beginCycle(unsigned numFrames) noexcept;
-    void beginModulations(ModulationSet& set, unsigned numFrames) noexcept;
     void endCycle() noexcept;
 
     /**
