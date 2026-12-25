@@ -65,7 +65,7 @@ See **[BUILDING.md](BUILDING.md)** for full instructions covering:
 - Desktop development presets (`Ninja Multi-Config`, ASan, benchmarks, `clang-tidy`)
 - Embedding sfizz in another project via `add_subdirectory()`, `find_package(sfizz)`, `pkg-config`, or `generic.mk` / `dpf.mk` / `rack.mk` Makefile
 - Offline Linux distribution packaging and `libsndfile` builds
-- Compiling for Android, iOS, and macOS Universal Binaries
+- Compiling for Android, iOS, WebAssembly, and macOS Universal Binaries
 
 ### Forking and creating pull requests
 

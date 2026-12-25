@@ -16,7 +16,7 @@ using TimePoint = std::chrono::time_point<std::chrono::high_resolution_clock>;
 
 static TimePoint highResNow()
 {
-#ifdef EMSCRIPTEN
+#ifdef __wasm__
     return {};
 #else
     return std::chrono::high_resolution_clock::now();

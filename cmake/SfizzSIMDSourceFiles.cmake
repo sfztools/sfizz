@@ -18,7 +18,7 @@ macro(sfizz_add_simd_sources SOURCES_VAR PREFIX)
         set_source_files_properties(${_sfizz_avx_sources}
             PROPERTIES COMPILE_OPTIONS "-Xarch_x86_64;-mavx"
         )
-    elseif(PROJECT_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|x64|X64|i.86|x86|X86)$")
+    elseif(NOT EMSCRIPTEN AND PROJECT_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|x64|X64|i.86|x86|X86)$")
         if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             set_source_files_properties(${_sfizz_avx_sources}
                 PROPERTIES COMPILE_OPTIONS "-mavx"
