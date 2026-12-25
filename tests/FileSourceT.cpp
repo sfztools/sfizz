@@ -108,6 +108,14 @@ private:
     std::map<std::string, FileContents> files_;
 };
 
+// The parser completes the other paths with the current directory. On Windows,
+// it adds the current drive to those which start with a slash.
+#if defined(_WIN32)
+const std::string absoluteDir { "C:/nowhere" };
+#else
+const std::string absoluteDir { "/nowhere" };
+#endif
+
 std::string readTestFile(const std::string& name)
 {
     std::ifstream stream { testFile(name), std::ios::binary };
@@ -171,14 +179,14 @@ std::string makeAiff(const std::vector<int16_t>& samples)
 TEST_CASE("[FileSource] The parser reads the files and their includes from its source")
 {
     auto source = std::make_shared<MemorySource>();
-    source->add("/nowhere/main.sfz", "<region> sample=a.wav\n#include \"sub/other.sfz\"\n");
-    source->add("/nowhere/sub/other.sfz", "<region> sample=b.wav\n#include \"sub/missing.sfz\"\n");
+    source->add(absoluteDir + "/main.sfz", "<region> sample=a.wav\n#include \"sub/other.sfz\"\n");
+    source->add(absoluteDir + "/sub/other.sfz", "<region> sample=b.wav\n#include \"sub/missing.sfz\"\n");
 
     OpcodeCollector collector;
     Parser parser;
     parser.setListener(&collector);
     parser.setFileSource(source);
-    parser.parseFile("/nowhere/main.sfz");
+    parser.parseFile(absoluteDir + "/main.sfz");
     REQUIRE( collector.samples == std::vector<std::string> { "a.wav", "b.wav" } );
     REQUIRE( parser.getIncludedFiles().size() == 2 );
     REQUIRE( parser.getErrorCount() == 1 );
@@ -187,14 +195,14 @@ TEST_CASE("[FileSource] The parser reads the files and their includes from its s
 TEST_CASE("[FileSource] An SFZ file longer than one read")
 {
     auto source = std::make_shared<MemorySource>();
-    source->add("/nowhere/main.sfz",
+    source->add(absoluteDir + "/main.sfz",
         "<region> sample=a.wav\n//" + std::string(200000, 'x') + "\n<region> sample=b.wav");
 
     OpcodeCollector collector;
     Parser parser;
     parser.setListener(&collector);
     parser.setFileSource(source);
-    parser.parseFile("/nowhere/main.sfz");
+    parser.parseFile(absoluteDir + "/main.sfz");
     REQUIRE( collector.samples == std::vector<std::string> { "a.wav", "b.wav" } );
 }
 
