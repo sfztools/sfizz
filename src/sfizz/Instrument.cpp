@@ -80,9 +80,8 @@ void Instrument::changeActivation(Layer& layer, float tempo, absl::FunctionRef<v
     };
 
     const auto previousKeyswitches = keyswitches();
-    activationLists.remove(layer);
     change(region);
-    activationLists.add(layer);
+    activations.update(layer);
     layer.reserveDelayedReleases();
     if (keyswitches() != previousKeyswitches)
         layer.resetKeyswitches(currentSwitch);
@@ -451,7 +450,7 @@ void Instrument::setCurrentSwitch(uint8_t noteValue) noexcept
 
 bool Instrument::hasActiveKeyswitch(int noteNumber) const noexcept
 {
-    return !activationLists.lastKeyswitch[noteNumber].empty();
+    return !activations.lastKeyswitch[noteNumber].empty();
 }
 
 Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept

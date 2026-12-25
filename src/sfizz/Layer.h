@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
+#include "Activations.h"
 #include "Region.h"
 #include "Config.h"
 #include "utility/NumericId.h"
@@ -184,6 +185,9 @@ public:
 
     // The modulations of the region, which can be shared with others
     std::shared_ptr<ModMatrix> modMatrix;
+
+    // The events that the layer is listed for, which only Activations changes
+    LayerEvents events_;
 
     int sequenceCounter_ { 0 };
     int index_ { 0 };
