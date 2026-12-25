@@ -272,7 +272,7 @@ void Synth::Impl::startBuilding(int numVoices)
 void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
 {
     instrument->number = ++publishedCount_;
-    instrument->regions = instrument->controlRegions;
+    *instrument->regions = instrument->controlRegions;
     controlInstrument_ = instrument.get();
     controlVoiceSlots_ = VoiceManager::getNumSlots(numVoices_);
     instrumentHandoff_.publish(std::move(instrument));
@@ -310,7 +310,7 @@ void Synth::Impl::applyUpdate(InstrumentUpdate& update) noexcept
     if (update.numVoices)
         instrument_->voiceManager.changeNumVoices(*update.numVoices, absl::MakeSpan(update.voices));
 
-    if (update.regionsChanged)
+    if (update.regions)
         applyRegions(update);
 
     // This drops the references of the regions on their previous data,
@@ -339,7 +339,7 @@ void Synth::Impl::applyRegions(InstrumentUpdate& update) noexcept
     // sw_default only sets the keyswitch to start with
     if (update.currentSwitch && !instrument.currentSwitch) {
         instrument.currentSwitch = update.currentSwitch;
-        for (Layer* layer : instrument.regions.layers) {
+        for (Layer* layer : instrument.regions->layers) {
             if (layer != nullptr)
                 layer->registerLastKeyswitch(*instrument.currentSwitch);
         }
@@ -355,13 +355,13 @@ void Synth::Impl::applyRegions(InstrumentUpdate& update) noexcept
         layer->resetKeyswitches(instrument.currentSwitch);
         layer->syncWithMidiState(tempo);
         const size_t index = static_cast<size_t>(layer->getIndex());
-        if (index < instrument.regions.layers.size() && instrument.regions.layers[index] != nullptr)
-            layer->takeOver(*instrument.regions.layers[index]);
+        if (index < instrument.regions->layers.size() && instrument.regions->layers[index] != nullptr)
+            layer->takeOver(*instrument.regions->layers[index]);
 
         instrument.activationLists.add(*layer);
     }
 
-    std::swap(instrument.regions, update.regions);
+    instrument.regions.swap(update.regions);
 }
 
 void Synth::Impl::adoptPendingInstrument() noexcept
@@ -490,7 +490,7 @@ void Synth::Impl::activateInstrument(bool sameFile) noexcept
     // current MIDI state
     instrument.resetSmoothers();
     const float tempo = static_cast<float>(resources_.getBeatClock().getBeatsPerSecond());
-    for (Layer* layer : instrument.regions.layers) {
+    for (Layer* layer : instrument.regions->layers) {
         if (layer != nullptr)
             layer->syncWithMidiState(tempo);
     }
@@ -1268,7 +1268,6 @@ bool Synth::Impl::addRegions(absl::string_view text, absl::optional<size_t> repl
     }
 
     std::unique_ptr<InstrumentUpdate> update = startUpdate();
-    update->regionsChanged = true;
 
     // Where the regions go
     if (replaced) {
@@ -1351,7 +1350,7 @@ bool Synth::Impl::addRegions(absl::string_view text, absl::optional<size_t> repl
     for (const Layer* layer : added)
         update->activationLists.reserveFor(*layer, room);
 
-    update->regions = table;
+    update->regions = absl::make_unique<Instrument::RegionTable>(table);
     updateHandoff_.publish(std::move(update));
     return true;
 }
@@ -1381,8 +1380,7 @@ bool Synth::removeRegion(int index)
 
     Instrument& instrument = impl.controlInstrument();
     instrument.updateControlRegions();
-    update->regionsChanged = true;
-    update->regions = instrument.controlRegions;
+    update->regions = absl::make_unique<Instrument::RegionTable>(instrument.controlRegions);
     impl.updateHandoff_.publish(std::move(update));
     return true;
 }
@@ -1688,7 +1686,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
         ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
 
         const int numChannels = static_cast<int>(buffer.getNumChannels());
-        for (int i = 0; i < instrument.regions.numOutputs; ++i) {
+        for (int i = 0; i < instrument.regions->numOutputs; ++i) {
             const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
             auto outputSpan = buffer.getStereoSpan(outputStart);
             AudioSpan<float> mainSpan = checkSilence ? tempSpan : AudioSpan<float>(outputSpan);
@@ -2074,7 +2072,7 @@ void Synth::hdPitchWheel(int delay, float normalizedPitch) noexcept
     ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
     impl.resources_.getMidiState().pitchBendEvent(delay, normalizedPitch);
 
-    for (Layer* layer : impl.instrument_->regions.layers) {
+    for (Layer* layer : impl.instrument_->regions->layers) {
         if (layer != nullptr)
             layer->registerPitchWheel(normalizedPitch);
     }
@@ -2091,7 +2089,7 @@ void Synth::programChange(int delay, int program) noexcept
     Impl& impl = *impl_;
     impl.adoptPendingInstrument();
     impl.resources_.getMidiState().programChangeEvent(delay, program);
-    for (Layer* layer : impl.instrument_->regions.layers) {
+    for (Layer* layer : impl.instrument_->regions->layers) {
         if (layer != nullptr)
             layer->registerProgramChange(program);
     }
@@ -2112,7 +2110,7 @@ void Synth::hdChannelAftertouch(int delay, float normAftertouch) noexcept
 
     impl.resources_.getMidiState().channelAftertouchEvent(delay, normAftertouch);
 
-    for (Layer* layer : impl.instrument_->regions.layers) {
+    for (Layer* layer : impl.instrument_->regions->layers) {
         if (layer != nullptr)
             layer->registerAftertouch(normAftertouch);
     }
@@ -2579,7 +2577,7 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
         }
     });
 
-    for (Layer* layer : instrument_->regions.layers) {
+    for (Layer* layer : instrument_->regions->layers) {
         if (layer == nullptr)
             continue;
 

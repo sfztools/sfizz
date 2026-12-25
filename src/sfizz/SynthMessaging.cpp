@@ -22,14 +22,14 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         #define MATCH(p, s) case hash(p "," s): if (m.match(p, s))
         MATCH("/hello", "") { m.reply(""); } break;
         //----------------------------------------------------------------------
-        MATCH("/num_regions", "") { m.reply(instrument.regions.layers.size()); } break;
-        MATCH("/num_groups", "") { m.reply(instrument.regions.numGroups); } break;
-        MATCH("/num_masters", "") { m.reply(instrument.regions.numMasters); } break;
+        MATCH("/num_regions", "") { m.reply(instrument.regions->layers.size()); } break;
+        MATCH("/num_groups", "") { m.reply(instrument.regions->numGroups); } break;
+        MATCH("/num_masters", "") { m.reply(instrument.regions->numMasters); } break;
         MATCH("/num_curves", "") { m.reply(instrument.curves.getNumCurves()); } break;
-        MATCH("/num_samples", "") { m.reply(instrument.regions.numPreloadedSamples); } break;
+        MATCH("/num_samples", "") { m.reply(instrument.regions->numPreloadedSamples); } break;
         MATCH("/octave_offset", "") { m.reply(instrument.octaveOffset); } break;
         MATCH("/note_offset", "") { m.reply(instrument.noteOffset); } break;
-        MATCH("/num_outputs", "") { m.reply(instrument.regions.numOutputs); } break;
+        MATCH("/num_outputs", "") { m.reply(instrument.regions->numOutputs); } break;
         MATCH("/num_active_voices", "") { m.reply(uint32_t(impl.getNumActiveVoices())); } break;
         MATCH("/sustain_cancels_release", "") { m.reply(&SynthConfig::sustainCancelsRelease); } break;
         MATCH("/sample_quality", "") { m.reply(&SynthConfig::liveSampleQuality); } break;
@@ -59,7 +59,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         //----------------------------------------------------------------------
         MATCH("/key/slots", "") {
             BitArray<128> slots;
-            for (const Layer* layer : instrument.regions.layers) {
+            for (const Layer* layer : instrument.regions->layers) {
                 if (layer == nullptr)
                     continue;
 
@@ -77,7 +77,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         //----------------------------------------------------------------------
         MATCH("/sw/last/slots", "") {
             BitArray<128> slots;
-            for (const Layer* layer : instrument.regions.layers) {
+            for (const Layer* layer : instrument.regions->layers) {
                 if (layer == nullptr)
                     continue;
 
@@ -93,16 +93,16 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             m.reply(slots);
         } break;
         MATCH("/sw/last/current", "") { m.reply(instrument.currentSwitch); } break;
-        MATCH("/sw/last/&/label", "") { if (auto k = m.sindex(0)) m.reply(instrument.regions.keyswitchLabels.get(*k)); } break;
+        MATCH("/sw/last/&/label", "") { if (auto k = m.sindex(0)) m.reply(instrument.regions->keyswitchLabels.get(*k)); } break;
         //----------------------------------------------------------------------
-        MATCH("/cc/slots", "") { m.reply(instrument.regions.usedCCs); } break;
+        MATCH("/cc/slots", "") { m.reply(instrument.regions->usedCCs); } break;
         MATCH("/cc&/default", "") { if (auto cc = m.checkCC()) m.reply(instrument.defaultCCValues[*cc]); } break;
         MATCH("/cc&/value", "") { if (auto cc = m.checkCC()) m.reply(impl.resources_.getMidiState().getCCValue(*cc)); } break;
         MATCH("/cc&/value", "f") { if (auto cc = m.checkCC()) impl.resources_.getMidiState().ccEvent(delay, *cc, args[0].f); } break;
         MATCH("/cc&/label", "") { if (auto cc = m.checkCC()) m.reply(instrument.ccLabels.get(*cc)); } break;
         MATCH("/cc/changed", "") { m.reply(impl.changedCCsThisCycle_); } break;
         MATCH("/cc/changed~", "") {  m.reply(impl.changedCCsLastCycle_); } break;
-        MATCH("/sustain_or_sostenuto/slots", "") { m.reply(instrument.regions.sustainOrSostenuto); } break;
+        MATCH("/sustain_or_sostenuto/slots", "") { m.reply(instrument.regions->sustainOrSostenuto); } break;
         MATCH("/aftertouch", "") { m.reply(impl.resources_.getMidiState().getChannelAftertouch()); } break;
         MATCH("/poly_aftertouch/&", "") { if (auto note = m.checkNote()) m.reply(impl.resources_.getMidiState().getPolyAftertouch(*note)); } break;
         MATCH("/pitch_bend", "") { m.reply(impl.resources_.getMidiState().getPitchBend()); } break;

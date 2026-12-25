@@ -95,8 +95,9 @@ struct Instrument {
         LabelTable<uint8_t> keyswitchLabels;
     };
     // The regions that the audio thread plays, and the newest ones for the
-    // control thread
-    RegionTable regions;
+    // control thread. The audio thread exchanges the pointer: moving a table
+    // can allocate, as some standard libraries do for a map.
+    std::unique_ptr<RegionTable> regions { new RegionTable };
     RegionTable controlRegions;
 
     // The layers that the control thread removed. It frees them once the audio
