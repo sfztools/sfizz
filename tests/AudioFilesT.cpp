@@ -112,6 +112,38 @@ static void writeRawPcm(const fs::path& source, const fs::path& output, int byte
     }
 }
 
+TEST_CASE("[AudioFiles] AIFF files")
+{
+    const TempDir tempDir { "sfizz_aiff_test" };
+    const fs::path path = tempDir.path / "tiny.aiff";
+
+    // 1 channel, 4 frames, 16 bits, 44.1 kHz as an 80-bit float
+    const unsigned char bytes[] = {
+        'F', 'O', 'R', 'M', 0, 0, 0, 54, 'A', 'I', 'F', 'F',
+        'C', 'O', 'M', 'M', 0, 0, 0, 18,
+        0, 1, 0, 0, 0, 4, 0, 16,
+        0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0,
+        'S', 'S', 'N', 'D', 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0,
+        0x00, 0x00, 0x40, 0x00, 0x80, 0x00, 0x00, 0x01
+    };
+    {
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bytes), sizeof(bytes));
+    }
+
+    auto file = ST_AudioFile();
+    file.open_file(path.string().c_str());
+    REQUIRE( file );
+    REQUIRE( file.get_type() == st_audio_file_aiff );
+    REQUIRE( file.get_channels() == 1 );
+    REQUIRE( file.get_sample_rate() == 44100.0f );
+    REQUIRE( file.get_frame_count() == 4 );
+
+    std::vector<int16_t> samples(4);
+    REQUIRE( file.read_s16(samples.data(), samples.size()) == samples.size() );
+    REQUIRE( samples == std::vector<int16_t> { 0, 16384, -32768, 1 } );
+}
+
 TEST_CASE("[AudioFiles] ARIA raw PCM files")
 {
     const TempDir tempDir { "sfizz_raw_pcm_test" };
