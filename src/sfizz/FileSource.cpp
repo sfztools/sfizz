@@ -9,7 +9,9 @@
 #include <absl/memory/memory.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <system_error>
 
 namespace sfz {
@@ -65,6 +67,31 @@ private:
 
     std::unique_ptr<FILE, FileCloser> file_;
     uint64_t position_ { 0 };
+};
+
+class MemoryFile : public OpenFile {
+public:
+    MemoryFile(const void* memory, size_t length)
+        : memory_(static_cast<const char*>(memory))
+        , length_(length)
+    {
+    }
+
+    int64_t read(uint64_t offset, void* buffer, size_t count) override
+    {
+        if (offset >= length_)
+            return 0;
+
+        count = std::min(count, length_ - static_cast<size_t>(offset));
+        std::memcpy(buffer, memory_ + offset, count);
+        return static_cast<int64_t>(count);
+    }
+
+    int64_t size() override { return static_cast<int64_t>(length_); }
+
+private:
+    const char* memory_;
+    size_t length_;
 };
 
 class FileSystemSource : public FileSource {
@@ -184,6 +211,11 @@ std::unique_ptr<OpenFile> FileSystemSource::open(const fs::path& path) const
 }
 
 } // namespace
+
+std::unique_ptr<OpenFile> openMemory(const void* memory, size_t length)
+{
+    return absl::make_unique<MemoryFile>(memory, length);
+}
 
 const std::shared_ptr<const FileSource>& FileSource::fileSystem()
 {
