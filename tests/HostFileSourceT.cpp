@@ -11,6 +11,7 @@
 #include "sfizz.h"
 #include "sfizz.hpp"
 #include "sfizz/Config.h"
+#include "sfizz/Filesystem.h"
 #include "sfizz/Synth.h"
 #include <algorithm>
 #include <atomic>
@@ -529,10 +530,16 @@ TEST_CASE("[HostFileSource] A relative path does not depend on the previous load
         REQUIRE( sfizz_get_num_regions(synth.get()) == 1 );
     }
 
+    // In a directory of its own, relative to wherever the tests run
+    const fs::path directory { "sfizz_relative_path_test" };
+    fs::create_directories(directory);
+    fs::copy_file(testFile("kick.wav"), directory / "a.wav", fs::copy_options::overwrite_existing);
     sfz::Synth fileSynth;
-    const std::string sfz { "<region> sample=kick.wav" };
+    std::vector<int> numRegions;
     for (int i = 0; i < 2; ++i) {
-        REQUIRE( fileSynth.loadSfzString("tests/TestFiles/virtual.sfz", sfz) );
-        REQUIRE( fileSynth.getNumRegions() == 1 );
+        fileSynth.loadSfzString(directory / "main.sfz", "<region> sample=a.wav");
+        numRegions.push_back(fileSynth.getNumRegions());
     }
+    fs::remove_all(directory);
+    REQUIRE( numRegions == std::vector<int> { 1, 1 } );
 }
