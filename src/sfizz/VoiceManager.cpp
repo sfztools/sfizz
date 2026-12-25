@@ -114,14 +114,15 @@ void VoiceManager::addPolyphonyGroups(PolyphonyGroups& groups, PolyphonyGroups& 
     groups.merge(added);
 }
 
-void VoiceManager::changeGroup(const Region& region, int64_t previousGroup)
+void VoiceManager::changeGroup(Region& region, int64_t group)
 {
-    ensureNumPolyphonyGroups(static_cast<int>(region.group));
-    if (region.group == previousGroup)
+    if (region.group == group)
         return;
 
-    PolyphonyGroup& previous = polyphonyGroups_[static_cast<int>(previousGroup)];
-    PolyphonyGroup& next = polyphonyGroups_[static_cast<int>(region.group)];
+    ensureNumPolyphonyGroups(static_cast<int>(group));
+    PolyphonyGroup& previous = polyphonyGroups_[static_cast<int>(region.group)];
+    PolyphonyGroup& next = polyphonyGroups_[static_cast<int>(group)];
+    region.group = group;
     for (Voice* voice : activeVoices_) {
         if (voice->getRegion() == &region) {
             previous.removeVoice(voice);

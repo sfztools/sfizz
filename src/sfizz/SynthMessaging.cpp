@@ -156,11 +156,8 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/output", "i") { m.set(&Region::output, Default::output); } break;
         MATCH("/region&/group", "") { m.reply(&Region::group); } break;
         MATCH("/region&/group", "h") {
-            if (auto region = m.getRegion()) {
-                const int64_t previousGroup = region->group;
-                m.set(&Region::group, Default::group);
-                instrument.voiceManager.changeGroup(*region, previousGroup);
-            }
+            if (auto region = m.getRegion())
+                instrument.voiceManager.changeGroup(*region, Opcode::transform(Default::group, args[0].h));
         } break;
         MATCH("/region&/off_by", "") { m.reply(&Region::offBy); } break;
         MATCH("/region&/off_by", "h") { m.set(&Region::offBy, Default::group); } break;
