@@ -30,8 +30,10 @@ jobs:
             preset: linux-portable
             package: linux.tar.gz
             max_system: '2.28'
+          # The programs are universal. GitHub often has no arm64 machine free for
+          # long enough to cancel the job.
           - name: macOS
-            os: macos-26
+            os: macos-26-intel
             preset: macos-portable
             package: macos.tar.gz
             max_system: '10.15'

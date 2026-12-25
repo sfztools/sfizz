@@ -34,12 +34,12 @@ if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
 endif()
 
 set(_sfizz_default_render OFF)
-if(PROJECT_IS_TOP_LEVEL AND NOT IOS AND NOT ANDROID)
+if(PROJECT_IS_TOP_LEVEL AND NOT IOS AND NOT ANDROID AND NOT EMSCRIPTEN)
     set(_sfizz_default_render ON)
 endif()
 
 set(_sfizz_default_shared ON)
-if(IOS OR NOT PROJECT_IS_TOP_LEVEL)
+if(IOS OR EMSCRIPTEN OR NOT PROJECT_IS_TOP_LEVEL)
     set(_sfizz_default_shared OFF)
 endif()
 

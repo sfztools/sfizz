@@ -349,6 +349,43 @@ jobs:
       - name: Build Android libraries
         run: cmake --build --preset android-arm64-release --parallel 2
 
+  build_for_wasm:
+    name: WebAssembly (Emscripten)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      emsdk_version: 7.0.5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set CPM cache path
+        run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
+      - name: Cache CPM dependencies
+        id: cpm-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
+      - name: Populate CPM cache on miss
+        if: steps.cpm-cache.outputs.cache-hit != 'true'
+        run: cmake -S . -B "${{ runner.temp }}/cpm-warm" -DSFIZZ_DOWNLOAD_DEPENDENCIES_ONLY=ON
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 --branch "$emsdk_version" \
+            https://github.com/emscripten-core/emsdk.git "${{ runner.temp }}/emsdk"
+          "${{ runner.temp }}/emsdk/emsdk" install "$emsdk_version"
+          "${{ runner.temp }}/emsdk/emsdk" activate "$emsdk_version"
+      - name: Configure CMake
+        run: |
+          source "${{ runner.temp }}/emsdk/emsdk_env.sh"
+          emcmake cmake --preset wasm-test
+      - name: Build library and tests
+        run: cmake --build --preset wasm-test-release --parallel 2
+      - name: Run tests
+        run: ctest --preset wasm-test-release --parallel 2
+
   build_for_macos:
     name: macOS Universal & iOS (arm64)
     runs-on: macos-26

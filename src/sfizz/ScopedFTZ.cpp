@@ -6,7 +6,15 @@
 
 #include "ScopedFTZ.h"
 #include "SIMDConfig.h"
-#if SFIZZ_HAVE_SSE
+
+// WebAssembly has the SSE intrinsics, but no control register to flush denormals
+#if SFIZZ_HAVE_SSE && !defined(__wasm__)
+#define SFIZZ_FTZ_SSE 1
+#else
+#define SFIZZ_FTZ_SSE 0
+#endif
+
+#if SFIZZ_FTZ_SSE
 #include <pmmintrin.h> // x86 CSR is SSE, but FTZ bits SSE3 and up
 #elif SFIZZ_HAVE_NEON
 #include "arm_neon.h"
@@ -15,7 +23,7 @@
 
 ScopedFTZ::ScopedFTZ()
 {
-#if SFIZZ_HAVE_SSE
+#if SFIZZ_FTZ_SSE
     unsigned mask = _MM_DENORMALS_ZERO_MASK | _MM_FLUSH_ZERO_MASK;
     registerState = _mm_getcsr();
     _mm_setcsr((static_cast<unsigned>(registerState) & (~mask)) | mask);
@@ -32,7 +40,7 @@ ScopedFTZ::ScopedFTZ()
 
 ScopedFTZ::~ScopedFTZ()
 {
-#if SFIZZ_HAVE_SSE
+#if SFIZZ_FTZ_SSE
     _mm_setcsr(static_cast<unsigned>(registerState));
 #elif SFIZZ_HAVE_NEON && SFIZZ_CPU_FAMILY_ARM
     asm volatile("vmsr fpscr, %0" : : "r"(registerState));
