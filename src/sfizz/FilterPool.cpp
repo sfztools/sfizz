@@ -2,7 +2,6 @@
 #include "Region.h"
 #include "Resources.h"
 #include "BufferPool.h"
-#include "ModulationSet.h"
 #include "SIMDHelpers.h"
 #include "utility/SwapAndPop.h"
 #include <absl/algorithm/container.h>
@@ -19,17 +18,17 @@ sfz::FilterHolder::FilterHolder(Resources& resources)
 void sfz::FilterHolder::reset()
 {
     filter->clear();
-    modulations = nullptr;
+    modMatrix = nullptr;
     description = nullptr;
     prepared = false;
 }
 
-void sfz::FilterHolder::setup(ModulationSet& modulations, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber, float velocity)
+void sfz::FilterHolder::setup(ModMatrix& modMatrix, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber, float velocity)
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
     ASSERT(filterId < region.filters.size());
 
-    this->modulations = &modulations;
+    this->modMatrix = &modMatrix;
     this->description = &region.filters[filterId];
     filter->setType(description->type);
     filter->setChannels(region.isStereo() ? 2 : 1);
@@ -55,9 +54,9 @@ void sfz::FilterHolder::setup(ModulationSet& modulations, const CurveSet& curves
     baseGain = description->gain;
     baseResonance = description->resonance;
 
-    gainTarget = modulations.findTarget(ModKey::createNXYZ(ModId::FilGain, region.id, filterId));
-    cutoffTarget = modulations.findTarget(ModKey::createNXYZ(ModId::FilCutoff, region.id, filterId));
-    resonanceTarget = modulations.findTarget(ModKey::createNXYZ(ModId::FilResonance, region.id, filterId));
+    gainTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::FilGain, region.id, filterId));
+    cutoffTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::FilCutoff, region.id, filterId));
+    resonanceTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::FilResonance, region.id, filterId));
 
     // Disable smoothing of the parameters on the first call
     prepared = false;
@@ -74,11 +73,11 @@ void sfz::FilterHolder::process(const float** inputs, float** outputs, unsigned 
         return;
     }
 
-    ModulationSet& mods = *modulations;
+    ModMatrix& mm = *modMatrix;
 
-    const Modulation cutoffMod = mods.getModulation(cutoffTarget);
-    const Modulation resonanceMod = mods.getModulation(resonanceTarget);
-    const Modulation gainMod = mods.getModulation(gainTarget);
+    const Modulation cutoffMod = mm.getModulation(cutoffTarget);
+    const Modulation resonanceMod = mm.getModulation(resonanceTarget);
+    const Modulation gainMod = mm.getModulation(gainTarget);
 
     if (cutoffMod.constant && resonanceMod.constant && gainMod.constant) {
         // Configure the filter once for the whole block

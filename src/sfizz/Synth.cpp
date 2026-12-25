@@ -442,7 +442,7 @@ void Synth::Impl::activateInstrument(bool sameFile) noexcept
 
     // The layers, the smoothed controllers and the effects start from the
     // current MIDI state
-    instrument.modulations->resetSmoothers();
+    instrument.modMatrix->resetSmoothers();
     const float tempo = static_cast<float>(resources_.getBeatClock().getBeatsPerSecond());
     for (const LayerPtr& layer : instrument.layers)
         layer->syncWithMidiState(tempo);
@@ -1102,12 +1102,11 @@ void Synth::Impl::finalizeSfzLoad()
             building_->layers.size() - currentRegionCount, building_->layers.size());
     }
     building_->layers.resize(currentRegionCount);
-    std::vector<Layer*> layers;
-    for (const LayerPtr& layer : building_->layers) {
-        layer->setIndex(static_cast<int>(layers.size()));
-        layer->modulations = building_->modulations;
-        layers.push_back(layer.get());
-        building_->activationLists.add(*layer);
+    for (size_t i = 0; i < building_->layers.size(); ++i) {
+        Layer& layer = *building_->layers[i];
+        layer.setIndex(static_cast<int>(i));
+        layer.modMatrix = building_->modMatrix;
+        building_->activationLists.add(layer);
     }
 
     building_->collectPreloads();
@@ -1163,7 +1162,7 @@ void Synth::Impl::finalizeSfzLoad()
         for (const auto& bus : outputBuses)
             building_->hasEffects = building_->hasEffects || (bus && bus->numEffects() > 0);
     }
-    building_->modulations->connect(layers, &resources_.getLogger());
+    building_->modMatrix->connectRegions(building_->layers, &resources_.getLogger());
 
     // cache the set of used CCs for future access
     building_->collectAllUsedCCs();
@@ -1347,7 +1346,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 
     impl.forEachInstrumentWithCCs([&](Instrument& instrument) {
         if (resetSmoothers)
-            instrument.modulations->resetSmoothers();
+            instrument.modMatrix->resetSmoothers();
 
         const bool silent = impl.renderInstrument(instrument, buffer, *tempSpan, *tempMixSpan);
         if (instrument.retirement.playingOut)
@@ -1393,8 +1392,8 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
     AudioSpan<float> tempSpan, AudioSpan<float> tempMixSpan) noexcept
 {
     const size_t numFrames = buffer.getNumFrames();
-    ModulationSet& modulations = *instrument.modulations;
-    modulations.beginCycle(numFrames);
+    ModMatrix& mm = *instrument.modMatrix;
+    mm.beginCycle(numFrames);
 
     { // Clear effect busses
         ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
@@ -1412,7 +1411,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
             const Region* region = voice.getRegion();
             ASSERT(region != nullptr);
 
-            modulations.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
+            mm.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
 
             const auto effectBuses = instrument.getEffectBusesForOutput(region->output);
 
@@ -1428,7 +1427,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
             callbackBreakdown_.filters += voice.getLastFilterDuration();
             callbackBreakdown_.panning += voice.getLastPanningDuration();
 
-            modulations.endVoice();
+            mm.endVoice();
 
             if (voice.toBeCleanedUp())
                 voice.reset();
@@ -1481,7 +1480,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
     }
 
     // Perform any remaining modulators
-    modulations.endCycle();
+    mm.endCycle();
 
     return silent;
 }

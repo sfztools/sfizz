@@ -19,14 +19,14 @@
 namespace sfz {
 
 Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
-    : modulations(std::make_shared<ModulationSet>(resources, voiceManager, curves))
+    : modMatrix(std::make_shared<ModMatrix>(resources, voiceManager, curves))
 {
     voiceManager.setLogger(&resources.getLogger());
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
     settingsPerVoice.samplesPerBlock = samplesPerBlock;
     resetVoices(resources, numVoices);
-    modulations->setSampleRate(sampleRate);
-    modulations->setSamplesPerBlock(samplesPerBlock);
+    modMatrix->setSampleRate(sampleRate);
+    modMatrix->setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
     addEffectBusesIfNecessary(0, sampleRate, samplesPerBlock);
 }
@@ -290,7 +290,7 @@ void Instrument::setSampleRate(double sampleRate)
     for (auto& voice : voiceManager)
         voice.setSampleRate(static_cast<float>(sampleRate));
 
-    modulations->setSampleRate(sampleRate);
+    modMatrix->setSampleRate(sampleRate);
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
             if (bus)
@@ -305,7 +305,7 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
     for (auto& voice : voiceManager)
         voice.setSamplesPerBlock(samplesPerBlock);
 
-    modulations->setSamplesPerBlock(samplesPerBlock);
+    modMatrix->setSamplesPerBlock(samplesPerBlock);
     for (HeldCC& held : heldCCs)
         held.events = MidiState::makeEventVector(samplesPerBlock);
 
@@ -560,7 +560,7 @@ void Instrument::collectAllUsedCCs()
         sustainOrSostenuto.set(layerPtr->region_.sustainCC);
         sustainOrSostenuto.set(layerPtr->region_.sostenutoCC);
     }
-    collectUsedCCsFromModulations(used, modulations->getMatrix());
+    collectUsedCCsFromModulations(used, *modMatrix);
     usedCCs = used;
 }
 

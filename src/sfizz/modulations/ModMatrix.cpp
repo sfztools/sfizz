@@ -8,6 +8,17 @@
 #include "ModId.h"
 #include "ModKey.h"
 #include "ModGenerator.h"
+#include "sources/ADSREnvelope.h"
+#include "sources/ChannelAftertouch.h"
+#include "sources/Controller.h"
+#include "sources/FlexEnvelope.h"
+#include "sources/LFO.h"
+#include "sources/PolyAftertouch.h"
+#include "../Layer.h"
+#include "../Logger.h"
+#include "../Region.h"
+#include "../Resources.h"
+#include "../VoiceManager.h"
 #include "Buffer.h"
 #include "Config.h"
 #include "SIMDHelpers.h"
@@ -22,6 +33,31 @@
 namespace sfz {
 
 struct ModMatrix::Impl {
+    Impl(Resources& resources, VoiceManager& voiceManager, const CurveSet& curves)
+        : controllerSource_(resources, voiceManager, curves)
+        , lfoSource_(voiceManager)
+        , flexEnvelopeSource_(voiceManager)
+        , adsrEnvelopeSource_(voiceManager)
+        , channelAftertouchSource_(voiceManager, resources.getMidiState())
+        , polyAftertouchSource_(voiceManager, resources.getMidiState())
+    {
+    }
+
+    // The controller source keeps a smoother for each CC modulation of the
+    // regions. The other sources keep no state of their own, but find the
+    // voices they modulate in the voice manager.
+    ControllerSource controllerSource_;
+    LFOSource lfoSource_;
+    FlexEnvelopeSource flexEnvelopeSource_;
+    ADSREnvelopeSource adsrEnvelopeSource_;
+    ChannelAftertouchSource channelAftertouchSource_;
+    PolyAftertouchSource polyAftertouchSource_;
+
+    /**
+     * @brief The generator of a source, or null if it is not a source
+     */
+    ModGenerator* findGenerator(ModId id) noexcept;
+
     double sampleRate_ {};
     uint32_t samplesPerBlock_ {};
 
@@ -89,8 +125,34 @@ void ModMatrix::Impl::registerRegion(NumericId<Region> region) noexcept
     maxRegionIdx_ = std::max(maxRegionIdx_, region.number());
 }
 
-ModMatrix::ModMatrix()
-    : impl_(new Impl)
+ModGenerator* ModMatrix::Impl::findGenerator(ModId id) noexcept
+{
+    switch (id) {
+    case ModId::Controller:
+    case ModId::PerVoiceController:
+        return &controllerSource_;
+    case ModId::AmpLFO:
+    case ModId::PitchLFO:
+    case ModId::FilLFO:
+    case ModId::LFO:
+        return &lfoSource_;
+    case ModId::Envelope:
+        return &flexEnvelopeSource_;
+    case ModId::AmpEG:
+    case ModId::PitchEG:
+    case ModId::FilEG:
+        return &adsrEnvelopeSource_;
+    case ModId::ChannelAftertouch:
+        return &channelAftertouchSource_;
+    case ModId::PolyAftertouch:
+        return &polyAftertouchSource_;
+    default:
+        return nullptr;
+    }
+}
+
+ModMatrix::ModMatrix(Resources& resources, VoiceManager& voiceManager, const CurveSet& curves)
+    : impl_(new Impl(resources, voiceManager, curves))
 {
     setSampleRate(config::defaultSampleRate);
     setSamplesPerBlock(config::defaultSamplesPerBlock);
@@ -144,6 +206,69 @@ void ModMatrix::setSamplesPerBlock(unsigned samplesPerBlock)
     }
     for (Impl::Target &target : impl.targets_)
         target.buffer.resize(samplesPerBlock);
+}
+
+void ModMatrix::connectRegions(absl::Span<const std::unique_ptr<Layer>> layers, Logger* logger)
+{
+    for (const std::unique_ptr<Layer>& layer : layers) {
+        const Region& region = layer->getRegion();
+
+        for (const Region::Connection& conn : region.connections) {
+            // skip CC connections which only carry smoothcc/stepcc/curvecc
+            // parameters and were never given an explicit oncc depth
+            if (!conn.sourceDepthSet)
+                continue;
+
+            ModKey sourceKey = conn.source;
+            ModKey targetKey = conn.target;
+
+            // normalize the stepcc to 0-1
+            if (sourceKey.id() == ModId::Controller) {
+                ModKey::Parameters p = sourceKey.parameters();
+                p.step = (conn.sourceDepth <= 0.0f) ? 0.0f :
+                    (p.step / conn.sourceDepth);
+                sourceKey = ModKey::createCC(p.cc, p.curve, p.smooth, p.step);
+            }
+
+            ModGenerator* gen = impl_->findGenerator(sourceKey.id());
+            ASSERT(gen);
+            if (!gen) {
+                if (logger)
+                    logger->log(LogMessage::Warning, "Unknown type of source generator");
+                continue;
+            }
+
+            const SourceId source = registerSource(sourceKey, *gen);
+            const TargetId target = registerTarget(targetKey);
+
+            ASSERT(source);
+            if (!source) {
+                if (logger)
+                    logger->log(LogMessage::Warning, "Failed to register modulation source");
+                continue;
+            }
+
+            ASSERT(target);
+            if (!target) {
+                if (logger)
+                    logger->log(LogMessage::Warning, "Failed to register modulation target");
+                continue;
+            }
+
+            if (!connect(source, target, conn.sourceDepth, conn.sourceDepthMod, conn.velToDepth)) {
+                if (logger)
+                    logger->log(LogMessage::Warning, "Failed to connect modulation source and target");
+                ASSERTFALSE;
+            }
+        }
+    }
+
+    init();
+}
+
+void ModMatrix::resetSmoothers()
+{
+    impl_->controllerSource_.resetSmoothers();
 }
 
 ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& gen)

@@ -17,13 +17,13 @@
 #include "Filesystem.h"
 #include "LabelTable.h"
 #include "Layer.h"
-#include "ModulationSet.h"
 #include "Opcode.h"
 #include "RegionSet.h"
 #include "SynthConfig.h"
 #include "Voice.h"
 #include "VoiceManager.h"
 #include "VoiceStealing.h"
+#include "modulations/ModMatrix.h"
 #include "utility/NumericId.h"
 #include <absl/functional/function_ref.h>
 #include <absl/types/optional.h>
@@ -60,13 +60,13 @@ struct Instrument {
     Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices);
     ~Instrument();
 
-    // Declared in destruction order (reverse): the modulations are destroyed
-    // before the voices and the curves.
+    // Declared in destruction order (reverse): modMatrix is destroyed before
+    // the voices and the curves, which its sources use.
     CurveSet curves { CurveSet::createPredefined() };
     // The voices and the polyphony groups
     VoiceManager voiceManager;
     // The modulations of the regions
-    std::shared_ptr<ModulationSet> modulations;
+    std::shared_ptr<ModMatrix> modMatrix;
 
     // Regions and their hierarchy
     std::vector<LayerPtr> layers;

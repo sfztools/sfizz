@@ -12,7 +12,7 @@
 #include "sfizz/Region.h"
 #include "sfizz/MidiState.h"
 #include "sfizz/SfzHelpers.h"
-#include "sfizz/ModulationSet.h"
+#include "sfizz/modulations/ModMatrix.h"
 #include "Catch.h"
 
 using namespace sfz::literals;
@@ -38,7 +38,7 @@ static bool computeLFO(DataPoints& dp, const fs::path& sfzPath, double sampleRat
         sfz::LFO* lfo = new sfz::LFO(resources);
         lfos[l].reset(lfo);
         lfo->setSampleRate(sampleRate);
-        lfo->configure(&desc[l], *synth.getInstrument().modulations);
+        lfo->configure(&desc[l], *synth.getInstrument().modMatrix);
     }
 
     std::vector<float> outputMemory(numLfos * numFrames);
@@ -162,7 +162,7 @@ TEST_CASE("[LFO] Advancing an LFO leaves it where processing it would")
         sfz::LFO advanced(resources);
         for (sfz::LFO* lfo : { &processed, &advanced }) {
             lfo->setSampleRate(sampleRate);
-            lfo->configure(&desc[l], *synth.getInstrument().modulations);
+            lfo->configure(&desc[l], *synth.getInstrument().modMatrix);
             lfo->start(0);
         }
 
@@ -218,7 +218,7 @@ TEST_CASE("[LFO] Advancing an LFO with constant rate and phase modulation")
     const std::vector<sfz::LFODescription>& desc = synth.getRegionView(0)->lfos;
     REQUIRE(desc.size() == 3);
 
-    sfz::ModulationSet& modulations = *synth.getInstrument().modulations;
+    sfz::ModMatrix& modMatrix = *synth.getInstrument().modMatrix;
     const NumericId<sfz::Region> regionId = synth.getRegionView(0)->getId();
     const NumericId<sfz::Voice> voiceId(0);
 
@@ -228,7 +228,7 @@ TEST_CASE("[LFO] Advancing an LFO with constant rate and phase modulation")
         sfz::LFO advanced(resources);
         for (sfz::LFO* lfo : { &processed, &advanced }) {
             lfo->setSampleRate(sampleRate);
-            lfo->configure(&desc[l], *synth.getInstrument().modulations);
+            lfo->configure(&desc[l], *synth.getInstrument().modMatrix);
             lfo->start(0);
         }
 
@@ -241,8 +241,8 @@ TEST_CASE("[LFO] Advancing an LFO with constant rate and phase modulation")
             if (movingCc)
                 midiState.ccEvent(blockSize / 2, 112, 100_norm, false);
 
-            modulations.beginCycle(blockSize);
-            modulations.beginVoice(voiceId, regionId, 1.0f);
+            modMatrix.beginCycle(blockSize);
+            modMatrix.beginVoice(voiceId, regionId, 1.0f);
 
             processed.process(absl::MakeSpan(expected));
 
@@ -257,8 +257,8 @@ TEST_CASE("[LFO] Advancing an LFO with constant rate and phase modulation")
                 REQUIRE(actual == expected);
             }
 
-            modulations.endVoice();
-            modulations.endCycle();
+            modMatrix.endVoice();
+            modMatrix.endCycle();
             midiState.advanceTime(blockSize);
         }
     }

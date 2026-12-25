@@ -19,7 +19,7 @@
 namespace sfz {
 struct Region;
 class MidiState;
-class ModulationSet;
+class ModMatrix;
 
 struct Layer {
 public:
@@ -183,7 +183,7 @@ public:
     std::bitset<config::numCCs> ccSwitched_;
 
     // The modulations of the region, which can be shared with others
-    std::shared_ptr<ModulationSet> modulations;
+    std::shared_ptr<ModMatrix> modMatrix;
 
     int sequenceCounter_ { 0 };
     int index_ { 0 };
