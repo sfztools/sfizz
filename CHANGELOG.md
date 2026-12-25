@@ -167,6 +167,8 @@ This project tries to adhere to [Semantic Versioning][2].
   of playing a sample whose end frame wrapped to 4294967295, and embedded
   sample data that cannot be read no longer dereferences missing file
   information
+- `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
+  freed memory
 
 ## [1.2.3] - 2024-01-15
 
