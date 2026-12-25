@@ -11,6 +11,7 @@
 #include <system_error>
 #include <memory>
 #include <cstdio>
+#include <string>
 
 namespace sfz {
 struct InstrumentInfo;
@@ -58,8 +59,9 @@ AudioReaderPtr createAudioReader(const FileSource& source, const fs::path& path,
 AudioReaderPtr createAudioReader(const fs::path& path, bool reverse, std::error_code* ec = nullptr);
 
 /**
- * @brief Create a memory reader of detected type.
+ * @brief Create a reader of detected type for a file in memory, which has to
+ * outlive it. The end of @p name helps to detect the type, as for the other files.
  */
-AudioReaderPtr createAudioReaderFromMemory(const void* memory, size_t length, bool reverse, std::error_code* ec = nullptr);
+AudioReaderPtr createAudioReaderFromMemory(const void* memory, size_t length, const std::string& name, bool reverse, std::error_code* ec = nullptr);
 
 } // namespace sfz
