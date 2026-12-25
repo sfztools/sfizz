@@ -21,6 +21,8 @@ This project tries to adhere to [Semantic Versioning][2].
   string is loaded, and `/event/keyswitch` when a note changes the current
   `sw_last` keyswitch (`SFIZZ_PATH_EVENT_*` macros). These cover the broadcast
   use case of #503.
+- `sfizz_get_num_missing_files` and `sfizz_get_missing_file` (`getMissingFiles` in
+  C++), for the paths of the included files and samples that a load did not find.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,

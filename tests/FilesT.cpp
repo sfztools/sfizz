@@ -858,6 +858,63 @@ TEST_CASE("[Files] Unused samples are cleared on reloading")
     REQUIRE(synth.getNumPreloadedSamples() == 0);
 }
 
+TEST_CASE("[Files] Lists the files that a load did not find")
+{
+    TempDir tempDir { "sfizz_missing_files" };
+    const fs::path& dir = tempDir.path;
+    const auto pathOf = [&dir](const char* name) { return (dir / name).u8string(); };
+    const std::vector<float> samples(100, 0.5f);
+    sfz::Synth synth;
+
+    SECTION("Samples, once each, with the opcodes that they inherit")
+    {
+        REQUIRE(writeMonoFloatWav(dir / "present.wav", samples, 44100));
+        synth.loadSfzString(dir / "main.sfz", R"(
+            <control> default_path=Kit\
+            <global> sample=global.wav
+            <region> key=60
+            <region> key=61
+            <group> sample=group.wav
+            <region> key=62
+            <region> key=63 sample=*sine
+            <control> default_path=
+            <region> key=64 sample=present.wav
+            <region> key=65 sample=embedded.wav
+            <sample> name=embedded.wav base64data=UklGRiYAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQIAAAAAQA==
+        )");
+        const std::vector<std::string> expected { pathOf("Kit/global.wav"), pathOf("Kit/group.wav") };
+        REQUIRE(synth.getMissingFiles() == expected);
+        REQUIRE(synth.getNumRegions() == 3);
+    }
+
+    SECTION("Included files, even if the load fails")
+    {
+        REQUIRE_FALSE(synth.loadSfzString(dir / "main.sfz", R"(
+            #include "regions.sfzh"
+            #include "regions.sfzh"
+        )"));
+        REQUIRE(synth.getMissingFiles() == std::vector<std::string> { pathOf("regions.sfzh") });
+    }
+
+    SECTION("The SFZ file itself")
+    {
+        REQUIRE_FALSE(synth.loadSfzFile(dir / "absent.sfz"));
+        REQUIRE(synth.getMissingFiles() == std::vector<std::string> { pathOf("absent.sfz") });
+    }
+
+    SECTION("Nothing once the files are there")
+    {
+        const std::string sfz = "<region> sample=late.wav";
+        synth.loadSfzString(dir / "main.sfz", sfz);
+        REQUIRE(synth.getMissingFiles() == std::vector<std::string> { pathOf("late.wav") });
+
+        REQUIRE(writeMonoFloatWav(dir / "late.wav", samples, 44100));
+        REQUIRE(synth.loadSfzString(dir / "main.sfz", sfz));
+        REQUIRE(synth.getMissingFiles().empty());
+        REQUIRE(synth.getNumRegions() == 1);
+    }
+}
+
 TEST_CASE("[Files] Key center from audio file, with embedded sample data")
 {
     sfz::Synth synth;

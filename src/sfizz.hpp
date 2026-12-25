@@ -471,6 +471,23 @@ public:
     const std::vector<std::string>& getUnknownOpcodes() const noexcept;
 
     /**
+     * @brief Return the paths of the files that the last load did not find.
+     *
+     * These are the SFZ file itself, the files that it includes and the samples
+     * of its regions, each one once. A load which fails also sets them. The
+     * samples can change once a missing included file is there, since it can
+     * define their folder or more regions.
+     *
+     * The list is valid until the next call that loads an SFZ file or string.
+     *
+     * @since 1.3.0
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    const std::vector<std::string>& getMissingFiles() const noexcept;
+
+    /**
      * @brief Return the number of preloaded samples in the synth.
      * @since 0.2.0
      */

@@ -150,6 +150,11 @@ const std::vector<std::string>& sfz::Sfizz::getUnknownOpcodes() const noexcept
     return synth->synth.getUnknownOpcodes();
 }
 
+const std::vector<std::string>& sfz::Sfizz::getMissingFiles() const noexcept
+{
+    return synth->synth.getMissingFiles();
+}
+
 size_t sfz::Sfizz::getNumPreloadedSamples() const noexcept
 {
     return synth->synth.getNumPreloadedSamples();

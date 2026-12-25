@@ -9,6 +9,7 @@
 #include "sfizz.hpp"
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
+#include <absl/strings/match.h>
 
 TEST_CASE("[Bindings] Save C++")
 {
@@ -92,6 +93,23 @@ TEST_CASE("[Bindings] Label texts in C stay valid after the call")
     REQUIRE(sfizz_get_key_label_text(synth, 2) == nullptr);
     REQUIRE(sfizz_get_cc_label_text(synth, -1) == nullptr);
     REQUIRE(sfizz_get_cc_label_text(synth, numCCs) == nullptr);
+    sfizz_free(synth);
+}
+
+TEST_CASE("[Bindings] Missing files in C")
+{
+    sfizz_synth_t* synth = sfizz_create_synth();
+    REQUIRE(sfizz_get_num_missing_files(synth) == 0);
+    REQUIRE(sfizz_get_missing_file(synth, 0) == nullptr);
+
+    REQUIRE(sfizz_load_string(synth, "missing.sfz", "<region> sample=*sine <region> sample=absent.wav"));
+    REQUIRE(sfizz_get_num_missing_files(synth) == 1);
+    REQUIRE(absl::EndsWith(sfizz_get_missing_file(synth, 0), "absent.wav"));
+    REQUIRE(sfizz_get_missing_file(synth, -1) == nullptr);
+    REQUIRE(sfizz_get_missing_file(synth, 1) == nullptr);
+
+    REQUIRE(sfizz_load_string(synth, "known.sfz", "<region> sample=*sine"));
+    REQUIRE(sfizz_get_num_missing_files(synth) == 0);
     sfizz_free(synth);
 }
 
