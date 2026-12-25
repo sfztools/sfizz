@@ -165,6 +165,8 @@ This project tries to adhere to [Semantic Versioning][2].
   (undefined behaviour, reported by UBSan; from the oscairn and txhiago forks)
 - Integer WavPack samples were widened to 32 bits with a left shift of
   negative values (undefined behaviour; from the oscairn fork)
+- AIFF files whose markers have no name lost their loop points, or crashed when
+  embedded in an SFZ file
 - The file pool started its background threads before the members they use
   were constructed (from the oscairn fork)
 - Outside x86, the windowed-sinc table lookups read 4-byte aligned float
