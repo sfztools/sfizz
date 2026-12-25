@@ -26,7 +26,6 @@ public:
     bool open_file_w(const wchar_t* filename);
 #endif
     bool open_io(const st_io* io, const char* name);
-    bool open_memory(const void* memory, size_t length);
 
     int get_type() const noexcept;
     const char* get_type_string() const noexcept;
@@ -106,12 +105,6 @@ inline bool ST_AudioFile::open_io(const st_io* io, const char* name)
     return new_af != nullptr;
 }
 
-inline bool ST_AudioFile::open_memory(const void* memory, size_t length)
-{
-    st_audio_file* new_af = st_open_memory(memory, length);
-    reset(new_af);
-    return new_af != nullptr;
-}
 #if defined(_WIN32)
 inline bool ST_AudioFile::open_file_w(const wchar_t* filename)
 {

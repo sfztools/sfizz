@@ -59,7 +59,6 @@ typedef struct st_io {
  * try first for the others. It can be null.
  */
 st_audio_file* st_open_io(const st_io* io, const char* name);
-st_audio_file* st_open_memory(const void* memory, size_t length);
 st_audio_file* st_open_file(const char* filename);
 #if defined(_WIN32)
 st_audio_file* st_open_file_w(const wchar_t* filename);

@@ -7,6 +7,7 @@
 #include "TestHelpers.h"
 #include "sfizz/Wavetables.h"
 #include "sfizz/FileMetadata.h"
+#include "sfizz/FileSource.h"
 #include "sfizz/MathHelpers.h"
 #include "Catch.h"
 #include <catch2/generators/catch_generators.hpp>
@@ -101,7 +102,8 @@ std::vector<char> readWholeFile(const fs::path& path)
 TEST_CASE("[Wavetables] Wavetable sound files: Surge, from memory")
 {
     auto file = readWholeFile(testFile("wavetables/surge.wav"));
-    sfz::MemoryMetadataReader reader { file.data(), file.size() };
+    const auto memoryFile = sfz::openMemory(file.data(), file.size());
+    sfz::FileMetadataReader reader { *memoryFile };
     sfz::WavetableInfo wt;
 
     REQUIRE(reader.open());
@@ -113,7 +115,8 @@ TEST_CASE("[Wavetables] Wavetable sound files: Surge, from memory")
 TEST_CASE("[Wavetables] Wavetable sound files: Clm, from memory")
 {
     auto file = readWholeFile(testFile("wavetables/clm.wav"));
-    sfz::MemoryMetadataReader reader { file.data(), file.size() };
+    const auto memoryFile = sfz::openMemory(file.data(), file.size());
+    sfz::FileMetadataReader reader { *memoryFile };
     sfz::WavetableInfo wt;
 
     REQUIRE(reader.open());
@@ -148,7 +151,8 @@ TEST_CASE("[Wavetables] AIFF loop with unnamed markers")
 
     SECTION("From memory")
     {
-        sfz::MemoryMetadataReader reader { file.data(), file.size() };
+        const auto memoryFile = sfz::openMemory(file.data(), file.size());
+        sfz::FileMetadataReader reader { *memoryFile };
         checkLoop(reader);
     }
 
@@ -167,7 +171,8 @@ TEST_CASE("[Wavetables] AIFF loop with unnamed markers")
 TEST_CASE("[Wavetables] Non-wavetable sound files, from memory")
 {
     auto file = readWholeFile(testFile("snare.wav"));
-    sfz::MemoryMetadataReader reader { file.data(), file.size() };
+    const auto memoryFile = sfz::openMemory(file.data(), file.size());
+    sfz::FileMetadataReader reader { *memoryFile };
     sfz::WavetableInfo wt;
 
     REQUIRE(reader.open());
@@ -192,7 +197,8 @@ TEST_CASE("[Wavetables] Chunk sizes which exceed the sound file")
 
     SECTION("From memory")
     {
-        sfz::MemoryMetadataReader reader { file.data(), file.size() };
+        const auto memoryFile = sfz::openMemory(file.data(), file.size());
+        sfz::FileMetadataReader reader { *memoryFile };
         REQUIRE(reader.open());
         REQUIRE(reader.riffChunkCount() == 1);
         REQUIRE(reader.riffChunk(0)->length == chunkSize);

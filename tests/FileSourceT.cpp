@@ -8,11 +8,15 @@
 #include "sfizz/FileMetadata.h"
 #include "sfizz/FilePool.h"
 #include "sfizz/FileSource.h"
+#include "sfizz/Region.h"
+#include "sfizz/Synth.h"
 #include "sfizz/parser/Parser.h"
 #include "sfizz/parser/ParserListener.h"
 #include "TestHelpers.h"
 #include "Catch.h"
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -142,7 +146,6 @@ std::vector<float> readAll(AudioReader& reader)
     return data;
 }
 
-#if !defined(SFIZZ_USE_SNDFILE)
 /// A mono 16-bit AIFF file at 44.1 kHz
 std::string makeAiff(const std::vector<int16_t>& samples)
 {
@@ -173,7 +176,6 @@ std::string makeAiff(const std::vector<int16_t>& samples)
 
     return file;
 }
-#endif
 
 } // namespace
 
@@ -251,25 +253,86 @@ TEST_CASE("[FileSource] Samples decode the same from the file system and from an
 
 TEST_CASE("[FileSource] Samples decode the same from the file system and from memory")
 {
-    for (const char* name : { "kick.wav", "kick.flac", "stereo_sample.wav" }) {
+    std::vector<std::string> names { "kick.wav", "kick.flac", "stereo_sample.wav", "looped_flute.wav" };
+#if !defined(SFIZZ_USE_SNDFILE)
+    names.push_back("kick.wv");
+#endif
+    for (const std::string& name : names) {
         const std::string contents = readTestFile(name);
-        for (bool reverse : { false, true }) {
-            INFO(name << (reverse ? " reversed" : ""));
-            std::error_code ec;
-            AudioReaderPtr expected = createAudioReader(testFile(name), reverse, &ec);
-            REQUIRE( !ec );
-            AudioReaderPtr reader = createAudioReaderFromMemory(contents.data(), contents.size(), reverse, &ec);
-            REQUIRE( !ec );
-            const std::vector<float> samples = readAll(*reader);
-            REQUIRE( !samples.empty() );
-            REQUIRE( samples == readAll(*expected) );
+        // The name helps to find the format, but does not have to
+        for (const std::string& memoryName : { name, std::string {} }) {
+            for (bool reverse : { false, true }) {
+                INFO(name << " as \"" << memoryName << "\"" << (reverse ? " reversed" : ""));
+                std::error_code ec;
+                AudioReaderPtr expected = createAudioReader(testFile(name), reverse, &ec);
+                REQUIRE( !ec );
+                AudioReaderPtr reader = createAudioReaderFromMemory(contents.data(), contents.size(), memoryName, reverse, &ec);
+                REQUIRE( !ec );
+                REQUIRE( reader->channels() == expected->channels() );
+                REQUIRE( reader->sampleRate() == expected->sampleRate() );
+                REQUIRE( reader->frames() == expected->frames() );
+
+                InstrumentInfo expectedInfo {};
+                InstrumentInfo info {};
+                const bool hasInfo = expected->getInstrumentInfo(expectedInfo);
+                REQUIRE( reader->getInstrumentInfo(info) == hasInfo );
+                REQUIRE( info.loop_count == expectedInfo.loop_count );
+                REQUIRE( info.loops[0].end == expectedInfo.loops[0].end );
+
+                const std::vector<float> samples = readAll(*reader);
+                REQUIRE( !samples.empty() );
+                REQUIRE( samples == readAll(*expected) );
+            }
         }
     }
 
-    std::error_code ec;
     const std::string garbage(100, 'x');
-    createAudioReaderFromMemory(garbage.data(), garbage.size(), false, &ec);
-    REQUIRE( ec );
+    for (size_t size : { size_t { 0 }, garbage.size() }) {
+        std::error_code ec;
+        createAudioReaderFromMemory(garbage.data(), size, "garbage.wav", false, &ec);
+        REQUIRE( ec );
+    }
+}
+
+TEST_CASE("[FileSource] Embedded samples of every format")
+{
+    std::vector<int16_t> ramp;
+    for (int i = 0; i < 5000; ++i)
+        ramp.push_back(static_cast<int16_t>(i * 7919));
+
+    struct Sample {
+        std::string name;
+        std::string contents;
+        size_t frames;
+        double sampleRate;
+    };
+    std::vector<Sample> samples {
+        { "a.wav", readTestFile("kick.wav"), 44012, 44100 },
+        { "a.flac", readTestFile("kick.flac"), 44012, 44100 },
+        { "a.aiff", makeAiff(ramp), ramp.size(), 44100 },
+    };
+#if !defined(SFIZZ_USE_SNDFILE)
+    samples.push_back({ "a.wv", readTestFile("kick.wv"), 44012, 44100 });
+    samples.push_back({ "a_00011030.audio", std::string(2000, '\x40'), 1000, 48000 });
+#endif
+
+    for (const Sample& sample : samples) {
+        INFO(sample.name);
+        Synth synth;
+        REQUIRE( synth.loadSfzString(absoluteDir + "/main.sfz",
+            absl::StrCat("<region> key=60 sample=", sample.name, "\n<sample> name=", sample.name,
+                " base64data=", absl::Base64Escape(sample.contents))) );
+        REQUIRE( synth.getNumRegions() == 1 );
+
+        const FileDataPtr data = synth.getRegionView(0)->sampleData;
+        REQUIRE( data );
+        REQUIRE( data->fullyLoaded );
+        REQUIRE( data->information.numChannels == 1 );
+        REQUIRE( data->information.sampleRate == sample.sampleRate );
+        REQUIRE( data->preloadedData.getNumFrames() == sample.frames );
+        const auto left = data->preloadedData.getConstSpan(0);
+        REQUIRE( std::any_of(left.begin(), left.end(), [](float value) { return value != 0.0f; }) );
+    }
 }
 
 #if !defined(SFIZZ_USE_SNDFILE)
