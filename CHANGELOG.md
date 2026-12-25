@@ -143,6 +143,11 @@ This project tries to adhere to [Semantic Versioning][2].
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
 - Support `lotimer/hitimer` on `trigger=release` regions (#1264)
+- Changing the keys, the keyswitches, the CC conditions and triggers, the
+  trigger or the pedals of a region with an OSC message now fully applies. The
+  added keys and CCs did nothing before, and a new keyswitch did not switch the
+  region. Changing the `group` of a region while it plays no longer leaves its
+  voices in the previous group.
 - Regions dropped at load time for a missing sample were left dangling in the
   keyswitch lists and region sets (use-after-free on the next note)
 - Data races between synth instances running on different threads: the random

@@ -9,6 +9,7 @@
 #include "utility/Debug.h"
 #include "utility/SwapAndPop.h"
 #include <absl/algorithm/container.h>
+#include <algorithm>
 
 namespace sfz {
 
@@ -32,14 +33,48 @@ void Layer::initializeActivations()
 {
     const Region& region = region_;
 
-    keySwitched_ = !region.usesKeySwitches;
-    previousKeySwitched_ = !region.usesPreviousKeySwitches;
+    keySwitched_ = !region.usesKeySwitches();
+    previousKeySwitched_ = !region.usesPreviousKeySwitches();
     sequenceSwitched_ = !region.usesSequenceSwitches;
     pitchSwitched_ = true;
     bpmSwitched_ = true;
     aftertouchSwitched_ = true;
     programSwitched_ = true;
     ccSwitched_.set();
+}
+
+void Layer::reserveDelayedReleases()
+{
+    if (region_.trigger != Trigger::release)
+        return;
+
+    const auto keyLength = static_cast<unsigned>(region_.keyRange.length());
+    const auto size = std::max(config::delayedReleaseVoices, keyLength);
+    delayedSustainReleases_.reserve(size);
+    delayedSostenutoReleases_.reserve(size);
+}
+
+void Layer::registerLastKeyswitch(int noteNumber) noexcept
+{
+    if (region_.lastKeyswitchRange)
+        keySwitched_ = region_.lastKeyswitchRange->containsWithEnd(static_cast<uint8_t>(noteNumber));
+    else if (region_.lastKeyswitch)
+        keySwitched_ = *region_.lastKeyswitch == noteNumber;
+}
+
+void Layer::resetKeyswitches(absl::optional<uint8_t> currentSwitch) noexcept
+{
+    keySwitched_ = !region_.usesKeySwitches();
+    if (region_.downKeyswitch && midiState_.isNotePressed(*region_.downKeyswitch))
+        keySwitched_ = true;
+
+    if (region_.upKeyswitch && midiState_.isNotePressed(*region_.upKeyswitch))
+        keySwitched_ = false;
+
+    if (currentSwitch)
+        registerLastKeyswitch(*currentSwitch);
+
+    previousKeySwitched_ = !region_.usesPreviousKeySwitches();
 }
 
 bool Layer::isSwitchedOn() const noexcept

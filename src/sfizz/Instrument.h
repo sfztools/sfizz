@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "ActivationLists.h"
 #include "BitArray.h"
 #include "CCMap.h"
 #include "Config.h"
@@ -30,6 +31,7 @@
 #include "modulations/sources/LFO.h"
 #include "modulations/sources/PolyAftertouch.h"
 #include "utility/NumericId.h"
+#include <absl/functional/function_ref.h>
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
 #include <algorithm>
@@ -59,7 +61,6 @@ struct Region;
 struct Instrument {
     using LayerPtr = std::unique_ptr<Layer>;
     using RegionSetPtr = std::unique_ptr<RegionSet>;
-    using LayerViewVector = std::vector<Layer*>;
     using EffectBusPtr = std::unique_ptr<EffectBus>;
 
     Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices);
@@ -89,12 +90,7 @@ struct Instrument {
     int numMasters { 0 };
 
     // Layers to look at for each kind of event
-    std::array<LayerViewVector, 128> lastKeyswitchLists;
-    std::array<LayerViewVector, 128> downKeyswitchLists;
-    std::array<LayerViewVector, 128> upKeyswitchLists;
-    LayerViewVector previousKeyswitchLists;
-    std::array<LayerViewVector, 128> noteActivationLists;
-    std::array<LayerViewVector, config::numCCs> ccActivationLists;
+    ActivationLists activationLists;
 
     // Outputs and effect buses; the first index of the buses is the output,
     // then 0 is "main", 1-N are "fx1"-"fxN"
@@ -307,6 +303,24 @@ struct Instrument {
      * polyphony if the file sets one
      */
     void addPolyphonyGroup(int group, absl::optional<unsigned> polyphony = absl::nullopt);
+
+    /**
+     * @brief Change the polyphony group of a region, along with its voices
+     */
+    void changeGroup(Region& region, int64_t group);
+
+    /**
+     * @brief Change what decides which events reach the region of a layer: its
+     * keys, CCs, keyswitches, trigger or conditions. The layer then listens to
+     * the new events, and its switches follow the current MIDI state.
+     *
+     * The audio thread calls it. This can allocate, like the messages which
+     * use it.
+     *
+     * @param tempo the value given to Layer::registerTempo()
+     * @param change changes the region of the layer
+     */
+    void changeActivation(Layer& layer, float tempo, absl::FunctionRef<void(Region&)> change);
 
     /**
      * @brief Hand the <control> voice hints (stealing, release voices

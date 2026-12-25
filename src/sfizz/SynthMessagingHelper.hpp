@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BeatClock.h"
 #include "CCMap.h"
 #include "Config.h"
 #include "Defaults.h"
@@ -382,6 +383,22 @@ public:
             std::forward<Args>(args)...);
     }
 
+    // Change what decides the events that reach the region
+    void changeActivation(absl::FunctionRef<void(Region&)> change)
+    {
+        if (Layer* layer = getLayer()) {
+            const float tempo = static_cast<float>(impl.resources_.getBeatClock().getBeatsPerSecond());
+            impl.instrument_->changeActivation(*layer, tempo, change);
+        }
+    }
+
+    // Set a member with changeActivation()
+    template <class... Args>
+    void setActivation(Args&&... args)
+    {
+        changeActivation([&](Region&) { set(std::forward<Args>(args)...); });
+    }
+
     // MSVC require this because it finds T M::* and T Voice::* ambiguous in the overload
     // resolution of `reply`, so we "disable" the reply/set dispatching for Voice and
     // TriggerEvent since they're read-only components.
@@ -500,14 +517,19 @@ public:
     // Validate and fetch elements from the sfizz data structures. By default, we kind of
     // assume that regions/voices will be the first index, CCs will be the last, and
     // EQ/Filter/.. will be in-between.
-    Region* getRegion(absl::optional<unsigned> index = {})
+    Layer* getLayer(absl::optional<unsigned> index = {})
     {
         const auto idx = index.value_or(indices[0]);
         if (idx >= impl.instrument_->layers.size())
             return {};
 
-        Layer& layer = *impl.instrument_->layers[idx];
-        return &layer.getRegion();
+        return impl.instrument_->layers[idx].get();
+    }
+
+    Region* getRegion(absl::optional<unsigned> index = {})
+    {
+        Layer* layer = getLayer(index);
+        return layer ? &layer->getRegion() : nullptr;
     }
 
     FilterDescription* getFilter(Region& region, absl::optional<unsigned> index = {})

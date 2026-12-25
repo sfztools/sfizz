@@ -14,6 +14,7 @@
 #include "utility/Debug.h"
 #include <absl/container/flat_hash_map.h>
 #include <algorithm>
+#include <tuple>
 
 namespace sfz {
 
@@ -56,6 +57,42 @@ void Instrument::addPolyphonyGroup(int group, absl::optional<unsigned> polyphony
         voiceManager.setGroupPolyphony(group, *polyphony);
     else
         voiceManager.ensureNumPolyphonyGroups(group);
+}
+
+void Instrument::changeGroup(Region& region, int64_t group)
+{
+    if (region.group == group)
+        return;
+
+    addPolyphonyGroup(static_cast<int>(group));
+    PolyphonyGroup& previous = voiceManager.getPolyphonyGroup(static_cast<int>(region.group));
+    PolyphonyGroup& next = voiceManager.getPolyphonyGroup(static_cast<int>(group));
+    region.group = group;
+    forEachActiveVoice([&](Voice& voice) {
+        if (voice.getRegion() == &region) {
+            previous.removeVoice(&voice);
+            next.registerVoice(&voice);
+        }
+    });
+}
+
+void Instrument::changeActivation(Layer& layer, float tempo, absl::FunctionRef<void(Region&)> change)
+{
+    Region& region = layer.getRegion();
+    const auto keyswitches = [&region] {
+        return std::make_tuple(region.lastKeyswitch, region.lastKeyswitchRange,
+            region.upKeyswitch, region.downKeyswitch, region.previousKeyswitch);
+    };
+
+    const auto previousKeyswitches = keyswitches();
+    activationLists.remove(layer);
+    change(region);
+    activationLists.add(layer);
+    layer.reserveDelayedReleases();
+    if (keyswitches() != previousKeyswitches)
+        layer.resetKeyswitches(currentSwitch);
+
+    layer.syncWithMidiState(tempo);
 }
 
 void Instrument::applyVoiceHints()
@@ -419,7 +456,7 @@ void Instrument::setCurrentSwitch(uint8_t noteValue) noexcept
 
 bool Instrument::hasActiveKeyswitch(int noteNumber) const noexcept
 {
-    return !lastKeyswitchLists[noteNumber].empty();
+    return !activationLists.lastKeyswitch[noteNumber].empty();
 }
 
 Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept

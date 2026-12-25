@@ -104,6 +104,12 @@ void VoiceManager::setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept
 }
 
 
+PolyphonyGroup& VoiceManager::getPolyphonyGroup(int idx) noexcept
+{
+    ASSERT(polyphonyGroups_.contains(idx));
+    return polyphonyGroups_[idx];
+}
+
 const PolyphonyGroup* VoiceManager::getPolyphonyGroupView(int idx) noexcept
 {
     if (!polyphonyGroups_.contains(idx))

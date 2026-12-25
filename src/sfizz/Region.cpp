@@ -390,7 +390,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         if (!lastKeyswitchRange) {
             auto [value, status] = readNoteOptionalChecked(opcode, Default::key);
             lastKeyswitch = value;
-            usesKeySwitches = lastKeyswitch.has_value();
             return status;
         }
         break;
@@ -403,7 +402,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             else
                 lastKeyswitchRange->setStart(value);
 
-            usesKeySwitches = true;
             lastKeyswitch = absl::nullopt;
             return status;
         }
@@ -416,7 +414,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
             else
                 lastKeyswitchRange->setEnd(value);
 
-            usesKeySwitches = true;
             lastKeyswitch = absl::nullopt;
             return status;
         }
@@ -427,7 +424,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         {
             auto [value, status] = readNoteOptionalChecked(opcode, Default::key);
             downKeyswitch = value;
-            usesKeySwitches = downKeyswitch.has_value();
             return status;
         }
     case hash("sw_up"):
@@ -440,7 +436,6 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         {
             auto [value, status] = readNoteOptionalChecked(opcode, Default::key);
             previousKeyswitch = value;
-            usesPreviousKeySwitches = previousKeyswitch.has_value();
             return status;
         }
     case hash("sw_vel"):

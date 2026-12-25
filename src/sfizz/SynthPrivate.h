@@ -428,7 +428,6 @@ struct Synth::Impl final: public Parser::Listener {
     absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
 
     using RegionViewVector = std::vector<Region*>;
-    using LayerViewVector = std::vector<Layer*>;
     using VoiceViewVector = std::vector<Voice*>;
     using LayerPtr = std::unique_ptr<Layer>;
     using RegionPtr = std::unique_ptr<Region>;
