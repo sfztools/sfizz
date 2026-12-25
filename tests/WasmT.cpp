@@ -100,6 +100,7 @@ float renderMinimum(sfizz_synth_t* synth, int numBlocks)
 }
 
 constexpr int firstBlocks { 4 }; // Contains the attack
+// The rest of the sample, with a margin so that the rendering stops before its end
 constexpr int steadyBlocks { static_cast<int>(sampleFrames) / blockSize - 2 * firstBlocks };
 
 }
