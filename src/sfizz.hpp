@@ -147,6 +147,129 @@ bool unpackMessageArgs(const char* sig, const sfizz_arg_t* args, T&... out) noex
     return detail::unpackMessageArgsRec(s, a, out...);
 }
 /**
+ * @brief An open file of a HostFileSource. Used by one thread at a time.
+ * @since 1.3.0
+ */
+class HostFile
+{
+public:
+    virtual ~HostFile() = default;
+
+    /**
+     * @brief Read up to @p count bytes from @p offset, which may be past the end.
+     *
+     * @return The number of bytes read, which can be less than asked for, 0 at
+     *         the end of the file, or -1 on error.
+     */
+    virtual int64_t read(uint64_t offset, void* buffer, size_t count) = 0;
+
+    /**
+     * @brief Get the size in bytes, or -1 on error.
+     */
+    virtual int64_t size() = 0;
+};
+
+/**
+ * @brief Files that the host gives to the synth, where the synth cannot open
+ * them by path: the SFZ file, the files that it includes and its samples.
+ * @since 1.3.0
+ *
+ * The paths that the synth asks for start from the path given to
+ * Sfizz::loadSfzFile() or Sfizz::loadSfzString(). When loading "Piano/main.sfz",
+ * its sample "../Samples/a.wav" is asked for as "Samples/a.wav". They are in
+ * UTF-8 and separated by slashes, and they are not URLs. The current directory
+ * plays no part.
+ *
+ * The synth calls resolve() on the control thread, in the functions which load
+ * an SFZ file and in Sfizz::setPreloadSize(). It calls open() and uses the files
+ * there and on its background threads too, possibly several at once, as long as
+ * an instrument loaded from the source plays: the samples stream from their
+ * files, which are opened again when needed. When freewheeling, the thread which
+ * renders can also do it. The audio thread never does it in live mode.
+ *
+ * These functions must not throw, nor call the synth.
+ *
+ * The synth keeps the source while it needs it, and may release it on one of
+ * its background threads, some time after the instrument was replaced. Two loads
+ * from the same source share the samples that they have in common.
+ */
+class HostFileSource
+{
+public:
+    virtual ~HostFileSource() = default;
+
+    /**
+     * @brief Find a file from its path. It is called several times for the same
+     * file, so it should be fast.
+     *
+     * @param path    The path of the file, as described above.
+     * @param id      What to give to open() for this file, which is the path
+     *                unless this function changes it. It must be the same each
+     *                time, and tell the files apart. For samples it should end
+     *                with the file name: the headerless formats are only known
+     *                by it.
+     * @param version A number that changes with the content of the file, such
+     *                as a modification time, or 0 if this is not known. With
+     *                the same number, a sample still in memory is not read again.
+     *
+     * @return @false if there is no such file.
+     */
+    virtual bool resolve(const std::string& path, std::string& id, int64_t& version) = 0;
+
+    /**
+     * @brief Open a file, or return null if it cannot be read.
+     *
+     * @param id The identifier given by resolve().
+     */
+    virtual std::unique_ptr<HostFile> open(const std::string& id) = 0;
+};
+
+/**
+ * @brief Files in memory, to load an instrument from.
+ * @since 1.3.0
+ *
+ * The files are found with another casing if the exact path does not exist, as
+ * they are in the file system.
+ *
+ * The functions can be called from any thread, including while an instrument
+ * plays from these files.
+ */
+class SFIZZ_EXPORTED_API MemoryFileSource : public HostFileSource
+{
+public:
+    MemoryFileSource();
+    ~MemoryFileSource() override;
+    MemoryFileSource(const MemoryFileSource&) = delete;
+    MemoryFileSource& operator=(const MemoryFileSource&) = delete;
+
+    /**
+     * @brief Add a file, or replace the one with the same path. Load the
+     * instrument again after replacing one of its files: until then, its
+     * samples can stream from the new file.
+     *
+     * @param path The path of the file, in UTF-8.
+     * @param data The content of the file, which is copied.
+     * @param size The size of the content in bytes.
+     */
+    void addFile(const std::string& path, const void* data, size_t size);
+
+    /**
+     * @brief Remove a file. The samples that stream from it then only play
+     * what is already loaded.
+     *
+     * @return @false if there is no file with this exact path.
+     */
+    bool removeFile(const std::string& path);
+
+    bool resolve(const std::string& path, std::string& id, int64_t& version) override;
+    std::unique_ptr<HostFile> open(const std::string& id) override;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+/**
  * @brief Synthesizer for SFZ instruments
 *
 * The synthesizer must be operated under indicated constraints in order to
@@ -258,6 +381,46 @@ public:
      * - @b CT: the function must be invoked from the Control thread
      */
     bool loadSfzString(const std::string& path, const std::string& text);
+
+    /**
+     * @brief Replace the current instrument with a new SFZ file, read from the
+     * files of the host.
+     *
+     * This is similar to loadSfzFile() without a source, but the SFZ file, the
+     * files that it includes and its samples all come from the source.
+     * shouldReloadFile() does not see the changes of these files.
+     *
+     * @since 1.3.0
+     *
+     * @param path   The path of the SFZ file in the source.
+     * @param source Where to read the files from.
+     *
+     * @return @false if the file was not found, no regions were loaded, or the
+     *         source is null, @true otherwise.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    bool loadSfzFile(const std::string& path, std::shared_ptr<HostFileSource> source);
+
+    /**
+     * @brief Replace the current instrument with an SFZ document from memory,
+     * whose included files and samples are read from the files of the host.
+     *
+     * @since 1.3.0
+     *
+     * @param path   The virtual path of the SFZ file in the source, where it is
+     *               not required to exist.
+     * @param text   The contents of the virtual SFZ file.
+     * @param source Where to read the other files from.
+     *
+     * @return @false if no regions were loaded or the source is null, @true
+     *         otherwise.
+     *
+     * @par Thread-safety constraints
+     * - @b CT: the function must be invoked from the Control thread
+     */
+    bool loadSfzString(const std::string& path, const std::string& text, std::shared_ptr<HostFileSource> source);
 
     /**
      * @brief How saveSfzFile() lays out the headers of the saved file.

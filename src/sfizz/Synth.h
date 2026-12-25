@@ -6,6 +6,7 @@
 
 #pragma once
 #include "AudioSpan.h"
+#include "FileSource.h"
 #include "LabelTable.h"
 #include "Resources.h"
 #include "Messaging.h"
@@ -124,10 +125,13 @@ public:
      * it from concurrent threads.
      *
      * @param file
+     * @param source where the file, the files it includes and its samples are
+     *               read from, as long as the instrument plays
      * @return true
      * @return false if the file was not found or no regions were loaded.
      */
-    bool loadSfzFile(const fs::path& file);
+    bool loadSfzFile(const fs::path& file,
+        std::shared_ptr<const FileSource> source = FileSource::fileSystem());
     /**
      * @brief Replace the current instrument with an SFZ document from memory.
      *
@@ -138,10 +142,13 @@ public:
      *
      * @param path The virtual path of the SFZ file, as string.
      * @param text The contents of the virtual SFZ file.
+     * @param source where the included files and the samples are read from, as
+     *               long as the instrument plays
      *
      * @return @false if no regions were loaded, @true otherwise.
      */
-    bool loadSfzString(const fs::path& path, absl::string_view text);
+    bool loadSfzString(const fs::path& path, absl::string_view text,
+        std::shared_ptr<const FileSource> source = FileSource::fileSystem());
 
     /**
      * @brief Save the loaded instrument to an SFZ file.

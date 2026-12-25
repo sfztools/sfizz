@@ -21,6 +21,12 @@ This project tries to adhere to [Semantic Versioning][2].
   string is loaded, and `/event/keyswitch` when a note changes the current
   `sw_last` keyswitch (`SFIZZ_PATH_EVENT_*` macros). These cover the broadcast
   use case of #503.
+- Instruments can load and stream from files that the host gives, where sfizz
+  cannot open them by path, such as Android assets and documents, or a web page:
+  `sfizz_load_file_from_source` and `sfizz_load_string_from_source`, with a source
+  made of functions of the host (`sfizz_create_file_source`) or of files in memory
+  (`sfizz_create_memory_file_source`). In C++, `sfz::HostFileSource` and
+  `sfz::MemoryFileSource`. Each load has its own source.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,
@@ -138,6 +144,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- An SFZ text loaded with a relative path (`sfizz_load_string`) looked for its
+  samples from the directory of the previous file, instead of the current one.
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
   header (sfztools/sfizz-ui#160)
 - Filters and EQs ran at 48 kHz in files loaded after setting another sample rate,

@@ -5,14 +5,19 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "Config.h"
+#include "HostFileSource.h"
 #include "Synth.h"
 #include "Messaging.h"
 #include "utility/Macros.h"
 #include "utility/U8Strings.h"
 #include "sfizz.h"
+#include "sfizz.hpp"
 #include "sfizz_private.hpp"
+#include <absl/memory/memory.h>
 #include <absl/types/optional.h>
 #include <limits>
+#include <memory>
+#include <string>
 
 namespace {
 
@@ -30,7 +35,80 @@ absl::optional<sfz::SfzExportMode> synthExportMode(sfizz_export_mode_t mode)
     return absl::nullopt;
 }
 
+class CallbackFile : public sfz::HostFile {
+public:
+    CallbackFile(const sfizz_file_callbacks_t& callbacks, void* data, void* file)
+        : callbacks_(callbacks)
+        , data_(data)
+        , file_(file)
+    {
+    }
+
+    CallbackFile(const CallbackFile&) = delete;
+    CallbackFile& operator=(const CallbackFile&) = delete;
+    ~CallbackFile() override { callbacks_.close(data_, file_); }
+
+    int64_t read(uint64_t offset, void* buffer, size_t count) override
+    {
+        return callbacks_.read(data_, file_, offset, buffer, count);
+    }
+
+    int64_t size() override { return callbacks_.size(data_, file_); }
+
+private:
+    // They belong to the source, which outlives its files
+    const sfizz_file_callbacks_t& callbacks_;
+    void* data_;
+    void* file_;
+};
+
+class CallbackFileSource : public sfz::HostFileSource {
+public:
+    CallbackFileSource(const sfizz_file_callbacks_t& callbacks, void* data)
+        : callbacks_(callbacks)
+        , data_(data)
+    {
+    }
+
+    CallbackFileSource(const CallbackFileSource&) = delete;
+    CallbackFileSource& operator=(const CallbackFileSource&) = delete;
+    ~CallbackFileSource() override
+    {
+        if (callbacks_.release)
+            callbacks_.release(data_);
+    }
+
+    bool resolve(const std::string& path, std::string& id, int64_t& version) override
+    {
+        const char* foundId = path.c_str();
+        if (!callbacks_.resolve(data_, path.c_str(), &foundId, &version) || !foundId)
+            return false;
+
+        id = foundId;
+        return true;
+    }
+
+    std::unique_ptr<sfz::HostFile> open(const std::string& id) override
+    {
+        void* file = callbacks_.open(data_, id.c_str());
+        if (!file)
+            return {};
+
+        return absl::make_unique<CallbackFile>(callbacks_, data_, file);
+    }
+
+private:
+    const sfizz_file_callbacks_t callbacks_;
+    void* data_;
+};
+
 } // namespace
+
+struct sfizz_file_source_t {
+    std::shared_ptr<sfz::HostFileSource> source;
+    // The same source if it is one in memory, or null
+    sfz::MemoryFileSource* memory { nullptr };
+};
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,6 +133,60 @@ bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text)
         return false;
 
     return synth->synth.loadSfzString(u8Path(path), text);
+}
+
+sfizz_file_source_t* sfizz_create_file_source(const sfizz_file_callbacks_t* callbacks, void* data)
+{
+    if (callbacks == nullptr || !callbacks->resolve || !callbacks->open
+        || !callbacks->read || !callbacks->size || !callbacks->close)
+        return nullptr;
+
+    return new sfizz_file_source_t { std::make_shared<CallbackFileSource>(*callbacks, data) };
+}
+
+sfizz_file_source_t* sfizz_create_memory_file_source()
+{
+    auto memory = std::make_shared<sfz::MemoryFileSource>();
+    sfz::MemoryFileSource* pointer = memory.get();
+    return new sfizz_file_source_t { std::move(memory), pointer };
+}
+
+bool sfizz_add_memory_file(sfizz_file_source_t* source, const char* path, const void* data, size_t size)
+{
+    if (source == nullptr || !source->memory || path == nullptr || (data == nullptr && size > 0))
+        return false;
+
+    source->memory->addFile(path, data, size);
+    return true;
+}
+
+bool sfizz_remove_memory_file(sfizz_file_source_t* source, const char* path)
+{
+    if (source == nullptr || !source->memory || path == nullptr)
+        return false;
+
+    return source->memory->removeFile(path);
+}
+
+void sfizz_free_file_source(sfizz_file_source_t* source)
+{
+    delete source;
+}
+
+bool sfizz_load_file_from_source(sfizz_synth_t* synth, sfizz_file_source_t* source, const char* path)
+{
+    if (synth == nullptr || source == nullptr || path == nullptr)
+        return false;
+
+    return synth->synth.loadSfzFile(u8Path(path), sfz::makeFileSource(source->source));
+}
+
+bool sfizz_load_string_from_source(sfizz_synth_t* synth, sfizz_file_source_t* source, const char* path, const char* text)
+{
+    if (synth == nullptr || source == nullptr || path == nullptr || text == nullptr)
+        return false;
+
+    return synth->synth.loadSfzString(u8Path(path), text, sfz::makeFileSource(source->source));
 }
 
 bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)

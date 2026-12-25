@@ -348,10 +348,12 @@ struct Synth::Impl final: public Parser::Listener {
      * and finalize.
      *
      * @param path the path of the document, real or virtual
+     * @param source where the document, the files it includes and its samples
+     *               are read from
      * @param parse calls the parser on the document
      * @return false if the load failed
      */
-    bool loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse);
+    bool loadSfz(const fs::path& path, std::shared_ptr<const FileSource> source, absl::FunctionRef<void(Parser&)> parse);
 
     /**
      * @brief The number of active voices, of the current instrument and of
@@ -502,6 +504,7 @@ struct Synth::Impl final: public Parser::Listener {
 
     Parser parser_;
     absl::optional<std::string> lastPath_;
+    std::shared_ptr<const FileSource> lastSource_;
     // Instrument::fileNumber of the last load
     uint64_t lastFileNumber_ { 0 };
     FileWatch sfzWatch_;

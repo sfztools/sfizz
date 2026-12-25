@@ -788,7 +788,7 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
         embeddedSamples_.insert_or_assign(id, std::move(fileData));
 }
 
-bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse)
+bool Synth::Impl::loadSfz(const fs::path& path, std::shared_ptr<const FileSource> source, absl::FunctionRef<void(Parser&)> parse)
 {
     // Runs on the control thread while the audio thread may render: build
     // the instrument aside, then hand it over for the audio thread to switch
@@ -798,7 +798,7 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     freeReplacedInstruments();
 
     std::string newPath = path.string();
-    if (lastPath_ == newPath) {
+    if (lastPath_ == newPath && lastSource_ && lastSource_->identity() == source->identity()) {
         resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
     } else {
         // The first file replaces none, and keeps the CCs already sent
@@ -807,10 +807,13 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
 
         lastPath_ = std::move(newPath);
     }
+    lastSource_ = source;
 
     // The current instrument keeps its samples loaded while it plays, so
     // the new one shares the files they have in common
     startBuilding();
+    building_->fileSource = source;
+    parser_.setFileSource(std::move(source));
     parse(parser_);
 
     // permissive parsing for compatibility
@@ -839,10 +842,16 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     return success;
 }
 
-bool Synth::loadSfzFile(const fs::path& file)
+bool Synth::loadSfzFile(const fs::path& file, std::shared_ptr<const FileSource> source)
 {
     Impl& impl = *impl_;
-    return impl.loadSfz(file, [&file](Parser& parser) {
+    const bool nativePaths = source->hasNativePaths();
+    return impl.loadSfz(file, std::move(source), [&file, nativePaths](Parser& parser) {
+        if (!nativePaths) {
+            parser.parseFile(file);
+            return;
+        }
+
         std::error_code ec;
         fs::path realFile = fs::canonical(file, ec);
         if (ec) {
@@ -860,10 +869,10 @@ bool Synth::loadSfzFile(const fs::path& file)
     });
 }
 
-bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
+bool Synth::loadSfzString(const fs::path& path, absl::string_view text, std::shared_ptr<const FileSource> source)
 {
     Impl& impl = *impl_;
-    return impl.loadSfz(path, [&path, text](Parser& parser) {
+    return impl.loadSfz(path, std::move(source), [&path, text](Parser& parser) {
         parser.parseString(path, text);
     });
 }
@@ -881,7 +890,8 @@ void Synth::Impl::finalizeSfzLoad()
         preloadSize_,
         building_->ramBased,
         std::move(embeddedSamples_),
-        &resources_.getLogger()
+        &resources_.getLogger(),
+        building_->fileSource
     };
 
     building_->rootDirectory = rootDirectory;
@@ -1142,7 +1152,9 @@ void Synth::Impl::finalizeSfzLoad()
             connectImplicitCC(region, ModKey::createCC(11, 4, defaultSmoothness, 0), ModId::Amplitude);
     }
 
-    sfzWatch_.watchAll(parser_.getIncludedFiles());
+    // The other sources tell nothing when their files change
+    if (building_->fileSource->hasNativePaths())
+        sfzWatch_.watchAll(parser_.getIncludedFiles());
 
     building_->settingsPerVoice.maxFilters = maxFilters;
     building_->settingsPerVoice.maxEQs = maxEQs;
@@ -2255,7 +2267,8 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
         preloadSize,
         instrument.ramBased,
         {},
-        &impl.resources_.getLogger()
+        &impl.resources_.getLogger(),
+        instrument.fileSource
     };
 
     // The current data is still in the cache, so a smaller preload has to ask

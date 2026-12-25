@@ -153,6 +153,25 @@ TEST_CASE("[Wasm] Keeps the samples whole after a preload size change and a relo
 }
 #endif
 
+TEST_CASE("[Wasm] Plays a whole sample from files in memory")
+{
+    SynthPtr synth = makeSynth();
+    sfizz_file_source_t* source = sfizz_create_memory_file_source();
+    const std::string wav = makeConstantWav();
+    const std::string sfz { "<region> sample=../Samples/constant.wav key=60 pitch_keycenter=60" };
+    REQUIRE(sfizz_add_memory_file(source, "Memory/main.sfz", sfz.data(), sfz.size()));
+    REQUIRE(sfizz_add_memory_file(source, "Samples/constant.wav", wav.data(), wav.size()));
+    const bool loaded = sfizz_load_file_from_source(synth.get(), source, "Memory/main.sfz");
+    sfizz_free_file_source(source);
+    REQUIRE(loaded);
+    REQUIRE(sfizz_get_num_regions(synth.get()) == 1);
+
+    sfizz_enable_freewheeling(synth.get());
+    sfizz_send_note_on(synth.get(), 0, 60, 127);
+    renderMinimum(synth.get(), firstBlocks);
+    REQUIRE(renderMinimum(synth.get(), steadyBlocks) > 0.1f);
+}
+
 TEST_CASE("[Wasm] Reports an invalid tuning instead of aborting")
 {
     SynthPtr synth = makeSynth();

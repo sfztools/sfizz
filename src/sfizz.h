@@ -177,6 +177,174 @@ SFIZZ_EXPORTED_API bool sfizz_load_file(sfizz_synth_t* synth, const char* path);
 SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path, const char* text);
 
 /**
+ * @brief Files that the host gives to the synth, where the synth cannot open
+ *        them by path.
+ * @since 1.3.0
+ */
+typedef struct sfizz_file_source_t sfizz_file_source_t;
+
+/**
+ * @brief How the synth reads the files of the host: the SFZ file, the files
+ *        that it includes and its samples.
+ * @since 1.3.0
+ *
+ * The paths that the synth asks for start from the path given to
+ * sfizz_load_file_from_source() or sfizz_load_string_from_source(). When loading
+ * "Piano/main.sfz", its sample "../Samples/a.wav" is asked for as
+ * "Samples/a.wav". They are in UTF-8 and separated by slashes, and they are not
+ * URLs. The current directory plays no part.
+ *
+ * The synth calls resolve on the control thread, in the functions which load an
+ * SFZ file and in sfizz_set_preload_size(). It calls the functions about the
+ * open files there and on its background threads too, possibly several at once,
+ * as long as an instrument loaded from the source plays: the samples stream from
+ * their files, which are opened again when needed. When freewheeling, the thread
+ * which renders can also do it. The audio thread never does it in live mode.
+ * Each open file is used by one thread at a time.
+ *
+ * These functions must not call the synth. All of them are required, except
+ * release.
+ */
+typedef struct {
+    /**
+     * Finds a file from its path, or returns false if there is no such file. It
+     * is called several times for the same file, so it should be fast.
+     *
+     * - id is what to give to open for this file. It is the path, unless this
+     *   function changes it to another string, which must stay valid until the
+     *   next call to resolve. It must be the same each time, and tell the files
+     *   apart. For samples it should end with the file name: the headerless
+     *   formats are only known by it.
+     * - version is a number that changes with the content of the file, such as a
+     *   modification time. It is 0 unless this function changes it. With the
+     *   same number, a sample still in memory is not read again.
+     */
+    bool (*resolve)(void* data, const char* path, const char** id, int64_t* version);
+    //! Opens a file by its id and returns a handle, or NULL if it cannot be read.
+    void* (*open)(void* data, const char* id);
+    //! Reads up to count bytes from offset, which may be past the end. Returns
+    //! the number of bytes read, which can be less than asked for, 0 at the end
+    //! of the file, or -1 on error.
+    int64_t (*read)(void* data, void* file, uint64_t offset, void* buffer, size_t count);
+    //! Returns the size of the file in bytes, or -1 on error.
+    int64_t (*size)(void* data, void* file);
+    //! Closes a file.
+    void (*close)(void* data, void* file);
+    //! Called once when nothing uses the source anymore, or NULL. This can be on
+    //! a background thread of the synth.
+    void (*release)(void* data);
+} sfizz_file_callbacks_t;
+
+/**
+ * @brief Creates a source which reads the files through functions of the host.
+ * @since 1.3.0
+ *
+ * @param callbacks  The functions, which are copied.
+ * @param data       The opaque data pointer which is passed to the functions.
+ *
+ * @return The source, to free with sfizz_free_file_source(), or NULL if a
+ *         required function is missing. In that case release is not called.
+ */
+SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_file_source(const sfizz_file_callbacks_t* callbacks, void* data);
+
+/**
+ * @brief Creates a source which reads files from memory.
+ * @since 1.3.0
+ *
+ * The files are found with another casing if the exact path does not exist, as
+ * they are in the file system.
+ *
+ * @return The source, to free with sfizz_free_file_source().
+ */
+SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_memory_file_source();
+
+/**
+ * @brief Adds a file to a source in memory, or replaces the one with the same
+ *        path.
+ * @since 1.3.0
+ *
+ * Load the instrument again after replacing one of its files: until then, its
+ * samples can stream from the new file.
+ *
+ * This can be called from any thread, including while an instrument plays from
+ * the source.
+ *
+ * @param source  A source from sfizz_create_memory_file_source().
+ * @param path    The path of the file, in UTF-8.
+ * @param data    The content of the file, which is copied.
+ * @param size    The size of the content in bytes.
+ *
+ * @return @false if the source is not one in memory, or an argument is invalid.
+ */
+SFIZZ_EXPORTED_API bool sfizz_add_memory_file(sfizz_file_source_t* source, const char* path, const void* data, size_t size);
+
+/**
+ * @brief Removes a file from a source in memory. The samples that stream from it
+ *        then only play what is already loaded.
+ * @since 1.3.0
+ *
+ * This can be called from any thread, including while an instrument plays from
+ * the source.
+ *
+ * @param source  A source from sfizz_create_memory_file_source().
+ * @param path    The path of the file, as it was added.
+ *
+ * @return @false if there is no such file, or the source is not one in memory.
+ */
+SFIZZ_EXPORTED_API bool sfizz_remove_memory_file(sfizz_file_source_t* source, const char* path);
+
+/**
+ * @brief Frees the handle of a source.
+ * @since 1.3.0
+ *
+ * This can be done right after a load. The synth keeps what it needs of the
+ * source as long as it uses it.
+ *
+ * @param source  The source, which can be NULL.
+ */
+SFIZZ_EXPORTED_API void sfizz_free_file_source(sfizz_file_source_t* source);
+
+/**
+ * @brief Loads an SFZ file from the files of the host.
+ * @since 1.3.0
+ *
+ * This is similar to sfizz_load_file(), but the SFZ file, the files that it
+ * includes and its samples all come from the source. Two loads from the same
+ * source share the samples that they have in common.
+ * sfizz_should_reload_file() does not see the changes of these files.
+ *
+ * @param synth   The synth.
+ * @param source  Where to read the files from.
+ * @param path    The path of the SFZ file in the source.
+ *
+ * @return @true when file loading went OK,
+ *         @false if some error occured while loading.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_load_file_from_source(sfizz_synth_t* synth, sfizz_file_source_t* source, const char* path);
+
+/**
+ * @brief Loads an SFZ file from textual data, whose included files and samples
+ *        come from the files of the host.
+ * @since 1.3.0
+ *
+ * @param synth   The synth.
+ * @param source  Where to read the other files from.
+ * @param path    The virtual path of the SFZ file in the source, where it is not
+ *                required to exist.
+ * @param text    The contents of the virtual SFZ file.
+ *
+ * @return @true when file loading went OK,
+ *         @false if some error occured while loading.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_load_string_from_source(sfizz_synth_t* synth, sfizz_file_source_t* source, const char* path, const char* text);
+
+/**
  * @brief Saves the loaded instrument to an SFZ file.
  *
  * The file is written from the regions as they are now, including the changes

@@ -14,6 +14,7 @@
 #include "Defaults.h"
 #include "Effects.h"
 #include "FileId.h"
+#include "FileSource.h"
 #include "Filesystem.h"
 #include "LabelTable.h"
 #include "Layer.h"
@@ -93,6 +94,9 @@ struct Instrument {
 
     // Active sw_last keyswitch (set by sw_default or incoming keyswitch notes)
     absl::optional<uint8_t> currentSwitch;
+
+    // Where the samples are read from, as long as the instrument lives
+    std::shared_ptr<const FileSource> fileSource { FileSource::fileSystem() };
 
     // Control opcodes
     fs::path rootDirectory;
