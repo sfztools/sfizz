@@ -1105,7 +1105,6 @@ void Synth::Impl::finalizeSfzLoad()
     for (size_t i = 0; i < building_->layers.size(); ++i) {
         Layer& layer = *building_->layers[i];
         layer.setIndex(static_cast<int>(i));
-        layer.modMatrix = building_->modMatrix;
         building_->activationLists.add(layer);
     }
 
