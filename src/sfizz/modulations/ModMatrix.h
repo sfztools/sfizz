@@ -14,12 +14,12 @@
 namespace sfz {
 
 class CurveSet;
-class Layer;
 class Logger;
 class ModKey;
 class ModGenerator;
 class Resources;
 class Voice;
+struct Layer;
 struct Region;
 struct VoiceManager;
 
