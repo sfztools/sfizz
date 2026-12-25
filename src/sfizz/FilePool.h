@@ -237,7 +237,13 @@ class FileLoader;
  */
 class FilePool {
 public:
-    FilePool();
+    /**
+     * @brief Build a pool, which starts its threads unless @p useThreads is false.
+     *
+     * Without threads nothing can stream, so the loaders of the pool load every
+     * sample in full. The garbage is collected each time a FileLoader is made.
+     */
+    explicit FilePool(bool useThreads = config::useThreads);
     ~FilePool();
 
     FilePool(const FilePool&) = delete;
@@ -290,7 +296,7 @@ public:
      * @brief Release streamed buffers for idle files, drop the replaced sample
      * data that nothing uses anymore (see releaseWhenUnused()), and prune expired cache
      * entries. Safe to call from any non-RT thread (also run periodically by
-     * the background garbage thread).
+     * the background garbage thread, if the pool has threads).
      */
     void collectGarbage() noexcept;
 
@@ -304,6 +310,11 @@ public:
      * @brief Number of live (non-expired) entries currently in the cache.
      */
     size_t getNumCachedFiles() const noexcept;
+
+    /**
+     * @brief Whether the pool streams the samples from background threads.
+     */
+    bool usesThreads() const noexcept { return threadPool_ != nullptr; }
 
 private:
     friend class FileLoader;
@@ -354,6 +365,7 @@ private:
     std::mutex replacedMutex_;
     std::vector<FileDataPtr> replacedFiles_;
 
+    // Null when the pool does not use threads.
     std::shared_ptr<ThreadPool> threadPool_;
     // Started at the end of the constructor, once every member they use exists.
     std::thread dispatchThread_;
@@ -407,7 +419,8 @@ public:
      * compatible entry already exists.
      *
      * Loads at least (maxOffset + preloadSize) frames, or the entire file when
-     * ramBased or @p forceFull is true (or the file carries wavetable metadata).
+     * ramBased or @p forceFull is true (or the file carries wavetable metadata,
+     * or the pool does not use threads).
      *
      * With @p exactSize, a cached entry with more frames is not reused, to
      * free memory when the preload size goes down.

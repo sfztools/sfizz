@@ -10,10 +10,13 @@ if(EMSCRIPTEN)
         sfizz_compile_options
     )
     # main() runs in a worker, so that it can block while the threads start
+    if(SFIZZ_THREADS)
+        target_link_options(sfizz_wasm_tests PRIVATE -sPROXY_TO_PTHREAD -sENVIRONMENT=node,worker)
+    else()
+        target_link_options(sfizz_wasm_tests PRIVATE -sENVIRONMENT=node)
+    endif()
     target_link_options(sfizz_wasm_tests PRIVATE
-        -sPROXY_TO_PTHREAD
         -sEXIT_RUNTIME
-        -sENVIRONMENT=node,worker
         -sINITIAL_MEMORY=256MB
         -sSTACK_SIZE=1MB
     )

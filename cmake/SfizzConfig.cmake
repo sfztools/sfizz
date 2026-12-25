@@ -65,8 +65,12 @@ endif()
 # all the objects, dependencies included. The hash tables of Abseil, for instance,
 # are not the same with and without SSE2.
 if(EMSCRIPTEN)
-    add_compile_options(-pthread -fwasm-exceptions -msimd128 -msse2)
-    add_link_options(-pthread -fwasm-exceptions)
+    add_compile_options(-fwasm-exceptions -msimd128 -msse2)
+    add_link_options(-fwasm-exceptions)
+    if(SFIZZ_THREADS)
+        add_compile_options(-pthread)
+        add_link_options(-pthread)
+    endif()
 endif()
 
 # Optional libc++ switch on non-Apple/non-Android Clang builds
@@ -92,6 +96,7 @@ add_library(sfizz::compile_options ALIAS sfizz_compile_options)
 
 target_compile_definitions(sfizz_compile_options INTERFACE
     "SFIZZ_MIDI_CC_COUNT=${MIDI_CC_COUNT}"
+    "SFIZZ_THREADS=$<BOOL:${SFIZZ_THREADS}>"
 )
 
 if(SFIZZ_PROFILE_BUILD)
@@ -180,6 +185,7 @@ Build tests:                   ${SFIZZ_TESTS}
 Build demos:                   ${SFIZZ_DEMOS}
 Build devtools:                ${SFIZZ_DEVTOOLS}
 
+Use threads:                   ${SFIZZ_THREADS}
 Use sndfile:                   ${SFIZZ_USE_SNDFILE} (static: ${SFIZZ_SNDFILE_STATIC})
 Use ASAN:                      ${SFIZZ_ASAN}
 Use TSAN:                      ${SFIZZ_TSAN}

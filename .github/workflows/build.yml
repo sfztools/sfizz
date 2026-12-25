@@ -350,9 +350,17 @@ jobs:
         run: cmake --build --preset android-arm64-release --parallel 2
 
   build_for_wasm:
-    name: WebAssembly (Emscripten)
+    name: WebAssembly (${{ matrix.name }})
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Emscripten
+            preset: wasm-test
+          - name: Emscripten, no threads
+            preset: wasm-nothreads-test
     env:
       emsdk_version: 7.0.5
     steps:
@@ -380,11 +388,11 @@ jobs:
       - name: Configure CMake
         run: |
           source "${{ runner.temp }}/emsdk/emsdk_env.sh"
-          emcmake cmake --preset wasm-test
+          emcmake cmake --preset ${{ matrix.preset }}
       - name: Build library and tests
-        run: cmake --build --preset wasm-test-release --parallel 2
+        run: cmake --build --preset ${{ matrix.preset }}-release --parallel 2
       - name: Run tests
-        run: ctest --preset wasm-test-release --parallel 2
+        run: ctest --preset ${{ matrix.preset }}-release --parallel 2
 
   build_for_macos:
     name: macOS Universal & iOS (arm64)

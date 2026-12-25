@@ -1347,6 +1347,9 @@ TEST_CASE("[Live settings] New notes follow the new number of voices")
 
 TEST_CASE("[Live settings] A load before the audio thread runs has the new number of voices and preload size")
 {
+    if (!sfz::config::useThreads)
+        SKIP("Nothing streams without threads");
+
     sfz::Synth synth;
     synth.setSamplesPerBlock(blockSize);
     synth.setPreloadSize(512);

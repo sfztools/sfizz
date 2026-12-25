@@ -105,7 +105,7 @@ constexpr int steadyBlocks { static_cast<int>(sampleFrames) / blockSize - 2 * fi
 
 }
 
-TEST_CASE("[Wasm] Streams a sample when freewheeling")
+TEST_CASE("[Wasm] Plays a whole sample when freewheeling")
 {
     SynthPtr synth = makeSynth();
     loadInstrument(synth.get());
@@ -115,6 +115,7 @@ TEST_CASE("[Wasm] Streams a sample when freewheeling")
     REQUIRE(renderMinimum(synth.get(), steadyBlocks) > 0.1f);
 }
 
+#if defined(__EMSCRIPTEN_PTHREADS__)
 TEST_CASE("[Wasm] Streams a sample from the background threads")
 {
     SynthPtr synth = makeSynth();
@@ -125,6 +126,32 @@ TEST_CASE("[Wasm] Streams a sample from the background threads")
     std::this_thread::sleep_for(std::chrono::seconds(2));
     REQUIRE(renderMinimum(synth.get(), steadyBlocks) > 0.1f);
 }
+
+#else
+TEST_CASE("[Wasm] Plays a whole sample without threads")
+{
+    SynthPtr synth = makeSynth();
+    loadInstrument(synth.get());
+    sfizz_send_note_on(synth.get(), 0, 60, 127);
+    renderMinimum(synth.get(), firstBlocks);
+    REQUIRE(renderMinimum(synth.get(), steadyBlocks) > 0.1f);
+}
+
+TEST_CASE("[Wasm] Keeps the samples whole after a preload size change and a reload")
+{
+    SynthPtr synth = makeSynth();
+    loadInstrument(synth.get());
+    sfizz_set_preload_size(synth.get(), 1024);
+    sfizz_send_note_on(synth.get(), 0, 60, 127);
+    renderMinimum(synth.get(), firstBlocks);
+    REQUIRE(renderMinimum(synth.get(), steadyBlocks) > 0.1f);
+
+    loadInstrument(synth.get());
+    sfizz_send_note_on(synth.get(), 0, 60, 127);
+    renderMinimum(synth.get(), firstBlocks);
+    REQUIRE(renderMinimum(synth.get(), steadyBlocks) > 0.1f);
+}
+#endif
 
 TEST_CASE("[Wasm] Reports an invalid tuning instead of aborting")
 {

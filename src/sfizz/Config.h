@@ -20,6 +20,10 @@
 #define SFIZZ_MIDI_CC_COUNT 512
 #endif
 
+#ifndef SFIZZ_THREADS
+#define SFIZZ_THREADS 1
+#endif
+
 namespace sfz {
 
 namespace config {
@@ -33,6 +37,7 @@ namespace config {
     constexpr int indexBufferPoolSize { 4 };
     constexpr int preloadSize { 8192 };
     constexpr bool loadInRam { false };
+    constexpr bool useThreads { SFIZZ_THREADS != 0 };
     constexpr int loggerQueueSize { 256 };
     constexpr int voiceLoggerQueueSize { 256 };
     constexpr bool loggingEnabled { false };

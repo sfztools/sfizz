@@ -258,6 +258,9 @@ TEST_CASE("[Concurrency] Control thread FileLoader and RT thread FilePool promis
 
 TEST_CASE("[Concurrency] Streaming and garbage collection race stress")
 {
+    if (!sfz::config::useThreads)
+        SKIP("Nothing streams without threads");
+
     sfz::FilePool pool;
     sfz::FileDataPtr data;
     {

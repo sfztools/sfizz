@@ -491,8 +491,11 @@ endif()
 
 # Programs which link the library need the same threads and exceptions
 if(EMSCRIPTEN)
-    target_compile_options(sfizz_static INTERFACE -pthread)
-    target_link_options(sfizz_static INTERFACE -pthread -fwasm-exceptions)
+    target_link_options(sfizz_static INTERFACE -fwasm-exceptions)
+    if(SFIZZ_THREADS)
+        target_compile_options(sfizz_static INTERFACE -pthread)
+        target_link_options(sfizz_static INTERFACE -pthread)
+    endif()
 endif()
 
 set_target_properties(sfizz_static PROPERTIES

@@ -257,6 +257,24 @@
             "cacheVariables": {
                 "SFIZZ_TESTS": "ON"
             }
+        },
+        {
+            "name": "wasm-nothreads",
+            "displayName": "WebAssembly without Threads",
+            "description": "WebAssembly static library which loads the samples in full (run with emcmake)",
+            "inherits": "wasm",
+            "cacheVariables": {
+                "SFIZZ_THREADS": "OFF"
+            }
+        },
+        {
+            "name": "wasm-nothreads-test",
+            "displayName": "WebAssembly Tests without Threads",
+            "description": "WebAssembly build without threads, with smoke tests for Node (run with emcmake)",
+            "inherits": "wasm-nothreads",
+            "cacheVariables": {
+                "SFIZZ_TESTS": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -454,6 +472,16 @@
             "name": "wasm-test-release",
             "configurePreset": "wasm-test",
             "configuration": "Release"
+        },
+        {
+            "name": "wasm-nothreads-release",
+            "configurePreset": "wasm-nothreads",
+            "configuration": "Release"
+        },
+        {
+            "name": "wasm-nothreads-test-release",
+            "configurePreset": "wasm-nothreads-test",
+            "configuration": "Release"
         }
     ],
     "testPresets": [
@@ -551,6 +579,14 @@
         {
             "name": "wasm-test-release",
             "configurePreset": "wasm-test",
+            "configuration": "Release",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "wasm-nothreads-test-release",
+            "configurePreset": "wasm-nothreads-test",
             "configuration": "Release",
             "output": {
                 "outputOnFailure": true
