@@ -302,6 +302,44 @@ TEST_CASE("[Instrument switch] Changing the sample rate stops the old instrument
     REQUIRE(synth.getNumActiveVoices() == 0);
 }
 
+// Play a note, and return the left channel
+std::vector<float> playNote(sfz::Synth& synth)
+{
+    synth.noteOn(0, 60, 100);
+    std::vector<float> output;
+    sfz::AudioBuffer<float> buffer { 2, blockSize };
+    for (int block = 0; block < 20; ++block) {
+        synth.renderBlock(buffer);
+        output.insert(output.end(), buffer.getConstSpan(0).begin(), buffer.getConstSpan(0).end());
+    }
+    return output;
+}
+
+TEST_CASE("[Instrument switch] A file sounds the same if the sample rate changes before or after the load")
+{
+    for (const char* opcodes : { "cutoff=800", "eq1_freq=500 eq1_gain=12", "lfo01_freq=5 lfo01_pitch=30", "pitcheg_attack=0.05 pitcheg_depth=1200" }) {
+        CAPTURE(opcodes);
+        const std::string text = absl::StrCat("<region> sample=*saw ", opcodes);
+        std::vector<float> outputs[2];
+        for (const bool before : { false, true }) {
+            sfz::Synth synth;
+            synth.setSamplesPerBlock(blockSize);
+            if (before)
+                synth.setSampleRate(96000.0f);
+
+            REQUIRE(synth.loadSfzString(testFile("switch_rate.sfz"), text));
+            if (!before)
+                synth.setSampleRate(96000.0f);
+
+            outputs[before] = playNote(synth);
+        }
+
+        // Not in the macro, which would print all of it
+        const bool same = outputs[0] == outputs[1];
+        REQUIRE(same);
+    }
+}
+
 TEST_CASE("[Instrument switch] Effects that were never fed take no room")
 {
     sfz::Synth synth;

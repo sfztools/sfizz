@@ -131,6 +131,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
   header (sfztools/sfizz-ui#160)
+- Filters and EQs ran at 48 kHz in files loaded after setting another sample rate,
+  so their frequencies were off: 8% too low at 44.1 kHz, twice too high at 96 kHz
 - Tweak SynthMessaging (#1241)
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
