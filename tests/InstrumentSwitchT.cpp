@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <thread>
 #include <string>
@@ -337,6 +338,69 @@ TEST_CASE("[Instrument switch] A file sounds the same if the sample rate changes
         // Not in the macro, which would print all of it
         const bool same = outputs[0] == outputs[1];
         REQUIRE(same);
+    }
+}
+
+TEST_CASE("[Instrument switch] The sample rate and the block size change while another thread loads")
+{
+    std::string text = R"(
+        <control> hint_min_samplerate=60000
+        <region> sample=*saw key=60 cutoff=800 fil_type=lpf_2p lfo01_freq=5 lfo01_pitch=30 effect1=50
+        <effect> type=lofi bus=fx1 bitred=20 decim=10 fx1tomain=100
+        <effect> type=eq bus=main eq1_freq=500 eq1_gain=6
+    )";
+    // Long enough to load for the changes to come at any time of it
+    for (int i = 0; i < 2000; ++i)
+        absl::StrAppend(&text, "<region> sample=*sine key=", i % 60, " lfo01_freq=2 lfo01_volume=3\n");
+
+    // More voices than at first, for setNumVoices() to make some
+    constexpr int numVoices = sfz::config::numVoices * 2;
+    constexpr float sampleRate = 44100.0f;
+
+    sfz::Synth reference;
+    reference.setSampleRate(sampleRate);
+    reference.setSamplesPerBlock(blockSize);
+    reference.setNumVoices(numVoices);
+    REQUIRE(reference.loadSfzString(testFile("switch_rate.sfz"), text));
+    const std::vector<float> expected = playNote(reference);
+
+    for (int i = 0; i < 20; ++i) {
+        sfz::Synth synth;
+        std::atomic<bool> loaded { false };
+        std::atomic<bool> loading { false };
+        bool ok = false;
+        std::thread loader([&]() {
+            loading.store(true);
+            ok = synth.loadSfzString(testFile("switch_rate.sfz"), text);
+            synth.setNumVoices(numVoices);
+            loaded.store(true);
+        });
+        while (!loading.load())
+            std::this_thread::yield();
+
+        // The last change comes at another time of the load for each synth, and
+        // for some of them after it
+        for (int change = 0; change < i && !loaded.load(); ++change) {
+            synth.setSampleRate(change % 2 ? 22050.0f : 96000.0f);
+            synth.setSamplesPerBlock(change % 2 ? 64 : 1024);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+        loader.join();
+        REQUIRE(ok);
+        // Not in the macro, which would print all of it
+        const bool same = playNote(synth) == expected;
+        REQUIRE(same);
+
+        // The voices that setNumVoices() added have the new settings too
+        const auto& instrument = synth.getInstrument();
+        REQUIRE(instrument.settingsPerVoice.sampleRate == sampleRate);
+        REQUIRE(instrument.settingsPerVoice.samplesPerBlock == blockSize);
+        REQUIRE(instrument.oversampling == 2);
+        for (auto voice = instrument.voiceManager.cbegin(); voice != instrument.voiceManager.cend(); ++voice)
+            REQUIRE(voice->getSampleRate() == sampleRate);
     }
 }
 

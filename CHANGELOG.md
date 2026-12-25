@@ -84,6 +84,10 @@ This project tries to adhere to [Semantic Versioning][2].
   no longer stop the notes that play. The change applies at the next real-time
   call. After lowering the number of voices, the playing notes can exceed it
   until they end.
+- `sfizz_set_sample_rate()` and `sfizz_set_samples_per_block()` (and the C++
+  equivalents) can run while another thread loads a file or changes the number
+  of voices or the preload size, and don't wait for it. The audio thread must
+  still be stopped. The instruments that they stop are now freed by the next load.
 - `sfizz_ui` and `sfizz_jack` keep playing while they load a file or change the
   number of voices or the preload size, instead of going silent.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
