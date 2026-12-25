@@ -453,8 +453,13 @@ bool MetadataReader::extractAiffInstrument(InstrumentInfo& ins)
             uint8_t size;
             char name[256];
 
-            if (!impl.read_u16be(id) || !impl.read_u32be(position) || doRead(&size, 1, 1) != 1 || doRead(name, size, 1) != 1)
+            if (!impl.read_u16be(id) || !impl.read_u32be(position) || doRead(&size, 1, 1) != 1)
                 return false;
+
+            // The name can be empty
+            if (size > 0 && doRead(name, size, 1) != 1)
+                return false;
+
             name[size] = '\0';
 
             if (i + 1 < numMarkers && ((~size) & 1)) {
@@ -706,6 +711,9 @@ bool MemoryMetadataReader::doOpen()
 size_t MemoryMetadataReader::doRead(void* ptr, size_t size, size_t n)
 {
     Impl& impl = *impl_;
+    if (size == 0)
+        return 0;
+
     size_t actualCount =
         (std::min(impl.position + n * size, impl.length) - impl.position) / size;
     size_t totalBytes = actualCount * size;

@@ -38,8 +38,11 @@ void ResonantArrayAVX::setup(
         ResonantStringAVX& rs = stringPacks[p];
         rs.init(sampleRate);
 
-        __m256 pitchAVX = _mm256_set1_ps(0.0f);
-        __m256 bandwidthAVX = _mm256_set1_ps(0.0f);
+        // The last pack may have unused strings, which are summed too: tune them
+        // like the first of the pack, since a zero frequency computes NaN
+        // coefficients, and silence them with a zero gain
+        __m256 pitchAVX = _mm256_set1_ps(pitches[p * avxVectorSize]);
+        __m256 bandwidthAVX = _mm256_set1_ps(bandwidths[p * avxVectorSize]);
         __m256 feedbackAVX = _mm256_set1_ps(0.0f);
         __m256 gainAVX = _mm256_set1_ps(0.0f);
 
