@@ -167,6 +167,8 @@ This project tries to adhere to [Semantic Versioning][2].
   of playing a sample whose end frame wrapped to 4294967295, and embedded
   sample data that cannot be read no longer dereferences missing file
   information
+- The `strings` effect output NaN when `strings_number` was not a multiple of
+  8, or of 4 on processors without AVX
 
 ## [1.2.3] - 2024-01-15
 
