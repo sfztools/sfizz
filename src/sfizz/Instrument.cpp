@@ -560,7 +560,7 @@ void Instrument::collectAllUsedCCs()
         sustainOrSostenuto.set(layerPtr->region_.sustainCC);
         sustainOrSostenuto.set(layerPtr->region_.sostenutoCC);
     }
-    collectUsedCCsFromModulations(used, modulations->modMatrix);
+    collectUsedCCsFromModulations(used, modulations->getMatrix());
     usedCCs = used;
 }
 

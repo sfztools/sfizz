@@ -2,6 +2,7 @@
 #include "Region.h"
 #include "Resources.h"
 #include "BufferPool.h"
+#include "ModulationSet.h"
 #include "SIMDHelpers.h"
 #include "utility/SwapAndPop.h"
 #include <absl/algorithm/container.h>
@@ -17,17 +18,17 @@ sfz::EQHolder::EQHolder(Resources& resources)
 void sfz::EQHolder::reset()
 {
     eq->clear();
-    modMatrix = nullptr;
+    modulations = nullptr;
     description = nullptr;
     prepared = false;
 }
 
-void sfz::EQHolder::setup(ModMatrix& modMatrix, const Region& region, unsigned eqId, int noteNumber, float velocity)
+void sfz::EQHolder::setup(ModulationSet& modulations, const Region& region, unsigned eqId, int noteNumber, float velocity)
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
     ASSERT(eqId < region.equalizers.size());
 
-    this->modMatrix = &modMatrix;
+    this->modulations = &modulations;
     this->description = &region.equalizers[eqId];
     eq->setType(description->type);
     eq->setChannels(region.isStereo() ? 2 : 1);
@@ -39,9 +40,9 @@ void sfz::EQHolder::setup(ModMatrix& modMatrix, const Region& region, unsigned e
     baseBandwidth = description->bandwidth;
     baseGain = description->gain + velocity * description->vel2gain;
 
-    gainTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::EqGain, region.id, eqId));
-    bandwidthTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::EqBandwidth, region.id, eqId));
-    frequencyTarget = modMatrix.findTarget(ModKey::createNXYZ(ModId::EqFrequency, region.id, eqId));
+    gainTarget = modulations.findTarget(ModKey::createNXYZ(ModId::EqGain, region.id, eqId));
+    bandwidthTarget = modulations.findTarget(ModKey::createNXYZ(ModId::EqBandwidth, region.id, eqId));
+    frequencyTarget = modulations.findTarget(ModKey::createNXYZ(ModId::EqFrequency, region.id, eqId));
 
     // Disables smoothing of the parameters on the first call
     prepared = false;
@@ -55,11 +56,11 @@ void sfz::EQHolder::process(const float** inputs, float** outputs, unsigned numF
         return;
     }
 
-    ModMatrix& mm = *modMatrix;
+    ModulationSet& mods = *modulations;
 
-    const Modulation frequencyMod = mm.getModulation(frequencyTarget);
-    const Modulation bandwidthMod = mm.getModulation(bandwidthTarget);
-    const Modulation gainMod = mm.getModulation(gainTarget);
+    const Modulation frequencyMod = mods.getModulation(frequencyTarget);
+    const Modulation bandwidthMod = mods.getModulation(bandwidthTarget);
+    const Modulation gainMod = mods.getModulation(gainTarget);
 
     if (frequencyMod.constant && bandwidthMod.constant && gainMod.constant) {
         // Configure the equalizer once for the whole block

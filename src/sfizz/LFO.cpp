@@ -13,7 +13,7 @@
 #include "BufferPool.h"
 #include "BeatClock.h"
 #include "MidiState.h"
-#include "modulations/ModMatrix.h"
+#include "ModulationSet.h"
 #include "modulations/ModKey.h"
 #include "modulations/ModId.h"
 #include <array>
@@ -31,7 +31,7 @@ struct LFO::Impl {
     }
 
     Resources& resources_;
-    ModMatrix* modMatrix_ { nullptr };
+    ModulationSet* modulations_ { nullptr };
     float sampleRate_ = 0;
 
     // control
@@ -63,20 +63,20 @@ void LFO::setSampleRate(double sampleRate)
     impl_->sampleRate_ = sampleRate;
 }
 
-void LFO::configure(const LFODescription* desc, ModMatrix& modMatrix)
+void LFO::configure(const LFODescription* desc, ModulationSet& modulations)
 {
     Impl& impl = *impl_;
-    impl.modMatrix_ = &modMatrix;
+    impl.modulations_ = &modulations;
     impl.desc_ = desc ? desc : &LFODescription::getDefault();
-    impl.beatsKeyId = modMatrix.findTarget(desc->beatsKey);
-    impl.freqKeyId = modMatrix.findTarget(desc->freqKey);
-    impl.phaseKeyId = modMatrix.findTarget(desc->phaseKey);
+    impl.beatsKeyId = modulations.findTarget(desc->beatsKey);
+    impl.freqKeyId = modulations.findTarget(desc->freqKey);
+    impl.phaseKeyId = modulations.findTarget(desc->phaseKey);
 }
 
 void LFO::clear() noexcept
 {
     Impl& impl = *impl_;
-    impl.modMatrix_ = nullptr;
+    impl.modulations_ = nullptr;
     impl.desc_ = nullptr;
     impl.beatsKeyId = {};
     impl.freqKeyId = {};
@@ -321,7 +321,7 @@ bool LFO::advance(size_t numFrames)
 {
     Impl& impl = *impl_;
     const LFODescription& desc = *impl.desc_;
-    ModMatrix& modMatrix = *impl.modMatrix_;
+    ModulationSet& modulations = *impl.modulations_;
 
     if (impl.resources_.getBeatClock().isPlaying() && desc.beats > 0)
         return false;
@@ -339,7 +339,7 @@ bool LFO::advance(size_t numFrames)
     // The beats modulation matters only with a playing beat clock, declined
     // above.
     float baseFreq = desc.freq;
-    const Modulation freqMod = modMatrix.getModulation(impl.freqKeyId);
+    const Modulation freqMod = modulations.getModulation(impl.freqKeyId);
     if (freqMod) {
         if (!freqMod.constant)
             return false;
@@ -347,7 +347,7 @@ bool LFO::advance(size_t numFrames)
         baseFreq += freqMod[0];
     }
 
-    const Modulation phaseMod = modMatrix.getModulation(impl.phaseKeyId);
+    const Modulation phaseMod = modulations.getModulation(impl.phaseKeyId);
     if (phaseMod && !phaseMod.constant)
         return false;
 
@@ -404,7 +404,7 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
     Impl& impl = *impl_;
     BufferPool& bufferPool = impl.resources_.getBufferPool();
     BeatClock& beatClock = impl.resources_.getBeatClock();
-    ModMatrix& modMatrix = *impl.modMatrix_;
+    ModulationSet& modulations = *impl.modulations_;
     const LFODescription& desc = *impl.desc_;
     const LFODescription::Sub& sub = desc.sub[nth];
     const float samplePeriod = 1.0f / impl.sampleRate_;
@@ -420,9 +420,9 @@ void LFO::generatePhase(unsigned nth, absl::Span<float> phases)
     // modulations
     // Note(jpc) we might switch between beats and frequency, if host
     //           switches play state on and off; continually generate both.
-    const Modulation beatsMod = modMatrix.getModulation(impl.beatsKeyId);
-    const Modulation freqMod = modMatrix.getModulation(impl.freqKeyId);
-    const Modulation phaseMod = modMatrix.getModulation(impl.phaseKeyId);
+    const Modulation beatsMod = modulations.getModulation(impl.beatsKeyId);
+    const Modulation freqMod = modulations.getModulation(impl.freqKeyId);
+    const Modulation phaseMod = modulations.getModulation(impl.phaseKeyId);
 
     if (beatClock.isPlaying() && beats > 0) {
         // generate using the beat clock

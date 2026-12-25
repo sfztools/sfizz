@@ -17,28 +17,28 @@
 namespace sfz {
 
 ModulationSet::ModulationSet(Resources& resources, VoiceManager& voiceManager, const CurveSet& curves)
-    : controllerSource(resources, voiceManager, curves)
-    , genLFO(voiceManager)
-    , genFlexEnvelope(voiceManager)
-    , genADSREnvelope(voiceManager)
-    , genChannelAftertouch(voiceManager, resources.getMidiState())
-    , genPolyAftertouch(voiceManager, resources.getMidiState())
+    : controllerSource_(resources, voiceManager, curves)
+    , genLFO_(voiceManager)
+    , genFlexEnvelope_(voiceManager)
+    , genADSREnvelope_(voiceManager)
+    , genChannelAftertouch_(voiceManager, resources.getMidiState())
+    , genPolyAftertouch_(voiceManager, resources.getMidiState())
 {
 }
 
 void ModulationSet::setSampleRate(double sampleRate)
 {
-    modMatrix.setSampleRate(sampleRate);
+    modMatrix_.setSampleRate(sampleRate);
 }
 
 void ModulationSet::setSamplesPerBlock(unsigned samplesPerBlock)
 {
-    modMatrix.setSamplesPerBlock(samplesPerBlock);
+    modMatrix_.setSamplesPerBlock(samplesPerBlock);
 }
 
 void ModulationSet::connect(absl::Span<Layer* const> layers, Logger* logger)
 {
-    ModMatrix& mm = modMatrix;
+    ModMatrix& mm = modMatrix_;
 
     for (const Layer* layer : layers) {
         const Region& region = layer->getRegion();
@@ -65,27 +65,27 @@ void ModulationSet::connect(absl::Span<Layer* const> layers, Logger* logger)
             switch (sourceKey.id()) {
             case ModId::Controller:
             case ModId::PerVoiceController:
-                gen = &controllerSource;
+                gen = &controllerSource_;
                 break;
             case ModId::AmpLFO:
             case ModId::PitchLFO:
             case ModId::FilLFO:
             case ModId::LFO:
-                gen = &genLFO;
+                gen = &genLFO_;
                 break;
             case ModId::Envelope:
-                gen = &genFlexEnvelope;
+                gen = &genFlexEnvelope_;
                 break;
             case ModId::AmpEG:
             case ModId::PitchEG:
             case ModId::FilEG:
-                gen = &genADSREnvelope;
+                gen = &genADSREnvelope_;
                 break;
             case ModId::ChannelAftertouch:
-                gen = &genChannelAftertouch;
+                gen = &genChannelAftertouch_;
                 break;
             case ModId::PolyAftertouch:
-                gen = &genPolyAftertouch;
+                gen = &genPolyAftertouch_;
                 break;
             default:
                 if (logger)

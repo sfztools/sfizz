@@ -29,7 +29,8 @@ struct VoiceManager;
  *
  * The regions of a file share one.
  */
-struct ModulationSet {
+class ModulationSet {
+public:
     /**
      * @param voiceManager the voices of the instrument
      * @param curves the curves of the instrument
@@ -44,17 +45,40 @@ struct ModulationSet {
     void setSampleRate(double sampleRate);
     void setSamplesPerBlock(unsigned samplesPerBlock);
 
+    /**
+     * @brief End the smoothing of the controllers
+     */
+    void resetSmoothers() { controllerSource_.resetSmoothers(); }
+
+    // What the voices, their filters and their LFOs need from the matrix. See
+    // ModMatrix for what each one does.
+    using TargetId = ModMatrix::TargetId;
+    TargetId findTarget(const ModKey& key) const { return modMatrix_.findTarget(key); }
+    Modulation getModulation(TargetId target) { return modMatrix_.getModulation(target); }
+    void initVoice(NumericId<Voice> voice, NumericId<Region> region, unsigned delay) { modMatrix_.initVoice(voice, region, delay); }
+    void releaseVoice(NumericId<Voice> voice, NumericId<Region> region, unsigned delay) { modMatrix_.releaseVoice(voice, region, delay); }
+    void cancelRelease(NumericId<Voice> voice, NumericId<Region> region, unsigned delay) { modMatrix_.cancelRelease(voice, region, delay); }
+
+    // Rendering a block, and each voice in it
+    void beginCycle(unsigned numFrames) { modMatrix_.beginCycle(numFrames); }
+    void endCycle() { modMatrix_.endCycle(); }
+    void beginVoice(NumericId<Voice> voice, NumericId<Region> region, float triggerValue) { modMatrix_.beginVoice(voice, region, triggerValue); }
+    void endVoice() { modMatrix_.endVoice(); }
+
+    const ModMatrix& getMatrix() const noexcept { return modMatrix_; }
+
+private:
     // The controller source keeps a smoother for each CC modulation of the
     // regions. The other sources keep no state of their own, but find the
     // voices they modulate in the voice manager.
-    ControllerSource controllerSource;
-    LFOSource genLFO;
-    FlexEnvelopeSource genFlexEnvelope;
-    ADSREnvelopeSource genADSREnvelope;
-    ChannelAftertouchSource genChannelAftertouch;
-    PolyAftertouchSource genPolyAftertouch;
+    ControllerSource controllerSource_;
+    LFOSource genLFO_;
+    FlexEnvelopeSource genFlexEnvelope_;
+    ADSREnvelopeSource genADSREnvelope_;
+    ChannelAftertouchSource genChannelAftertouch_;
+    PolyAftertouchSource genPolyAftertouch_;
     // Declared after the sources, which outlive it
-    ModMatrix modMatrix;
+    ModMatrix modMatrix_;
 };
 
 } // namespace sfz

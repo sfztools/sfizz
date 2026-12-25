@@ -19,7 +19,7 @@
 namespace sfz {
 struct Region;
 class MidiState;
-struct ModulationSet;
+class ModulationSet;
 
 struct Layer {
 public:

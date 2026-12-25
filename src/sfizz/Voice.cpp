@@ -22,6 +22,7 @@
 #include "ModifierHelpers.h"
 #include "RegionStateful.h"
 #include "TriggerEvent.h"
+#include "ModulationSet.h"
 #include "modulations/ModId.h"
 #include "modulations/ModKey.h"
 #include "modulations/ModMatrix.h"
@@ -694,11 +695,11 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.resetCrossfades();
 
     for (unsigned i = 0; i < region.filters.size(); ++i) {
-        impl.filters_[i].setup(layer.modulations->modMatrix, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.filters_[i].setup(*layer.modulations, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     for (unsigned i = 0; i < region.equalizers.size(); ++i) {
-        impl.equalizers_[i].setup(layer.modulations->modMatrix, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.equalizers_[i].setup(*layer.modulations, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     impl.baseFrequency_ = tuning.getFrequencyOfKey(impl.triggerEvent_.number);
@@ -707,8 +708,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.bendSmoother_.setSmoothing(region.bendSmooth, impl.sampleRate_);
     impl.bendSmoother_.reset(region.getBendInCents(midiState.getPitchBend()));
 
-    ModMatrix& modMatrix = layer.modulations->modMatrix;
-    modMatrix.initVoice(impl.id_, region.getId(), impl.initialDelay_);
+    layer.modulations->initVoice(impl.id_, region.getId(), impl.initialDelay_);
     impl.saveModulationTargets(&region);
 
     if (region.checkSustain) {
@@ -784,8 +784,7 @@ void Voice::Impl::release(int delay) noexcept
             switchState(State::cleanMeUp);
     }
 
-    ModMatrix& modMatrix = layer_->modulations->modMatrix;
-    modMatrix.releaseVoice(id_, region_->getId(), delay);
+    layer_->modulations->releaseVoice(id_, region_->getId(), delay);
 
     // A released voice can be released again, e.g. when it is stolen
     if (state_ == State::playing && !releaseSent_) {
@@ -898,8 +897,7 @@ void Voice::registerCC(int delay, int ccNumber, float ccValue) noexcept
     if (region.checkSustain && (impl.sustainState_ == Impl::SustainState::Sustaining)
         && impl.resources_.getSynthConfig().sustainCancelsRelease
         && impl.released() && (region.trigger != Trigger::release && region.trigger != Trigger::release_key) ) {
-        ModMatrix& modMatrix = impl.layer_->modulations->modMatrix;
-        modMatrix.cancelRelease(impl.id_, impl.region_->getId(), delay);
+        impl.layer_->modulations->cancelRelease(impl.id_, impl.region_->getId(), delay);
         if (impl.releaseSent_) {
             impl.releaseSent_ = false;
             impl.resources_.getLogger().send(delay, LogMessage::VoiceReleaseCancelled, impl.id_.number());
@@ -1111,10 +1109,10 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 {
     const auto numSamples = modulationSpan.size();
 
-    ModMatrix& mm = layer_->modulations->modMatrix;
+    ModulationSet& modulations = *layer_->modulations;
 
     // Amplitude EG
-    const Modulation ampeg = mm.getModulation(masterAmplitudeTarget_);
+    const Modulation ampeg = modulations.getModulation(masterAmplitudeTarget_);
     ASSERT(ampeg);
     if (ampeg)
         copy(absl::MakeConstSpan(ampeg.data, numSamples), modulationSpan);
@@ -1123,7 +1121,7 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 
     // Amplitude envelope
     applyGain1<float>(baseGain_, modulationSpan);
-    const Modulation amplitude = mm.getModulation(amplitudeTarget_);
+    const Modulation amplitude = modulations.getModulation(amplitudeTarget_);
     if (amplitude) {
         for (size_t i = 0; i < numSamples; ++i)
             modulationSpan[i] *= amplitude[i];
@@ -1131,7 +1129,7 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 
     // Volume envelope
     applyGain1<float>(db2mag(baseVolumedB_), modulationSpan);
-    const Modulation volume = mm.getModulation(volumeTarget_);
+    const Modulation volume = modulations.getModulation(volumeTarget_);
     if (volume) {
         for (size_t i = 0; i < numSamples; ++i)
             modulationSpan[i] *= db2mag(volume[i]);
@@ -1146,12 +1144,12 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 
 bool Voice::Impl::panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position, bool stereo) noexcept
 {
-    ModMatrix& mm = layer_->modulations->modMatrix;
-    const auto envelope = [&mm](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) -> bool {
+    ModulationSet& modulations = *layer_->modulations;
+    const auto envelope = [&modulations](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) -> bool {
         fill(output, base);
         if (output.empty())
             return true;
-        const Modulation mod = mm.getModulation(target);
+        const Modulation mod = modulations.getModulation(target);
         if (mod) {
             for (size_t i = 0; i < output.size(); ++i)
                 output[i] += mod[i];
@@ -2031,7 +2029,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
         const size_t numFrames = buffer.getNumFrames();
 
         BufferPool& bufferPool = resources_.getBufferPool();
-        ModMatrix& modMatrix = layer_->modulations->modMatrix;
+        ModulationSet& modulations = *layer_->modulations;
 
         auto frequencies = bufferPool.getBuffer(numFrames);
         if (!frequencies)
@@ -2075,7 +2073,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             if (!tempSpan || !tempLeftSpan || !tempRightSpan)
                 return;
 
-            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_).data;
+            const float* detuneMod = modulations.getModulation(oscillatorDetuneTarget_).data;
             for (unsigned u = 0, uSize = waveUnisonSize_; u < uSize; ++u) {
                 WavetableOscillator& osc = waveOscillators_[u];
                 osc.setQuality(quality);
@@ -2116,7 +2114,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             if (!modulatorSpan)
                 return;
 
-            const float* detuneMod = modMatrix.getModulation(oscillatorDetuneTarget_).data;
+            const float* detuneMod = modulations.getModulation(oscillatorDetuneTarget_).data;
             if (!detuneMod)
                 fill(*detuneSpan, waveDetuneRatio_[1]);
             else {
@@ -2131,7 +2129,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
             const float oscillatorModDepth = region_->oscillatorModDepth;
             if (oscillatorModDepth != 1.0f)
                 applyGain1(oscillatorModDepth, *modulatorSpan);
-            const float* modDepthMod = modMatrix.getModulation(oscillatorModDepthTarget_).data;
+            const float* modDepthMod = modulations.getModulation(oscillatorModDepthTarget_).data;
             if (modDepthMod)
                 applyGain(absl::MakeConstSpan(modDepthMod, numFrames), *modulatorSpan);
 
@@ -2561,9 +2559,7 @@ bool Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
     const bool constantBend = events.size() == 1;
     const bool copied = bendSmoother_.process(pitchSpan, pitchSpan, constantBend);
 
-    ModMatrix& mm = layer_->modulations->modMatrix;
-
-    const Modulation mod = mm.getModulation(pitchTarget_);
+    const Modulation mod = layer_->modulations->getModulation(pitchTarget_);
     if (mod)
         add<float>(mod.span(numFrames), pitchSpan);
 
@@ -2578,16 +2574,16 @@ void Voice::Impl::resetSmoothers() noexcept
 
 void Voice::Impl::saveModulationTargets(const Region* region) noexcept
 {
-    ModMatrix& mm = layer_->modulations->modMatrix;
-    masterAmplitudeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::MasterAmplitude, region->getId()));
-    amplitudeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Amplitude, region->getId()));
-    volumeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Volume, region->getId()));
-    panTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Pan, region->getId()));
-    positionTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Position, region->getId()));
-    widthTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Width, region->getId()));
-    pitchTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Pitch, region->getId()));
-    oscillatorDetuneTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::OscillatorDetune, region->getId()));
-    oscillatorModDepthTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::OscillatorModDepth, region->getId()));
+    ModulationSet& modulations = *layer_->modulations;
+    masterAmplitudeTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::MasterAmplitude, region->getId()));
+    amplitudeTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::Amplitude, region->getId()));
+    volumeTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::Volume, region->getId()));
+    panTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::Pan, region->getId()));
+    positionTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::Position, region->getId()));
+    widthTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::Width, region->getId()));
+    pitchTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::Pitch, region->getId()));
+    oscillatorDetuneTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::OscillatorDetune, region->getId()));
+    oscillatorModDepthTarget_ = modulations.findTarget(ModKey::createNXYZ(ModId::OscillatorModDepth, region->getId()));
 }
 
 void Voice::enablePowerFollower() noexcept
