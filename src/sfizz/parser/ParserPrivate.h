@@ -11,7 +11,6 @@
 #include <absl/container/flat_hash_map.h>
 #include <algorithm>
 #include <cstdint>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -84,7 +83,7 @@ public:
     /**
      * @brief Stream over the contents of a file, or null if it cannot be read.
      */
-    static std::unique_ptr<SourceStream> fromFile(const fs::path& filePath);
+    static std::unique_ptr<SourceStream> fromFile(const FileSource& source, const fs::path& filePath);
 
     SourceRange makeRange(const CharSpan& start, const CharSpan& end) const;
     SourceRange makeRange(const TokenRange& range) const { return makeRange(range.start, range.end); }

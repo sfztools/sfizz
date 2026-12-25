@@ -103,7 +103,7 @@ void Parser::includeNewFile(const fs::path& path, absl::optional<absl::string_vi
 
     std::unique_ptr<SourceStream> stream = text
         ? absl::make_unique<SourceStream>(path, *text)
-        : SourceStream::fromFile(fullPath);
+        : SourceStream::fromFile(*_fileSource, fullPath);
 
     if (!stream) {
         includeError("Cannot open file for reading: " + fullPath.string());

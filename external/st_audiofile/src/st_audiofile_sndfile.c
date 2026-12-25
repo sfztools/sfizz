@@ -17,68 +17,121 @@
 struct st_audio_file {
     SNDFILE* snd;
     SF_INFO info;
-    // Virtual IO data
-    const void* data;
+    // What the virtual IO reads from, and the position in it
+    st_io io;
     sf_count_t offset;
-    sf_count_t size;
+    // Set when opened with st_open_memory
+    const unsigned char* memory;
+    size_t memory_size;
 };
 
-static sf_count_t sndfile_vio_get_filelen(void *user_data)
+static sf_count_t sndfile_io_get_filelen(void* user_data)
 {
-	const struct st_audio_file* af = user_data;
-	return af->size;
+    struct st_audio_file* af = user_data;
+    return af->io.size(af->io.user_data);
 }
 
-static sf_count_t sndfile_vio_seek(sf_count_t offset, int whence, void *user_data)
+static sf_count_t sndfile_io_seek(sf_count_t offset, int whence, void* user_data)
 {
-	struct st_audio_file* af = user_data;
+    struct st_audio_file* af = user_data;
+    if (whence == SEEK_CUR)
+        offset += af->offset;
+    else if (whence == SEEK_END)
+        offset += af->io.size(af->io.user_data);
 
-    sf_count_t new_offset = af->offset;
-	switch(whence) {
-        case SEEK_SET:
-            new_offset = offset;
+    if (offset < 0)
+        return -1;
+
+    af->offset = offset;
+    return offset;
+}
+
+static sf_count_t sndfile_io_read(void* ptr, sf_count_t count, void* user_data)
+{
+    struct st_audio_file* af = user_data;
+    sf_count_t total = 0;
+    while (total < count) {
+        const int64_t got = af->io.read(af->io.user_data,
+            (uint64_t)(af->offset + total), (char*)ptr + total, (size_t)(count - total));
+        if (got <= 0)
             break;
-        case SEEK_CUR:
-            new_offset += offset;
-            break;
-        case SEEK_END:
-            new_offset = af->size + offset;
-            break;
-	}
 
-	if( ( new_offset >= 0 ) && ( new_offset < af->size ) ) {
-		af->offset = new_offset;
-	} else {
-		return 1;
-	}
+        total += got;
+    }
 
-	return 0;
+    af->offset += total;
+    return total;
 }
 
-static sf_count_t sndfile_vio_read(void *ptr, sf_count_t count, void *user_data)
+static sf_count_t sndfile_io_write(const void* ptr, sf_count_t count, void* user_data)
 {
-	struct st_audio_file* af = user_data;
-    sf_count_t remaining = af->size - af->offset;
-    sf_count_t to_read = remaining > count ? count : remaining;
-    memcpy(ptr, af->data + af->offset, to_read);
-    af->offset += to_read;
-	return to_read;
+    (void)ptr;
+    (void)count;
+    (void)user_data;
+    return -1;
 }
 
-static sf_count_t sndfile_vio_write(const void *ptr, sf_count_t count, void *user_data)
+static sf_count_t sndfile_io_tell(void* user_data)
 {
-	(void)ptr;
-	(void)count;
-	(void)user_data;
-	return -1;
+    const struct st_audio_file* af = user_data;
+    return af->offset;
 }
 
-static sf_count_t sndfile_vio_tell(void *user_data)
+// Opens the file which `af->io` reads, and frees `af` on failure
+static st_audio_file* st_open_virtual(st_audio_file* af)
 {
-	const struct st_audio_file* af = user_data;
-	return af->offset;
+    memset(&af->info, 0, sizeof(SF_INFO));
+    af->offset = 0;
+
+    SF_VIRTUAL_IO virtual_io = {
+        .get_filelen = sndfile_io_get_filelen,
+        .seek = sndfile_io_seek,
+        .read = sndfile_io_read,
+        .write = sndfile_io_write,
+        .tell = sndfile_io_tell
+    };
+
+    af->snd = sf_open_virtual(&virtual_io, SFM_READ, &af->info, af);
+    if (!af->snd) {
+        free(af);
+        return NULL;
+    }
+
+    return af;
 }
 
+st_audio_file* st_open_io(const st_io* io, const char* name)
+{
+    // libsndfile only takes a name along with a file that it opens itself
+    (void)name;
+
+    st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
+    if (!af)
+        return NULL;
+
+    af->io = *io;
+    return st_open_virtual(af);
+}
+
+static int64_t st_memory_read(void* user_data, uint64_t offset, void* buffer, size_t count)
+{
+    const struct st_audio_file* af = user_data;
+    if (offset >= af->memory_size)
+        return 0;
+
+    const size_t remaining = af->memory_size - (size_t)offset;
+    if (count > remaining)
+        count = remaining;
+
+    memcpy(buffer, af->memory + offset, count);
+    return (int64_t)count;
+}
+
+static int64_t st_memory_size(void* user_data)
+{
+    const struct st_audio_file* af = user_data;
+    return (int64_t)af->memory_size;
+}
 
 st_audio_file* st_open_memory(const void* memory, size_t length)
 {
@@ -86,21 +139,11 @@ st_audio_file* st_open_memory(const void* memory, size_t length)
     if (!af)
         return NULL;
 
-    memset(&af->info, 0, sizeof(SF_INFO));
-    af->data = memory;
-    af->size = length;
-    af->offset = 0;
-
-    SF_VIRTUAL_IO virtual_io = {
-        .get_filelen = sndfile_vio_get_filelen,
-        .seek = sndfile_vio_seek,
-        .read = sndfile_vio_read,
-        .write = sndfile_vio_write,
-        .tell = sndfile_vio_tell
-    };
-
-    af->snd = sf_open_virtual(&virtual_io, SFM_READ, &af->info, af);
-    return af;
+    const st_io io = { af, &st_memory_read, &st_memory_size };
+    af->io = io;
+    af->memory = (const unsigned char*)memory;
+    af->memory_size = length;
+    return st_open_virtual(af);
 }
 
 st_audio_file* st_open_file(const char* filename)
@@ -126,6 +169,8 @@ st_audio_file* st_open_file_w(const wchar_t* filename)
     st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
     if (!af)
         return NULL;
+
+    memset(&af->info, 0, sizeof(SF_INFO));
 
     af->snd = sf_wchar_open(filename, SFM_READ, &af->info);
     if (!af->snd) {

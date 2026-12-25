@@ -213,6 +213,7 @@ set(SFIZZ_PARSER_HEADERS
     sfizz/Defaults.h
     sfizz/Range.h
     sfizz/Opcode.h
+    sfizz/FileSource.h
     sfizz/parser/Parser.h
     sfizz/parser/ParserListener.h
     sfizz/parser/ParserPrivate.h
@@ -220,6 +221,7 @@ set(SFIZZ_PARSER_HEADERS
 
 set(SFIZZ_PARSER_SOURCES
     sfizz/Opcode.cpp
+    sfizz/FileSource.cpp
     sfizz/Defaults.cpp
     sfizz/OpcodeCleanup.cpp
     sfizz/parser/Parser.cpp
