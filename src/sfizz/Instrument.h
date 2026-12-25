@@ -17,13 +17,13 @@
 #include "Filesystem.h"
 #include "LabelTable.h"
 #include "Layer.h"
-#include "ModulationSet.h"
 #include "Opcode.h"
 #include "RegionSet.h"
 #include "SynthConfig.h"
 #include "Voice.h"
 #include "VoiceManager.h"
 #include "VoiceStealing.h"
+#include "modulations/ModMatrix.h"
 #include "utility/NumericId.h"
 #include <absl/container/flat_hash_map.h>
 #include <absl/functional/function_ref.h>
@@ -62,15 +62,15 @@ struct Instrument {
     Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices);
     ~Instrument();
 
-    // Declared in destruction order (reverse): the modulations are destroyed
-    // before the voices and the curves.
+    // Declared in destruction order (reverse): modMatrix is destroyed before
+    // the voices and the curves, which its sources use.
     CurveSet curves { CurveSet::createPredefined() };
     // The voices and the polyphony groups
     VoiceManager voiceManager;
     // The modulations of the regions of the file. The layers added later have
     // their own.
-    std::shared_ptr<ModulationSet> modulations;
-    // Counts the rendered blocks, to know which modulations took part in the last one
+    std::shared_ptr<ModMatrix> modMatrix;
+    // Counts the rendered blocks, to know which matrices took part in the last one
     uint64_t cycle { 1 };
 
     // Regions and their hierarchy, for the control thread, which owns them and
@@ -409,7 +409,7 @@ struct Instrument {
      */
     void resetSmoothers() noexcept;
 
-    // The modulation matrices render in cycles, one for each block. The sets of
+    // The modulation matrices render in cycles, one for each block. Those of
     // the added regions only take part when one of their voices plays.
     void beginCycle(unsigned numFrames) noexcept;
     void endCycle() noexcept;

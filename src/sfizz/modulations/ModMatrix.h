@@ -13,10 +13,15 @@
 
 namespace sfz {
 
+class CurveSet;
+class Layer;
+class Logger;
 class ModKey;
 class ModGenerator;
+class Resources;
 class Voice;
 struct Region;
+struct VoiceManager;
 
 /**
  * @brief Modulation matrix
@@ -39,7 +44,11 @@ struct Modulation {
 
 class ModMatrix {
 public:
-    ModMatrix();
+    /**
+     * @param voiceManager the voices of the instrument
+     * @param curves the curves of the instrument
+     */
+    ModMatrix(Resources& resources, VoiceManager& voiceManager, const CurveSet& curves);
     ~ModMatrix();
 
     struct SourceIdTag;
@@ -71,27 +80,16 @@ public:
     void setSamplesPerBlock(unsigned samplesPerBlock);
 
     /**
-     * @brief Register a modulation source inside the matrix.
-     * If it is already present, it just returns the existing id.
-     *
-     * @note Might move the sources_ vector.
-     *
-     * @param key source key
-     * @param gen generator
-     * @param flags source flags
+     * @brief Connect the modulations of the regions. Call it once.
      */
-    SourceId registerSource(const ModKey& key, ModGenerator& gen);
+    void connectRegions(absl::Span<const std::unique_ptr<Layer>> layers, Logger* logger = nullptr);
 
     /**
-     * @brief Register a modulation target inside the matrix.
+     * @brief Set the smoothed controllers to their current values
      *
-     * @note Might move the targets_ vector.
-     *
-     * @param key target key
-     * @param region target region
-     * @param flags target flags
+     * @param cycle the last cycle, for the next one to go on from here
      */
-    TargetId registerTarget(const ModKey& key);
+    void resetSmoothers(uint64_t cycle);
 
     /**
      * @brief Look up a source by key.
@@ -106,24 +104,6 @@ public:
      * @param key target key
      */
     TargetId findTarget(const ModKey& key) const;
-
-    /**
-     * @brief Connect a source and a destination inside the matrix.
-     *
-     * @param sourceId source of the connection
-     * @param targetId target of the connection
-     * @param sourceDepth amount which multiplies the source output
-     * @param sourceDepthMod optional modulation which adds to the source depth
-     * @param velToDepth amount which full velocity adds to the source depth
-     * @return true if the connection was successfully made, otherwise false
-     */
-    bool connect(SourceId sourceId, TargetId targetId, float sourceDepth, const ModKey& sourceDepthMod, float velToDepth);
-
-    /**
-     * @brief Reinitialize modulation sources overall.
-     * This must be called once after setting up the matrix.
-     */
-    void init();
 
     /**
      * @brief Reinitialize modulation source for a given voice.
@@ -143,18 +123,25 @@ public:
     void cancelRelease(NumericId<Voice> voiceId, NumericId<Region> regionId, unsigned delay);
 
     /**
-     * @brief Start modulation processing for the entire cycle.
-     * This clears all the buffers.
+     * @brief Start modulation processing for the entire cycle, if the matrix
+     * does not take part in it already.
+     * This clears all the buffers. The instrument numbers its cycles: a matrix
+     * whose voices did not play in the last one starts from the current
+     * controller values.
      *
+     * @param cycle
      * @param numFrames
      */
-    void beginCycle(unsigned numFrames);
+    void beginCycle(uint64_t cycle, unsigned numFrames);
 
     /**
-     * @brief End modulation processing for the entire cycle.
+     * @brief End modulation processing for the entire cycle, if the matrix
+     * takes part in it and did not end it yet.
      * This performs a dummy run of any unused modulations.
+     *
+     * @param cycle
      */
-    void endCycle();
+    void endCycle(uint64_t cycle);
 
     /**
      * @brief Start modulation processing for a given voice.
@@ -237,6 +224,47 @@ public:
     bool visitTargets(KeyVisitor& vtor) const;
 
 private:
+    /**
+     * @brief Register a modulation source inside the matrix.
+     * If it is already present, it just returns the existing id.
+     *
+     * @note Might move the sources_ vector.
+     *
+     * @param key source key
+     * @param gen generator
+     * @param flags source flags
+     */
+    SourceId registerSource(const ModKey& key, ModGenerator& gen);
+
+    /**
+     * @brief Register a modulation target inside the matrix.
+     *
+     * @note Might move the targets_ vector.
+     *
+     * @param key target key
+     * @param region target region
+     * @param flags target flags
+     */
+    TargetId registerTarget(const ModKey& key);
+
+    /**
+     * @brief Connect a source and a destination inside the matrix.
+     *
+     * @param sourceId source of the connection
+     * @param targetId target of the connection
+     * @param sourceDepth amount which multiplies the source output
+     * @param sourceDepthMod optional modulation which adds to the source depth
+     * @param velToDepth amount which full velocity adds to the source depth
+     * @return true if the connection was successfully made, otherwise false
+     */
+    bool connect(SourceId sourceId, TargetId targetId, float sourceDepth, const ModKey& sourceDepthMod, float velToDepth);
+
+    /**
+     * @brief Reinitialize modulation sources overall.
+     * This must be called once after setting up the matrix.
+     */
+    void init();
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

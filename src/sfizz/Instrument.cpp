@@ -21,14 +21,14 @@
 namespace sfz {
 
 Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
-    : modulations(std::make_shared<ModulationSet>(resources, voiceManager, curves))
+    : modMatrix(std::make_shared<ModMatrix>(resources, voiceManager, curves))
 {
     voiceManager.setLogger(&resources.getLogger());
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
     settingsPerVoice.samplesPerBlock = samplesPerBlock;
     resetVoices(resources, numVoices);
-    modulations->setSampleRate(sampleRate);
-    modulations->setSamplesPerBlock(samplesPerBlock);
+    modMatrix->setSampleRate(sampleRate);
+    modMatrix->setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
     addEffectBusesIfNecessary(0, sampleRate, samplesPerBlock);
 }
@@ -182,21 +182,21 @@ void Instrument::updateControlLayers()
 
 void Instrument::resetSmoothers() noexcept
 {
-    // The other sets start again from the MIDI state at their next cycle
-    modulations->resetSmoothers(++cycle);
+    // The other matrices start again from the MIDI state at their next cycle
+    modMatrix->resetSmoothers(++cycle);
 }
 
 void Instrument::beginCycle(unsigned numFrames) noexcept
 {
     ++cycle;
-    modulations->beginCycle(cycle, numFrames);
+    modMatrix->beginCycle(cycle, numFrames);
 }
 
 void Instrument::endCycle() noexcept
 {
-    // The sets of the added regions take part if one of their voices plays
-    modulations->endCycle(cycle);
-    forEachActiveVoice([this](Voice& voice) { voice.getLayer()->modulations->endCycle(cycle); });
+    // The matrices of the added regions take part if one of their voices plays
+    modMatrix->endCycle(cycle);
+    forEachActiveVoice([this](Voice& voice) { voice.getLayer()->modMatrix->endCycle(cycle); });
 }
 
 bool Instrument::stillSounds() const noexcept
@@ -344,9 +344,9 @@ void Instrument::setSampleRate(double sampleRate)
         voice.setSampleRate(static_cast<float>(sampleRate));
 
     // Those of the file, then those of the regions added since
-    modulations->setSampleRate(sampleRate);
+    modMatrix->setSampleRate(sampleRate);
     for (const LayerPtr& layer : layers)
-        layer->modulations->setSampleRate(sampleRate);
+        layer->modMatrix->setSampleRate(sampleRate);
 
     for (auto& outputBuses : effectBuses) {
         for (auto& bus : outputBuses) {
@@ -362,9 +362,9 @@ void Instrument::setSamplesPerBlock(int samplesPerBlock) noexcept
     for (auto& voice : voiceManager)
         voice.setSamplesPerBlock(samplesPerBlock);
 
-    modulations->setSamplesPerBlock(samplesPerBlock);
+    modMatrix->setSamplesPerBlock(samplesPerBlock);
     for (const LayerPtr& layer : layers)
-        layer->modulations->setSamplesPerBlock(samplesPerBlock);
+        layer->modMatrix->setSamplesPerBlock(samplesPerBlock);
 
     for (HeldCC& held : heldCCs)
         held.events = MidiState::makeEventVector(samplesPerBlock);
@@ -522,7 +522,7 @@ bool Instrument::hasActiveKeyswitch(int noteNumber) const noexcept
 
 Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept
 {
-    const size_t size = layers.size();
+    const size_t size = controlLayers.layers.size();
     if (size == 0 || !id.valid())
         return nullptr;
 
@@ -530,11 +530,11 @@ Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept
     size_t index = static_cast<size_t>(id.number());
     index = std::min(index, size - 1);
 
-    while (index > 0 && layers[index]->getRegion().getId().number() > id.number())
+    while (index > 0 && controlLayers.layers[index]->getRegion().getId().number() > id.number())
         --index;
 
-    return (layers[index]->getRegion().getId() == id) ?
-        layers[index].get() : nullptr;
+    return (controlLayers.layers[index]->getRegion().getId() == id) ?
+        controlLayers.layers[index] : nullptr;
 }
 
 bool Instrument::VoiceSettings::addRegion(const Region& region) noexcept

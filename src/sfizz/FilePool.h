@@ -31,6 +31,7 @@
 #include "AudioSpan.h"
 #include "FileId.h"
 #include "FileMetadata.h"
+#include "FileSource.h"
 #include "Filesystem.h"
 #include "utility/Debug.h"
 #include "utility/LeakDetector.h"
@@ -70,23 +71,27 @@ struct FileInformation {
 };
 
 struct FileCacheKey {
+    // Null for the embedded samples. Keeps the source as long as the sample
+    // data, which streams from it.
+    std::shared_ptr<const FileSource> source;
     fs::path path;
     bool reverse { false };
     uint64_t fileSize { 0 };
-    int64_t mtimeNs { 0 };
+    int64_t version { 0 };
 
     bool operator==(const FileCacheKey& other) const noexcept
     {
         return reverse == other.reverse
             && fileSize == other.fileSize
-            && mtimeNs == other.mtimeNs
+            && version == other.version
+            && source == other.source
             && path == other.path;
     }
 
     template <typename H>
     friend H AbslHashValue(H h, const FileCacheKey& key)
     {
-        return H::combine(std::move(h), key.path.native(), key.reverse, key.fileSize, key.mtimeNs);
+        return H::combine(std::move(h), key.source.get(), key.path.native(), key.reverse, key.fileSize, key.version);
     }
 };
 
@@ -360,8 +365,8 @@ private:
 /**
  * @brief Short-lived, per-load sample loader living on the control thread.
  *
- * Owns only per-load configuration (root directory, preload size, RAM loading
- * flag, and embedded <sample> buffers) with no hidden scratch caches so that
+ * Owns only per-load configuration (file source, root directory, preload size,
+ * RAM loading flag, and embedded <sample> buffers) with no hidden scratch caches so that
  * FilePool itself remains completely free of per-synth or per-load state.
  */
 class FileLoader {
@@ -371,7 +376,8 @@ public:
                uint32_t preloadSize,
                bool ramBased,
                absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples = {},
-               Logger* logger = nullptr);
+               Logger* logger = nullptr,
+               std::shared_ptr<const FileSource> source = FileSource::fileSystem());
 
     FileLoader(const FileLoader&) = delete;
     FileLoader& operator=(const FileLoader&) = delete;
@@ -391,7 +397,7 @@ public:
     bool checkSample(std::string& filename) const noexcept;
 
     /**
-     * @brief Check that an embedded or on-disk sample exists, updating @p fileId
+     * @brief Check that a sample exists, embedded or in the file source, updating @p fileId
      * if resolved with different casing.
      */
     bool checkSampleId(FileId& fileId) const noexcept;
@@ -412,7 +418,6 @@ public:
                          bool exactSize = false) noexcept;
 
 private:
-    fs::path samplePath(const std::string& filename) const;
     absl::optional<FileCacheKey> resolveKey(const FileId& fileId) const noexcept;
 
     FilePool& pool_;
@@ -421,6 +426,7 @@ private:
     bool ramBased_;
     absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
     Logger* logger_ { nullptr };
+    std::shared_ptr<const FileSource> source_;
 };
 
 } // namespace sfz

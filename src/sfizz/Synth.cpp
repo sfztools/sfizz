@@ -880,7 +880,7 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     if (success && logger.hasSubscribers(LogMessage::Loaded)) {
         const std::string pathString = u8EncodedString(path);
         logger.send(LogMessage::Loaded, pathString.c_str(),
-            static_cast<int32_t>(controlInstrument().layers.size()));
+            static_cast<int32_t>(controlInstrument().controlLayers.layers.size()));
     }
 
     return success;
@@ -935,12 +935,11 @@ void Synth::Impl::finalizeSfzLoad()
 
     prepareRegions();
 
-    std::vector<Layer*> layers;
-    for (const LayerPtr& layer : building_->layers) {
-        layer->setIndex(static_cast<int>(layers.size()));
-        layer->modulations = building_->modulations;
-        layers.push_back(layer.get());
-        building_->activationLists.add(*layer);
+    for (size_t i = 0; i < building_->layers.size(); ++i) {
+        Layer& layer = *building_->layers[i];
+        layer.setIndex(static_cast<int>(i));
+        layer.modMatrix = building_->modMatrix;
+        building_->activationLists.add(layer);
     }
 
     building_->addPreloads(building_->layers, resources_.getFilePool());
@@ -962,7 +961,7 @@ void Synth::Impl::finalizeSfzLoad()
         }
     }
 
-    building_->modulations->connect(layers, &resources_.getLogger());
+    building_->modMatrix->connectRegions(building_->layers, &resources_.getLogger());
     building_->heldCCs = building_->makeHeldCCs(effectCCs);
 }
 
@@ -1246,16 +1245,16 @@ bool Synth::Impl::addRegions(absl::string_view text)
     for (size_t i = 0; i < numRegions; ++i)
         source->layers[i]->setIndex(static_cast<int>(instrument.layers.size() + i));
 
-    // Their modulations, apart from those that the audio thread uses
-    auto modulations = std::make_shared<ModulationSet>(resources_, instrument.voiceManager, instrument.curves);
-    modulations->setSampleRate(sampleRate_);
-    modulations->setSamplesPerBlock(samplesPerBlock_);
+    // Their matrix, apart from those that the audio thread uses
+    auto modMatrix = std::make_shared<ModMatrix>(resources_, instrument.voiceManager, instrument.curves);
+    modMatrix->setSampleRate(sampleRate_);
+    modMatrix->setSamplesPerBlock(samplesPerBlock_);
+    modMatrix->connectRegions(source->layers, &logger);
     std::vector<Layer*> added;
     for (const LayerPtr& layer : source->layers) {
-        layer->modulations = modulations;
+        layer->modMatrix = modMatrix;
         added.push_back(layer.get());
     }
-    modulations->connect(added, &logger);
 
     // What they need from the instrument
     bool needsProcessors = false;
@@ -1555,9 +1554,9 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
             const Region* region = voice.getRegion();
             ASSERT(region != nullptr);
 
-            ModulationSet& modulations = *voice.getLayer()->modulations;
-            modulations.beginCycle(instrument.cycle, static_cast<unsigned>(numFrames));
-            modulations.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
+            ModMatrix& mm = *voice.getLayer()->modMatrix;
+            mm.beginCycle(instrument.cycle, static_cast<unsigned>(numFrames));
+            mm.beginVoice(voice.getId(), region->getId(), voice.getTriggerEvent().value);
 
             const auto effectBuses = instrument.getEffectBusesForOutput(region->output);
 
@@ -1573,7 +1572,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
             callbackBreakdown_.filters += voice.getLastFilterDuration();
             callbackBreakdown_.panning += voice.getLastPanningDuration();
 
-            modulations.endVoice();
+            mm.endVoice();
 
             if (voice.toBeCleanedUp())
                 voice.reset();
@@ -2102,7 +2101,7 @@ void Synth::playbackState(int delay, int playbackState)
 int Synth::getNumRegions() const noexcept
 {
     Impl& impl = *impl_;
-    return static_cast<int>(impl.controlInstrument().layers.size());
+    return static_cast<int>(impl.controlInstrument().controlLayers.layers.size());
 }
 
 int Synth::getNumGroups() const noexcept
@@ -2127,7 +2126,7 @@ const Layer* Synth::getLayerView(int idx) const noexcept
 {
     Impl& impl = *impl_;
     const Instrument& instrument = impl.controlInstrument();
-    return (size_t)idx < instrument.layers.size() ? instrument.layers[idx].get() : nullptr;
+    return (size_t)idx < instrument.controlLayers.layers.size() ? instrument.controlLayers.layers[idx] : nullptr;
 }
 
 const Region* Synth::getRegionView(int idx) const noexcept

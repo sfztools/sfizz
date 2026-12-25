@@ -9,7 +9,6 @@
 #include "../../Synth.h"
 #include "../../Voice.h"
 #include "../../Layer.h"
-#include "../../ModulationSet.h"
 #include "../../SIMDHelpers.h"
 #include "../../Config.h"
 #include "../../utility/Debug.h"
@@ -62,7 +61,7 @@ void LFOSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned
         return;
     }
 
-    lfo->configure(desc, *voice->getLayer()->modulations);
+    lfo->configure(desc, *voice->getLayer()->modMatrix);
     lfo->start(delay);
 }
 
