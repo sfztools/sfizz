@@ -813,6 +813,10 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     startBuilding();
     parse(parser_);
 
+    missingFiles_.clear();
+    for (const fs::path& file : parser_.getMissingFiles())
+        missingFiles_.push_back(u8EncodedString(file));
+
     // permissive parsing for compatibility
     bool success = loaderParsesPermissively || parser_.getErrorCount() == 0;
     success = success && !building_->layers.empty();
@@ -935,11 +939,17 @@ void Synth::Impl::finalizeSfzLoad()
 
     FlexEGs::clearUnusedCurves();
 
+    absl::flat_hash_set<std::string> missingSamples;
+
     // Pass 1: resolve sample paths and accumulate maxOffset/forceFull without audio I/O.
     while (currentRegionIndex < currentRegionCount) {
         Region& region = building_->layers[currentRegionIndex]->getRegion();
         if (!region.isGenerator()) {
             if (!loader.checkSampleId(region.sampleId)) {
+                const std::string& name = region.sampleId.filename();
+                if (missingSamples.insert(name).second)
+                    missingFiles_.push_back(u8EncodedString(rootDirectory / u8Path(name)));
+
                 removeCurrentRegion();
                 continue;
             }
@@ -2063,6 +2073,13 @@ const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
     Impl& impl = *impl_;
     return impl.controlInstrument().unknownOpcodes;
 }
+
+const std::vector<std::string>& Synth::getMissingFiles() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.missingFiles_;
+}
+
 size_t Synth::getNumPreloadedSamples() const noexcept
 {
     Impl& impl = *impl_;
