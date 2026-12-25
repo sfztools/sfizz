@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace sfz
 {
 // The values are sent in SFIZZ_PATH_TRACE_VOICE_STARTED: do not change them
@@ -20,6 +22,8 @@ struct TriggerEvent
     TriggerEventType type;
     int number;
     float value;
+    // For a note-on: its serial number, so that a note-off releases the oldest note of the key
+    uint64_t noteOnId { 0 };
 };
 
 }

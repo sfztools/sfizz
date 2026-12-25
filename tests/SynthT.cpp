@@ -3680,3 +3680,31 @@ TEST_CASE("[Synth] hint_sustain_cancels_release only lasts for its file")
     renderOneBlock(synth);
     REQUIRE(config.sustainCancelsRelease);
 }
+
+TEST_CASE("[Synth] A note-off releases the oldest held note of its key")
+{
+    // The same key struck again before its note-off: the note-off ends the first
+    // note only, the second one keeps playing until its own note-off.
+    sfz::Synth synth;
+    synth.setSampleRate(44100);
+    synth.setSamplesPerBlock(256);
+    sfz::AudioBuffer<float> buffer(2, 256);
+    synth.setNumVoices(8);
+    synth.loadSfzString(testFile("note_off_oldest.sfz"), R"(
+        <region> sample=*sine ampeg_release=0.01
+        <region> sample=*saw ampeg_release=0.01
+    )");
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 4);
+    synth.noteOff(0, 60, 0);
+    for (int i = 0; i < 44100 / 256 / 4; ++i)
+        synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 2);
+    synth.noteOff(0, 60, 0);
+    for (int i = 0; i < 44100 / 256 / 4; ++i)
+        synth.renderBlock(buffer);
+    REQUIRE(synth.getNumActiveVoices() == 0);
+}
