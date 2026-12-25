@@ -248,6 +248,29 @@ TEST_CASE("[FileSource] Samples decode the same from the file system and from an
     REQUIRE( ec );
 }
 
+TEST_CASE("[FileSource] Samples decode the same from the file system and from memory")
+{
+    for (const char* name : { "kick.wav", "kick.flac", "stereo_sample.wav" }) {
+        const std::string contents = readTestFile(name);
+        for (bool reverse : { false, true }) {
+            INFO(name << (reverse ? " reversed" : ""));
+            std::error_code ec;
+            AudioReaderPtr expected = createAudioReader(testFile(name), reverse, &ec);
+            REQUIRE( !ec );
+            AudioReaderPtr reader = createAudioReaderFromMemory(contents.data(), contents.size(), reverse, &ec);
+            REQUIRE( !ec );
+            const std::vector<float> samples = readAll(*reader);
+            REQUIRE( !samples.empty() );
+            REQUIRE( samples == readAll(*expected) );
+        }
+    }
+
+    std::error_code ec;
+    const std::string garbage(100, 'x');
+    createAudioReaderFromMemory(garbage.data(), garbage.size(), false, &ec);
+    REQUIRE( ec );
+}
+
 #if !defined(SFIZZ_USE_SNDFILE)
 TEST_CASE("[FileSource] AIFF and raw PCM decode from a source")
 {
