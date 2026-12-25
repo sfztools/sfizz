@@ -35,6 +35,11 @@ public:
 };
 
 /**
+ * @brief Read @p memory as a file. The memory is not copied, and has to outlive it.
+ */
+std::unique_ptr<OpenFile> openMemory(const void* memory, size_t length);
+
+/**
  * @brief Where the files of an instrument come from: the SFZ file, the files
  * it includes and its samples.
  *

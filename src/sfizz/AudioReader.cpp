@@ -30,8 +30,8 @@ public:
     bool getInstrumentInfo(InstrumentInfo& instrument) override;
     bool getWavetableInfo(WavetableInfo& instrument) override;
 protected:
-    // The handle and the metadata reader read from this file, which is null for
-    // the audio in memory. It is declared first to be destroyed last.
+    // The handle and the metadata reader read from this file. It is declared
+    // first to be destroyed last.
     std::unique_ptr<OpenFile> file_;
     ST_AudioFile handle_;
     std::unique_ptr<MetadataReader> mdReader_;
@@ -363,7 +363,7 @@ static bool formatHasFastSeeking(int format)
 }
 #endif
 
-static AudioReaderPtr createAudioReaderWithHandle(std::unique_ptr<OpenFile> file, ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader, bool reverse, std::error_code* ec)
+static AudioReaderPtr createAudioReaderWithHandle(std::unique_ptr<OpenFile> file, ST_AudioFile handle, bool reverse, std::error_code* ec)
 {
     AudioReaderPtr reader;
 
@@ -373,9 +373,13 @@ static AudioReaderPtr createAudioReaderWithHandle(std::unique_ptr<OpenFile> file
     if (!handle) {
         if (ec)
             *ec = std::error_code(1, undetailed_category());
+
         reader.reset(new DummyAudioReader(reverse ? AudioReaderType::Reverse : AudioReaderType::Forward));
+        return reader;
     }
-    else if (!reverse)
+
+    auto mdReader = absl::make_unique<FileMetadataReader>(*file);
+    if (!reverse)
         reader.reset(new ForwardReader(std::move(file), std::move(handle), std::move(mdReader)));
     else {
 #if defined(SFIZZ_USE_SNDFILE)
@@ -392,11 +396,30 @@ static AudioReaderPtr createAudioReaderWithHandle(std::unique_ptr<OpenFile> file
     return reader;
 }
 
+/**
+ * @brief Open a decoder which keeps a pointer to the file.
+ */
+static ST_AudioFile openHandle(OpenFile& file, const std::string& name)
+{
+    st_io io;
+    io.user_data = &file;
+    io.read = [](void* data, uint64_t offset, void* buffer, size_t count) {
+        return static_cast<OpenFile*>(data)->read(offset, buffer, count);
+    };
+    io.size = [](void* data) {
+        return static_cast<OpenFile*>(data)->size();
+    };
+
+    ST_AudioFile handle;
+    handle.open_io(&io, name.c_str());
+    return handle;
+}
+
 AudioReaderPtr createAudioReader(const FileSource& source, const fs::path& path, bool reverse, std::error_code* ec)
 {
     std::unique_ptr<OpenFile> file = source.open(path);
     if (!file)
-        return createAudioReaderWithHandle({}, {}, {}, reverse, ec);
+        return createAudioReaderWithHandle({}, {}, reverse, ec);
 
     ST_AudioFile handle;
 #if defined(SFIZZ_USE_SNDFILE)
@@ -413,21 +436,10 @@ AudioReaderPtr createAudioReader(const FileSource& source, const fs::path& path,
         handle.open_file(path.c_str());
 #endif
     } else {
-        // The handle keeps a pointer to the file, which the audio reader owns
-        st_io io;
-        io.user_data = file.get();
-        io.read = [](void* data, uint64_t offset, void* buffer, size_t count) {
-            return static_cast<OpenFile*>(data)->read(offset, buffer, count);
-        };
-        io.size = [](void* data) {
-            return static_cast<OpenFile*>(data)->size();
-        };
-        handle.open_io(&io, u8EncodedString(path).c_str());
+        handle = openHandle(*file, u8EncodedString(path));
     }
 
-    auto mdReader = absl::make_unique<FileMetadataReader>(*file);
-    return createAudioReaderWithHandle(
-        std::move(file), std::move(handle), std::move(mdReader), reverse, ec);
+    return createAudioReaderWithHandle(std::move(file), std::move(handle), reverse, ec);
 }
 
 AudioReaderPtr createAudioReader(const fs::path& path, bool reverse, std::error_code* ec)
@@ -435,12 +447,11 @@ AudioReaderPtr createAudioReader(const fs::path& path, bool reverse, std::error_
     return createAudioReader(*FileSource::fileSystem(), path, reverse, ec);
 }
 
-AudioReaderPtr createAudioReaderFromMemory(const void* memory, size_t length, bool reverse, std::error_code* ec)
+AudioReaderPtr createAudioReaderFromMemory(const void* memory, size_t length, const std::string& name, bool reverse, std::error_code* ec)
 {
-    ST_AudioFile handle;
-    handle.open_memory(memory, length);
-    return createAudioReaderWithHandle({}, std::move(handle),
-        absl::make_unique<MemoryMetadataReader>(memory, length), reverse, ec);
+    std::unique_ptr<OpenFile> file = openMemory(memory, length);
+    ST_AudioFile handle = openHandle(*file, name);
+    return createAudioReaderWithHandle(std::move(file), std::move(handle), reverse, ec);
 }
 
 } // namespace sfz
