@@ -718,7 +718,7 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
     const int samplesPerBlock = building_->settingsPerVoice.samplesPerBlock;
     building_->addEffectBusesIfNecessary(output, sampleRate, samplesPerBlock);
 
-    auto getOrCreateBus = [&](unsigned index) -> EffectBus& {
+    auto getOrCreateBus = [this, output, sampleRate, samplesPerBlock](unsigned index) -> EffectBus& {
         return building_->getOrCreateEffectBus(output, index, sampleRate, samplesPerBlock);
     };
 
@@ -2254,7 +2254,9 @@ void Synth::setNumVoices(int numVoices) noexcept
     impl.freeReplacedInstruments();
     impl.numVoices_ = numVoices;
 
-    // The new voices get the sample rate and the block size of the others
+    // The host must not change the sample rate or the block size after the new
+    // voices get them from the instrument and before they are published, or
+    // these voices would keep the previous values
     std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
     std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
     update->numVoices = numVoices;
@@ -2320,7 +2322,7 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
     // The audio thread may not have applied the previous change: give it the
     // data of every region again, and not only what changed now. It can have
     // voices to add too, see setNumVoices().
-    std::unique_lock<std::mutex> lock { impl.audioSettingsMutex_ };
+    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
     std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
     update->samples.clear();
     for (const Instrument::Preload& preload : instrument.preloads) {
