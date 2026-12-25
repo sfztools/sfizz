@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
+#include "Activations.h"
 #include "Region.h"
 #include "Config.h"
 #include "utility/NumericId.h"
@@ -63,17 +64,6 @@ public:
      * notes do not allocate.
      */
     void reserveDelayedReleases();
-
-    /**
-     * @brief Set the last keyswitch played, for a region which has sw_last.
-     */
-    void registerLastKeyswitch(int noteNumber) noexcept;
-
-    /**
-     * @brief Set the switches for the keyswitches of the region, from the last
-     * keyswitch played and the keys which are down.
-     */
-    void resetKeyswitches(absl::optional<uint8_t> currentSwitch) noexcept;
 
     /**
      * @brief Given the current midi state, is the region switched on?
@@ -184,6 +174,9 @@ public:
 
     // The modulations of the region, which can be shared with others
     std::shared_ptr<ModMatrix> modMatrix;
+
+    // The events that the layer is listed for, which only Activations changes
+    LayerEvents events_;
 
     int sequenceCounter_ { 0 };
     int index_ { 0 };
