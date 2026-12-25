@@ -505,6 +505,8 @@ struct Synth::Impl final: public Parser::Listener {
     Parser parser_;
     absl::optional<std::string> lastPath_;
     std::shared_ptr<const FileSource> lastSource_;
+    // Kept apart from the instrument, since a load which fails has some too
+    std::vector<std::string> missingFiles_;
     // Instrument::fileNumber of the last load
     uint64_t lastFileNumber_ { 0 };
     FileWatch sfzWatch_;

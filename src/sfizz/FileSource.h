@@ -87,6 +87,11 @@ public:
     virtual std::unique_ptr<OpenFile> openDocument(const fs::path& path) const { return open(path); }
 
     /**
+     * @brief The path that the host sees for a file which was not resolved.
+     */
+    virtual std::string publicPath(const fs::path& path) const;
+
+    /**
      * @brief What tells the sources apart. Two objects which read the same
      * files can have the same identity, and then share the loaded samples.
      */

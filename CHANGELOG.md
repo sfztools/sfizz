@@ -27,6 +27,8 @@ This project tries to adhere to [Semantic Versioning][2].
   made of functions of the host (`sfizz_create_file_source`) or of files in memory
   (`sfizz_create_memory_file_source`). In C++, `sfz::HostFileSource` and
   `sfz::MemoryFileSource`. Each load has its own source.
+- `sfizz_get_num_missing_files` and `sfizz_get_missing_file` (`getMissingFiles` in
+  C++), for the paths of the included files and samples that a load did not find.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,

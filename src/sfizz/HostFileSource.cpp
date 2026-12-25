@@ -86,6 +86,8 @@ public:
         return open(file->path);
     }
 
+    std::string publicPath(const fs::path& path) const override { return hostPath(path); }
+
     const void* identity() const override { return source_.get(); }
 
 private:

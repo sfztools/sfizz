@@ -26,6 +26,7 @@ void Parser::clear()
 {
     _included.clear();
     _pathsIncluded.clear();
+    _missingFiles.clear();
     _currentDefinitions = _externalDefinitions;
     _maxDefineNameLength = 0;
     for (const auto& definition : _currentDefinitions)
@@ -113,6 +114,9 @@ void Parser::includeNewFile(const fs::path& path, absl::optional<absl::string_vi
 
     if (!stream) {
         includeError("Cannot open file for reading: " + fullPath.string());
+        if (std::find(_missingFiles.begin(), _missingFiles.end(), fullPath) == _missingFiles.end())
+            _missingFiles.push_back(fullPath);
+
         return;
     }
 

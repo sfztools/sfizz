@@ -611,6 +611,23 @@ const char * sfizz_get_key_label_text(sfizz_synth_t* synth, int label_index)
     return keyLabels[label_index].second.c_str();
 }
 
+unsigned int sfizz_get_num_missing_files(sfizz_synth_t* synth)
+{
+    return synth->synth.getMissingFiles().size();
+}
+
+const char * sfizz_get_missing_file(sfizz_synth_t* synth, int file_index)
+{
+    const auto& missingFiles = synth->synth.getMissingFiles();
+    if (file_index < 0)
+        return NULL;
+
+    if (static_cast<unsigned int>(file_index) >= missingFiles.size())
+        return NULL;
+
+    return missingFiles[file_index].c_str();
+}
+
 unsigned int sfizz_get_num_cc_labels(sfizz_synth_t* synth)
 {
     return synth->synth.getCCLabels().size();

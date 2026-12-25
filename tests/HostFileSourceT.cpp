@@ -377,6 +377,32 @@ TEST_CASE("[HostFileSource] A host downloads what a load did not find")
     REQUIRE( sfizz_get_num_regions(synth.get()) == 3 );
 }
 
+TEST_CASE("[HostFileSource] The missing files have the paths of the source")
+{
+    TestHost host;
+    const SourcePtr source = host.makeSource();
+    SynthPtr synth = makeSynth();
+    const std::string sfz = "#include \"parts/../other.sfzh\"\n#include \"other.sfzh\"\n"
+        + region + "../Samples/a.wav\n" + region + "..\\Kit/../Samples/a.wav\n" + region + "b.wav";
+    sfizz_load_string_from_source(synth.get(), source.get(), "Kit/main.sfz", sfz.c_str());
+
+    std::vector<std::string> missing;
+    for (unsigned i = 0; i < sfizz_get_num_missing_files(synth.get()); ++i)
+        missing.push_back(sfizz_get_missing_file(synth.get(), static_cast<int>(i)));
+
+    REQUIRE( missing == std::vector<std::string> { "Kit/other.sfzh", "Samples/a.wav", "Kit/b.wav" } );
+    REQUIRE( host.missing == std::set<std::string>(missing.begin(), missing.end()) );
+
+    // Files added under these paths are found
+    const SourcePtr memory { sfizz_create_memory_file_source() };
+    for (const std::string& path : missing)
+        add(memory.get(), path, path == "Kit/other.sfzh" ? "" : makeConstantWav(16384, 1000));
+
+    REQUIRE( sfizz_load_string_from_source(synth.get(), memory.get(), "Kit/main.sfz", sfz.c_str()) );
+    REQUIRE( sfizz_get_num_missing_files(synth.get()) == 0 );
+    REQUIRE( sfizz_get_num_regions(synth.get()) == 3 );
+}
+
 TEST_CASE("[HostFileSource] A host which fails")
 {
     TestHost host;
