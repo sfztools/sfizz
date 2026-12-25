@@ -235,6 +235,28 @@
                 "SFIZZ_RENDER": "OFF",
                 "SFIZZ_JACK": "OFF"
             }
+        },
+        {
+            "name": "wasm",
+            "displayName": "WebAssembly",
+            "description": "WebAssembly static library with threads (run with emcmake)",
+            "inherits": "base",
+            "cacheVariables": {
+                "SFIZZ_SHARED": "OFF",
+                "SFIZZ_STATIC": "ON",
+                "SFIZZ_BUNDLED_STATIC": "ON",
+                "SFIZZ_RENDER": "OFF",
+                "SFIZZ_JACK": "OFF"
+            }
+        },
+        {
+            "name": "wasm-test",
+            "displayName": "WebAssembly Tests",
+            "description": "WebAssembly build with smoke tests for Node (run with emcmake)",
+            "inherits": "wasm",
+            "cacheVariables": {
+                "SFIZZ_TESTS": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -422,6 +444,16 @@
             "name": "android-arm64-release",
             "configurePreset": "android-arm64",
             "configuration": "Release"
+        },
+        {
+            "name": "wasm-release",
+            "configurePreset": "wasm",
+            "configuration": "Release"
+        },
+        {
+            "name": "wasm-test-release",
+            "configurePreset": "wasm-test",
+            "configuration": "Release"
         }
     ],
     "testPresets": [
@@ -514,6 +546,14 @@
                 "type": "equals",
                 "lhs": "${hostSystemName}",
                 "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "wasm-test-release",
+            "configurePreset": "wasm-test",
+            "configuration": "Release",
+            "output": {
+                "outputOnFailure": true
             }
         }
     ]

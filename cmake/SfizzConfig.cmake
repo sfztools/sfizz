@@ -61,6 +61,14 @@ if(SFIZZ_TSAN)
     )
 endif()
 
+# WebAssembly: the threads, the exceptions and the SIMD flags must be the same in
+# all the objects, dependencies included. The hash tables of Abseil, for instance,
+# are not the same with and without SSE2.
+if(EMSCRIPTEN)
+    add_compile_options(-pthread -fwasm-exceptions -msimd128 -msse2)
+    add_link_options(-pthread -fwasm-exceptions)
+endif()
+
 # Optional libc++ switch on non-Apple/non-Android Clang builds
 cmake_dependent_option(USE_LIBCPP "Use libc++ with clang" "${APPLE}"
     "CMAKE_CXX_COMPILER_ID MATCHES Clang;NOT ANDROID" OFF)

@@ -17,5 +17,5 @@ public:
     ScopedFTZ();
     ~ScopedFTZ();
 private:
-    uintptr_t registerState;
+    [[maybe_unused]] uintptr_t registerState;
 };
