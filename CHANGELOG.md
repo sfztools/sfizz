@@ -173,6 +173,8 @@ This project tries to adhere to [Semantic Versioning][2].
   of playing a sample whose end frame wrapped to 4294967295, and embedded
   sample data that cannot be read no longer dereferences missing file
   information
+- The `strings` effect output NaN when `strings_number` was not a multiple of
+  8, or of 4 on processors without AVX
 - WAV and AIFF files with a wrong chunk size could be read in an endless loop
   where `long` has 32 bits (Windows, WebAssembly), or have their audio data
   taken for chunks

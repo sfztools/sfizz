@@ -59,6 +59,7 @@ set(SFIZZ_TEST_SOURCES
     MemoryT.cpp
     AudioFilesT.cpp
     MdaEffectsT.cpp
+    StringsT.cpp
     DataHelpers.h
     DataHelpers.cpp
     Catch.h
@@ -96,6 +97,7 @@ target_link_libraries(sfizz_tests PRIVATE
     sfizz::internal
     sfizz::static
     sfizz::spin_mutex
+    sfizz::cpuid
     sfizz::jsl
     sfizz::filesystem
     st_audiofile
