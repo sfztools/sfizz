@@ -615,6 +615,8 @@ FileMetadataReader::~FileMetadataReader()
 
 void FileMetadataReader::doClose()
 {
+    // Keep the file, which may be shared and which open() uses again. It
+    // closes along with its last owner.
 }
 
 bool FileMetadataReader::doOpen()

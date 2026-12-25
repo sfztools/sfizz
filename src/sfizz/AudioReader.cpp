@@ -30,7 +30,8 @@ public:
     bool getInstrumentInfo(InstrumentInfo& instrument) override;
     bool getWavetableInfo(WavetableInfo& instrument) override;
 protected:
-    // Owns the file that the handle reads from, so it has to go last
+    // Shares the file that the handle reads from, so it is declared first to
+    // be destroyed after the handle
     std::unique_ptr<MetadataReader> mdReader_;
     ST_AudioFile handle_;
 };

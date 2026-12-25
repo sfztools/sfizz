@@ -78,7 +78,8 @@ int st_stream_seek(st_stream* stream, int64_t offset, int origin)
     else if (origin == SEEK_END)
         base = st_stream_size(stream);
 
-    if (base < 0 || (offset < 0 && base < -offset))
+    // The sizes in a damaged file can add up past what the offset holds
+    if (base < 0 || offset > INT64_MAX - base || base + offset < 0)
         return -1;
 
     stream->position = (uint64_t)(base + offset);
