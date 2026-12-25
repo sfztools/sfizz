@@ -32,6 +32,7 @@
 #include <absl/types/span.h>
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -317,8 +318,9 @@ struct Instrument {
      * @param delay
      * @param noteNumber
      * @param velocity
+     * @param noteOnId the serial number of the note, see TriggerEvent::noteOnId
      */
-    void noteOnDispatch(int delay, int noteNumber, float velocity) noexcept;
+    void noteOnDispatch(int delay, int noteNumber, float velocity, uint64_t noteOnId) noexcept;
 
     /**
      * @brief Check all regions and start voices for note off events. This does
