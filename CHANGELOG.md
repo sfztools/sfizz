@@ -169,6 +169,8 @@ This project tries to adhere to [Semantic Versioning][2].
   information
 - The `strings` effect output NaN when `strings_number` was not a multiple of
   8, or of 4 on processors without AVX
+- `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
+  freed memory
 
 ## [1.2.3] - 2024-01-15
 
