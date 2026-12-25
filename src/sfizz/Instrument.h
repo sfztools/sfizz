@@ -75,15 +75,15 @@ struct Instrument {
     uint64_t cycle { 1 };
 
     // Regions and their hierarchy, for the control thread, which owns them and
-    // changes them while the audio thread plays the ones in `regions`. A removed
+    // changes them while the audio thread plays the ones in `audioLayers`. A removed
     // region leaves a null layer, so that the others keep their index.
     std::vector<LayerPtr> layers;
     std::vector<RegionSetPtr> sets;
     // The id of the next region
     int nextRegionId { 0 };
 
-    // What the regions make together
-    struct RegionTable {
+    // The layers in the order of their index, and what their regions make together
+    struct LayerTable {
         // One for each index, null for a removed region
         std::vector<Layer*> layers;
         int numGroups { 0 };
@@ -95,11 +95,13 @@ struct Instrument {
         BitArray<128> sustainOrSostenuto;
         LabelTable<uint8_t> keyswitchLabels;
     };
-    // The regions that the audio thread plays, and the newest ones for the
-    // control thread. The audio thread exchanges the pointer: moving a table
-    // can allocate, as some standard libraries do for a map.
-    std::unique_ptr<RegionTable> regions { new RegionTable };
-    RegionTable controlRegions;
+    // There are two, as the control thread changes the layers while the audio
+    // thread goes through them. The audio thread plays audioLayers until it takes
+    // an update. The control thread reads controlLayers, which has the changes
+    // right away. The audio thread exchanges the pointer: moving a table can
+    // allocate, as some standard libraries do for a map.
+    std::unique_ptr<LayerTable> audioLayers { new LayerTable };
+    LayerTable controlLayers;
 
     // The layers that the control thread removed. It frees them once the audio
     // thread applied the update which removes them and their voices ended.
@@ -237,8 +239,8 @@ struct Instrument {
     BitArray<config::numCCs> controlHeldCCs;
 
     /**
-     * @brief Make the held CCs, all released, for the CCs of the control
-     * regions, along with the ones there are. The control thread calls it.
+     * @brief Make the held CCs, all released, for the CCs of
+     * controlLayers, along with the ones there are. The control thread calls it.
      *
      * @param others more CCs, for the effects
      * @return none if there are no new CCs
@@ -426,10 +428,10 @@ struct Instrument {
     }
 
     /**
-     * @brief Update the control regions after changing the layers and the
+     * @brief Update controlLayers after changing the layers and the
      * preloads. The counts of headers and outputs and the labels stay.
      */
-    void updateControlRegions();
+    void updateControlLayers();
 
     /**
      * @brief Free the removed layers that the audio thread no longer uses

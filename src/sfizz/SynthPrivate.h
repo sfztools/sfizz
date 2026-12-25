@@ -92,9 +92,9 @@ struct Synth::Impl final: public Parser::Listener {
         std::vector<Voice> voices;
         std::vector<std::pair<Region*, FileDataPtr>> samples;
 
-        // The regions to put in place, or null if they did not change. The
+        // The layers to put in place, or null if they did not change. The
         // instrument owns the layers (see Instrument::layers).
-        std::unique_ptr<Instrument::RegionTable> regions;
+        std::unique_ptr<Instrument::LayerTable> layers;
         std::vector<Layer*> added;
         std::vector<Layer*> removed;
         // What the added regions need from the instrument: sw_default,
