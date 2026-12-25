@@ -687,6 +687,7 @@ TEST_CASE("[Region update] Regions change while another thread renders")
     running.store(false);
     audio.join();
     CHECK(synth.getNumActiveVoices() == 0);
+}
 
 TEST_CASE("[Region update] A keyswitch range set by a message stays within the keys")
 {
