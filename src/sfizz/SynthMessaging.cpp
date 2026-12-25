@@ -199,7 +199,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             if (auto layer = m.getLayer()) {
                 impl.changeActivation(*layer, [&](Region& region) {
                     region.lastKeyswitch.reset();
-                    region.lastKeyswitchRange.emplace(args[0].i, args[1].i);
+                    m.set(&Region::lastKeyswitchRange, Default::key, Default::key);
                 });
             }
         } break;
