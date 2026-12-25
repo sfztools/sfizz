@@ -715,9 +715,6 @@ void InstrumentLoader::finalize(const Settings& settings)
             }
         }
 
-        if (building_->currentSwitch)
-            layer.registerLastKeyswitch(*building_->currentSwitch);
-
         if (region.lastKeyswitch && region.keyswitchLabel)
             building_->keyswitchLabels.set(*region.lastKeyswitch, *region.keyswitchLabel);
 
@@ -773,7 +770,7 @@ void InstrumentLoader::finalize(const Settings& settings)
         Layer& layer = *building_->layers[i];
         layer.setIndex(static_cast<int>(i));
         layer.modMatrix = building_->modMatrix;
-        building_->activationLists.add(layer);
+        building_->activations.update(layer);
     }
 
     building_->collectPreloads();
