@@ -17,19 +17,13 @@
 #include "Filesystem.h"
 #include "LabelTable.h"
 #include "Layer.h"
+#include "ModulationSet.h"
 #include "Opcode.h"
 #include "RegionSet.h"
 #include "SynthConfig.h"
 #include "Voice.h"
 #include "VoiceManager.h"
 #include "VoiceStealing.h"
-#include "modulations/ModMatrix.h"
-#include "modulations/sources/ADSREnvelope.h"
-#include "modulations/sources/ChannelAftertouch.h"
-#include "modulations/sources/Controller.h"
-#include "modulations/sources/FlexEnvelope.h"
-#include "modulations/sources/LFO.h"
-#include "modulations/sources/PolyAftertouch.h"
 #include "utility/NumericId.h"
 #include <absl/functional/function_ref.h>
 #include <absl/types/optional.h>
@@ -66,22 +60,13 @@ struct Instrument {
     Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices);
     ~Instrument();
 
-    // Declared in destruction order (reverse): modMatrix is destroyed before
-    // the modulation sources, which are destroyed before the voices and
-    // the curves.
+    // Declared in destruction order (reverse): the modulations are destroyed
+    // before the voices and the curves.
     CurveSet curves { CurveSet::createPredefined() };
     // The voices and the polyphony groups
     VoiceManager voiceManager;
-    // The controller source keeps a smoother for each CC modulation of the
-    // regions. The other sources keep no per-file state, but find the voices
-    // they modulate in this instrument's voice manager.
-    ControllerSource controllerSource;
-    LFOSource genLFO;
-    FlexEnvelopeSource genFlexEnvelope;
-    ADSREnvelopeSource genADSREnvelope;
-    ChannelAftertouchSource genChannelAftertouch;
-    PolyAftertouchSource genPolyAftertouch;
-    ModMatrix modMatrix;
+    // The modulations of the regions
+    std::shared_ptr<ModulationSet> modulations;
 
     // Regions and their hierarchy
     std::vector<LayerPtr> layers;
@@ -367,7 +352,6 @@ struct Instrument {
     static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
     void collectAllUsedCCs();
 
-    void setupModMatrix(Logger* logger = nullptr);
 
     /**
      * @brief Replace the voices with numVoices voices (plus the overflow

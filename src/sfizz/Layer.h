@@ -19,6 +19,7 @@
 namespace sfz {
 struct Region;
 class MidiState;
+struct ModulationSet;
 
 struct Layer {
 public:
@@ -180,6 +181,9 @@ public:
     bool bpmSwitched_ {};
     bool aftertouchSwitched_ {};
     std::bitset<config::numCCs> ccSwitched_;
+
+    // The modulations of the region, which can be shared with others
+    std::shared_ptr<ModulationSet> modulations;
 
     int sequenceCounter_ { 0 };
     int index_ { 0 };
