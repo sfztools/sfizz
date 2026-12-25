@@ -414,6 +414,9 @@ SFIZZ_EXPORTED_API int sfizz_get_num_active_voices(sfizz_synth_t* synth);
  *
  * If unsure, give an upper bound since right now ugly things may happen if you
  * go over this number.
+ *
+ * Another thread can load a file, or change the number of voices or the preload
+ * size, at the same time: this does not wait for it.
  * @since 0.2.0
  *
  * @param synth              The synth.
@@ -429,6 +432,9 @@ SFIZZ_EXPORTED_API void sfizz_set_samples_per_block(sfizz_synth_t* synth, int sa
  * @brief Set the sample rate for the synth.
  *
  * This is the output sample rate. This setting does not affect the internal processing.
+ *
+ * Another thread can load a file, or change the number of voices or the preload
+ * size, at the same time: this does not wait for it.
  * @since 0.2.0
  *
  * @param synth        The synth

@@ -84,6 +84,10 @@ This project tries to adhere to [Semantic Versioning][2].
   no longer stop the notes that play. The change applies at the next real-time
   call. After lowering the number of voices, the playing notes can exceed it
   until they end.
+- `sfizz_set_sample_rate()` and `sfizz_set_samples_per_block()` (and the C++
+  equivalents) can run while another thread loads a file or changes the number
+  of voices or the preload size, and don't wait for it. The audio thread must
+  still be stopped. The instruments that they stop are now freed by the next load.
 - `sfizz_ui` and `sfizz_jack` keep playing while they load a file or change the
   number of voices or the preload size, instead of going silent.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
@@ -131,6 +135,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
   header (sfztools/sfizz-ui#160)
+- Filters and EQs ran at 48 kHz in files loaded after setting another sample rate,
+  so their frequencies were off: 8% too low at 44.1 kHz, twice too high at 96 kHz
 - Tweak SynthMessaging (#1241)
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
@@ -169,6 +175,9 @@ This project tries to adhere to [Semantic Versioning][2].
   information
 - The `strings` effect output NaN when `strings_number` was not a multiple of
   8, or of 4 on processors without AVX
+- WAV and AIFF files with a wrong chunk size could be read in an endless loop
+  where `long` has 32 bits (Windows, WebAssembly), or have their audio data
+  taken for chunks
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
 
