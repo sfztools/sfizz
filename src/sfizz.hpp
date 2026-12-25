@@ -482,6 +482,9 @@ public:
      * The actual size can be lower in each callback but should not be larger
      * than this value.
      *
+     * Another thread can load a file, or change the number of voices or the
+     * preload size, at the same time: this does not wait for it.
+     *
      * @since 0.2.0
      *
      * @param samplesPerBlock The number of samples per block.
@@ -496,6 +499,9 @@ public:
      * @brief Set the sample rate.
      *
      * If you do not call it it is initialized to `sfz::config::defaultSampleRate`.
+     *
+     * Another thread can load a file, or change the number of voices or the
+     * preload size, at the same time: this does not wait for it.
      *
      * @since 0.2.0
      *
