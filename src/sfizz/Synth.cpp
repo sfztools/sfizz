@@ -1048,9 +1048,6 @@ void Synth::Impl::finalizeSfzLoad()
             }
         }
 
-        if (building_->currentSwitch)
-            layer.registerLastKeyswitch(*building_->currentSwitch);
-
         if (region.lastKeyswitch && region.keyswitchLabel)
             building_->keyswitchLabels.set(*region.lastKeyswitch, *region.keyswitchLabel);
 
@@ -1499,7 +1496,7 @@ void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexce
     impl.adoptPendingInstrument();
     ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    if (!impl.instrument_->hasActiveKeyswitch(noteNumber))
+    if (!impl.instrument_->activations.isLastKeyswitch(noteNumber))
         impl.resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
 
     impl.noteOnDispatch(delay, noteNumber, normalizedVelocity);
@@ -1585,13 +1582,7 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
         }
     }
 
-    for (Layer* layer : instrument_->activations.upKeyswitch[noteNumber]) {
-        layer->keySwitched_ = true;
-    }
-
-    for (Layer* layer : instrument_->activations.downKeyswitch[noteNumber]) {
-        layer->keySwitched_ = false;
-    }
+    instrument_->activations.noteOff(noteNumber);
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
         for (Layer* layer : instrument_->activations.forNote(noteNumber)) {
@@ -1616,29 +1607,8 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
 
-    if (instrument_->hasActiveKeyswitch(noteNumber)) {
-        if (!instrument_->currentSwitch || *instrument_->currentSwitch != noteNumber) {
-            if (instrument_->currentSwitch) {
-                for (Layer* layer : instrument_->activations.lastKeyswitch[*instrument_->currentSwitch]) {
-                    layer->keySwitched_ = false;
-                }
-            }
-            instrument_->currentSwitch = noteNumber;
-            resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
-        }
-    }
-
-    for (Layer* layer : instrument_->activations.lastKeyswitch[noteNumber]) {
-        layer->keySwitched_ = true;
-    }
-
-    for (Layer* layer : instrument_->activations.upKeyswitch[noteNumber]) {
-        layer->keySwitched_ = false;
-    }
-
-    for (Layer* layer : instrument_->activations.downKeyswitch[noteNumber]) {
-        layer->keySwitched_ = true;
-    }
+    if (instrument_->activations.noteOn(noteNumber))
+        resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
 
     constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
     for (int cc : noteOnExtendedCCs) {
@@ -1661,10 +1631,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
         }
     }
 
-    for (Layer* layer : instrument_->activations.previousKeyswitch) {
-        const Region& region = layer->getRegion();
-        layer->previousKeySwitched_ = (region.previousKeyswitch == noteNumber);
-    }
+    instrument_->activations.setPreviousNote(noteNumber);
 }
 
 void Synth::Impl::startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept

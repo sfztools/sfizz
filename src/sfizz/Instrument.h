@@ -74,7 +74,7 @@ struct Instrument {
     int numGroups { 0 };
     int numMasters { 0 };
 
-    // Layers to look at for each kind of event
+    // Layers to look at for each kind of event, and their keyswitches
     Activations activations;
 
     // Outputs and effect buses; the first index of the buses is the output,
@@ -90,9 +90,6 @@ struct Instrument {
     LabelTable<uint16_t> ccLabels;
     LabelTable<uint8_t> keyLabels;
     LabelTable<uint8_t> keyswitchLabels;
-
-    // Active sw_last keyswitch (set by sw_default or incoming keyswitch notes)
-    absl::optional<uint8_t> currentSwitch;
 
     // Control opcodes
     fs::path rootDirectory;
@@ -337,7 +334,6 @@ struct Instrument {
     void defineFileCC(int ccNumber, float value) noexcept;
 
     void setCurrentSwitch(uint8_t noteValue) noexcept;
-    bool hasActiveKeyswitch(int noteNumber) const noexcept;
 
     Layer* getLayerById(NumericId<Region> id) const noexcept;
 

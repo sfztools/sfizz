@@ -66,17 +66,6 @@ public:
     void reserveDelayedReleases();
 
     /**
-     * @brief Set the last keyswitch played, for a region which has sw_last.
-     */
-    void registerLastKeyswitch(int noteNumber) noexcept;
-
-    /**
-     * @brief Set the switches for the keyswitches of the region, from the last
-     * keyswitch played and the keys which are down.
-     */
-    void resetKeyswitches(absl::optional<uint8_t> currentSwitch) noexcept;
-
-    /**
      * @brief Given the current midi state, is the region switched on?
      *
      * @return true
