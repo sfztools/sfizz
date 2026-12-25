@@ -17,10 +17,27 @@
 
 namespace sfz {
 
+/**
+ * @brief A file and the decoder which reads from it.
+ */
+struct DecodedFile {
+    DecodedFile() = default;
+    DecodedFile(DecodedFile&&) = default;
+    // The default one would destroy the file before the handle which uses it
+    DecodedFile& operator=(DecodedFile&&) = delete;
+
+    // Declared first to be destroyed last
+    std::unique_ptr<OpenFile> file;
+    ST_AudioFile handle;
+};
+
 class BasicSndfileReader : public AudioReader {
 public:
-    BasicSndfileReader(std::unique_ptr<OpenFile> file, ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader)
-    : file_(std::move(file)), handle_(std::move(handle)), mdReader_(std::move(mdReader)) {}
+    explicit BasicSndfileReader(DecodedFile decoded)
+        : decoded_(std::move(decoded))
+        , mdReader_(*decoded_.file)
+    {
+    }
     virtual ~BasicSndfileReader() {}
 
     int format() const override;
@@ -30,43 +47,37 @@ public:
     bool getInstrumentInfo(InstrumentInfo& instrument) override;
     bool getWavetableInfo(WavetableInfo& instrument) override;
 protected:
-    // The handle and the metadata reader read from this file. It is declared
-    // first to be destroyed last.
-    std::unique_ptr<OpenFile> file_;
-    ST_AudioFile handle_;
-    std::unique_ptr<MetadataReader> mdReader_;
+    DecodedFile decoded_;
+    FileMetadataReader mdReader_;
 };
 
 int BasicSndfileReader::format() const
 {
-    return handle_.get_type();
+    return decoded_.handle.get_type();
 }
 
 int64_t BasicSndfileReader::frames() const
 {
-    return handle_.get_frame_count();
+    return decoded_.handle.get_frame_count();
 }
 
 unsigned BasicSndfileReader::channels() const
 {
-    return handle_.get_channels();
+    return decoded_.handle.get_channels();
 }
 
 unsigned BasicSndfileReader::sampleRate() const
 {
-    return handle_.get_sample_rate();
+    return decoded_.handle.get_sample_rate();
 }
 
 bool BasicSndfileReader::getWavetableInfo(WavetableInfo& wt)
 {
-    if (!mdReader_)
-        return false;
+    if (!mdReader_.isOpened())
+        mdReader_.open();
 
-    if (!mdReader_->isOpened())
-        mdReader_->open();
-
-    if (mdReader_->isOpened())
-        return mdReader_->extractWavetableInfo(wt);
+    if (mdReader_.isOpened())
+        return mdReader_.extractWavetableInfo(wt);
 
     return false;
 };
@@ -74,19 +85,16 @@ bool BasicSndfileReader::getWavetableInfo(WavetableInfo& wt)
 bool BasicSndfileReader::getInstrumentInfo(InstrumentInfo& instrument)
 {
 #if 0 // Our metadata reader is more general, e.g. for FLAC
-    SNDFILE* sndfile = reinterpret_cast<SNDFILE*>(handle_.get_sndfile_handle());
+    SNDFILE* sndfile = reinterpret_cast<SNDFILE*>(decoded_.handle.get_sndfile_handle());
     SF_INSTRUMENT* sfins = &instrument;
     if (sf_command(sndfile, SFC_GET_INSTRUMENT, sfins, sizeof(SF_INSTRUMENT)) == SF_TRUE)
         return true;
 #else
-    if (!mdReader_)
-        return false;
+    if (!mdReader_.isOpened())
+        mdReader_.open();
 
-    if (!mdReader_->isOpened())
-        mdReader_->open();
-
-    if (mdReader_->isOpened())
-        return mdReader_->extractInstrument(instrument);
+    if (mdReader_.isOpened())
+        return mdReader_.extractInstrument(instrument);
 #endif
     return false;
 }
@@ -98,13 +106,13 @@ bool BasicSndfileReader::getInstrumentInfo(InstrumentInfo& instrument)
  */
 class ForwardReader : public BasicSndfileReader {
 public:
-    ForwardReader(std::unique_ptr<OpenFile> file, ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader);
+    explicit ForwardReader(DecodedFile decoded);
     AudioReaderType type() const override;
     size_t readNextBlock(float* buffer, size_t frames) override;
 };
 
-ForwardReader::ForwardReader(std::unique_ptr<OpenFile> file, ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader)
-    : BasicSndfileReader(std::move(file), std::move(handle), std::move(mdReader))
+ForwardReader::ForwardReader(DecodedFile decoded)
+    : BasicSndfileReader(std::move(decoded))
 {
 }
 
@@ -115,7 +123,7 @@ AudioReaderType ForwardReader::type() const
 
 size_t ForwardReader::readNextBlock(float* buffer, size_t frames)
 {
-    uint64_t readFrames = handle_.read_f32(buffer, frames);
+    uint64_t readFrames = decoded_.handle.read_f32(buffer, frames);
     if (frames <= 0)
         return 0;
 
@@ -167,7 +175,7 @@ static void reverse_frames(float* data, size_t frames, unsigned channels)
  */
 class ReverseReader : public BasicSndfileReader {
 public:
-    ReverseReader(std::unique_ptr<OpenFile> file, ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader);
+    explicit ReverseReader(DecodedFile decoded);
     AudioReaderType type() const override;
     size_t readNextBlock(float* buffer, size_t frames) override;
 
@@ -175,10 +183,10 @@ private:
     uint64_t position_ {};
 };
 
-ReverseReader::ReverseReader(std::unique_ptr<OpenFile> file, ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader)
-    : BasicSndfileReader(std::move(file), std::move(handle), std::move(mdReader))
+ReverseReader::ReverseReader(DecodedFile decoded)
+    : BasicSndfileReader(std::move(decoded))
 {
-    position_ = handle_.get_frame_count();
+    position_ = decoded_.handle.get_frame_count();
 }
 
 AudioReaderType ReverseReader::type() const
@@ -189,15 +197,15 @@ AudioReaderType ReverseReader::type() const
 size_t ReverseReader::readNextBlock(float* buffer, size_t frames)
 {
     uint64_t position = position_;
-    const unsigned channels = handle_.get_channels();
+    const unsigned channels = decoded_.handle.get_channels();
 
     const uint64_t readFrames = std::min<uint64_t>(frames, position);
     if (readFrames <= 0)
         return false;
 
     position -= readFrames;
-    if (!handle_.seek(position) ||
-        handle_.read_f32(buffer, readFrames) != readFrames)
+    if (!decoded_.handle.seek(position) ||
+        decoded_.handle.read_f32(buffer, readFrames) != readFrames)
         return false;
 
     position_ = position;
@@ -212,7 +220,7 @@ size_t ReverseReader::readNextBlock(float* buffer, size_t frames)
  */
 class NoSeekReverseReader : public BasicSndfileReader {
 public:
-    NoSeekReverseReader(std::unique_ptr<OpenFile> file, ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader);
+    explicit NoSeekReverseReader(DecodedFile decoded);
     AudioReaderType type() const override;
     size_t readNextBlock(float* buffer, size_t frames) override;
 
@@ -224,8 +232,8 @@ private:
     uint64_t fileFramesLeft_ { 0 };
 };
 
-NoSeekReverseReader::NoSeekReverseReader(std::unique_ptr<OpenFile> file, ST_AudioFile handle, std::unique_ptr<MetadataReader> mdReader)
-    : BasicSndfileReader(std::move(file), std::move(handle), std::move(mdReader))
+NoSeekReverseReader::NoSeekReverseReader(DecodedFile decoded)
+    : BasicSndfileReader(std::move(decoded))
 {
 }
 
@@ -242,7 +250,7 @@ size_t NoSeekReverseReader::readNextBlock(float* buffer, size_t frames)
         fileBuffer = fileBuffer_.get();
     }
 
-    const unsigned channels = handle_.get_channels();
+    const unsigned channels = decoded_.handle.get_channels();
     const uint64_t fileFramesLeft = fileFramesLeft_;
     uint64_t readFrames = std::min<uint64_t>(frames, fileFramesLeft);
     if (readFrames <= 0)
@@ -259,11 +267,11 @@ size_t NoSeekReverseReader::readNextBlock(float* buffer, size_t frames)
 
 void NoSeekReverseReader::readWholeFile()
 {
-    const uint64_t frames = handle_.get_frame_count();
-    const unsigned channels = handle_.get_channels();
+    const uint64_t frames = decoded_.handle.get_frame_count();
+    const unsigned channels = decoded_.handle.get_channels();
     float* fileBuffer = new float[channels * frames];
     fileBuffer_.reset(fileBuffer);
-    fileFramesLeft_ = handle_.read_f32(fileBuffer, frames);
+    fileFramesLeft_ = decoded_.handle.read_f32(fileBuffer, frames);
 }
 
 //------------------------------------------------------------------------------
@@ -363,46 +371,39 @@ static bool formatHasFastSeeking(int format)
 }
 #endif
 
-static AudioReaderPtr createAudioReaderWithHandle(std::unique_ptr<OpenFile> file, ST_AudioFile handle, bool reverse, std::error_code* ec)
+static AudioReaderPtr createAudioReader(DecodedFile decoded, bool reverse, std::error_code* ec)
 {
-    AudioReaderPtr reader;
-
     if (ec)
         ec->clear();
 
-    if (!handle) {
+    if (!decoded.handle) {
         if (ec)
             *ec = std::error_code(1, undetailed_category());
 
-        reader.reset(new DummyAudioReader(reverse ? AudioReaderType::Reverse : AudioReaderType::Forward));
-        return reader;
+        return absl::make_unique<DummyAudioReader>(reverse ? AudioReaderType::Reverse : AudioReaderType::Forward);
     }
 
-    auto mdReader = absl::make_unique<FileMetadataReader>(*file);
     if (!reverse)
-        reader.reset(new ForwardReader(std::move(file), std::move(handle), std::move(mdReader)));
-    else {
-#if defined(SFIZZ_USE_SNDFILE)
-        bool hasFastSeeking = formatHasFastSeeking(handle.get_sndfile_format());
-#else
-        bool hasFastSeeking = true;
-#endif
-        if (hasFastSeeking)
-            reader.reset(new ReverseReader(std::move(file), std::move(handle), std::move(mdReader)));
-        else
-            reader.reset(new NoSeekReverseReader(std::move(file), std::move(handle), std::move(mdReader)));
-    }
+        return absl::make_unique<ForwardReader>(std::move(decoded));
 
-    return reader;
+#if defined(SFIZZ_USE_SNDFILE)
+    const bool hasFastSeeking = formatHasFastSeeking(decoded.handle.get_sndfile_format());
+#else
+    const bool hasFastSeeking = true;
+#endif
+    if (hasFastSeeking)
+        return absl::make_unique<ReverseReader>(std::move(decoded));
+
+    return absl::make_unique<NoSeekReverseReader>(std::move(decoded));
 }
 
 /**
- * @brief Open a decoder which keeps a pointer to the file.
+ * @brief Open the decoder of a file, whose name helps to find the format.
  */
-static ST_AudioFile openHandle(OpenFile& file, const std::string& name)
+static DecodedFile decodeFile(std::unique_ptr<OpenFile> file, const std::string& name)
 {
     st_io io;
-    io.user_data = &file;
+    io.user_data = file.get();
     io.read = [](void* data, uint64_t offset, void* buffer, size_t count) {
         return static_cast<OpenFile*>(data)->read(offset, buffer, count);
     };
@@ -410,36 +411,34 @@ static ST_AudioFile openHandle(OpenFile& file, const std::string& name)
         return static_cast<OpenFile*>(data)->size();
     };
 
-    ST_AudioFile handle;
-    handle.open_io(&io, name.c_str());
-    return handle;
+    DecodedFile decoded;
+    decoded.file = std::move(file);
+    decoded.handle.open_io(&io, name.c_str());
+    return decoded;
 }
 
 AudioReaderPtr createAudioReader(const FileSource& source, const fs::path& path, bool reverse, std::error_code* ec)
 {
     std::unique_ptr<OpenFile> file = source.open(path);
     if (!file)
-        return createAudioReaderWithHandle({}, {}, reverse, ec);
+        return createAudioReader(DecodedFile {}, reverse, ec);
 
-    ST_AudioFile handle;
 #if defined(SFIZZ_USE_SNDFILE)
     // libsndfile recognizes some formats, such as MP3, by their extension
     // only, and just for the files that it opens itself
-    const bool openByPath = source.hasNativePaths();
-#else
-    const bool openByPath = false;
-#endif
-    if (openByPath) {
+    if (source.hasNativePaths()) {
+        DecodedFile decoded;
+        decoded.file = std::move(file);
 #if defined(_WIN32)
-        handle.open_file_w(path.wstring().c_str());
+        decoded.handle.open_file_w(path.wstring().c_str());
 #else
-        handle.open_file(path.c_str());
+        decoded.handle.open_file(path.c_str());
 #endif
-    } else {
-        handle = openHandle(*file, u8EncodedString(path));
+        return createAudioReader(std::move(decoded), reverse, ec);
     }
+#endif
 
-    return createAudioReaderWithHandle(std::move(file), std::move(handle), reverse, ec);
+    return createAudioReader(decodeFile(std::move(file), u8EncodedString(path)), reverse, ec);
 }
 
 AudioReaderPtr createAudioReader(const fs::path& path, bool reverse, std::error_code* ec)
@@ -449,9 +448,7 @@ AudioReaderPtr createAudioReader(const fs::path& path, bool reverse, std::error_
 
 AudioReaderPtr createAudioReaderFromMemory(const void* memory, size_t length, const std::string& name, bool reverse, std::error_code* ec)
 {
-    std::unique_ptr<OpenFile> file = openMemory(memory, length);
-    ST_AudioFile handle = openHandle(*file, name);
-    return createAudioReaderWithHandle(std::move(file), std::move(handle), reverse, ec);
+    return createAudioReader(decodeFile(openMemory(memory, length), name), reverse, ec);
 }
 
 } // namespace sfz
