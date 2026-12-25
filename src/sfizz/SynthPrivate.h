@@ -341,18 +341,6 @@ struct Synth::Impl final: public Parser::Listener {
     void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
-     * @brief Change what decides which events reach the region of a layer of
-     * the current instrument, on the audio thread: its keys, CCs, keyswitches,
-     * trigger or conditions. The layer then listens to the new events, and its
-     * switches follow the current MIDI state.
-     *
-     * This can allocate, like the messages which call it.
-     *
-     * @param change changes the region of the layer
-     */
-    void changeActivation(Layer& layer, absl::FunctionRef<void(Region&)> change);
-
-    /**
      * @brief Load an SFZ document: replace the instrument with a new one,
      * let the previous one play out if it still sounds, parse with `parse`
      * and finalize.

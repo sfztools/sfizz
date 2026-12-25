@@ -43,7 +43,6 @@
 #include <iostream>
 #include <iterator>
 #include <random>
-#include <tuple>
 #include <utility>
 
 namespace sfz {
@@ -1152,29 +1151,6 @@ void Synth::Impl::finalizeSfzLoad()
     // cache the set of used CCs for future access
     building_->collectAllUsedCCs();
     building_->makeHeldCCs();
-}
-
-void Synth::Impl::changeActivation(Layer& layer, absl::FunctionRef<void(Region&)> change)
-{
-    Region& region = layer.getRegion();
-    const auto keyswitches = [&region] {
-        return std::make_tuple(region.lastKeyswitch, region.lastKeyswitchRange,
-            region.upKeyswitch, region.downKeyswitch, region.previousKeyswitch);
-    };
-
-    const auto previousKeyswitches = keyswitches();
-    instrument_->activationLists.remove(layer);
-    change(region);
-    instrument_->activationLists.add(layer);
-    layer.reserveDelayedReleases();
-
-    if (keyswitches() != previousKeyswitches) {
-        region.usesKeySwitches = region.lastKeyswitch || region.lastKeyswitchRange || region.downKeyswitch;
-        region.usesPreviousKeySwitches = region.previousKeyswitch.has_value();
-        layer.resetKeyswitches(instrument_->currentSwitch);
-    }
-
-    layer.syncWithMidiState(static_cast<float>(resources_.getBeatClock().getBeatsPerSecond()));
 }
 
 void Synth::Impl::updateOversampling(Instrument& instrument)

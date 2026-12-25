@@ -33,8 +33,8 @@ void Layer::initializeActivations()
 {
     const Region& region = region_;
 
-    keySwitched_ = !region.usesKeySwitches;
-    previousKeySwitched_ = !region.usesPreviousKeySwitches;
+    keySwitched_ = !region.usesKeySwitches();
+    previousKeySwitched_ = !region.usesPreviousKeySwitches();
     sequenceSwitched_ = !region.usesSequenceSwitches;
     pitchSwitched_ = true;
     bpmSwitched_ = true;
@@ -64,7 +64,7 @@ void Layer::registerLastKeyswitch(int noteNumber) noexcept
 
 void Layer::resetKeyswitches(absl::optional<uint8_t> currentSwitch) noexcept
 {
-    keySwitched_ = !region_.usesKeySwitches;
+    keySwitched_ = !region_.usesKeySwitches();
     if (region_.downKeyswitch && midiState_.isNotePressed(*region_.downKeyswitch))
         keySwitched_ = true;
 
@@ -74,7 +74,7 @@ void Layer::resetKeyswitches(absl::optional<uint8_t> currentSwitch) noexcept
     if (currentSwitch)
         registerLastKeyswitch(*currentSwitch);
 
-    previousKeySwitched_ = !region_.usesPreviousKeySwitches;
+    previousKeySwitched_ = !region_.usesPreviousKeySwitches();
 }
 
 bool Layer::isSwitchedOn() const noexcept

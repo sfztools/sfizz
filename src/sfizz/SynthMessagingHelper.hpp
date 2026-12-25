@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BeatClock.h"
 #include "CCMap.h"
 #include "Config.h"
 #include "Defaults.h"
@@ -382,12 +383,20 @@ public:
             std::forward<Args>(args)...);
     }
 
-    // Set a member which decides the events that reach the region
+    // Change what decides the events that reach the region
+    void changeActivation(absl::FunctionRef<void(Region&)> change)
+    {
+        if (Layer* layer = getLayer()) {
+            const float tempo = static_cast<float>(impl.resources_.getBeatClock().getBeatsPerSecond());
+            impl.instrument_->changeActivation(*layer, tempo, change);
+        }
+    }
+
+    // Set a member with changeActivation()
     template <class... Args>
     void setActivation(Args&&... args)
     {
-        if (Layer* layer = getLayer())
-            impl.changeActivation(*layer, [&](Region&) { set(std::forward<Args>(args)...); });
+        changeActivation([&](Region&) { set(std::forward<Args>(args)...); });
     }
 
     // MSVC require this because it finds T M::* and T Voice::* ambiguous in the overload

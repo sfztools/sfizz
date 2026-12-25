@@ -270,8 +270,9 @@ struct Region {
     float sustainThreshold { Default::sustainThreshold }; // sustain_cc
     float sostenutoThreshold { Default::sostenutoThreshold }; // sustain_cc
 
-    bool usesKeySwitches { false };
-    bool usesPreviousKeySwitches { false };
+    // Whether the region is off until a keyswitch turns it on
+    bool usesKeySwitches() const noexcept { return lastKeyswitch || lastKeyswitchRange || downKeyswitch; }
+    bool usesPreviousKeySwitches() const noexcept { return previousKeyswitch.has_value(); }
 
     // Region logic: internal conditions
     UncheckedRange<float> aftertouchRange { Default::loChannelAftertouch, Default::hiChannelAftertouch }; // hichanaft and lochanaft

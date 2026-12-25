@@ -31,6 +31,7 @@
 #include "modulations/sources/LFO.h"
 #include "modulations/sources/PolyAftertouch.h"
 #include "utility/NumericId.h"
+#include <absl/functional/function_ref.h>
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
 #include <algorithm>
@@ -307,6 +308,19 @@ struct Instrument {
      * @brief Change the polyphony group of a region, along with its voices
      */
     void changeGroup(Region& region, int64_t group);
+
+    /**
+     * @brief Change what decides which events reach the region of a layer: its
+     * keys, CCs, keyswitches, trigger or conditions. The layer then listens to
+     * the new events, and its switches follow the current MIDI state.
+     *
+     * The audio thread calls it. This can allocate, like the messages which
+     * use it.
+     *
+     * @param tempo the value given to Layer::registerTempo()
+     * @param change changes the region of the layer
+     */
+    void changeActivation(Layer& layer, float tempo, absl::FunctionRef<void(Region&)> change);
 
     /**
      * @brief Hand the <control> voice hints (stealing, release voices
