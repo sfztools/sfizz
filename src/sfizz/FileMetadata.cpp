@@ -12,6 +12,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/string_view.h>
+#include <limits>
 #include <map>
 #include <vector>
 #include <string>
@@ -64,6 +65,7 @@ struct MetadataReader::Impl {
     bool openFlac();
     bool openRiff();
     bool openAiff();
+    bool skipChunkData(uint32_t chunkSize);
 
     bool extractClmWavetable(WavetableInfo &wt);
     bool extractSurgeWavetable(WavetableInfo &wt);
@@ -236,8 +238,8 @@ bool MetadataReader::Impl::openRiff()
         info.length = riffChunkSize;
         riffChunks.push_back(info);
 
-        if (parent->doSeek(riffChunkSize + (riffChunkSize & 1), SEEK_CUR) != 0)
-            return false;
+        if (!skipChunkData(riffChunkSize))
+            break;
     }
 
     return true;
@@ -274,11 +276,29 @@ bool MetadataReader::Impl::openAiff()
         info.length = riffChunkSize;
         riffChunks.push_back(info);
 
-        if (parent->doSeek(riffChunkSize + (riffChunkSize & 1), SEEK_CUR) != 0)
-            return false;
+        if (!skipChunkData(riffChunkSize))
+            break;
     }
 
     return true;
+}
+
+/**
+ * @brief Move from the start of the data of a chunk to the next chunk.
+ *
+ * @return false if there cannot be a next chunk
+ */
+bool MetadataReader::Impl::skipChunkData(uint32_t chunkSize)
+{
+    // Chunks are padded to an even size
+    const int64_t skip = static_cast<int64_t>(chunkSize) + (chunkSize & 1);
+
+    // Where `long` has 32 bits, a larger size would turn into a seek backwards,
+    // which can lead to the same chunk again and never end
+    if (skip > std::numeric_limits<long>::max())
+        return false;
+
+    return parent->doSeek(static_cast<long>(skip), SEEK_CUR) == 0;
 }
 
 size_t MetadataReader::riffChunkCount() const

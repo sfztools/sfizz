@@ -2403,8 +2403,10 @@ void Voice::setMaxFiltersPerVoice(size_t numFilters)
         return;
 
     impl.filters_.clear();
-    for (unsigned i = 0; i < numFilters; ++i)
+    for (unsigned i = 0; i < numFilters; ++i) {
         impl.filters_.push_back(absl::make_unique<FilterHolder>(impl.resources_));
+        impl.filters_.back()->setSampleRate(impl.sampleRate_);
+    }
 }
 
 void Voice::setMaxEQsPerVoice(size_t numFilters)
@@ -2414,8 +2416,10 @@ void Voice::setMaxEQsPerVoice(size_t numFilters)
         return;
 
     impl.equalizers_.clear();
-    for (unsigned i = 0; i < numFilters; ++i)
+    for (unsigned i = 0; i < numFilters; ++i) {
         impl.equalizers_.push_back(absl::make_unique<EQHolder>(impl.resources_));
+        impl.equalizers_.back()->setSampleRate(impl.sampleRate_);
+    }
 }
 
 void Voice::setMaxLFOsPerVoice(size_t numLFOs)

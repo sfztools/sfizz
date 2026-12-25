@@ -689,6 +689,60 @@ TEST_CASE("[Region update] Regions change while another thread renders")
     CHECK(synth.getNumActiveVoices() == 0);
 }
 
+TEST_CASE("[Region update] The sample rate and the block size change while another thread changes the regions")
+{
+    constexpr float sampleRate = 44100.0f;
+    const std::string text = "<region> sample=*sine key=62 <region> sample=*saw key=64 cutoff=500";
+    const auto edit = [](sfz::Synth& synth) {
+        bool ok = true;
+        for (int i = 0; i < 20; ++i) {
+            ok = synth.addRegions("<region> sample=*sine key=61 lfo01_freq=3 lfo01_pitch=20") && ok;
+            ok = synth.removeRegion(2 + i) && ok;
+        }
+
+        ok = synth.replaceRegion(0, "<region> sample=*saw key=60 cutoff=800 eq1_freq=500 eq1_gain=6 output=1") && ok;
+        ok = synth.addRegions("<region> sample=*saw key=60 cutoff_oncc20=1200 cutoff=300 cutoff2=900 lfo01_freq=5 lfo01_pitch=30 pitcheg_depth=100 pitcheg_attack=0.1") && ok;
+        return ok;
+    };
+    const auto play = [](sfz::Synth& synth) {
+        synth.noteOn(0, 60, 100);
+        return renderBlocks(synth, 20);
+    };
+
+    sfz::Synth reference;
+    reference.setSampleRate(sampleRate);
+    reference.setSamplesPerBlock(blockSize);
+    REQUIRE(reference.loadSfzString("/region_update.sfz", text));
+    REQUIRE(edit(reference));
+    const std::vector<float> expected = play(reference);
+
+    for (int i = 0; i < 30; ++i) {
+        sfz::Synth synth;
+        REQUIRE(synth.loadSfzString("/region_update.sfz", text));
+        std::atomic<bool> edited { false };
+        bool ok = false;
+        std::thread editor([&]() {
+            ok = edit(synth);
+            edited.store(true);
+        });
+
+        for (int change = 0; change < i && !edited.load(); ++change) {
+            synth.setSampleRate(change % 2 ? 22050.0f : 96000.0f);
+            synth.setSamplesPerBlock(change % 2 ? 64 : 1024);
+            sfz::AudioBuffer<float> buffer { 2, 64 };
+            synth.renderBlock(buffer);
+        }
+
+        synth.setSampleRate(sampleRate);
+        synth.setSamplesPerBlock(blockSize);
+        editor.join();
+        REQUIRE(ok);
+        // Not in the macro, which would print all of it
+        const bool same = play(synth) == expected;
+        REQUIRE(same);
+    }
+}
+
 TEST_CASE("[Region update] A keyswitch range set by a message stays within the keys")
 {
     sfz::Synth synth;

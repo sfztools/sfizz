@@ -258,7 +258,15 @@ void Synth::Impl::buildRegion(const std::vector<Opcode>& regionOpcodes)
 
 void Synth::Impl::startBuilding(int numVoices)
 {
-    building_ = absl::make_unique<Instrument>(resources_, sampleRate_, samplesPerBlock_, numVoices);
+    float sampleRate;
+    int samplesPerBlock;
+    {
+        std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
+        sampleRate = sampleRate_;
+        samplesPerBlock = samplesPerBlock_;
+    }
+
+    building_ = absl::make_unique<Instrument>(resources_, sampleRate, samplesPerBlock, numVoices);
     building_->fileNumber = lastFileNumber_;
     currentSet_ = nullptr;
     globalOpcodes_.clear();
@@ -271,6 +279,18 @@ void Synth::Impl::startBuilding(int numVoices)
 
 void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
 {
+    // The host can have changed these since startBuilding(). It can't do it
+    // anymore before the instrument is published, and then it applies them to
+    // the instrument itself.
+    std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
+    if (instrument->settingsPerVoice.sampleRate != sampleRate_) {
+        instrument->setSampleRate(sampleRate_);
+        updateOversampling(*instrument);
+    }
+
+    if (instrument->settingsPerVoice.samplesPerBlock != samplesPerBlock_)
+        instrument->setSamplesPerBlock(samplesPerBlock_);
+
     instrument->number = ++publishedCount_;
     *instrument->regions = instrument->controlRegions;
     controlInstrument_ = instrument.get();
@@ -282,6 +302,8 @@ void Synth::Impl::freeReplacedInstruments()
 {
     instrumentHandoff_.deleteReturned();
     updateHandoff_.deleteReturned();
+    // A sample rate change on another thread goes through the removed layers
+    std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
     controlInstrument().freeRemovedLayers();
 }
 
@@ -386,22 +408,14 @@ void Synth::Impl::adoptPendingInstrument() noexcept
     }
 }
 
-void Synth::Impl::resetInstruments()
+void Synth::Impl::resetInstruments() noexcept
 {
-    dropRetiringInstruments();
-    freeReplacedInstruments();
-
-    if (Instrument* next = instrumentHandoff_.take()) {
-        const bool sameFile = next->fileNumber == instrument_->fileNumber;
-        delete instrument_;
-        instrument_ = next;
-        activateInstrument(sameFile);
-    }
-
-    if (InstrumentUpdate* update = updateHandoff_.take()) {
-        applyUpdate(*update);
-        updateHandoff_.giveBack(update);
-    }
+    // Another thread can be loading a file, so this only does what the audio
+    // thread could: the next load frees the instruments. Free the slots first,
+    // so that the current instrument does not look for room.
+    stopRetiringInstruments();
+    adoptPendingInstrument();
+    stopRetiringInstruments();
 }
 
 void Synth::Impl::publishLoadSettings() noexcept
@@ -738,10 +752,12 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
         members.push_back(opcode.cleanUp(kOpcodeScopeEffect));
     }
 
-    building_->addEffectBusesIfNecessary(output, sampleRate_, samplesPerBlock_);
+    const float sampleRate = building_->settingsPerVoice.sampleRate;
+    const int samplesPerBlock = building_->settingsPerVoice.samplesPerBlock;
+    building_->addEffectBusesIfNecessary(output, sampleRate, samplesPerBlock);
 
-    auto getOrCreateBus = [this, output](unsigned index) -> EffectBus& {
-        return building_->getOrCreateEffectBus(output, index, sampleRate_, samplesPerBlock_);
+    auto getOrCreateBus = [this, output, sampleRate, samplesPerBlock](unsigned index) -> EffectBus& {
+        return building_->getOrCreateEffectBus(output, index, sampleRate, samplesPerBlock);
     };
 
     for (const Opcode& opcode : members) {
@@ -790,8 +806,8 @@ void Synth::Impl::handleEffectOpcodes(const std::vector<Opcode>& rawMembers)
 
     // create the effect and add it (initial CC sync happens in finalizeSfzLoad)
     auto fx = effectFactory_.makeEffect(members);
-    fx->setSampleRate(sampleRate_);
-    fx->setSamplesPerBlock(samplesPerBlock_);
+    fx->setSampleRate(sampleRate);
+    fx->setSamplesPerBlock(samplesPerBlock);
 
     getOrCreateBus(busIndex).addEffect(std::move(fx));
 }
@@ -953,7 +969,8 @@ void Synth::Impl::finalizeSfzLoad()
 
     updateOversampling(*building_);
     building_->applySettingsPerVoice();
-    building_->addEffectBusesIfNecessary(building_->controlRegions.numOutputs, sampleRate_, samplesPerBlock_);
+    building_->addEffectBusesIfNecessary(building_->controlRegions.numOutputs,
+        building_->settingsPerVoice.sampleRate, building_->settingsPerVoice.samplesPerBlock);
     BitArray<config::numCCs> effectCCs;
     for (const auto& outputBuses : building_->effectBuses) {
         for (const auto& bus : outputBuses) {
@@ -1267,6 +1284,7 @@ bool Synth::Impl::addRegions(absl::string_view text, absl::optional<size_t> repl
         return false;
     }
 
+    std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
     std::unique_ptr<InstrumentUpdate> update = startUpdate();
 
     // Where the regions go
@@ -1375,6 +1393,7 @@ bool Synth::removeRegion(int index)
 
     Impl& impl = *impl_;
     impl.freeReplacedInstruments();
+    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
     std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
     impl.removeLayer(static_cast<size_t>(index), *update);
 
@@ -1411,7 +1430,7 @@ void Synth::Impl::changeActivation(Layer& layer, absl::FunctionRef<void(Region&)
 void Synth::Impl::updateOversampling(Instrument& instrument)
 {
     int factor = 1;
-    while (factor < config::maxOversampling && sampleRate_ * factor < instrument.minSampleRate)
+    while (factor < config::maxOversampling && instrument.settingsPerVoice.sampleRate * factor < instrument.minSampleRate)
         factor *= 2;
 
     if (factor != instrument.oversampling)
@@ -1506,6 +1525,7 @@ void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
     Impl& impl = *impl_;
     ASSERT(samplesPerBlock <= config::maxBlockSize);
 
+    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
     impl.samplesPerBlock_ = samplesPerBlock;
     impl.resetInstruments();
 
@@ -1523,6 +1543,7 @@ void Synth::setSampleRate(float sampleRate) noexcept
 {
     Impl& impl = *impl_;
 
+    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
     impl.sampleRate_ = sampleRate;
     impl.resetInstruments();
 
@@ -2449,6 +2470,10 @@ void Synth::setNumVoices(int numVoices) noexcept
     impl.freeReplacedInstruments();
     impl.numVoices_ = numVoices;
 
+    // The host must not change the sample rate or the block size after the new
+    // voices get them from the instrument and before they are published, or
+    // these voices would keep the previous values
+    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
     std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
     update->numVoices = numVoices;
 
@@ -2511,7 +2536,9 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
     }
 
     // The audio thread may not have applied the previous change: give it the
-    // data of every region again, and not only what changed now
+    // data of every region again, and not only what changed now. It can have
+    // voices to add too, see setNumVoices().
+    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
     std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
     update->samples.clear();
     for (const Instrument::Preload& preload : instrument.preloads) {

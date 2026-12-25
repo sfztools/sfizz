@@ -415,7 +415,8 @@ public:
     /**
      * @brief Set the maximum size of the blocks for the callback. The actual
      * size can be lower in each callback but should not be larger
-     * than this value.
+     * than this value. The audio thread must not run, but another thread can
+     * load a file at the same time.
      *
      * @param samplesPerBlock
      */
@@ -428,7 +429,8 @@ public:
     int getSamplesPerBlock() const noexcept;
     /**
      * @brief Set the sample rate. If you do not call it it is initialized
-     * to sfz::config::defaultSampleRate.
+     * to sfz::config::defaultSampleRate. The audio thread must not run, but
+     * another thread can load a file at the same time.
      *
      * @param sampleRate
      */

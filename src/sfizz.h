@@ -475,6 +475,9 @@ SFIZZ_EXPORTED_API int sfizz_get_num_active_voices(sfizz_synth_t* synth);
  *
  * If unsure, give an upper bound since right now ugly things may happen if you
  * go over this number.
+ *
+ * Another thread can load a file, or change its regions, the number of voices
+ * or the preload size, at the same time: this does not wait for it.
  * @since 0.2.0
  *
  * @param synth              The synth.
@@ -490,6 +493,9 @@ SFIZZ_EXPORTED_API void sfizz_set_samples_per_block(sfizz_synth_t* synth, int sa
  * @brief Set the sample rate for the synth.
  *
  * This is the output sample rate. This setting does not affect the internal processing.
+ *
+ * Another thread can load a file, or change its regions, the number of voices
+ * or the preload size, at the same time: this does not wait for it.
  * @since 0.2.0
  *
  * @param synth        The synth
@@ -1351,6 +1357,9 @@ SFIZZ_EXPORTED_API int sfizz_get_key_label_number(sfizz_synth_t* synth, int labe
  * @brief Get the key text for the label registered at index label_index.
  * @since 0.4.0
  *
+ * The text belongs to the synth, and is valid until the next call that loads an
+ * SFZ file or string, even if that load fails, or until the synth is freed.
+ *
  * @param synth        The synth.
  * @param label_index  The label index.
  *
@@ -1380,6 +1389,9 @@ SFIZZ_EXPORTED_API int sfizz_get_cc_label_number(sfizz_synth_t* synth, int label
 /**
  * @brief Get the CC text for the label registered at index label_index.
  * @since 0.4.0
+ *
+ * The text belongs to the synth, and is valid until the next call that loads an
+ * SFZ file or string, even if that load fails, or until the synth is freed.
  *
  * @param synth        The synth.
  * @param label_index  The label index.

@@ -12,6 +12,7 @@
 #include <atomic>
 #include <algorithm>
 #include <array>
+#include <mutex>
 #include "parser/Parser.h"
 #include "parser/ParserListener.h"
 #include "utility/FileWatch.h"
@@ -146,11 +147,12 @@ struct Synth::Impl final: public Parser::Listener {
     void adoptPendingInstrument() noexcept;
 
     /**
-     * @brief Drop the replaced instruments and switch to the published one
+     * @brief Stop the replaced instruments and switch to the published one
      * without playing out the current one; only while the audio thread does
-     * not run, for the sample rate and block size changes.
+     * not run, for the sample rate and block size changes. Another thread can
+     * load a file at the same time.
      */
-    void resetInstruments();
+    void resetInstruments() noexcept;
 
     /**
      * @brief Publish the settings that a load reads and the audio thread
@@ -540,6 +542,12 @@ struct Synth::Impl final: public Parser::Listener {
 
     typedef std::unique_ptr<EffectBus> EffectBusPtr;
 
+    // The host can change the sample rate and the block size on one thread
+    // while another one loads a file or changes its regions: this keeps an
+    // instrument or an update from being published with the previous values,
+    // and the layers from changing in the meantime. Held briefly, and never by
+    // the audio thread.
+    std::mutex audioSettingsMutex_;
     int samplesPerBlock_ { config::defaultSamplesPerBlock };
     float sampleRate_ { config::defaultSampleRate };
     float volume_ { Default::globalVolume };
