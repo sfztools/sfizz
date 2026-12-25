@@ -337,6 +337,11 @@ struct Instrument {
     void addPolyphonyGroup(int group, absl::optional<unsigned> polyphony = absl::nullopt);
 
     /**
+     * @brief Change the polyphony group of a region, along with its voices
+     */
+    void changeGroup(Region& region, int64_t group);
+
+    /**
      * @brief Hand the <control> voice hints (stealing, release voices
      * yielding) to the voice manager
      */

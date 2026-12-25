@@ -56,6 +56,23 @@ void Instrument::addPolyphonyGroup(int group, absl::optional<unsigned> polyphony
         voiceManager.ensureNumPolyphonyGroups(group);
 }
 
+void Instrument::changeGroup(Region& region, int64_t group)
+{
+    if (region.group == group)
+        return;
+
+    addPolyphonyGroup(static_cast<int>(group));
+    PolyphonyGroup& previous = voiceManager.getPolyphonyGroup(static_cast<int>(region.group));
+    PolyphonyGroup& next = voiceManager.getPolyphonyGroup(static_cast<int>(group));
+    region.group = group;
+    forEachActiveVoice([&](Voice& voice) {
+        if (voice.getRegion() == &region) {
+            previous.removeVoice(&voice);
+            next.registerVoice(&voice);
+        }
+    });
+}
+
 void Instrument::applyVoiceHints()
 {
     voiceManager.setStealingAlgorithm(stealingAlgorithm);
