@@ -28,6 +28,8 @@ This project tries to adhere to [Semantic Versioning][2].
   without installing anything else. The CI builds them for Linux (glibc 2.28 or
   later), macOS and Windows, and publishes them in the releases and in a
   nightly prerelease.
+- WebAssembly builds with Emscripten, with threads: `wasm` and `wasm-test` CMake
+  presets, and a CI job which runs smoke tests under Node.
 - C++20 Support (#1235 by @KKQ-KKQ)
 - `hint_min_samplerate` (`<control>`): when the host runs below this rate, sample
   playback is oversampled by the next power of 2 (at most 8x) and decimated, so
@@ -84,6 +86,10 @@ This project tries to adhere to [Semantic Versioning][2].
   no longer stop the notes that play. The change applies at the next real-time
   call. After lowering the number of voices, the playing notes can exceed it
   until they end.
+- `sfizz_set_sample_rate()` and `sfizz_set_samples_per_block()` (and the C++
+  equivalents) can run while another thread loads a file or changes the number
+  of voices or the preload size, and don't wait for it. The audio thread must
+  still be stopped. The instruments that they stop are now freed by the next load.
 - `sfizz_ui` and `sfizz_jack` keep playing while they load a file or change the
   number of voices or the preload size, instead of going silent.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
@@ -131,6 +137,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
   header (sfztools/sfizz-ui#160)
+- Filters and EQs ran at 48 kHz in files loaded after setting another sample rate,
+  so their frequencies were off: 8% too low at 44.1 kHz, twice too high at 96 kHz
 - Tweak SynthMessaging (#1241)
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
@@ -159,6 +167,8 @@ This project tries to adhere to [Semantic Versioning][2].
   (undefined behaviour, reported by UBSan; from the oscairn and txhiago forks)
 - Integer WavPack samples were widened to 32 bits with a left shift of
   negative values (undefined behaviour; from the oscairn fork)
+- AIFF files whose markers have no name lost their loop points, or crashed when
+  embedded in an SFZ file
 - The file pool started its background threads before the members they use
   were constructed (from the oscairn fork)
 - Outside x86, the windowed-sinc table lookups read 4-byte aligned float
@@ -167,6 +177,13 @@ This project tries to adhere to [Semantic Versioning][2].
   of playing a sample whose end frame wrapped to 4294967295, and embedded
   sample data that cannot be read no longer dereferences missing file
   information
+- The `strings` effect output NaN when `strings_number` was not a multiple of
+  8, or of 4 on processors without AVX
+- WAV and AIFF files with a wrong chunk size could be read in an endless loop
+  where `long` has 32 bits (Windows, WebAssembly), or have their audio data
+  taken for chunks
+- `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
+  freed memory
 
 ## [1.2.3] - 2024-01-15
 

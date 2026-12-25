@@ -38,8 +38,11 @@ void ResonantArraySSE::setup(
         ResonantStringSSE& rs = stringPacks[p];
         rs.init(sampleRate);
 
-        __m128 pitchSSE = _mm_set1_ps(0.0f);
-        __m128 bandwidthSSE = _mm_set1_ps(0.0f);
+        // The last pack may have unused strings, which are summed too: tune them
+        // like the first of the pack, since a zero frequency computes NaN
+        // coefficients, and silence them with a zero gain
+        __m128 pitchSSE = _mm_set1_ps(pitches[p * sseVectorSize]);
+        __m128 bandwidthSSE = _mm_set1_ps(bandwidths[p * sseVectorSize]);
         __m128 feedbackSSE = _mm_set1_ps(0.0f);
         __m128 gainSSE = _mm_set1_ps(0.0f);
 

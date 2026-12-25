@@ -99,6 +99,11 @@ if(NOT ST_AUDIO_FILE_USE_SNDFILE OR ST_AUDIO_FILE_NEED_FORMATS)
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/stb_vorbis"
     )
     target_link_libraries(st_audiofile_formats PUBLIC WavPack::wavpack)
+    # libaiff breaks the strict aliasing rules when it converts the sample rate.
+    # From -O2, GCC drops the writes and the sample rate ends up as 0.
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(st_audiofile_formats PRIVATE -fno-strict-aliasing)
+    endif()
 endif()
 
 if(NOT ST_AUDIO_FILE_USE_SNDFILE)

@@ -487,6 +487,12 @@ else()
     target_link_libraries(sfizz_static PRIVATE ${_sfizz_intree_third_party_deps})
 endif()
 
+# Programs which link the library need the same threads and exceptions
+if(EMSCRIPTEN)
+    target_compile_options(sfizz_static INTERFACE -pthread)
+    target_link_options(sfizz_static INTERFACE -pthread -fwasm-exceptions)
+endif()
+
 set_target_properties(sfizz_static PROPERTIES
     EXPORT_NAME static
     PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h"

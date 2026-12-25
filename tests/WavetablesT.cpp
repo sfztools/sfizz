@@ -9,6 +9,7 @@
 #include "sfizz/FileMetadata.h"
 #include "sfizz/MathHelpers.h"
 #include "Catch.h"
+#include <catch2/generators/catch_generators.hpp>
 #include <iostream>
 #include <fstream>
 #include <algorithm>
@@ -121,6 +122,48 @@ TEST_CASE("[Wavetables] Wavetable sound files: Clm, from memory")
     REQUIRE(wt.tableSize == 256);
 }
 
+TEST_CASE("[Wavetables] AIFF loop with unnamed markers")
+{
+    const char data[] =
+        "FORM\0\0\0\x3a" "AIFF"
+        "INST\0\0\0\x14"
+        "\x3c\0\0\x7f\x01\x7f\0\0" // key, detune, key and velocity ranges, gain
+        "\0\1\0\1\0\2" // sustain loop: forward, from marker 1 to 2
+        "\0\0\0\0\0\0" // no release loop
+        "MARK\0\0\0\x12"
+        "\0\2" // 2 markers: ID, position, empty name with its padding
+        "\0\1\0\0\0\x0a\0\0"
+        "\0\2\0\0\0\x14\0\0";
+    const std::string file(data, sizeof(data) - 1);
+
+    auto checkLoop = [](sfz::MetadataReader& reader) {
+        sfz::InstrumentInfo ins;
+        REQUIRE(reader.open());
+        REQUIRE(reader.extractInstrument(ins));
+        REQUIRE(ins.loop_count == 1);
+        REQUIRE(ins.loops[0].mode == sfz::LoopForward);
+        REQUIRE(ins.loops[0].start == 10);
+        REQUIRE(ins.loops[0].end == 20);
+    };
+
+    SECTION("From memory")
+    {
+        sfz::MemoryMetadataReader reader { file.data(), file.size() };
+        checkLoop(reader);
+    }
+
+    SECTION("From a file")
+    {
+        const fs::path path = fs::temp_directory_path() / "sfizz_unnamed_marker_test.aiff";
+        std::ofstream(path, std::ios::binary) << file;
+        {
+            sfz::FileMetadataReader reader { path };
+            checkLoop(reader);
+        }
+        fs::remove(path);
+    }
+}
+
 TEST_CASE("[Wavetables] Non-wavetable sound files, from memory")
 {
     auto file = readWholeFile(testFile("snare.wav"));
@@ -129,6 +172,43 @@ TEST_CASE("[Wavetables] Non-wavetable sound files, from memory")
 
     REQUIRE(reader.open());
     REQUIRE(!reader.extractWavetableInfo(wt));
+}
+
+TEST_CASE("[Wavetables] Chunk sizes which exceed the sound file")
+{
+    // With a `long` of 32 bits, 0xfffffff8 is -8, the size of a chunk header.
+    // With its padding, 0xffffffff is 0 in 32 bits.
+    const uint32_t chunkSize = GENERATE(0x7fffffffu, 0x80000000u, 0xfffffff8u, 0xffffffffu);
+    const bool aiff = GENERATE(false, true);
+    CAPTURE(chunkSize, aiff);
+
+    std::string file = aiff ? "FORM....AIFF" : "RIFF....WAVE";
+    file += "big ";
+    for (int i = 0; i < 4; ++i)
+        file += static_cast<char>(chunkSize >> (8 * (aiff ? 3 - i : i)));
+
+    // Data of the chunk, which looks like another chunk
+    file.append("fake\0\0\0\0", 8);
+
+    SECTION("From memory")
+    {
+        sfz::MemoryMetadataReader reader { file.data(), file.size() };
+        REQUIRE(reader.open());
+        REQUIRE(reader.riffChunkCount() == 1);
+        REQUIRE(reader.riffChunk(0)->length == chunkSize);
+    }
+
+    SECTION("From a file")
+    {
+        const fs::path path = fs::temp_directory_path() / "sfizz_chunk_size_test.wav";
+        std::ofstream(path, std::ios::binary) << file;
+        {
+            sfz::FileMetadataReader reader { path };
+            CHECK(reader.open());
+            CHECK(reader.riffChunkCount() == 1);
+        }
+        fs::remove(path);
+    }
 }
 
 TEST_CASE("[Wavetables] Oscillator stability at extreme frequencies")

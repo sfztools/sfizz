@@ -1,6 +1,26 @@
 include(CTest)
 include(Catch)
 
+# The other tests need the files of the source tree, so WebAssembly has its own
+if(EMSCRIPTEN)
+    add_executable(sfizz_wasm_tests WasmT.cpp Catch.h)
+    target_link_libraries(sfizz_wasm_tests PRIVATE
+        Catch2::Catch2WithMain
+        sfizz::static
+        sfizz_compile_options
+    )
+    # main() runs in a worker, so that it can block while the threads start
+    target_link_options(sfizz_wasm_tests PRIVATE
+        -sPROXY_TO_PTHREAD
+        -sEXIT_RUNTIME
+        -sENVIRONMENT=node,worker
+        -sINITIAL_MEMORY=256MB
+        -sSTACK_SIZE=1MB
+    )
+    catch_discover_tests(sfizz_wasm_tests PROPERTIES TIMEOUT 60)
+    return()
+endif()
+
 set(SFIZZ_TEST_SOURCES
     DirectRegionT.cpp
     RegionValuesT.cpp
@@ -60,6 +80,7 @@ set(SFIZZ_TEST_SOURCES
     MemoryT.cpp
     AudioFilesT.cpp
     MdaEffectsT.cpp
+    StringsT.cpp
     DataHelpers.h
     DataHelpers.cpp
     Catch.h
@@ -97,6 +118,7 @@ target_link_libraries(sfizz_tests PRIVATE
     sfizz::internal
     sfizz::static
     sfizz::spin_mutex
+    sfizz::cpuid
     sfizz::jsl
     sfizz::filesystem
     st_audiofile

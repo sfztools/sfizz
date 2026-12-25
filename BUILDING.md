@@ -14,6 +14,7 @@ This document describes all supported ways to build, package, cross-compile, and
 | **macOS** | **10.15 (Catalina)+** | Supports native and single-pass Universal Binaries (`arm64;x86_64`). |
 | **iOS** | **13.0+** | Static library target by default (`sfizz::static`); CLI clients disabled automatically. |
 | **Android** | **API 24+ / NDK r22+** | Unversioned `SONAME` (`libsfizz.so`) for JNI/`System.loadLibrary`, plus bundled static `libsfizz.a`. |
+| **WebAssembly** | **Emscripten 7.0.5** (the version of the CI) | Static library with threads, SIMD and WebAssembly exceptions. |
 | **Windows** | **Windows 10+ (MSVC x64 & x86)** | Defaults to dynamic CRT (`/MD`, `/MDd`); static CRT (`/MT`) is opt-in via `SFIZZ_MSVC_STATIC_RUNTIME=ON`. |
 
 ### Dependency Management (`CPM.cmake`)
@@ -173,7 +174,7 @@ Whenever `sfizz` is included via `add_subdirectory()`, `CPMAddPackage()`, or `Fe
 
 ---
 
-## 4. Mobile Cross-Compilation (Android & iOS)
+## 4. Cross-Compilation (Android, iOS & WebAssembly)
 
 ### Android (NDK / Gradle `externalNativeBuild`)
 - CLI clients (`SFIZZ_RENDER`, `SFIZZ_JACK`) default to `OFF`.
@@ -193,6 +194,25 @@ cmake --build --preset android-arm64-release -j
 ```bash
 cmake --preset ios
 cmake --build --preset ios-release -j
+```
+
+### WebAssembly (Emscripten)
+- Builds a self-contained bundled static archive (`libsfizz.a`). The shared library and the CLI clients default to `OFF`.
+- All the objects use `-pthread -fwasm-exceptions -msimd128 -msse2`, dependencies included. The library needs threads to load the samples, and catches exceptions when it reads tuning files.
+- `sfizz::static` passes `-pthread` and `-fwasm-exceptions` to the program. Without CMake, add them yourself.
+- Files are read from the [file system of Emscripten](https://emscripten.org/docs/porting/files/index.html).
+- In a browser, [the page must be cross-origin isolated](https://emscripten.org/docs/porting/pthreads.html) to use threads. The CI only runs the library under Node.
+- Do not block the main thread while sfizz starts its threads. The smoke tests use `-sPROXY_TO_PTHREAD` for this, see [`tests/CMakeLists.txt`](tests/CMakeLists.txt).
+
+```bash
+source /path/to/emsdk/emsdk_env.sh
+emcmake cmake --preset wasm
+cmake --build --preset wasm-release -j
+
+# With the smoke tests, which run under Node
+emcmake cmake --preset wasm-test
+cmake --build --preset wasm-test-release -j
+ctest --preset wasm-test-release
 ```
 
 ---
@@ -314,7 +334,7 @@ cmake --build build/bench -j --target sfizz_benchmarks
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `SFIZZ_SHARED` | `ON` (`OFF` on iOS or subproject) | Build `libsfizz` shared library (`sfizz::shared`). |
+| `SFIZZ_SHARED` | `ON` (`OFF` on iOS, WebAssembly or subproject) | Build `libsfizz` shared library (`sfizz::shared`). |
 | `SFIZZ_STATIC` | `ON` | Build `libsfizz` static library (`sfizz::static`). |
 | `SFIZZ_BUNDLED_STATIC` | `OFF` (auto-enabled on `SFIZZ_INSTALL`) | Merge in-tree static dependencies into `libsfizz.a` / `sfizz_static.lib`. |
 | `SFIZZ_INSTALL` | `${PROJECT_IS_TOP_LEVEL}` | Register `cmake --install` rules for libraries, headers, CMake config, and `sfizz.pc`. |
@@ -322,7 +342,7 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_RENDER` | `ON` on top-level desktop OSes | Build `sfizz_render` SMF-to-WAV CLI renderer. |
 | `SFIZZ_DEBUG_UI` | `OFF` | Build `sfizz_ui`, a standalone ImGui/GLFW/miniaudio debug UI (fetches `imgui`, `glfw`, `miniaudio` via CPM). |
 | `SFIZZ_DEVTOOLS` | `OFF` | Build the developer tools, such as `sfizz_importer` and `sfizz_preprocessor`. |
-| `SFIZZ_TESTS` | `OFF` | Build Catch2 v3 unit test suite (`sfizz_tests`). |
+| `SFIZZ_TESTS` | `OFF` | Build Catch2 v3 unit test suite (`sfizz_tests`, or only the smoke tests `sfizz_wasm_tests` on WebAssembly). |
 | `SFIZZ_TEST_SFZ_SUITE` | `OFF` | Download [sfz/tests](https://github.com/sfz/tests) via CPM and run parse/load smoke tests over all 529 `.sfz` files (requires `SFIZZ_TESTS`). |
 | `SFIZZ_BENCHMARKS` | `OFF` | Build Google Benchmark suite (`sfizz_benchmarks`). |
 | `SFIZZ_DEMOS` | `OFF` | Build feature demos (CLI demos always; GUI demos when `Qt5`/`JACK` are available). |
