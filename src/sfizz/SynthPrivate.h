@@ -373,6 +373,12 @@ struct Synth::Impl final: public Parser::Listener {
     void finalizeSfzLoad();
 
     /**
+     * @brief Load the samples of the regions being built and complete their
+     * settings. The regions whose samples can't be loaded are dropped.
+     */
+    void prepareRegions();
+
+    /**
      * @brief Set the oversampling factor of the voices from the sample rate
      * and `hint_min_samplerate`. Voices only oversample if the file asks for
      * a minimum sample rate above the current one.
@@ -425,7 +431,6 @@ struct Synth::Impl final: public Parser::Listener {
     bool masterOpcodesLogged_ { false };
     bool groupOpcodesLogged_ { false };
     std::string defaultPath_;
-    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
 
     using RegionViewVector = std::vector<Region*>;
     using VoiceViewVector = std::vector<Voice*>;

@@ -520,10 +520,8 @@ public:
     Layer* getLayer(absl::optional<unsigned> index = {})
     {
         const auto idx = index.value_or(indices[0]);
-        if (idx >= impl.instrument_->layers.size())
-            return {};
-
-        return impl.instrument_->layers[idx].get();
+        const std::vector<Layer*>& layers = impl.instrument_->regions->layers;
+        return idx < layers.size() ? layers[idx] : nullptr;
     }
 
     Region* getRegion(absl::optional<unsigned> index = {})

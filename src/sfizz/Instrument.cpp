@@ -13,6 +13,7 @@
 #include "SIMDHelpers.h"
 #include "utility/Debug.h"
 #include <absl/container/flat_hash_map.h>
+#include <absl/container/flat_hash_set.h>
 #include <algorithm>
 #include <tuple>
 
@@ -133,8 +134,7 @@ void Instrument::collectPreloads()
     absl::flat_hash_map<FileId, size_t> indices;
     for (const LayerPtr& layer : layers) {
         Region& region = layer->getRegion();
-        // The embedded samples have no path, and are always loaded in full
-        if (region.isOscillator() || !region.sampleData || region.sampleData->key.path.empty())
+        if (region.isOscillator() || !region.sampleData)
             continue;
 
         const auto inserted = indices.emplace(region.sampleId, preloads.size());
@@ -148,6 +148,25 @@ void Instrument::collectPreloads()
         preload.maxOffset = std::max(preload.maxOffset, region.getMaxOffset());
         preload.regions.push_back(&region);
     }
+}
+
+void Instrument::updateControlRegions()
+{
+    RegionTable& table = controlRegions;
+    table.layers.clear();
+    table.usedCCs.clear();
+    table.sustainOrSostenuto.clear();
+    for (const LayerPtr& layer : layers) {
+        table.layers.push_back(layer.get());
+        table.usedCCs = table.usedCCs | layer->usedCCs;
+        table.sustainOrSostenuto = table.sustainOrSostenuto | layer->pedalCCs;
+    }
+
+    absl::flat_hash_set<const FileData*> samples;
+    for (const Preload& preload : preloads)
+        samples.insert(preload.data.get());
+
+    table.numPreloadedSamples = samples.size();
 }
 
 bool Instrument::stillSounds() const noexcept
@@ -182,9 +201,10 @@ void Instrument::updateRetirement(bool silentBlock, int numFrames, const SynthCo
 
 void Instrument::makeHeldCCs()
 {
-    BitArray<config::numCCs> ccs = usedCCs;
-    for (size_t cc = 0; cc < sustainOrSostenuto.bit_size(); ++cc) {
-        if (sustainOrSostenuto.test(cc))
+    BitArray<config::numCCs> ccs = controlRegions.usedCCs;
+    const BitArray<128>& pedals = controlRegions.sustainOrSostenuto;
+    for (size_t cc = 0; cc < pedals.bit_size(); ++cc) {
+        if (pedals.test(cc))
             ccs.set(cc);
     }
 
@@ -471,6 +491,40 @@ Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept
         layers[index].get() : nullptr;
 }
 
+bool Instrument::VoiceSettings::addRegion(const Region& region) noexcept
+{
+    bool grew = false;
+    const auto raise = [&grew](auto& value, auto needed) {
+        if (needed > value) {
+            value = needed;
+            grew = true;
+        }
+    };
+
+    raise(maxFilters, region.filters.size());
+    raise(maxEQs, region.equalizers.size());
+    raise(maxLFOs, region.lfos.size());
+    raise(maxFlexEGs, region.flexEGs.size());
+    raise(havePitchEG, region.pitchEG.has_value());
+    raise(haveFilterEG, region.filterEG.has_value());
+    raise(haveAmplitudeLFO, region.amplitudeLFO.has_value());
+    raise(havePitchLFO, region.pitchLFO.has_value());
+    raise(haveFilterLFO, region.filterLFO.has_value());
+    return grew;
+}
+
+BitArray<config::numCCs> Instrument::findUsedCCs(const Region& region)
+{
+    BitArray<config::numCCs> usedCCs;
+    collectUsedCCsFromRegion(usedCCs, region);
+    for (const Region::Connection& connection : region.connections) {
+        if (connection.sourceDepthSet && connection.source.id() == ModId::Controller)
+            usedCCs.set(connection.source.parameters().cc);
+    }
+
+    return usedCCs;
+}
+
 void Instrument::collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region)
 {
     collectUsedCCsFromCCMap(usedCCs, region.delayCC);
@@ -526,42 +580,6 @@ void Instrument::collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, con
     collectUsedCCsFromCCMap(usedCCs, region.ccTriggers);
     collectUsedCCsFromCCMap(usedCCs, region.crossfadeCCInRange);
     collectUsedCCsFromCCMap(usedCCs, region.crossfadeCCOutRange);
-}
-
-void Instrument::collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm)
-{
-    class CCSourceCollector : public ModMatrix::KeyVisitor {
-    public:
-        explicit CCSourceCollector(BitArray<config::numCCs>& used)
-            : used_(used)
-        {
-        }
-
-        bool visit(const ModKey& key) override
-        {
-            if (key.id() == ModId::Controller)
-                used_.set(key.parameters().cc);
-
-            return true;
-        }
-        BitArray<config::numCCs>& used_;
-    };
-
-    CCSourceCollector vtor(usedCCs);
-    mm.visitSources(vtor);
-}
-
-void Instrument::collectAllUsedCCs()
-{
-    BitArray<config::numCCs> used;
-    sustainOrSostenuto.clear();
-    for (const LayerPtr& layerPtr : layers) {
-        collectUsedCCsFromRegion(used, layerPtr->getRegion());
-        sustainOrSostenuto.set(layerPtr->region_.sustainCC);
-        sustainOrSostenuto.set(layerPtr->region_.sostenutoCC);
-    }
-    collectUsedCCsFromModulations(used, modulations->modMatrix);
-    usedCCs = used;
 }
 
 } // namespace sfz

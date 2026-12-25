@@ -120,14 +120,14 @@ void Synth::Impl::onParseFullBlock(const std::string& header, const std::vector<
         groupOpcodes_.clear();
         groupOpcodesLogged_ = false;
         handleMasterOpcodes(members);
-        building_->numMasters++;
+        building_->controlRegions.numMasters++;
         break;
     case hash("group"):
         groupOpcodes_ = members;
         groupOpcodesLogged_ = false;
         newRegionSet(OpcodeScope::kOpcodeScopeGroup);
         handleGroupOpcodes(members, masterOpcodes_);
-        building_->numGroups++;
+        building_->controlRegions.numGroups++;
         break;
     case hash("region"):
         buildRegion(members);
@@ -266,7 +266,6 @@ void Synth::Impl::startBuilding()
     masterOpcodesLogged_ = false;
     groupOpcodesLogged_ = false;
     defaultPath_.clear();
-    embeddedSamples_.clear();
     sfzWatch_.clear();
 }
 
@@ -285,6 +284,7 @@ void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
         instrument->setSamplesPerBlock(samplesPerBlock_);
 
     instrument->number = ++publishedCount_;
+    *instrument->regions = instrument->controlRegions;
     controlInstrument_ = instrument.get();
     controlVoiceSlots_ = VoiceManager::getNumSlots(numVoices_);
     instrumentHandoff_.publish(std::move(instrument));
@@ -444,7 +444,7 @@ void Synth::Impl::activateInstrument(bool sameFile) noexcept
     // current MIDI state
     instrument.modulations->controllerSource.resetSmoothers();
     const float tempo = static_cast<float>(resources_.getBeatClock().getBeatsPerSecond());
-    for (const LayerPtr& layer : instrument.layers)
+    for (Layer* layer : instrument.regions->layers)
         layer->syncWithMidiState(tempo);
 
     instrument.syncEffectCCs(midiState, ccChangedByHost_);
@@ -785,7 +785,7 @@ void Synth::Impl::handleSampleOpcodes(const std::vector<Opcode>& rawMembers)
     auto data = decodeBase64(sampleData);
     FileId id { std::string(name) };
     if (FileDataPtr fileData = FileLoader::loadFromMemory(id, data, &resources_.getLogger()))
-        embeddedSamples_.insert_or_assign(id, std::move(fileData));
+        building_->embeddedSamples.insert_or_assign(id, std::move(fileData));
 }
 
 bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse)
@@ -870,23 +870,9 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
 
 void Synth::Impl::finalizeSfzLoad()
 {
-    FilePool& filePool = resources_.getFilePool();
-    WavetablePool wavePool;
-    wavePool.setLogger(&resources_.getLogger());
-
-    const fs::path& rootDirectory = parser_.originalDirectory();
-    FileLoader loader {
-        filePool,
-        rootDirectory,
-        preloadSize_,
-        building_->ramBased,
-        std::move(embeddedSamples_),
-        &resources_.getLogger()
-    };
-
-    building_->rootDirectory = rootDirectory;
+    building_->rootDirectory = parser_.originalDirectory();
     // a string representation used for OSC purposes
-    building_->rootPath = u8EncodedString(rootDirectory);
+    building_->rootPath = u8EncodedString(building_->rootDirectory);
 
     // The CCs with an implicit target start at 0 once the file mentions them
     const bool legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
@@ -899,6 +885,47 @@ void Synth::Impl::finalizeSfzLoad()
     // synth-wide hints are applied when the audio thread switches to the
     // instrument (activateInstrument()), since they touch what it reads.
     building_->applyVoiceHints();
+
+    prepareRegions();
+
+    std::vector<Layer*> layers;
+    for (const LayerPtr& layer : building_->layers) {
+        layer->setIndex(static_cast<int>(layers.size()));
+        layer->modulations = building_->modulations;
+        layers.push_back(layer.get());
+        building_->activationLists.add(*layer);
+    }
+
+    building_->collectPreloads();
+    building_->updateControlRegions();
+    sfzWatch_.watchAll(parser_.getIncludedFiles());
+
+    updateOversampling(*building_);
+    building_->applySettingsPerVoice();
+    building_->addEffectBusesIfNecessary(building_->controlRegions.numOutputs,
+        building_->settingsPerVoice.sampleRate, building_->settingsPerVoice.samplesPerBlock);
+    for (const auto& outputBuses : building_->effectBuses) {
+        for (const auto& bus : outputBuses)
+            building_->hasEffects = building_->hasEffects || (bus && bus->numEffects() > 0);
+    }
+
+    building_->modulations->connect(layers, &resources_.getLogger());
+    building_->makeHeldCCs();
+}
+
+void Synth::Impl::prepareRegions()
+{
+    WavetablePool wavePool;
+    wavePool.setLogger(&resources_.getLogger());
+
+    FileLoader loader {
+        resources_.getFilePool(),
+        building_->rootDirectory,
+        preloadSize_,
+        building_->ramBased,
+        building_->embeddedSamples,
+        &resources_.getLogger()
+    };
 
     size_t currentRegionIndex = 0;
     size_t currentRegionCount = building_->layers.size();
@@ -922,16 +949,6 @@ void Synth::Impl::finalizeSfzLoad()
         building_->layers.erase(building_->layers.begin() + currentRegionIndex);
         --currentRegionCount;
     };
-
-    size_t maxFilters { 0 };
-    size_t maxEQs { 0 };
-    size_t maxLFOs { 0 };
-    size_t maxFlexEGs { 0 };
-    bool havePitchEG { false };
-    bool haveFilterEG { false };
-    bool haveAmplitudeLFO { false };
-    bool havePitchLFO { false };
-    bool haveFilterLFO { false };
 
     FlexEGs::clearUnusedCurves();
 
@@ -959,7 +976,7 @@ void Synth::Impl::finalizeSfzLoad()
         kv.second.data = loader.loadFile(kv.first, kv.second.maxOffset, kv.second.forceFull);
 
     // Pass 3: configure regions using the loaded FileData.
-    absl::flat_hash_set<const FileData*> uniqueSamples;
+    Instrument::RegionTable& table = building_->controlRegions;
     currentRegionIndex = 0;
     while (currentRegionIndex < currentRegionCount) {
         Layer& layer = *building_->layers[currentRegionIndex];
@@ -1037,8 +1054,6 @@ void Synth::Impl::finalizeSfzLoad()
                 region.pitchKeycenter = info.rootKey;
 
             region.sampleData = std::move(sampleData);
-            if (region.sampleData)
-                uniqueSamples.insert(region.sampleData.get());
         }
         else if (!region.isGenerator()) {
             region.waveData = wavePool.createFileWave(loader, region.sampleId.filename());
@@ -1052,13 +1067,13 @@ void Synth::Impl::finalizeSfzLoad()
             layer.registerLastKeyswitch(*building_->currentSwitch);
 
         if (region.lastKeyswitch && region.keyswitchLabel)
-            building_->keyswitchLabels.set(*region.lastKeyswitch, *region.keyswitchLabel);
+            table.keyswitchLabels.set(*region.lastKeyswitch, *region.keyswitchLabel);
 
         if (region.lastKeyswitchRange) {
             auto& range = *region.lastKeyswitchRange;
             if (region.keyswitchLabel) {
                 for (uint8_t note = range.getStart(), end = range.getEnd(); note <= end; note++)
-                    building_->keyswitchLabels.set(note, *region.keyswitchLabel);
+                    table.keyswitchLabels.set(note, *region.keyswitchLabel);
             }
         }
 
@@ -1080,21 +1095,11 @@ void Synth::Impl::finalizeSfzLoad()
             region.velCurve = Curve::buildFromVelcurvePoints(
                 region.velocityPoints, Curve::Interpolator::Linear);
 
-        maxFilters = max(maxFilters, region.filters.size());
-        maxEQs = max(maxEQs, region.equalizers.size());
-        maxLFOs = max(maxLFOs, region.lfos.size());
-        maxFlexEGs = max(maxFlexEGs, region.flexEGs.size());
-        havePitchEG = havePitchEG || region.pitchEG != absl::nullopt;
-        haveFilterEG = haveFilterEG || region.filterEG != absl::nullopt;
-        haveAmplitudeLFO = haveAmplitudeLFO || region.amplitudeLFO != absl::nullopt;
-        havePitchLFO = havePitchLFO || region.pitchLFO != absl::nullopt;
-        haveFilterLFO = haveFilterLFO || region.filterLFO != absl::nullopt;
-        building_->numOutputs = max(region.output + 1, building_->numOutputs);
+        building_->settingsPerVoice.addRegion(region);
+        table.numOutputs = max(region.output + 1, table.numOutputs);
 
         ++currentRegionIndex;
     }
-
-    building_->numPreloadedSamples = uniqueSamples.size();
 
     // Remove bad regions with unknown files
     if (currentRegionCount < building_->layers.size()) {
@@ -1102,26 +1107,12 @@ void Synth::Impl::finalizeSfzLoad()
             building_->layers.size() - currentRegionCount, building_->layers.size());
     }
     building_->layers.resize(currentRegionCount);
-    std::vector<Layer*> layers;
-    for (const LayerPtr& layer : building_->layers) {
-        layer->setIndex(static_cast<int>(layers.size()));
-        layer->modulations = building_->modulations;
-        layers.push_back(layer.get());
-        building_->activationLists.add(*layer);
-    }
 
-    building_->collectPreloads();
-
-    // collect all CCs used in regions, with matrix not yet connected
+    // The CCs used in the regions, without the default controllers yet
     BitArray<config::numCCs> usedCCs;
-    for (const LayerPtr& layerPtr : building_->layers) {
-        const Region& region = layerPtr->getRegion();
-        Instrument::collectUsedCCsFromRegion(usedCCs, region);
-        for (const Region::Connection& connection : region.connections) {
-            if (connection.sourceDepthSet && connection.source.id() == ModId::Controller)
-                usedCCs.set(connection.source.parameters().cc);
-        }
-    }
+    for (const LayerPtr& layer : building_->layers)
+        usedCCs = usedCCs | Instrument::findUsedCCs(layer->getRegion());
+
     // connect default controllers, except if the file has these CC. The legacy
     // levels only look at the ones used by the regions.
     const auto connectImplicitCC = [](Region& region, const ModKey& source, ModId target) {
@@ -1129,6 +1120,7 @@ void Synth::Impl::finalizeSfzLoad()
         connection.sourceDepth = 1.0f;
         connection.implicitCC = true;
     };
+    const bool legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
     const BitArray<config::numCCs>& takenCCs = legacyLevels ? usedCCs : building_->ccMentionedInFile;
     for (const LayerPtr& layerPtr : building_->layers) {
         Region& region = layerPtr->getRegion();
@@ -1141,33 +1133,11 @@ void Synth::Impl::finalizeSfzLoad()
 
         if (legacyLevels && !takenCCs.test(11))
             connectImplicitCC(region, ModKey::createCC(11, 4, defaultSmoothness, 0), ModId::Amplitude);
+
+        layerPtr->usedCCs = Instrument::findUsedCCs(region);
+        layerPtr->pedalCCs.set(region.sustainCC);
+        layerPtr->pedalCCs.set(region.sostenutoCC);
     }
-
-    sfzWatch_.watchAll(parser_.getIncludedFiles());
-
-    building_->settingsPerVoice.maxFilters = maxFilters;
-    building_->settingsPerVoice.maxEQs = maxEQs;
-    building_->settingsPerVoice.maxLFOs = maxLFOs;
-    building_->settingsPerVoice.maxFlexEGs = maxFlexEGs;
-    building_->settingsPerVoice.havePitchEG = havePitchEG;
-    building_->settingsPerVoice.haveFilterEG = haveFilterEG;
-    building_->settingsPerVoice.haveAmplitudeLFO = haveAmplitudeLFO;
-    building_->settingsPerVoice.havePitchLFO = havePitchLFO;
-    building_->settingsPerVoice.haveFilterLFO = haveFilterLFO;
-
-    updateOversampling(*building_);
-    building_->applySettingsPerVoice();
-    building_->addEffectBusesIfNecessary(building_->numOutputs,
-        building_->settingsPerVoice.sampleRate, building_->settingsPerVoice.samplesPerBlock);
-    for (const auto& outputBuses : building_->effectBuses) {
-        for (const auto& bus : outputBuses)
-            building_->hasEffects = building_->hasEffects || (bus && bus->numEffects() > 0);
-    }
-    building_->modulations->connect(layers, &resources_.getLogger());
-
-    // cache the set of used CCs for future access
-    building_->collectAllUsedCCs();
-    building_->makeHeldCCs();
 }
 
 void Synth::Impl::updateOversampling(Instrument& instrument)
@@ -1448,7 +1418,7 @@ bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buff
         ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
 
         const int numChannels = static_cast<int>(buffer.getNumChannels());
-        for (int i = 0; i < instrument.numOutputs; ++i) {
+        for (int i = 0; i < instrument.regions->numOutputs; ++i) {
             const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
             auto outputSpan = buffer.getStereoSpan(outputStart);
             AudioSpan<float> mainSpan = checkSilence ? tempSpan : AudioSpan<float>(outputSpan);
@@ -1834,7 +1804,7 @@ void Synth::hdPitchWheel(int delay, float normalizedPitch) noexcept
     ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
     impl.resources_.getMidiState().pitchBendEvent(delay, normalizedPitch);
 
-    for (const Impl::LayerPtr& layer : impl.instrument_->layers) {
+    for (Layer* layer : impl.instrument_->regions->layers) {
         layer->registerPitchWheel(normalizedPitch);
     }
 
@@ -1850,7 +1820,7 @@ void Synth::programChange(int delay, int program) noexcept
     Impl& impl = *impl_;
     impl.adoptPendingInstrument();
     impl.resources_.getMidiState().programChangeEvent(delay, program);
-    for (const Impl::LayerPtr& layer : impl.instrument_->layers)
+    for (Layer* layer : impl.instrument_->regions->layers)
         layer->registerProgramChange(program);
 }
 
@@ -1869,8 +1839,8 @@ void Synth::hdChannelAftertouch(int delay, float normAftertouch) noexcept
 
     impl.resources_.getMidiState().channelAftertouchEvent(delay, normAftertouch);
 
-    for (const Impl::LayerPtr& layerPtr : impl.instrument_->layers) {
-        layerPtr->registerAftertouch(normAftertouch);
+    for (Layer* layer : impl.instrument_->regions->layers) {
+        layer->registerAftertouch(normAftertouch);
     }
 
     impl.forEachActiveVoice([&](Voice& voice) {
@@ -1963,13 +1933,13 @@ int Synth::getNumRegions() const noexcept
 int Synth::getNumGroups() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.controlInstrument().numGroups;
+    return impl.controlInstrument().controlRegions.numGroups;
 }
 
 int Synth::getNumMasters() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.controlInstrument().numMasters;
+    return impl.controlInstrument().controlRegions.numMasters;
 }
 
 int Synth::getNumCurves() const noexcept
@@ -2067,7 +2037,7 @@ const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
 size_t Synth::getNumPreloadedSamples() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.controlInstrument().numPreloadedSamples;
+    return impl.controlInstrument().controlRegions.numPreloadedSamples;
 }
 
 int Synth::getSampleQuality(ProcessMode mode)
@@ -2255,7 +2225,7 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
         instrument.rootDirectory,
         preloadSize,
         instrument.ramBased,
-        {},
+        instrument.embeddedSamples,
         &impl.resources_.getLogger()
     };
 
@@ -2341,10 +2311,9 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
         }
     });
 
-    for (const LayerPtr& layerPtr : instrument_->layers) {
-        Layer& layer = *layerPtr;
+    for (Layer* layer : instrument_->regions->layers) {
         for (int cc = 0; cc < config::numCCs; ++cc)
-            layer.updateCCState(cc, defaultCCValues[cc]);
+            layer->updateCCState(cc, defaultCCValues[cc]);
     }
 }
 
@@ -2400,7 +2369,7 @@ void Synth::clearExternalDefinitions()
 const BitArray<config::numCCs>& Synth::getUsedCCs() const noexcept
 {
     Impl& impl = *impl_;
-    return impl.controlInstrument().usedCCs;
+    return impl.controlInstrument().controlRegions.usedCCs;
 }
 
 void sfz::Synth::subscribe(absl::string_view path, Client& client)

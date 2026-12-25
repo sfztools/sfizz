@@ -25,6 +25,7 @@
 #include "VoiceManager.h"
 #include "VoiceStealing.h"
 #include "utility/NumericId.h"
+#include <absl/container/flat_hash_map.h>
 #include <absl/functional/function_ref.h>
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
@@ -68,28 +69,45 @@ struct Instrument {
     // The modulations of the regions
     std::shared_ptr<ModulationSet> modulations;
 
-    // Regions and their hierarchy
+    // Regions and their hierarchy, for the control thread, which owns them. The
+    // audio thread plays the ones in `regions`.
     std::vector<LayerPtr> layers;
     std::vector<RegionSetPtr> sets;
-    int numGroups { 0 };
-    int numMasters { 0 };
+
+    // What the regions make together
+    struct RegionTable {
+        std::vector<Layer*> layers;
+        int numGroups { 0 };
+        int numMasters { 0 };
+        int numOutputs { 1 };
+        // Distinct sample files that the regions read
+        size_t numPreloadedSamples { 0 };
+        BitArray<config::numCCs> usedCCs;
+        BitArray<128> sustainOrSostenuto;
+        LabelTable<uint8_t> keyswitchLabels;
+    };
+    // The regions that the audio thread plays, and the newest ones for the
+    // control thread
+    std::unique_ptr<RegionTable> regions { new RegionTable };
+    RegionTable controlRegions;
 
     // Layers to look at for each kind of event
     ActivationLists activationLists;
 
     // Outputs and effect buses; the first index of the buses is the output,
     // then 0 is "main", 1-N are "fx1"-"fxN"
-    int numOutputs { 1 };
     std::vector<std::vector<EffectBusPtr>> effectBuses;
 
     // The <effect> and <sample> headers as they were read, to save them back
     std::vector<std::vector<Opcode>> effectHeaders;
     std::vector<std::vector<Opcode>> sampleHeaders;
 
-    // Names for the CC and notes as set by label_cc, label_key and sw_label
+    // The samples of the <sample> headers
+    absl::flat_hash_map<FileId, std::shared_ptr<FileData>> embeddedSamples;
+
+    // Names for the CC and notes as set by label_cc and label_key
     LabelTable<uint16_t> ccLabels;
     LabelTable<uint8_t> keyLabels;
-    LabelTable<uint8_t> keyswitchLabels;
 
     // Active sw_last keyswitch (set by sw_default or incoming keyswitch notes)
     absl::optional<uint8_t> currentSwitch;
@@ -115,12 +133,9 @@ struct Instrument {
     absl::optional<bool> sustainCancelsRelease;
     std::vector<std::string> unknownOpcodes;
 
-    // Distinct sample files that the regions read
-    size_t numPreloadedSamples { 0 };
-
-    // The sample files which depend on the preload size, with the regions
-    // that play them. This is for the control thread: the audio thread can
-    // change the regions, so changing the preload size does not read them.
+    // The sample files, with the regions that play them. This is for the
+    // control thread: the audio thread can change the regions, so changing the
+    // preload size does not read them.
     struct Preload {
         FileId sampleId;
         uint32_t maxOffset { 0 };
@@ -131,7 +146,7 @@ struct Instrument {
     std::vector<Preload> preloads;
 
     // What the voices need to play the regions
-    struct {
+    struct VoiceSettings {
         float sampleRate { config::defaultSampleRate };
         int samplesPerBlock { config::defaultSamplesPerBlock };
         size_t maxFilters { 0 };
@@ -143,13 +158,18 @@ struct Instrument {
         bool haveAmplitudeLFO { false };
         bool havePitchLFO { false };
         bool haveFilterLFO { false };
+
+        /**
+         * @brief Add what a region needs
+         *
+         * @return whether the voices then need more than before
+         */
+        bool addRegion(const Region& region) noexcept;
     } settingsPerVoice;
 
-    // CCs: the set_cc values, the ones the regions use, and the ones the
-    // file sets (so that omitted effect CCs keep the processor defaults)
+    // CCs: the set_cc values, and the ones the file sets (so that omitted
+    // effect CCs keep the processor defaults)
     std::array<float, config::numCCs> defaultCCValues {};
-    BitArray<config::numCCs> usedCCs;
-    BitArray<128> sustainOrSostenuto;
     BitArray<config::numCCs> ccDefinedInFile;
     // CCs named by any opcode of the file, in any header, even an unknown one
     BitArray<config::numCCs> ccMentionedInFile;
@@ -349,9 +369,17 @@ struct Instrument {
     }
 
     static void collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region);
-    static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
-    void collectAllUsedCCs();
 
+    /**
+     * @brief The CCs that a region uses, with those of its modulations
+     */
+    static BitArray<config::numCCs> findUsedCCs(const Region& region);
+
+    /**
+     * @brief Update the control regions after changing the layers and the
+     * preloads. The counts of headers and outputs and the labels stay.
+     */
+    void updateControlRegions();
 
     /**
      * @brief Replace the voices with numVoices voices (plus the overflow
