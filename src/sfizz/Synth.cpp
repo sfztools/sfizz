@@ -726,7 +726,7 @@ void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexce
     if (!instrument_->activations.isLastKeyswitch(noteNumber))
         resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
 
-    instrument_->noteOnDispatch(delay, noteNumber, normalizedVelocity);
+    instrument_->noteOnDispatch(delay, noteNumber, normalizedVelocity, ++lastNoteOnId_);
 }
 
 void Synth::noteOff(int delay, int noteNumber, int velocity) noexcept
@@ -754,9 +754,20 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
 
+    // A note-off only names the key. If the key was struck again before it, it releases the
+    // oldest note of the key still held: releasing them all would silence the new note.
+    uint64_t oldestHeld = 0;
+    forEachActiveVoice([&](Voice& voice) {
+        const TriggerEvent& event = voice.getTriggerEvent();
+        if (!voice.isFree() && !voice.noteIsOff() && event.type == TriggerEventType::NoteOn
+            && event.number == noteNumber && (oldestHeld == 0 || event.noteOnId < oldestHeld))
+            oldestHeld = event.noteOnId;
+    });
+
     // The voices of the replaced instruments get their note-offs too
     forEachActiveVoice([&](Voice& voice) {
-        voice.registerNoteOff(delay, noteNumber, replacedVelocity);
+        if (oldestHeld == 0 || voice.getTriggerEvent().noteOnId == oldestHeld)
+            voice.registerNoteOff(delay, noteNumber, replacedVelocity);
     });
 
     instrument_->noteOffDispatch(delay, noteNumber, replacedVelocity);
