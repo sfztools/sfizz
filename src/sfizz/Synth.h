@@ -362,6 +362,13 @@ public:
      */
     const std::vector<std::string>& getUnknownOpcodes() const noexcept;
     /**
+     * @brief Get the paths of the files that the last load did not find: the
+     * SFZ file itself, the files it includes and its samples.
+     *
+     * @return const std::vector<std::string>&
+     */
+    const std::vector<std::string>& getMissingFiles() const noexcept;
+    /**
      * @brief Get the number of preloaded samples in the synth
      *
      * @return size_t

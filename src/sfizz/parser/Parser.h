@@ -59,6 +59,8 @@ public:
     typedef absl::flat_hash_map<std::string, std::string> DefinitionSet;
 
     const IncludeFileSet& getIncludedFiles() const noexcept { return _pathsIncluded; }
+    // The main file or the included files which could not be opened, without duplicates
+    const std::vector<fs::path>& getMissingFiles() const noexcept { return _missingFiles; }
     const DefinitionSet& getDefines() const noexcept { return _currentDefinitions; }
 
     size_t getErrorCount() const noexcept { return _errorCount; }
@@ -126,6 +128,7 @@ private:
     size_t _maxExpansionDepth = 32;
     bool _recursiveIncludeGuardEnabled = false;
     IncludeFileSet _pathsIncluded;
+    std::vector<fs::path> _missingFiles;
     DefinitionSet _currentDefinitions;
     size_t _maxDefineNameLength = 0;
     size_t _maxExpansionSize = 16 * 1024 * 1024;

@@ -813,6 +813,10 @@ bool Synth::Impl::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)>
     startBuilding();
     parse(parser_);
 
+    missingFiles_.clear();
+    for (const fs::path& file : parser_.getMissingFiles())
+        missingFiles_.push_back(u8EncodedString(file));
+
     // permissive parsing for compatibility
     bool success = loaderParsesPermissively || parser_.getErrorCount() == 0;
     success = success && !building_->layers.empty();
@@ -935,11 +939,17 @@ void Synth::Impl::finalizeSfzLoad()
 
     FlexEGs::clearUnusedCurves();
 
+    absl::flat_hash_set<std::string> missingSamples;
+
     // Pass 1: resolve sample paths and accumulate maxOffset/forceFull without audio I/O.
     while (currentRegionIndex < currentRegionCount) {
         Region& region = building_->layers[currentRegionIndex]->getRegion();
         if (!region.isGenerator()) {
             if (!loader.checkSampleId(region.sampleId)) {
+                const std::string& name = region.sampleId.filename();
+                if (missingSamples.insert(name).second)
+                    missingFiles_.push_back(u8EncodedString(rootDirectory / u8Path(name)));
+
                 removeCurrentRegion();
                 continue;
             }
@@ -1048,9 +1058,6 @@ void Synth::Impl::finalizeSfzLoad()
             }
         }
 
-        if (building_->currentSwitch)
-            layer.registerLastKeyswitch(*building_->currentSwitch);
-
         if (region.lastKeyswitch && region.keyswitchLabel)
             building_->keyswitchLabels.set(*region.lastKeyswitch, *region.keyswitchLabel);
 
@@ -1105,7 +1112,7 @@ void Synth::Impl::finalizeSfzLoad()
     for (size_t i = 0; i < building_->layers.size(); ++i) {
         Layer& layer = *building_->layers[i];
         layer.setIndex(static_cast<int>(i));
-        building_->activationLists.add(layer);
+        building_->activations.update(layer);
     }
 
     building_->collectPreloads();
@@ -1498,7 +1505,7 @@ void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexce
     impl.adoptPendingInstrument();
     ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    if (!impl.instrument_->hasActiveKeyswitch(noteNumber))
+    if (!impl.instrument_->activations.isLastKeyswitch(noteNumber))
         impl.resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
 
     impl.noteOnDispatch(delay, noteNumber, normalizedVelocity);
@@ -1579,21 +1586,15 @@ void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noe
 
     constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
     for (int cc : noteOffExtendedCCs) {
-        for (Layer* layer : instrument_->activationLists.cc[cc]) {
+        for (Layer* layer : instrument_->activations.forCC(cc)) {
             layer->updateCCState(cc, midiState.getCCValue(cc));
         }
     }
 
-    for (Layer* layer : instrument_->activationLists.upKeyswitch[noteNumber]) {
-        layer->keySwitched_ = true;
-    }
-
-    for (Layer* layer : instrument_->activationLists.downKeyswitch[noteNumber]) {
-        layer->keySwitched_ = false;
-    }
+    instrument_->activations.noteOff(noteNumber);
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : instrument_->activationLists.note[noteNumber]) {
+        for (Layer* layer : instrument_->activations.forNote(noteNumber)) {
             const Region& region = layer->getRegion();
             if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
                 if (region.trigger == Trigger::release && !region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
@@ -1615,39 +1616,18 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
 
-    if (instrument_->hasActiveKeyswitch(noteNumber)) {
-        if (!instrument_->currentSwitch || *instrument_->currentSwitch != noteNumber) {
-            if (instrument_->currentSwitch) {
-                for (Layer* layer : instrument_->activationLists.lastKeyswitch[*instrument_->currentSwitch]) {
-                    layer->keySwitched_ = false;
-                }
-            }
-            instrument_->currentSwitch = noteNumber;
-            resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
-        }
-    }
-
-    for (Layer* layer : instrument_->activationLists.lastKeyswitch[noteNumber]) {
-        layer->keySwitched_ = true;
-    }
-
-    for (Layer* layer : instrument_->activationLists.upKeyswitch[noteNumber]) {
-        layer->keySwitched_ = false;
-    }
-
-    for (Layer* layer : instrument_->activationLists.downKeyswitch[noteNumber]) {
-        layer->keySwitched_ = true;
-    }
+    if (instrument_->activations.noteOn(noteNumber))
+        resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
 
     constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
     for (int cc : noteOnExtendedCCs) {
-        for (Layer* layer : instrument_->activationLists.cc[cc]) {
+        for (Layer* layer : instrument_->activations.forCC(cc)) {
             layer->updateCCState(cc, midiState.getCCValue(cc));
         }
     }
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : instrument_->activationLists.note[noteNumber]) {
+        for (Layer* layer : instrument_->activations.forNote(noteNumber)) {
             if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
                 const Region& region = layer->getRegion();
                 if (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
@@ -1660,10 +1640,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
         }
     }
 
-    for (Layer* layer : instrument_->activationLists.previousKeyswitch) {
-        const Region& region = layer->getRegion();
-        layer->previousKeySwitched_ = (region.previousKeyswitch == noteNumber);
-    }
+    instrument_->activations.setPreviousNote(noteNumber);
 }
 
 void Synth::Impl::startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept
@@ -1715,7 +1692,7 @@ void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedA
     TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
     const auto randValue = randNoteDistribution_(Random::randomGenerator);
     MidiState& midiState = resources_.getMidiState();
-    for (Layer* layer : instrument_->activationLists.cc[ccNumber]) {
+    for (Layer* layer : instrument_->activations.forCC(ccNumber)) {
         const Region& region = layer->getRegion();
 
         if (region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold)
@@ -2062,6 +2039,13 @@ const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
     Impl& impl = *impl_;
     return impl.controlInstrument().unknownOpcodes;
 }
+
+const std::vector<std::string>& Synth::getMissingFiles() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.missingFiles_;
+}
+
 size_t Synth::getNumPreloadedSamples() const noexcept
 {
     Impl& impl = *impl_;

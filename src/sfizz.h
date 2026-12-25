@@ -1113,6 +1113,39 @@ SFIZZ_EXPORTED_API void sfizz_disable_freewheeling(sfizz_synth_t* synth);
 SFIZZ_EXPORTED_API char* sfizz_get_unknown_opcodes(sfizz_synth_t* synth);
 
 /**
+ * @brief Get the number of files that the last load did not find.
+ *
+ * These are the SFZ file itself, the files that it includes and the samples of
+ * its regions, each one once. A load which fails also sets them. The samples can
+ * change once a missing included file is there, since it can define their folder
+ * or more regions.
+ * @since 1.3.0
+ *
+ * @param synth  The synth.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API unsigned int sfizz_get_num_missing_files(sfizz_synth_t* synth);
+
+/**
+ * @brief Get the path of a file that the last load did not find.
+ * @since 1.3.0
+ *
+ * The text belongs to the synth, and is valid until the next call that loads an
+ * SFZ file or string, even if that load fails, or until the synth is freed.
+ *
+ * @param synth       The synth.
+ * @param file_index  The index of the file.
+ *
+ * @returns the path in UTF-8, or @null if the index is out of bounds.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API const char * sfizz_get_missing_file(sfizz_synth_t* synth, int file_index);
+
+/**
  * @brief Check if the SFZ should be reloaded.
  *
  * Depending on the platform this can create file descriptors.
