@@ -7,6 +7,7 @@
 #pragma once
 #include "../Opcode.h"
 #include "../Filesystem.h"
+#include "../FileSource.h"
 #include <absl/types/optional.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
@@ -37,6 +38,12 @@ public:
 
     void addExternalDefinition(absl::string_view id, absl::string_view value);
     void clearExternalDefinitions();
+
+    /**
+     * @brief Set where the parsed file and the files that it includes are read
+     * from, which is the file system by default.
+     */
+    void setFileSource(std::shared_ptr<const FileSource> source) { _fileSource = std::move(source); }
 
     void parseFile(const fs::path& path);
     void parseString(const fs::path& path, absl::string_view sfzView);
@@ -106,6 +113,7 @@ private:
 
 private:
     Listener* _listener = nullptr;
+    std::shared_ptr<const FileSource> _fileSource { FileSource::fileSystem() };
 
     fs::path _originalDirectory { fs::current_path() };
     DefinitionSet _externalDefinitions;

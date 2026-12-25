@@ -88,7 +88,9 @@ target_include_directories(st_audiofile PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
 if(NOT ST_AUDIO_FILE_USE_SNDFILE OR ST_AUDIO_FILE_NEED_FORMATS)
     add_library(st_audiofile_formats STATIC EXCLUDE_FROM_ALL
         "src/st_audiofile_libs.c"
-        "${libaiff_SOURCE_DIR}/libaiff.all.c"
+        "src/st_audiofile_aiff.c"
+        "src/st_audiofile_vorbis.c"
+        "src/st_stream.c"
     )
     target_include_directories(st_audiofile_formats
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"

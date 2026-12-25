@@ -11,9 +11,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
 #define WAVPACK_MEMORY_ASSUMED_VERSION 5
 
 struct st_audio_file {
@@ -25,7 +22,6 @@ struct st_audio_file {
         drmp3 *mp3;
         stb_vorbis* ogg;
         WavpackContext* wv;
-        FILE* raw;
     };
 
     union {
@@ -39,11 +35,18 @@ struct st_audio_file {
     union {
         stb_vorbis_alloc ogg;
     } alloc;
+
+    // What the decoder reads from, unless it was opened from memory
+    st_stream stream;
+    // The file opened by name, if any, and the position in it
+    FILE* file;
+    uint64_t file_position;
 };
 
 // Each opener returns st_open_ok when the file was opened as its format,
 // st_open_not_this_format when the next format should be tried, and
 // st_open_failed when the file is of this format but cannot be used.
+// They read from the start of `af->stream`.
 // Openers never free `af`: the caller owns it.
 typedef enum st_open_result {
     st_open_failed = -1,
@@ -51,16 +54,36 @@ typedef enum st_open_result {
     st_open_ok = 1,
 } st_open_result;
 
-static st_open_result st_open_file_wav(const void* filename, int widepath, st_audio_file* af)
+static size_t st_dr_read(void* user_data, void* buffer, size_t count)
 {
+    return st_stream_read((st_stream*)user_data, buffer, count);
+}
+
+static drwav_bool32 st_drwav_seek(void* user_data, int offset, drwav_seek_origin origin)
+{
+    return st_stream_seek((st_stream*)user_data, offset,
+        (origin == drwav_seek_origin_current) ? SEEK_CUR : SEEK_SET) == 0;
+}
+
+static drflac_bool32 st_drflac_seek(void* user_data, int offset, drflac_seek_origin origin)
+{
+    return st_stream_seek((st_stream*)user_data, offset,
+        (origin == drflac_seek_origin_current) ? SEEK_CUR : SEEK_SET) == 0;
+}
+
+static drmp3_bool32 st_drmp3_seek(void* user_data, int offset, drmp3_seek_origin origin)
+{
+    return st_stream_seek((st_stream*)user_data, offset,
+        (origin == drmp3_seek_origin_current) ? SEEK_CUR : SEEK_SET) == 0;
+}
+
+static st_open_result st_open_stream_wav(const char* name, st_audio_file* af)
+{
+    (void)name;
     af->wav = (drwav*)malloc(sizeof(drwav));
     if (!af->wav)
         return st_open_failed;
-    drwav_bool32 ok =
-#if defined(_WIN32)
-        widepath ? drwav_init_file_w(af->wav, (const wchar_t*)filename, NULL) :
-#endif
-        drwav_init_file(af->wav, (const char*)filename, NULL);
+    drwav_bool32 ok = drwav_init(af->wav, &st_dr_read, &st_drwav_seek, &af->stream, NULL);
     if (!ok) {
         free(af->wav);
         return st_open_not_this_format;
@@ -69,26 +92,20 @@ static st_open_result st_open_file_wav(const void* filename, int widepath, st_au
     return st_open_ok;
 }
 
-static st_open_result st_open_file_flac(const void* filename, int widepath, st_audio_file* af)
+static st_open_result st_open_stream_flac(const char* name, st_audio_file* af)
 {
-    af->flac =
-#if defined(_WIN32)
-        widepath ? drflac_open_file_w((const wchar_t*)filename, NULL) :
-#endif
-        drflac_open_file((const char*)filename, NULL);
+    (void)name;
+    af->flac = drflac_open(&st_dr_read, &st_drflac_seek, &af->stream, NULL);
     if (!af->flac)
         return st_open_not_this_format;
     af->type = st_audio_file_flac;
     return st_open_ok;
 }
 
-static st_open_result st_open_file_aiff(const void* filename, int widepath, st_audio_file* af)
+static st_open_result st_open_stream_aiff(const char* name, st_audio_file* af)
 {
-    af->aiff =
-#if defined(_WIN32)
-        widepath ? AIFF_OpenFileW((const wchar_t*)filename, F_RDONLY) :
-#endif
-        AIFF_OpenFile((const char*)filename, F_RDONLY);
+    (void)name;
+    af->aiff = st_aiff_open_stream(&af->stream);
     if (!af->aiff)
         return st_open_not_this_format;
     int channels;
@@ -105,8 +122,9 @@ static st_open_result st_open_file_aiff(const void* filename, int widepath, st_a
     return st_open_ok;
 }
 
-static st_open_result st_open_file_ogg(const void* filename, int widepath, st_audio_file* af)
+static st_open_result st_open_stream_ogg(const char* name, st_audio_file* af)
 {
+    (void)name;
     int err = 0;
     char* alloc_buffer = NULL;
     int alloc_size = 0;
@@ -117,11 +135,8 @@ static st_open_result st_open_file_ogg(const void* filename, int widepath, st_au
 
     int try_again;
     do {
-        af->ogg =
-#if defined(_WIN32)
-            widepath ? stb_vorbis_open_filename_w((const wchar_t*)filename, NULL, NULL) :
-#endif
-            stb_vorbis_open_filename((const char*)filename, &err, &af->alloc.ogg);
+        st_stream_seek(&af->stream, 0, SEEK_SET);
+        af->ogg = stb_vorbis_open_file(&af->stream, 0, &err, &af->alloc.ogg);
         try_again = 0;
         if (!af->ogg && err == VORBIS_outofmem) {
             int next_size = alloc_size ? (int)(alloc_size * 3L / 2) : (128 * 1024);
@@ -153,16 +168,13 @@ static st_open_result st_open_file_ogg(const void* filename, int widepath, st_au
     return st_open_ok;
 }
 
-static st_open_result st_open_file_mp3(const void* filename, int widepath, st_audio_file* af)
+static st_open_result st_open_stream_mp3(const char* name, st_audio_file* af)
 {
+    (void)name;
     af->mp3 = (drmp3*)malloc(sizeof(drmp3));
     if (!af->mp3)
         return st_open_failed;
-    drmp3_bool32 ok =
-#if defined(_WIN32)
-        widepath ? drmp3_init_file_w(af->mp3, (const wchar_t*)filename, NULL) :
-#endif
-        drmp3_init_file(af->mp3, (const char*)filename, NULL);
+    drmp3_bool32 ok = drmp3_init(af->mp3, &st_dr_read, &st_drmp3_seek, &af->stream, NULL);
     if (!ok) {
         free(af->mp3);
         return st_open_not_this_format;
@@ -177,28 +189,58 @@ static st_open_result st_open_file_mp3(const void* filename, int widepath, st_au
     return st_open_ok;
 }
 
-static st_open_result st_open_file_wv(const void* filename, int widepath, st_audio_file* af)
+static int32_t st_wv_read_bytes(void* id, void* data, int32_t count)
 {
-#if defined(_WIN32)
-    if (widepath) {
-        // WavPack expects an UTF8 input and has no widechar api, so we convert the filename back...
-        unsigned wsize = wcslen(filename);
-        unsigned size = WideCharToMultiByte(CP_UTF8, 0, filename, wsize, NULL, 0, NULL, NULL);
-        char *buffer = (char*)malloc((size+1) * sizeof(char));
-        if (!buffer)
-            return st_open_failed;
-        WideCharToMultiByte(CP_UTF8, 0, filename, wsize, buffer, size, NULL, NULL);
-        buffer[size] = '\0';
-        af->wv =
-            WavpackOpenFileInput(buffer, NULL, OPEN_FILE_UTF8, 0);
-        free(buffer);
-    }
-    else
-#endif
-    {
-        af->wv =
-            WavpackOpenFileInput((const char*)filename, NULL, 0, 0);
-    }
+    return (count > 0) ? (int32_t)st_stream_read((st_stream*)id, data, (size_t)count) : 0;
+}
+
+static int64_t st_wv_get_pos(void* id)
+{
+    return st_stream_tell((st_stream*)id);
+}
+
+static int st_wv_set_pos_abs(void* id, int64_t position)
+{
+    return st_stream_seek((st_stream*)id, position, SEEK_SET);
+}
+
+static int st_wv_set_pos_rel(void* id, int64_t delta, int mode)
+{
+    return st_stream_seek((st_stream*)id, delta, mode);
+}
+
+// Only called with the byte that was just read
+static int st_wv_push_back_byte(void* id, int c)
+{
+    return (st_stream_seek((st_stream*)id, -1, SEEK_CUR) == 0) ? c : EOF;
+}
+
+static int64_t st_wv_get_length(void* id)
+{
+    const int64_t size = st_stream_size((st_stream*)id);
+    return (size > 0) ? size : 0;
+}
+
+static int st_wv_can_seek(void* id)
+{
+    (void)id;
+    return 1;
+}
+
+static WavpackStreamReader64 st_wv_reader = {
+    .read_bytes = &st_wv_read_bytes,
+    .get_pos = &st_wv_get_pos,
+    .set_pos_abs = &st_wv_set_pos_abs,
+    .set_pos_rel = &st_wv_set_pos_rel,
+    .push_back_byte = &st_wv_push_back_byte,
+    .get_length = &st_wv_get_length,
+    .can_seek = &st_wv_can_seek,
+};
+
+static st_open_result st_open_stream_wv(const char* name, st_audio_file* af)
+{
+    (void)name;
+    af->wv = WavpackOpenFileInputEx64(&st_wv_reader, &af->stream, NULL, NULL, 0, 0);
     if (!af->wv)
         return st_open_not_this_format;
     af->cache.wv.channels = (uint32_t)WavpackGetNumChannels(af->wv);
@@ -214,16 +256,10 @@ static st_open_result st_open_file_wv(const void* filename, int widepath, st_aud
 // the file name as `<name>_CCCCBBRR.audio`, with 8 hexadecimal digits:
 // CCCC the channel count (1 or 2), BB the bit depth (16 or 24) and RR the
 // sample rate in kHz (44, 48, 88, 96 or 192).
-static int st_parse_raw_pcm_name(const void* filename, int widepath,
+static int st_parse_raw_pcm_name(const char* name,
     uint32_t* channels, uint32_t* bytes_per_sample, float* sample_rate)
 {
-    size_t length = 0;
-#if defined(_WIN32)
-    if (widepath)
-        length = wcslen((const wchar_t*)filename);
-    else
-#endif
-    length = strlen((const char*)filename);
+    const size_t length = strlen(name);
 
     // "_" + 8 hex digits + ".audio"
     const size_t suffix_length = 15;
@@ -232,15 +268,7 @@ static int st_parse_raw_pcm_name(const void* filename, int widepath,
 
     char suffix[16];
     for (size_t i = 0; i < suffix_length; ++i) {
-        int c;
-#if defined(_WIN32)
-        if (widepath) {
-            wchar_t wc = ((const wchar_t*)filename)[length - suffix_length + i];
-            c = (wc < 128) ? (int)wc : '?';
-        }
-        else
-#endif
-        c = (unsigned char)((const char*)filename)[length - suffix_length + i];
+        const int c = (unsigned char)name[length - suffix_length + i];
         suffix[i] = (char)((c >= 'A' && c <= 'Z') ? (c - 'A' + 'a') : c);
     }
     suffix[suffix_length] = '\0';
@@ -285,46 +313,19 @@ static int st_parse_raw_pcm_name(const void* filename, int widepath,
     return 1;
 }
 
-static int st_raw_seek_bytes(FILE* fp, uint64_t offset, int origin)
-{
-#if defined(_WIN32)
-    return _fseeki64(fp, (__int64)offset, origin);
-#else
-    return fseeko(fp, (off_t)offset, origin);
-#endif
-}
-
-static st_open_result st_open_file_raw_pcm(const void* filename, int widepath, st_audio_file* af)
+static st_open_result st_open_stream_raw_pcm(const char* name, st_audio_file* af)
 {
     uint32_t channels;
     uint32_t bytes_per_sample;
     float sample_rate;
-    if (!st_parse_raw_pcm_name(filename, widepath, &channels, &bytes_per_sample, &sample_rate))
+    if (!st_parse_raw_pcm_name(name, &channels, &bytes_per_sample, &sample_rate))
         return st_open_not_this_format;
 
-    FILE* fp =
-#if defined(_WIN32)
-        widepath ? _wfopen((const wchar_t*)filename, L"rb") :
-#endif
-        fopen((const char*)filename, "rb");
-    if (!fp)
-        return st_open_not_this_format;
-
-    int64_t size = -1;
-    if (st_raw_seek_bytes(fp, 0, SEEK_END) == 0) {
-#if defined(_WIN32)
-        size = (int64_t)_ftelli64(fp);
-#else
-        size = (int64_t)ftello(fp);
-#endif
-    }
+    const int64_t size = st_stream_size(&af->stream);
     const uint64_t frame_size = (uint64_t)channels * bytes_per_sample;
-    if (size <= 0 || (uint64_t)size % frame_size != 0 || st_raw_seek_bytes(fp, 0, SEEK_SET) != 0) {
-        fclose(fp);
+    if (size <= 0 || (uint64_t)size % frame_size != 0)
         return st_open_failed;
-    }
 
-    af->raw = fp;
     af->cache.raw.channels = channels;
     af->cache.raw.sample_rate = sample_rate;
     af->cache.raw.frames = (uint64_t)size / frame_size;
@@ -349,7 +350,7 @@ static uint64_t st_read_raw_pcm(st_audio_file* af, void* buffer, uint64_t count,
         uint64_t frames = count - frames_read;
         if (frames > frames_per_chunk)
             frames = frames_per_chunk;
-        const size_t got = fread(chunk, frame_size, (size_t)frames, af->raw);
+        const size_t got = st_stream_read(&af->stream, chunk, frame_size * (size_t)frames) / frame_size;
         const size_t samples = got * channels;
         const uint64_t offset = frames_read * channels;
         for (size_t i = 0; i < samples; ++i) {
@@ -370,45 +371,36 @@ static uint64_t st_read_raw_pcm(st_audio_file* af, void* buffer, uint64_t count,
     return frames_read;
 }
 
-typedef st_open_result (*st_file_opener)(const void* filename, int widepath, st_audio_file* af);
+typedef st_open_result (*st_stream_opener)(const char* name, st_audio_file* af);
 
 // The openers with the extensions they handle, in the order they are probed
 // when the extension gives no hint or the file does not match its extension.
 static const struct {
-    st_file_opener open;
+    st_stream_opener open;
     const char* extensions[4];
-} st_file_openers[] = {
-    { &st_open_file_wav, { "wav" } },
-    { &st_open_file_flac, { "flac" } },
-    { &st_open_file_aiff, { "aif", "aiff", "aifc" } },
-    { &st_open_file_ogg, { "ogg" } },
-    { &st_open_file_mp3, { "mp3" } },
-    { &st_open_file_wv, { "wv" } },
-    { &st_open_file_raw_pcm, { "audio" } },
+} st_openers[] = {
+    { &st_open_stream_wav, { "wav" } },
+    { &st_open_stream_flac, { "flac" } },
+    { &st_open_stream_aiff, { "aif", "aiff", "aifc" } },
+    { &st_open_stream_ogg, { "ogg" } },
+    { &st_open_stream_mp3, { "mp3" } },
+    { &st_open_stream_wv, { "wv" } },
+    { &st_open_stream_raw_pcm, { "audio" } },
 };
 
-static const size_t st_num_file_openers = sizeof(st_file_openers) / sizeof(st_file_openers[0]);
+static const size_t st_num_openers = sizeof(st_openers) / sizeof(st_openers[0]);
 
 static int st_ascii_tolower(int c)
 {
     return (c >= 'A' && c <= 'Z') ? (c - 'A' + 'a') : c;
 }
 
-// Compares the extension starting at `ext` (narrow or wide characters) with
-// `ref`, ignoring ASCII case.
-static int st_extension_equals(const void* ext, int widepath, const char* ref)
+// Compares the extension starting at `ext` with `ref`, ignoring ASCII case.
+static int st_extension_equals(const char* ext, const char* ref)
 {
     size_t i = 0;
     for (;; ++i) {
-        int c;
-#if defined(_WIN32)
-        if (widepath) {
-            wchar_t wc = ((const wchar_t*)ext)[i];
-            c = (wc < 128) ? (int)wc : -1;
-        }
-        else
-#endif
-        c = (unsigned char)((const char*)ext)[i];
+        const int c = (unsigned char)ext[i];
         if (st_ascii_tolower(c) != ref[i])
             return 0;
         if (c == 0)
@@ -417,79 +409,70 @@ static int st_extension_equals(const void* ext, int widepath, const char* ref)
 }
 
 // Returns the index of the opener handling the extension of the file name,
-// or st_num_file_openers when the extension is unknown.
-static size_t st_opener_from_extension(const void* filename, int widepath)
+// or st_num_openers when the extension is unknown.
+static size_t st_opener_from_extension(const char* name)
 {
-    const void* ext = NULL;
-#if defined(_WIN32)
-    if (widepath) {
-        const wchar_t* name = (const wchar_t*)filename;
-        for (const wchar_t* p = name; *p; ++p) {
-            if (*p == L'.')
-                ext = p + 1;
-            else if (*p == L'/' || *p == L'\\')
-                ext = NULL;
-        }
-    }
-    else
-#endif
-    {
-        const char* name = (const char*)filename;
-        for (const char* p = name; *p; ++p) {
-            if (*p == '.')
-                ext = p + 1;
-            else if (*p == '/' || *p == '\\')
-                ext = NULL;
-        }
+    const char* ext = NULL;
+    for (const char* p = name; *p; ++p) {
+        if (*p == '.')
+            ext = p + 1;
+        else if (*p == '/' || *p == '\\')
+            ext = NULL;
     }
 
     if (!ext)
-        return st_num_file_openers;
+        return st_num_openers;
 
-    for (size_t i = 0; i < st_num_file_openers; ++i) {
-        for (size_t j = 0; j < 4 && st_file_openers[i].extensions[j]; ++j) {
-            if (st_extension_equals(ext, widepath, st_file_openers[i].extensions[j]))
+    for (size_t i = 0; i < st_num_openers; ++i) {
+        for (size_t j = 0; j < 4 && st_openers[i].extensions[j]; ++j) {
+            if (st_extension_equals(ext, st_openers[i].extensions[j]))
                 return i;
         }
     }
-    return st_num_file_openers;
+    return st_num_openers;
 }
 
-static st_audio_file* st_generic_open_file(const void* filename, int widepath)
+static st_open_result st_try_opener(size_t index, const char* name, st_audio_file* af)
 {
-#if !defined(_WIN32)
-    if (widepath)
-        return NULL;
-#endif
+    st_stream_seek(&af->stream, 0, SEEK_SET);
+    return st_openers[index].open(name, af);
+}
 
+// Opens the file which `af->stream` reads from
+static int st_open_stream(const char* name, st_audio_file* af)
+{
+    // Try the format matching the extension first, then all the others
+    const size_t guessed = st_opener_from_extension(name);
+    if (guessed < st_num_openers) {
+        st_open_result result = st_try_opener(guessed, name, af);
+        if (result != st_open_not_this_format)
+            return result == st_open_ok;
+    }
+    for (size_t i = 0; i < st_num_openers; ++i) {
+        if (i == guessed)
+            continue;
+        st_open_result result = st_try_opener(i, name, af);
+        if (result != st_open_not_this_format)
+            return result == st_open_ok;
+    }
+
+    return 0;
+}
+
+st_audio_file* st_open_io(const st_io* io, const char* name)
+{
     st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
     if (!af)
         return NULL;
 
-    // Try the format matching the extension first, then all the others
-    const size_t guessed = st_opener_from_extension(filename, widepath);
-    if (guessed < st_num_file_openers) {
-        st_open_result result = st_file_openers[guessed].open(filename, widepath, af);
-        if (result == st_open_ok)
-            return af;
-        if (result == st_open_failed) {
-            free(af);
-            return NULL;
-        }
+    af->file = NULL;
+    st_stream_init(&af->stream, io);
+    if (!st_open_stream(name ? name : "", af)) {
+        free(af);
+        return NULL;
     }
 
-    for (size_t i = 0; i < st_num_file_openers; ++i) {
-        if (i == guessed)
-            continue;
-        st_open_result result = st_file_openers[i].open(filename, widepath, af);
-        if (result == st_open_ok)
-            return af;
-        if (result == st_open_failed)
-            break;
-    }
-
-    free(af);
-    return NULL;
+    return af;
 }
 
 st_audio_file* st_open_memory(const void* memory, size_t length)
@@ -497,6 +480,8 @@ st_audio_file* st_open_memory(const void* memory, size_t length)
     st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
     if (!af)
         return NULL;
+
+    af->file = NULL;
 
     // Try WAV
     {
@@ -608,15 +593,84 @@ st_audio_file* st_open_memory(const void* memory, size_t length)
     return NULL;
 }
 
+static int st_file_seek(FILE* file, int64_t offset, int origin)
+{
+#if defined(_WIN32)
+    return _fseeki64(file, offset, origin);
+#else
+    return fseeko(file, (off_t)offset, origin);
+#endif
+}
+
+static int64_t st_file_read(void* user_data, uint64_t offset, void* buffer, size_t count)
+{
+    st_audio_file* af = (st_audio_file*)user_data;
+    if (offset != af->file_position && st_file_seek(af->file, (int64_t)offset, SEEK_SET) != 0)
+        return -1;
+
+    const size_t got = fread(buffer, 1, count, af->file);
+    af->file_position = offset + got;
+    return (int64_t)got;
+}
+
+static int64_t st_file_size(void* user_data)
+{
+    st_audio_file* af = (st_audio_file*)user_data;
+    // The next read has to seek
+    af->file_position = UINT64_MAX;
+    if (st_file_seek(af->file, 0, SEEK_END) != 0)
+        return -1;
+
+#if defined(_WIN32)
+    return _ftelli64(af->file);
+#else
+    return ftello(af->file);
+#endif
+}
+
+static st_audio_file* st_open_stdio(FILE* file, const char* name)
+{
+    if (!file)
+        return NULL;
+
+    st_audio_file* af = (st_audio_file*)malloc(sizeof(st_audio_file));
+    if (!af) {
+        fclose(file);
+        return NULL;
+    }
+
+    const st_io io = { af, &st_file_read, &st_file_size };
+    af->file = file;
+    af->file_position = 0;
+    st_stream_init(&af->stream, &io);
+    if (!st_open_stream(name, af)) {
+        fclose(file);
+        free(af);
+        return NULL;
+    }
+
+    return af;
+}
+
 st_audio_file* st_open_file(const char* filename)
 {
-    return st_generic_open_file(filename, 0);
+    return st_open_stdio(fopen(filename, "rb"), filename);
 }
 
 #if defined(_WIN32)
 st_audio_file* st_open_file_w(const wchar_t* filename)
 {
-    return st_generic_open_file(filename, 1);
+    // The end of the name tells the format, and only ASCII matters there
+    const size_t length = wcslen(filename);
+    char* name = (char*)malloc(length + 1);
+    if (!name)
+        return NULL;
+    for (size_t i = 0; i <= length; ++i)
+        name[i] = (filename[i] < 128) ? (char)filename[i] : '?';
+
+    st_audio_file* af = st_open_stdio(_wfopen(filename, L"rb"), name);
+    free(name);
+    return af;
 }
 #endif
 
@@ -644,10 +698,10 @@ void st_close(st_audio_file* af)
     case st_audio_file_wv:
         WavpackCloseFile(af->wv);
         break;
-    case st_audio_file_raw_pcm:
-        fclose(af->raw);
-        break;
     }
+
+    if (af->file)
+        fclose(af->file);
 
     free(af);
 }
@@ -775,8 +829,8 @@ bool st_seek(st_audio_file* af, uint64_t frame)
         break;
     case st_audio_file_raw_pcm:
         success = frame <= af->cache.raw.frames &&
-            st_raw_seek_bytes(af->raw,
-                frame * af->cache.raw.channels * af->cache.raw.bytes_per_sample, SEEK_SET) == 0;
+            st_stream_seek(&af->stream,
+                (int64_t)(frame * af->cache.raw.channels * af->cache.raw.bytes_per_sample), SEEK_SET) == 0;
         break;
     }
 
