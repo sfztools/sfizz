@@ -58,6 +58,7 @@ set(SFIZZ_TEST_SOURCES
     MinSampleRateT.cpp
     SmoothersT.cpp
     PolyphonyT.cpp
+    ActivationsT.cpp
     RegionActivationT.cpp
     RegionValueComputationsT.cpp
     SfzHelpersT.cpp
