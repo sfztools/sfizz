@@ -498,11 +498,15 @@ TEST_CASE("[HostFileSource] A relative path does not depend on the previous load
     host.files["Kit/a.wav"] = makeConstantWav(16384, 1000);
     const SourcePtr source = host.makeSource();
     SynthPtr synth = makeSynth();
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 2; ++i) {
         REQUIRE( sfizz_load_string_from_source(synth.get(), source.get(), "Kit/main.sfz", (region + "a.wav").c_str()) );
+        REQUIRE( sfizz_get_num_regions(synth.get()) == 1 );
+    }
 
     sfz::Synth fileSynth;
     const std::string sfz { "<region> sample=kick.wav" };
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 2; ++i) {
         REQUIRE( fileSynth.loadSfzString("tests/TestFiles/virtual.sfz", sfz) );
+        REQUIRE( fileSynth.getNumRegions() == 1 );
+    }
 }
