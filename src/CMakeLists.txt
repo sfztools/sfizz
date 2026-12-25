@@ -120,7 +120,6 @@ set(SFIZZ_HEADERS
     sfizz/SynthConfig.h
     sfizz/SynthPrivate.h
     sfizz/ActivationLists.h
-    sfizz/ModulationSet.h
     sfizz/Instrument.h
     sfizz/LabelTable.h
     sfizz/Tuning.h
@@ -137,7 +136,6 @@ set(SFIZZ_SOURCES
     sfizz/Synth.cpp
     sfizz/SynthExport.cpp
     sfizz/ActivationLists.cpp
-    sfizz/ModulationSet.cpp
     sfizz/Instrument.cpp
     sfizz/FileId.cpp
     sfizz/FilePool.cpp
@@ -215,6 +213,7 @@ set(SFIZZ_PARSER_HEADERS
     sfizz/Defaults.h
     sfizz/Range.h
     sfizz/Opcode.h
+    sfizz/FileSource.h
     sfizz/parser/Parser.h
     sfizz/parser/ParserListener.h
     sfizz/parser/ParserPrivate.h
@@ -222,6 +221,7 @@ set(SFIZZ_PARSER_HEADERS
 
 set(SFIZZ_PARSER_SOURCES
     sfizz/Opcode.cpp
+    sfizz/FileSource.cpp
     sfizz/Defaults.cpp
     sfizz/OpcodeCleanup.cpp
     sfizz/parser/Parser.cpp

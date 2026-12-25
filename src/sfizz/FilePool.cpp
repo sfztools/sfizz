@@ -35,7 +35,6 @@
 #include "utility/U8Strings.h"
 #include <ThreadPool.h>
 #include <absl/algorithm/container.h>
-#include <absl/strings/match.h>
 #include <algorithm>
 #include <atomic_queue/defs.h>
 #include <chrono>
@@ -378,7 +377,7 @@ void FilePool::loadingJob(const QueuedFileData& queued) noexcept
 void FilePool::streamFile(const FileDataPtr& data, Logger* logger) noexcept
 {
     std::error_code readError;
-    AudioReaderPtr reader = createAudioReader(data->key.path, data->key.reverse, &readError);
+    AudioReaderPtr reader = createAudioReader(*data->key.source, data->key.path, data->key.reverse, &readError);
 
     if (readError) {
         if (logger) {
@@ -647,19 +646,16 @@ FileLoader::FileLoader(FilePool& pool,
                        uint32_t preloadSize,
                        bool ramBased,
                        absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples,
-                       Logger* logger)
+                       Logger* logger,
+                       std::shared_ptr<const FileSource> source)
     : pool_(pool)
-    , rootDirectory_(extendedLengthPath(rootDirectory))
+    , rootDirectory_(std::move(rootDirectory))
     , preloadSize_(preloadSize)
     , ramBased_(ramBased)
     , embeddedSamples_(std::move(embeddedSamples))
     , logger_(logger)
+    , source_(std::move(source))
 {
-}
-
-fs::path FileLoader::samplePath(const std::string& filename) const
-{
-    return extendedLengthPath(rootDirectory_ / u8Path(filename));
 }
 
 FileDataPtr FileLoader::loadFromMemory(const FileId& id,
@@ -691,80 +687,23 @@ FileDataPtr FileLoader::loadFromMemory(const FileId& id,
 
 bool FileLoader::checkSample(std::string& filename) const noexcept
 {
-    fs::path path { samplePath(filename) };
-    std::error_code ec;
-    if (fs::exists(path, ec))
-        return true;
+    std::string foundName = filename;
+    std::string error;
+    if (!source_->findName(rootDirectory_, foundName, error)) {
+        if (logger_)
+            logger_->log(LogMessage::Error, kFilePoolLogSource, "%s", error.c_str());
 
-    fs::path oldPath = std::move(path);
-    path = oldPath.root_path();
-
-    static const fs::path dot { "." };
-    static const fs::path dotdot { ".." };
-
-    for (const fs::path& part : oldPath.relative_path()) {
-#if defined(_WIN32)
-        // On MSVC STL, `\\?\C:\dir` splits as root_path `\\?\` followed by `C:`
-        // in relative_path(); append the drive root directly instead of iterating `\\?\`.
-        if (path == L"\\\\?\\" && part.wstring().size() == 2 && part.wstring()[1] == L':') {
-            path = fs::path { path.wstring() + part.wstring() + L'\\' };
-            continue;
-        }
-#endif
-        if (part == dot || part == dotdot) {
-            path /= part;
-            continue;
-        }
-
-        if (fs::exists(path / part, ec)) {
-            path /= part;
-            continue;
-        }
-
-        auto it = path.empty() ? fs::directory_iterator { dot, ec } : fs::directory_iterator { path, ec };
-        if (ec) {
-            if (logger_) {
-                logger_->log(LogMessage::Error, kFilePoolLogSource,
-                    "Error creating a directory iterator for %s (error code: %s)",
-                    filename.c_str(), ec.message().c_str());
-            }
-            return false;
-        }
-
-        auto searchPredicate = [&part](const fs::directory_entry& ent) -> bool {
-            return absl::EqualsIgnoreCase(
-                u8EncodedString(ent.path().filename()), u8EncodedString(part));
-        };
-
-        while (it != fs::directory_iterator {} && !searchPredicate(*it))
-            it.increment(ec);
-
-        if (it == fs::directory_iterator {}) {
-            if (logger_) {
-                logger_->log(LogMessage::Error, kFilePoolLogSource,
-                    "File not found, could not resolve %s", filename.c_str());
-            }
-            return false;
-        }
-
-        path /= it->path().filename();
-    }
-
-    const auto newPath = fs::relative(path, rootDirectory_, ec);
-    if (ec) {
-        if (logger_) {
-            logger_->log(LogMessage::Error, kFilePoolLogSource,
-                "Error extracting the new relative path for %s (error code: %s)",
-                filename.c_str(), ec.message().c_str());
-        }
         return false;
     }
-    std::string newFilename = u8EncodedString(newPath);
-    if (logger_) {
-        logger_->log(LogMessage::Debug, kFilePoolLogSource,
-            "Updating %s to %s", filename.c_str(), newFilename.c_str());
+
+    if (foundName != filename) {
+        if (logger_) {
+            logger_->log(LogMessage::Debug, kFilePoolLogSource,
+                "Updating %s to %s", filename.c_str(), foundName.c_str());
+        }
+        filename = std::move(foundName);
     }
-    filename = std::move(newFilename);
+
     return true;
 }
 
@@ -783,30 +722,16 @@ bool FileLoader::checkSampleId(FileId& fileId) const noexcept
 
 absl::optional<FileCacheKey> FileLoader::resolveKey(const FileId& fileId) const noexcept
 {
-    const fs::path raw = samplePath(fileId.filename());
-    std::error_code ec;
-    if (!fs::exists(raw, ec) || ec)
-        return {};
-
-    fs::path normalized = fs::weakly_canonical(raw, ec);
-    if (ec)
-        normalized = raw.lexically_normal();
-
-    normalized = extendedLengthPath(normalized);
-
-    const auto size = fs::file_size(normalized, ec);
-    if (ec)
-        return {};
-
-    const auto mtime = fs::last_write_time(normalized, ec);
-    if (ec)
+    auto file = source_->resolve(rootDirectory_, fileId.filename());
+    if (!file)
         return {};
 
     FileCacheKey key;
-    key.path = std::move(normalized);
+    key.source = source_;
+    key.path = std::move(file->path);
     key.reverse = fileId.isReverse();
-    key.fileSize = static_cast<uint64_t>(size);
-    key.mtimeNs = static_cast<int64_t>(mtime.time_since_epoch().count());
+    key.fileSize = file->size;
+    key.version = file->version;
 
     return key;
 }
@@ -829,7 +754,7 @@ FileDataPtr FileLoader::loadFile(const FileId& fileId, uint32_t maxOffset, bool 
     if (FileDataPtr pooled = pool_.findCached(*key, minFrames, loadFull, exactSize))
         return pooled;
 
-    AudioReaderPtr reader = createAudioReader(key->path, key->reverse);
+    AudioReaderPtr reader = createAudioReader(*key->source, key->path, key->reverse);
     auto information = getReaderInformation(reader.get());
     if (!information)
         return {};

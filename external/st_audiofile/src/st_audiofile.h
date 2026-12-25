@@ -36,6 +36,29 @@ typedef enum st_audio_file_type {
     st_audio_file_other,
 } st_audio_file_type;
 
+/**
+ * @brief Functions which give the bytes of a file.
+ */
+typedef struct st_io {
+    void* user_data;
+    /**
+     * @brief Read up to `count` bytes at `offset`.
+     * Returns the number of bytes read, 0 at the end or -1 on error.
+     */
+    int64_t (*read)(void* user_data, uint64_t offset, void* buffer, size_t count);
+    /**
+     * @brief Get the size of the file in bytes, or -1 on error.
+     */
+    int64_t (*size)(void* user_data);
+} st_io;
+
+/**
+ * @brief Open an audio file that `io` reads, until the file is closed.
+ *
+ * The end of `name` tells the format of headerless PCM, and which format to
+ * try first for the others. It can be null.
+ */
+st_audio_file* st_open_io(const st_io* io, const char* name);
 st_audio_file* st_open_memory(const void* memory, size_t length);
 st_audio_file* st_open_file(const char* filename);
 #if defined(_WIN32)

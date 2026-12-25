@@ -9,6 +9,7 @@
 //       cf. Surge src/common/WavSupport.cpp
 
 #include "FileMetadata.h"
+#include "FileSource.h"
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/string_view.h>
@@ -21,13 +22,6 @@
 #include <cmath>
 
 namespace sfz {
-
-// Utility: file cleanup
-
-struct FILE_deleter {
-    void operator()(FILE* x) const noexcept { fclose(x); }
-};
-typedef std::unique_ptr<FILE, FILE_deleter> FILE_u;
 
 // Utility: binary file IO
 
@@ -623,8 +617,12 @@ bool MetadataReader::Impl::extractUheWavetable(WavetableInfo &wt)
 }
 
 struct FileMetadataReader::Impl {
+    // When reading a file of the system
     fs::path path;
-    FILE_u stream_;
+    std::unique_ptr<OpenFile> ownFile;
+
+    OpenFile* file { nullptr };
+    int64_t position { 0 };
 };
 
 FileMetadataReader::FileMetadataReader(const fs::path& path)
@@ -633,49 +631,84 @@ FileMetadataReader::FileMetadataReader(const fs::path& path)
     impl_->path = path;
 }
 
+FileMetadataReader::FileMetadataReader(OpenFile& file)
+    : impl_(new Impl)
+{
+    impl_->file = &file;
+}
+
 FileMetadataReader::~FileMetadataReader()
 {
 }
 
 void FileMetadataReader::doClose()
 {
-    impl_->stream_.reset();
+    Impl& impl = *impl_;
+    if (impl.ownFile) {
+        impl.ownFile.reset();
+        impl.file = nullptr;
+    }
 }
 
 bool FileMetadataReader::doOpen()
 {
     Impl& impl = *impl_;
-#if !defined(_WIN32)
-    FILE* stream = fopen(impl.path.c_str(), "rb");
-#else
-    FILE* stream = _wfopen(impl.path.wstring().c_str(), L"rb");
-#endif
+    if (!impl.file) {
+        impl.ownFile = FileSource::fileSystem()->open(impl.path);
+        impl.file = impl.ownFile.get();
+    }
 
-    if (!stream)
-        return false;
-
-    impl_->stream_.reset(stream);
-    return true;
+    impl.position = 0;
+    return impl.file != nullptr;
 }
 
 size_t FileMetadataReader::doRead(void* ptr, size_t size, size_t n)
 {
-    return fread(ptr, size, n, impl_->stream_.get());
+    Impl& impl = *impl_;
+    const size_t count = size * n;
+    size_t total = 0;
+    while (total < count) {
+        const int64_t got = impl.file->read(
+            static_cast<uint64_t>(impl.position), static_cast<char*>(ptr) + total, count - total);
+        if (got <= 0)
+            break;
+
+        impl.position += got;
+        total += static_cast<size_t>(got);
+    }
+
+    return (size == 0) ? 0 : (total / size);
 }
 
 int FileMetadataReader::doSeek(long off, int whence)
 {
-    return fseek(impl_->stream_.get(), off, whence);
+    Impl& impl = *impl_;
+    int64_t position = off;
+    if (whence == SEEK_CUR)
+        position += impl.position;
+    else if (whence == SEEK_END) {
+        const int64_t size = impl.file->size();
+        if (size < 0)
+            return -1;
+
+        position += size;
+    }
+
+    if (position < 0)
+        return -1;
+
+    impl.position = position;
+    return 0;
 }
 
 void FileMetadataReader::doRewind()
 {
-    rewind(impl_->stream_.get());
+    impl_->position = 0;
 }
 
 long FileMetadataReader::doTell()
 {
-    return ftell(impl_->stream_.get());
+    return static_cast<long>(impl_->position);
 }
 
 struct MemoryMetadataReader::Impl {

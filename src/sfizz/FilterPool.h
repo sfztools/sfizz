@@ -8,7 +8,7 @@
 namespace sfz {
 struct Region;
 class Resources;
-class ModulationSet;
+class ModMatrix;
 class CurveSet;
 struct FilterDescription;
 
@@ -20,14 +20,14 @@ public:
     /**
      * @brief Setup a new filter based on a filter description, and a triggering note parameters.
      *
-     * @param modulations   the modulations of the region
+     * @param modMatrix     the modulation matrix of the instrument the region belongs to
      * @param curves        the curves of the instrument the region belongs to
      * @param region        the region from which we take the filter
      * @param filterId      the filter index in the region
      * @param noteNumber    the triggering note number
      * @param velocity      the triggering note velocity/value
      */
-    void setup(ModulationSet& modulations, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber = static_cast<int>(Default::key), float velocity = 0);
+    void setup(ModMatrix& modMatrix, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber = static_cast<int>(Default::key), float velocity = 0);
     /**
      * @brief Process a block of stereo inputs
      *
@@ -48,7 +48,7 @@ public:
     void reset();
 private:
     Resources& resources;
-    ModulationSet* modulations { nullptr };
+    ModMatrix* modMatrix { nullptr };
     const FilterDescription* description { nullptr };
     std::unique_ptr<Filter> filter;
     float baseCutoff { Default::filterCutoff };
