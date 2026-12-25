@@ -367,7 +367,7 @@ void sfizz_disable_freewheeling(sfizz_synth_t* synth)
 
 char* sfizz_get_unknown_opcodes(sfizz_synth_t* synth)
 {
-    const auto unknownOpcodes = synth->synth.getUnknownOpcodes();
+    const auto& unknownOpcodes = synth->synth.getUnknownOpcodes();
     size_t totalLength = 0;
     for (auto& opcode: unknownOpcodes)
         totalLength += opcode.length() + 1;
@@ -452,7 +452,7 @@ unsigned int sfizz_get_num_key_labels(sfizz_synth_t* synth)
 
 int sfizz_get_key_label_number(sfizz_synth_t* synth, int label_index)
 {
-    const auto keyLabels = synth->synth.getKeyLabels();
+    const auto& keyLabels = synth->synth.getKeyLabels();
     if (label_index < 0)
         return SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX;
 
@@ -469,7 +469,7 @@ int sfizz_get_key_label_number(sfizz_synth_t* synth, int label_index)
 
 const char * sfizz_get_key_label_text(sfizz_synth_t* synth, int label_index)
 {
-    const auto keyLabels = synth->synth.getKeyLabels();
+    const auto& keyLabels = synth->synth.getKeyLabels();
     if (label_index < 0)
         return NULL;
 
@@ -486,7 +486,7 @@ unsigned int sfizz_get_num_cc_labels(sfizz_synth_t* synth)
 
 int sfizz_get_cc_label_number(sfizz_synth_t* synth, int label_index)
 {
-    const auto ccLabels = synth->synth.getCCLabels();
+    const auto& ccLabels = synth->synth.getCCLabels();
     if (label_index < 0)
         return SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX;
 
@@ -503,7 +503,7 @@ int sfizz_get_cc_label_number(sfizz_synth_t* synth, int label_index)
 
 const char * sfizz_get_cc_label_text(sfizz_synth_t* synth, int label_index)
 {
-    const auto ccLabels = synth->synth.getCCLabels();
+    const auto& ccLabels = synth->synth.getCCLabels();
     if (label_index < 0)
         return NULL;
 
