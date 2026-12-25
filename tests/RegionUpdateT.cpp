@@ -185,3 +185,22 @@ TEST_CASE("[Region update] The other regions keep their order and their keys")
     CHECK(voicesOn(synth, 62) == 1);
     CHECK(voicesOn(synth, 70) == 0);
 }
+
+TEST_CASE("[Region update] A keyswitch range set by a message stays within the keys")
+{
+    sfz::Synth synth;
+    synth.loadSfzString("/region_update.sfz", "<region> sample=*sine key=60");
+    render(synth);
+
+    // As for the other keys, a value which is not a key gives the default
+    send(synth, "/region0/sw_last", "ii", { intArg(20), intArg(200) });
+    std::vector<std::string> messages;
+    sfz::Client client(&messages);
+    client.setReceiveCallback(&simpleMessageReceiver);
+    synth.dispatchMessage(client, 0, "/region0/sw_last", "", nullptr);
+    CHECK(messages == std::vector<std::string> { "/region0/sw_last,ii : { 20, 60 }" });
+
+    synth.dispatchMessage(client, 0, "/sw/last/slots", "", nullptr);
+    synth.noteOn(0, 20, 100);
+    CHECK(voicesOn(synth, 60) == 1);
+}
