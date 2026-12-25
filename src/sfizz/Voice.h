@@ -230,6 +230,10 @@ public:
      */
     bool offedOrFree() const noexcept;
     /**
+     * @brief Has the note that started this voice been released?
+     */
+    bool noteIsOff() const noexcept;
+    /**
      * @brief Get the event that triggered the voice
      *
      * @return int

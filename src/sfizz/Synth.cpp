@@ -1563,9 +1563,20 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
 
+    // A note-off only names the key. If the key was struck again before it, it releases the
+    // oldest note of the key still held: releasing them all would silence the new note.
+    uint64_t oldestHeld = 0;
+    impl.forEachActiveVoice([&](Voice& voice) {
+        const TriggerEvent& event = voice.getTriggerEvent();
+        if (!voice.isFree() && !voice.noteIsOff() && event.type == TriggerEventType::NoteOn
+            && event.number == noteNumber && (oldestHeld == 0 || event.noteOnId < oldestHeld))
+            oldestHeld = event.noteOnId;
+    });
+
     // The voices of the replaced instruments get their note-offs too
     impl.forEachActiveVoice([&](Voice& voice) {
-        voice.registerNoteOff(delay, noteNumber, replacedVelocity);
+        if (oldestHeld == 0 || voice.getTriggerEvent().noteOnId == oldestHeld)
+            voice.registerNoteOff(delay, noteNumber, replacedVelocity);
     });
 
     impl.noteOffDispatch(delay, noteNumber, replacedVelocity);
@@ -1646,6 +1657,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
     const auto randValue = randNoteDistribution_(Random::randomGenerator);
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
+    const uint64_t noteOnId = ++lastNoteOnId_;
 
     if (instrument_->hasActiveKeyswitch(noteNumber)) {
         if (!instrument_->currentSwitch || *instrument_->currentSwitch != noteNumber) {
@@ -1686,7 +1698,7 @@ void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noex
                     continue;
 
                 checkOffGroups(&region, delay, noteNumber);
-                TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity };
+                TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity, noteOnId };
                 startVoice(layer, delay, triggerEvent, ring);
             }
         }

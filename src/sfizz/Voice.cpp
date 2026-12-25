@@ -2354,6 +2354,12 @@ float Voice::getAveragePower() const noexcept
         return 0.0f;
 }
 
+bool Voice::noteIsOff() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.noteIsOff_;
+}
+
 bool Voice::offedOrFree() const noexcept
 {
     Impl& impl = *impl_;

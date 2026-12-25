@@ -498,6 +498,8 @@ struct Synth::Impl final: public Parser::Listener {
     absl::optional<std::string> lastPath_;
     // Instrument::fileNumber of the last load
     uint64_t lastFileNumber_ { 0 };
+    // TriggerEvent::noteOnId of the last note-on
+    uint64_t lastNoteOnId_ { 0 };
     FileWatch sfzWatch_;
 
     std::atomic<uint32_t> preloadSize_ { config::preloadSize };
