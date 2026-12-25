@@ -1266,6 +1266,13 @@ const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
     Impl& impl = *impl_;
     return impl.controlInstrument().unknownOpcodes;
 }
+
+const std::vector<std::string>& Synth::getMissingFiles() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.loader_.getMissingFiles();
+}
+
 size_t Synth::getNumPreloadedSamples() const noexcept
 {
     Impl& impl = *impl_;

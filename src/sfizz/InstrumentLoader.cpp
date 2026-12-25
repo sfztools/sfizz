@@ -60,6 +60,10 @@ std::unique_ptr<Instrument> InstrumentLoader::load(const Settings& settings, abs
 
     parse(parser_);
 
+    missingFiles_.clear();
+    for (const fs::path& file : parser_.getMissingFiles())
+        missingFiles_.push_back(u8EncodedString(file));
+
     // permissive parsing for compatibility
     const bool success = loaderParsesPermissively || parser_.getErrorCount() == 0;
     if (!success || building_->layers.empty()) {
@@ -592,11 +596,17 @@ void InstrumentLoader::finalize(const Settings& settings)
 
     FlexEGs::clearUnusedCurves();
 
+    absl::flat_hash_set<std::string> missingSamples;
+
     // Pass 1: resolve sample paths and accumulate maxOffset/forceFull without audio I/O.
     while (currentRegionIndex < currentRegionCount) {
         Region& region = building_->layers[currentRegionIndex]->getRegion();
         if (!region.isGenerator()) {
             if (!loader.checkSampleId(region.sampleId)) {
+                const std::string& name = region.sampleId.filename();
+                if (missingSamples.insert(name).second)
+                    missingFiles_.push_back(u8EncodedString(rootDirectory / u8Path(name)));
+
                 removeCurrentRegion();
                 continue;
             }

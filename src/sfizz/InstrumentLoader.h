@@ -58,6 +58,11 @@ public:
     Parser& getParser() noexcept { return parser_; }
     const Parser& getParser() const noexcept { return parser_; }
 
+    /**
+     * @brief The files that the last load did not find, even if it failed
+     */
+    const std::vector<std::string>& getMissingFiles() const noexcept { return missingFiles_; }
+
 private:
     /**
      * @brief The parser callback; this is called each time
@@ -136,6 +141,8 @@ private:
 
     // The instrument that the load is building
     std::unique_ptr<Instrument> building_;
+    // Kept apart from the instrument, since a load which fails has some too
+    std::vector<std::string> missingFiles_;
 
     // What the headers read so far define for the next regions
     std::vector<Opcode> globalOpcodes_;
