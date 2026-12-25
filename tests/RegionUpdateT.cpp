@@ -355,6 +355,7 @@ TEST_CASE("[Region update] The indices of the removed regions stay empty")
         <region> key=60 sample=*sine <region> key=62 sample=*sine <region> key=64 sample=*sine)");
     render(synth);
     REQUIRE(synth.removeRegion(1));
+    CHECK(synth.getNumRegions() == 3);
     CHECK_FALSE(synth.removeRegion(1));
     CHECK_FALSE(synth.removeRegion(3));
     CHECK_FALSE(synth.removeRegion(-1));
@@ -364,10 +365,9 @@ TEST_CASE("[Region update] The indices of the removed regions stay empty")
     std::vector<std::string> messages;
     sfz::Client client(&messages);
     client.setReceiveCallback(&simpleMessageReceiver);
-    synth.dispatchMessage(client, 0, "/num_regions", "", nullptr);
     synth.dispatchMessage(client, 0, "/region1/key_range", "", nullptr);
     synth.dispatchMessage(client, 0, "/region2/key_range", "", nullptr);
-    CHECK(messages == std::vector<std::string> { "/num_regions,h : { 3 }", "/region2/key_range,ii : { 64, 64 }" });
+    CHECK(messages == std::vector<std::string> { "/region2/key_range,ii : { 64, 64 }" });
 
     // The events that go through all the regions
     synth.pitchWheel(0, 100);
