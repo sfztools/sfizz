@@ -1196,7 +1196,7 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  * | `/sw/last/&/label`            | `s`, `N` | Label of a keyswitch, or nothing |
  * | `/octave_offset`              | `i`      | Value of `octave_offset` |
  * | `/note_offset`                | `i`      | Value of `note_offset` |
- * | `/cc/slots`                   | `b`      | CCs that the instrument uses, one bit for each CC |
+ * | `/cc/slots`                   | `b`      | CCs that the instrument uses, effects included, one bit for each CC |
  * | `/cc&/label`                  | `s`, `N` | Label of a CC, or nothing |
  * | `/cc&/default`                | `f`      | Default value of a CC, from 0 to 1 |
  * | `/sustain_or_sostenuto/slots` | `b`      | CCs used as sustain or sostenuto pedals, one bit for each CC |
