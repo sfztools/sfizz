@@ -204,6 +204,9 @@ typedef struct sfizz_file_source_t sfizz_file_source_t;
  * which renders can also do it. The audio thread never does it in live mode.
  * Each open file is used by one thread at a time.
  *
+ * If synths with different control threads share a source, they can also call
+ * resolve at the same time.
+ *
  * These functions must not call the synth. All of them are required, except
  * release.
  */
@@ -213,13 +216,15 @@ typedef struct {
      * is called several times for the same file, so it should be fast.
      *
      * - id is what to give to open for this file. It is the path, unless this
-     *   function changes it to another string, which must stay valid until the
-     *   next call to resolve. It must be the same each time, and tell the files
-     *   apart. For samples it should end with the file name: the headerless
-     *   formats are only known by it.
+     *   function changes it to another string. The synth copies that string as
+     *   soon as this function returns, and never frees it. It must then belong to
+     *   the host, for instance in data, and not be a local variable. The id must
+     *   be the same each time, and tell the files apart. For samples it should end
+     *   with the file name: the headerless formats are only known by it.
      * - version is a number that changes with the content of the file, such as a
-     *   modification time. It is 0 unless this function changes it. With the
-     *   same number, a sample still in memory is not read again.
+     *   modification time. It is 0 unless this function changes it. A load does
+     *   not read a sample again if it is still in memory with the same number, so
+     *   with a constant number it can miss a change of the file.
      */
     bool (*resolve)(void* data, const char* path, const char** id, int64_t* version);
     //! Opens a file by its id and returns a handle, or NULL if it cannot be read.
@@ -233,7 +238,8 @@ typedef struct {
     //! Closes a file.
     void (*close)(void* data, void* file);
     //! Called once when nothing uses the source anymore, or NULL. This can be on
-    //! a background thread of the synth.
+    //! the thread which frees the source, loads or frees the synth, or on a
+    //! background thread of the synth. No other function is called after it.
     void (*release)(void* data);
 } sfizz_file_callbacks_t;
 
@@ -258,7 +264,7 @@ SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_file_source(const sfizz_fil
  *
  * @return The source, to free with sfizz_free_file_source().
  */
-SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_memory_file_source();
+SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_memory_file_source(void);
 
 /**
  * @brief Adds a file to a source in memory, or replaces the one with the same
@@ -316,8 +322,8 @@ SFIZZ_EXPORTED_API void sfizz_free_file_source(sfizz_file_source_t* source);
  * sfizz_should_reload_file() does not see the changes of these files.
  *
  * @param synth   The synth.
- * @param source  Where to read the files from.
  * @param path    The path of the SFZ file in the source.
+ * @param source  Where to read the files from.
  *
  * @return @true when file loading went OK,
  *         @false if some error occured while loading.
@@ -325,7 +331,7 @@ SFIZZ_EXPORTED_API void sfizz_free_file_source(sfizz_file_source_t* source);
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
  */
-SFIZZ_EXPORTED_API bool sfizz_load_file_from_source(sfizz_synth_t* synth, sfizz_file_source_t* source, const char* path);
+SFIZZ_EXPORTED_API bool sfizz_load_file_from_source(sfizz_synth_t* synth, const char* path, sfizz_file_source_t* source);
 
 /**
  * @brief Loads an SFZ file from textual data, whose included files and samples
@@ -333,10 +339,10 @@ SFIZZ_EXPORTED_API bool sfizz_load_file_from_source(sfizz_synth_t* synth, sfizz_
  * @since 1.3.0
  *
  * @param synth   The synth.
- * @param source  Where to read the other files from.
  * @param path    The virtual path of the SFZ file in the source, where it is not
  *                required to exist.
  * @param text    The contents of the virtual SFZ file.
+ * @param source  Where to read the other files from.
  *
  * @return @true when file loading went OK,
  *         @false if some error occured while loading.
@@ -344,7 +350,7 @@ SFIZZ_EXPORTED_API bool sfizz_load_file_from_source(sfizz_synth_t* synth, sfizz_
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
  */
-SFIZZ_EXPORTED_API bool sfizz_load_string_from_source(sfizz_synth_t* synth, sfizz_file_source_t* source, const char* path, const char* text);
+SFIZZ_EXPORTED_API bool sfizz_load_string_from_source(sfizz_synth_t* synth, const char* path, const char* text, sfizz_file_source_t* source);
 
 /**
  * @brief Saves the loaded instrument to an SFZ file.

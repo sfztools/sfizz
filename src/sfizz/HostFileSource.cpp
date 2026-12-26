@@ -8,7 +8,7 @@
 #include "sfizz.hpp"
 #include "utility/U8Strings.h"
 #include <absl/memory/memory.h>
-#include <absl/strings/match.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <algorithm>
 #include <map>
@@ -116,6 +116,43 @@ std::shared_ptr<const FileSource> makeFileSource(std::shared_ptr<HostFileSource>
 ///
 // MemoryFileSource
 
+namespace {
+
+/// A path to find whatever its casing
+struct AnyCase {
+    const std::string& path;
+};
+
+/// Sorts the paths without their casing, and those which only differ by it with
+/// it, to find both an exact path and one in another casing
+struct PathLess {
+    using is_transparent = void;
+
+    static int compare(const std::string& a, const std::string& b) noexcept
+    {
+        const size_t length = std::min(a.size(), b.size());
+        for (size_t i = 0; i < length; ++i) {
+            const auto ca = absl::ascii_tolower(static_cast<unsigned char>(a[i]));
+            const auto cb = absl::ascii_tolower(static_cast<unsigned char>(b[i]));
+            if (ca != cb)
+                return ca < cb ? -1 : 1;
+        }
+
+        return a.size() == b.size() ? 0 : (a.size() < b.size() ? -1 : 1);
+    }
+
+    bool operator()(const std::string& a, const std::string& b) const noexcept
+    {
+        const int order = compare(a, b);
+        return order != 0 ? order < 0 : a < b;
+    }
+
+    bool operator()(const std::string& a, AnyCase b) const noexcept { return compare(a, b.path) < 0; }
+    bool operator()(AnyCase a, const std::string& b) const noexcept { return compare(a.path, b) < 0; }
+};
+
+} // namespace
+
 struct MemoryFileSource::Impl {
     using Contents = std::shared_ptr<const std::string>;
 
@@ -142,7 +179,7 @@ struct MemoryFileSource::Impl {
     };
 
     std::mutex mutex;
-    std::map<std::string, Entry> files;
+    std::map<std::string, Entry, PathLess> files;
     int64_t lastVersion { 0 };
 };
 
@@ -174,10 +211,8 @@ bool MemoryFileSource::resolve(const std::string& path, std::string& id, int64_t
 {
     std::lock_guard<std::mutex> lock { impl_->mutex };
     auto it = impl_->files.find(path);
-    if (it == impl_->files.end()) {
-        it = std::find_if(impl_->files.begin(), impl_->files.end(),
-            [&path](const auto& file) { return absl::EqualsIgnoreCase(file.first, path); });
-    }
+    if (it == impl_->files.end())
+        it = impl_->files.find(AnyCase { path });
 
     if (it == impl_->files.end())
         return false;

@@ -144,7 +144,7 @@ sfizz_file_source_t* sfizz_create_file_source(const sfizz_file_callbacks_t* call
     return new sfizz_file_source_t { std::make_shared<CallbackFileSource>(*callbacks, data) };
 }
 
-sfizz_file_source_t* sfizz_create_memory_file_source()
+sfizz_file_source_t* sfizz_create_memory_file_source(void)
 {
     auto memory = std::make_shared<sfz::MemoryFileSource>();
     sfz::MemoryFileSource* pointer = memory.get();
@@ -173,7 +173,7 @@ void sfizz_free_file_source(sfizz_file_source_t* source)
     delete source;
 }
 
-bool sfizz_load_file_from_source(sfizz_synth_t* synth, sfizz_file_source_t* source, const char* path)
+bool sfizz_load_file_from_source(sfizz_synth_t* synth, const char* path, sfizz_file_source_t* source)
 {
     if (synth == nullptr || source == nullptr || path == nullptr)
         return false;
@@ -181,7 +181,7 @@ bool sfizz_load_file_from_source(sfizz_synth_t* synth, sfizz_file_source_t* sour
     return synth->synth.loadSfzFile(u8Path(path), sfz::makeFileSource(source->source));
 }
 
-bool sfizz_load_string_from_source(sfizz_synth_t* synth, sfizz_file_source_t* source, const char* path, const char* text)
+bool sfizz_load_string_from_source(sfizz_synth_t* synth, const char* path, const char* text, sfizz_file_source_t* source)
 {
     if (synth == nullptr || source == nullptr || path == nullptr || text == nullptr)
         return false;

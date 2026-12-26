@@ -161,7 +161,7 @@ TEST_CASE("[Wasm] Plays a whole sample from files in memory")
     const std::string sfz { "<region> sample=../Samples/constant.wav key=60 pitch_keycenter=60" };
     REQUIRE(sfizz_add_memory_file(source, "Memory/main.sfz", sfz.data(), sfz.size()));
     REQUIRE(sfizz_add_memory_file(source, "Samples/constant.wav", wav.data(), wav.size()));
-    const bool loaded = sfizz_load_file_from_source(synth.get(), source, "Memory/main.sfz");
+    const bool loaded = sfizz_load_file_from_source(synth.get(), "Memory/main.sfz", source);
     sfizz_free_file_source(source);
     REQUIRE(loaded);
     REQUIRE(sfizz_get_num_regions(synth.get()) == 1);
