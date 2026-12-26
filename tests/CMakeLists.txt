@@ -25,7 +25,6 @@ if(EMSCRIPTEN)
 endif()
 
 set(SFIZZ_TEST_SOURCES
-    DirectRegionT.cpp
     RegionWriteT.cpp
     SfzExportT.cpp
     RoundTripHelpers.cpp

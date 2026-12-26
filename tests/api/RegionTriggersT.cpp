@@ -5,7 +5,10 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "ApiHelpers.h"
+#include <catch2/generators/catch_generators.hpp>
+#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace api::literals;
@@ -465,4 +468,236 @@ TEST_CASE("[Triggers] lotimer and hitimer apply to delayed sustain and sostenuto
         synth.cc(0, 66, 0);
         REQUIRE(synth.playingSamples() == std::vector<std::string> { "*saw" });
     }
+}
+
+namespace {
+
+/// Whether an event starts a region
+class Trigger {
+public:
+    explicit Trigger(const std::string& opcodes) { synth.load("<region> sample=*sine " + opcodes); }
+
+    bool noteOn(int key, int velocity = 64)
+    {
+        return starts([&] { synth.noteOn(0, key, velocity); });
+    }
+    bool noteOff(int key)
+    {
+        return starts([&] { synth.noteOff(0, key, 64); });
+    }
+    bool cc(int number, int value)
+    {
+        return starts([&] { synth.cc(0, number, value); });
+    }
+
+private:
+    template <class F>
+    bool starts(F&& sendEvent)
+    {
+        synth.allSoundOff();
+        synth.render();
+        REQUIRE( synth.numVoices() == 0 );
+        sendEvent();
+        synth.render();
+        return synth.numVoices() == 1;
+    }
+
+    api::Synth synth;
+};
+
+} // namespace
+
+TEST_CASE("[Triggers] Keys and velocities") // 31c8c1b6
+{
+    SECTION("key")
+    {
+        Trigger region { "key=40" };
+        CHECK( region.noteOn(40) );
+        CHECK_FALSE( region.noteOff(40) );
+        CHECK_FALSE( region.noteOn(41) );
+        CHECK_FALSE( region.cc(63, 64) );
+    }
+
+    SECTION("lokey and hikey")
+    {
+        Trigger region { "lokey=40 hikey=42" };
+        CHECK_FALSE( region.noteOn(39) );
+        CHECK( region.noteOn(40) );
+        CHECK_FALSE( region.noteOff(40) );
+        CHECK( region.noteOn(41) );
+        CHECK( region.noteOn(42) );
+        CHECK_FALSE( region.noteOn(43) );
+        CHECK_FALSE( region.noteOff(42) );
+    }
+
+    SECTION("Release triggers")
+    {
+        for (const char* trigger : { "trigger=release", "trigger=release_key" }) {
+            CAPTURE( trigger );
+            Trigger region { std::string("key=40 rt_dead=on ") + trigger };
+            CHECK_FALSE( region.noteOn(40) );
+            CHECK( region.noteOff(40) );
+            CHECK_FALSE( region.noteOn(41) );
+            CHECK_FALSE( region.noteOff(41) );
+            CHECK_FALSE( region.cc(63, 64) );
+        }
+    }
+
+    SECTION("lovel and hivel")
+    {
+        Trigger region { "key=40 lovel=60 hivel=70" };
+        CHECK( region.noteOn(40, 64) );
+        CHECK( region.noteOn(40, 60) );
+        CHECK( region.noteOn(40, 70) );
+        CHECK_FALSE( region.noteOn(40, 71) );
+        CHECK_FALSE( region.noteOn(40, 59) );
+    }
+
+    SECTION("Disable key trigger")
+    {
+        CHECK_FALSE( Trigger("key=40 hikey=-1").noteOn(40) );
+        CHECK( Trigger("key=40 hikey=-1 hikey=40").noteOn(40) );
+        CHECK_FALSE( Trigger("key=40 key=-1").noteOn(40) );
+        CHECK( Trigger("key=40 key=-1 key=40").noteOn(40) );
+    }
+}
+
+TEST_CASE("[Triggers] Controllers") // 31c8c1b6
+{
+    SECTION("on_loccN, on_hiccN")
+    {
+        for (const char* opcodes : { "on_locc47=64 on_hicc47=68", "on_locc47=64 on_hicc47=68 hikey=-1" }) {
+            CAPTURE( opcodes );
+            Trigger region { opcodes };
+            CHECK_FALSE( region.cc(47, 63) );
+            for (int value = 64; value <= 68; ++value)
+                CHECK( region.cc(47, value) );
+
+            CHECK_FALSE( region.cc(47, 69) );
+            CHECK_FALSE( region.cc(40, 64) );
+        }
+    }
+
+    SECTION("They do not disable the keys")
+    {
+        Trigger region { "on_locc1=127 on_hicc1=127" };
+        CHECK_FALSE( region.cc(1, 126) );
+        CHECK_FALSE( region.cc(2, 127) );
+        CHECK( region.cc(1, 127) );
+        CHECK( region.noteOn(64) );
+    }
+
+    SECTION("But key=-1 and hikey=-1 do")
+    {
+        for (const char* opcode : { "key=-1", "hikey=-1" }) {
+            CAPTURE( opcode );
+            Trigger region { std::string("on_locc1=127 on_hicc1=127 ") + opcode };
+            CHECK_FALSE( region.cc(1, 126) );
+            CHECK_FALSE( region.cc(2, 127) );
+            CHECK( region.cc(1, 127) );
+            CHECK_FALSE( region.noteOn(64) );
+        }
+    }
+}
+
+TEST_CASE("[Triggers] First and legato notes") // 31c8c1b6
+{
+    const auto starts = [](const std::string& opcodes) {
+        Trigger region { "lokey=40 hikey=50 " + opcodes };
+        std::vector<bool> started { region.noteOn(40), region.noteOn(41) };
+        region.noteOff(40);
+        region.noteOff(41);
+        started.push_back(region.noteOn(42));
+        return started;
+    };
+    REQUIRE( starts("trigger=first") == std::vector<bool> { true, false, true } );
+    REQUIRE( starts("trigger=legato") == std::vector<bool> { false, true, false } );
+}
+
+TEST_CASE("[Triggers] Releases with the sustain pedal") // #555
+{
+    // A silent attack, for the releases to have something to end
+    const std::string attack { "<region> sample=*silence " };
+    const auto released = [](api::Synth& synth) {
+        std::vector<api::Voice> voices;
+        for (const api::Voice& voice : synth.voices()) {
+            if (voice.trigger == "note_off")
+                voices.push_back(voice);
+        }
+        return voices;
+    };
+    using Voices = std::vector<api::Voice>;
+    const std::string trigger = GENERATE("release", "release_key");
+    CAPTURE( trigger );
+    api::Synth synth { attack + "<region> lokey=63 hikey=65 sample=*sine trigger=" + trigger };
+
+    SECTION("Up")
+    {
+        synth.cc(0, 64, 0);
+        synth.noteOn(0, 63, 64);
+        REQUIRE( released(synth).empty() );
+        synth.noteOff(0, 63, 0);
+        REQUIRE( released(synth).size() == 1 );
+    }
+
+    SECTION("Down")
+    {
+        synth.cc(0, 64, 127);
+        synth.noteOn(0, 63, 64);
+        synth.noteOn(0, 64, 80);
+        synth.noteOn(0, 66, 80); // Outside
+        for (int key : { 63, 64, 66 })
+            synth.noteOff(0, key, 10);
+
+        if (trigger == "release") {
+            REQUIRE( released(synth).empty() );
+            synth.cc(0, 64, 0);
+        }
+
+        // With the velocities of the note ons
+        REQUIRE( released(synth) == Voices { { "note_off", 63, 64 }, { "note_off", 64, 80 } } );
+    }
+}
+
+TEST_CASE("[Triggers] Enharmonic note names") // #1437
+{
+    const std::vector<std::pair<std::string, int>> names {
+        { "b#4", 72 }, { "c5", 72 }, { "e#4", 65 }, { "cb4", 59 }, { "b3", 59 }, { "fb4", 64 }, { "e4", 64 }
+    };
+    for (const auto& name : names) {
+        CAPTURE( name.first );
+        api::Synth synth { "<region> sample=*sine lokey=" + name.first
+            + " <region> sample=*sine hikey=" + name.first
+            + " <region> sample=*sine pitch_keycenter=" + name.first };
+        REQUIRE( synth.readAll<int32_t>("/region0/key_range") == std::vector<int32_t> { name.second, 127 } );
+        REQUIRE( synth.readAll<int32_t>("/region1/key_range") == std::vector<int32_t> { 0, name.second } );
+        REQUIRE( synth.read<OSC>("/region1/trigger_on_note") == OSC::True );
+        REQUIRE( synth.read<int32_t>("/region2/pitch_keycenter") == name.second );
+    }
+}
+
+TEST_CASE("[Triggers] Note name parse failures") // #1437
+{
+    for (const char* opcode : { "lokey", "hikey", "key", "pitch_keycenter", "amp_keycenter", "sw_down",
+             "xfin_lokey", "fil1_keycenter", "eq1_keycenter" }) {
+        CAPTURE( opcode );
+        api::Synth synth;
+        synth.log();
+        synth.load(std::string("<region> sample=*sine ") + opcode + "=bogus");
+        const std::vector<api::LogLine> log = synth.log();
+        REQUIRE( std::any_of(log.begin(), log.end(), [&](const api::LogLine& line) {
+            return line.level == SFIZZ_LOG_WARNING && line.text.find(opcode) != std::string::npos;
+        }) );
+    }
+
+    // But the number which means none is no failure
+    api::Synth synth;
+    synth.log();
+    synth.load("<region> sample=*sine lokey=-1 <region> sample=*sine hikey=-1 <region> sample=*sine key=-1");
+    for (const api::LogLine& line : synth.log())
+        CHECK( line.level != SFIZZ_LOG_WARNING );
+
+    REQUIRE( synth.readAll<int32_t>("/region0/key_range") == std::vector<int32_t> { 0, 127 } );
+    REQUIRE( synth.read<OSC>("/region1/trigger_on_note") == OSC::False );
+    REQUIRE( synth.read<OSC>("/region2/trigger_on_note") == OSC::False );
 }
