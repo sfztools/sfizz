@@ -12,10 +12,9 @@ namespace sfz {
 
 void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    MessagingHelper m {client, delay, path, sig, args, impl};
-    Instrument& instrument = *impl.instrument_;
+    adoptPendingInstrument();
+    MessagingHelper m {client, delay, path, sig, args, *this};
+    Instrument& instrument = *instrument_;
     using ModParam = MessagingHelper::ModParam;
 
     switch (hashMessagePath(path, sig)) {
@@ -30,7 +29,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/octave_offset", "") { m.reply(instrument.octaveOffset); } break;
         MATCH("/note_offset", "") { m.reply(instrument.noteOffset); } break;
         MATCH("/num_outputs", "") { m.reply(instrument.numOutputs); } break;
-        MATCH("/num_active_voices", "") { m.reply(uint32_t(impl.getNumActiveVoices())); } break;
+        MATCH("/num_active_voices", "") { m.reply(uint32_t(getNumActiveVoices())); } break;
         MATCH("/sustain_cancels_release", "") { m.reply(&SynthConfig::sustainCancelsRelease); } break;
         MATCH("/sample_quality", "") { m.reply(&SynthConfig::liveSampleQuality); } break;
         MATCH("/sustain_cancels_release", "s") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;
@@ -91,15 +90,15 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         //----------------------------------------------------------------------
         MATCH("/cc/slots", "") { m.reply(instrument.usedCCs); } break;
         MATCH("/cc&/default", "") { if (auto cc = m.checkCC()) m.reply(instrument.defaultCCValues[*cc]); } break;
-        MATCH("/cc&/value", "") { if (auto cc = m.checkCC()) m.reply(impl.resources_.getMidiState().getCCValue(*cc)); } break;
-        MATCH("/cc&/value", "f") { if (auto cc = m.checkCC()) impl.resources_.getMidiState().ccEvent(delay, *cc, args[0].f); } break;
+        MATCH("/cc&/value", "") { if (auto cc = m.checkCC()) m.reply(resources_.getMidiState().getCCValue(*cc)); } break;
+        MATCH("/cc&/value", "f") { if (auto cc = m.checkCC()) resources_.getMidiState().ccEvent(delay, *cc, args[0].f); } break;
         MATCH("/cc&/label", "") { if (auto cc = m.checkCC()) m.reply(instrument.ccLabels.get(*cc)); } break;
-        MATCH("/cc/changed", "") { m.reply(impl.changedCCsThisCycle_); } break;
-        MATCH("/cc/changed~", "") {  m.reply(impl.changedCCsLastCycle_); } break;
+        MATCH("/cc/changed", "") { m.reply(changedCCsThisCycle_); } break;
+        MATCH("/cc/changed~", "") {  m.reply(changedCCsLastCycle_); } break;
         MATCH("/sustain_or_sostenuto/slots", "") { m.reply(instrument.sustainOrSostenuto); } break;
-        MATCH("/aftertouch", "") { m.reply(impl.resources_.getMidiState().getChannelAftertouch()); } break;
-        MATCH("/poly_aftertouch/&", "") { if (auto note = m.checkNote()) m.reply(impl.resources_.getMidiState().getPolyAftertouch(*note)); } break;
-        MATCH("/pitch_bend", "") { m.reply(impl.resources_.getMidiState().getPitchBend()); } break;
+        MATCH("/aftertouch", "") { m.reply(resources_.getMidiState().getChannelAftertouch()); } break;
+        MATCH("/poly_aftertouch/&", "") { if (auto note = m.checkNote()) m.reply(resources_.getMidiState().getPolyAftertouch(*note)); } break;
+        MATCH("/pitch_bend", "") { m.reply(resources_.getMidiState().getPitchBend()); } break;
         //----------------------------------------------------------------------
         MATCH("/mem/buffers", "") { m.reply(BufferCounter::counter().getTotalBytes()); } break;
         //----------------------------------------------------------------------
@@ -652,7 +651,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
     }
 
     // For a load on the control thread to read
-    impl.publishLoadSettings();
+    publishLoadSettings();
 }
 
 } // namespace sfz

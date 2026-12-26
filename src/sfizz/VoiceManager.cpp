@@ -110,12 +110,10 @@ PolyphonyGroup& VoiceManager::getPolyphonyGroup(int idx) noexcept
     return polyphonyGroups_[idx];
 }
 
-const PolyphonyGroup* VoiceManager::getPolyphonyGroupView(int idx) noexcept
+const PolyphonyGroup* VoiceManager::getPolyphonyGroupView(int idx) const noexcept
 {
-    if (!polyphonyGroups_.contains(idx))
-        return {};
-
-    return &polyphonyGroups_[idx];
+    const auto it = polyphonyGroups_.find(idx);
+    return it != polyphonyGroups_.end() ? &it->second : nullptr;
 }
 
 int VoiceManager::nextActiveSlot(int slot) const noexcept

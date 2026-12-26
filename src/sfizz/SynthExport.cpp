@@ -14,7 +14,7 @@
 // region is read again from the text it will get; a region that does not
 // come out the same writes all of its opcodes again.
 
-#include "SynthPrivate.h"
+#include "Synth.h"
 #include "Curve.h"
 #include "FilePool.h"
 #include "Region.h"
@@ -170,7 +170,7 @@ fs::path resolvedPath(const fs::path& path)
 
 } // namespace
 
-std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode)
+std::string Synth::exportSfz(const fs::path& directory, SfzExportMode mode) const
 {
     const Instrument& instrument = controlInstrument();
     std::string text;
@@ -328,7 +328,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
     }
 
     if (droppedPolyphony)
-        resources_.getLogger().log(LogMessage::Warning, "The polyphony limits of the headers are not saved in a flat SFZ file");
+        resources_.getLoggerPtr()->log(LogMessage::Warning, "The polyphony limits of the headers are not saved in a flat SFZ file");
 
     std::vector<std::unique_ptr<Header>> headers;
     absl::flat_hash_map<const RegionSet*, Header*> headerOfSet;
@@ -423,7 +423,7 @@ std::string Synth::Impl::exportSfz(const fs::path& directory, SfzExportMode mode
 
         regionOpcodes[i] = allOpcodes[i];
         if (!readsBack()) {
-            resources_.getLogger().log(LogMessage::Warning,
+            resources_.getLoggerPtr()->log(LogMessage::Warning,
                 "Region %d may not be saved exactly", static_cast<int>(i));
         }
     }
@@ -466,8 +466,7 @@ bool Synth::saveSfzFile(const fs::path& file, SfzExportMode mode) const
 
 std::string Synth::exportSfzString(const fs::path& path, SfzExportMode mode) const
 {
-    Impl& impl = *impl_;
-    return impl.exportSfz(path.parent_path(), mode);
+    return exportSfz(path.parent_path(), mode);
 }
 
 } // namespace sfz

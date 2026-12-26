@@ -118,7 +118,6 @@ set(SFIZZ_HEADERS
     sfizz/Smoothers.h
     sfizz/Synth.h
     sfizz/SynthConfig.h
-    sfizz/SynthPrivate.h
     sfizz/Activations.h
     sfizz/Instrument.h
     sfizz/InstrumentLoader.h

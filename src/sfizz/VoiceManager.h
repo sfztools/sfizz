@@ -85,7 +85,7 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
      * @param idx
      * @return const PolyphonyGroup*
      */
-    const PolyphonyGroup* getPolyphonyGroupView(int idx) noexcept;
+    const PolyphonyGroup* getPolyphonyGroupView(int idx) const noexcept;
 
     /**
      * @brief Get the actives voices as a view
