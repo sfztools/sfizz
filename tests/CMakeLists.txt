@@ -134,6 +134,7 @@ add_executable(sfizz_api_tests
     api/EffectsT.cpp
     api/FilesT.cpp
     api/FilterEqT.cpp
+    api/FlexEGT.cpp
     api/InstrumentSwitchT.cpp
     api/LoggingT.cpp
     api/MinSampleRateT.cpp
