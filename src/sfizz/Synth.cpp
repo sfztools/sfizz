@@ -380,7 +380,7 @@ bool Synth::loadSfz(const fs::path& path, std::shared_ptr<const FileSource> sour
     freeReplacedInstruments();
 
     std::string newPath = path.string();
-    if (lastPath_ == newPath && lastSource_ && lastSource_->identity() == source->identity()) {
+    if (lastPath_ == newPath && lastSource_ == source) {
         resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
     } else {
         // The first file replaces none, and keeps the CCs already sent

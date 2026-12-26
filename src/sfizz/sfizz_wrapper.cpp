@@ -33,7 +33,7 @@ absl::optional<sfz::SfzExportMode> synthExportMode(sfizz_export_mode_t mode)
     return absl::nullopt;
 }
 
-class CallbackFile : public sfz::HostFile {
+class CallbackFile : public sfz::OpenFile {
 public:
     CallbackFile(const sfizz_file_callbacks_t& callbacks, void* data, void* file)
         : callbacks_(callbacks)
@@ -48,7 +48,9 @@ public:
 
     int64_t read(uint64_t offset, void* buffer, size_t count) override
     {
-        return callbacks_.read(data_, file_, offset, buffer, count);
+        const int64_t got = callbacks_.read(data_, file_, offset, buffer, count);
+        // The callers trust the count to stay in their buffers
+        return (got < 0 || static_cast<uint64_t>(got) > count) ? -1 : got;
     }
 
     int64_t size() override { return callbacks_.size(data_, file_); }
@@ -76,7 +78,7 @@ public:
             callbacks_.release(data_);
     }
 
-    bool resolve(const std::string& path, std::string& id, int64_t& version) override
+    bool resolvePath(const std::string& path, std::string& id, int64_t& version) const override
     {
         const char* foundId = path.c_str();
         if (!callbacks_.resolve(data_, path.c_str(), &foundId, &version) || !foundId)
@@ -86,7 +88,7 @@ public:
         return true;
     }
 
-    std::unique_ptr<sfz::HostFile> open(const std::string& id) override
+    std::unique_ptr<sfz::OpenFile> openId(const std::string& id) const override
     {
         void* file = callbacks_.open(data_, id.c_str());
         if (!file)
@@ -103,7 +105,7 @@ private:
 } // namespace
 
 struct sfizz_file_source_t {
-    std::shared_ptr<sfz::HostFileSource> source;
+    std::shared_ptr<const sfz::FileSource> source;
     // The same source if it is one in memory, or null
     sfz::MemoryFileSource* memory { nullptr };
 };
@@ -176,7 +178,7 @@ bool sfizz_load_file_from_source(sfizz_synth_t* synth, const char* path, sfizz_f
     if (synth == nullptr || source == nullptr || path == nullptr)
         return false;
 
-    return synth->synth.loadSfzFile(u8Path(path), sfz::makeFileSource(source->source));
+    return synth->synth.loadSfzFile(u8Path(path), source->source);
 }
 
 bool sfizz_load_string_from_source(sfizz_synth_t* synth, const char* path, const char* text, sfizz_file_source_t* source)
@@ -184,7 +186,7 @@ bool sfizz_load_string_from_source(sfizz_synth_t* synth, const char* path, const
     if (synth == nullptr || source == nullptr || path == nullptr || text == nullptr)
         return false;
 
-    return synth->synth.loadSfzString(u8Path(path), text, sfz::makeFileSource(source->source));
+    return synth->synth.loadSfzString(u8Path(path), text, source->source);
 }
 
 bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
