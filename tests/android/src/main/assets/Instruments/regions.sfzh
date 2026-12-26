@@ -1,0 +1,2 @@
+<region> key=60 pitch_keycenter=60 loop_mode=no_loop sample=../looped_flute.wav
+<region> key=62 pitch_keycenter=62 sample=../kick.flac
