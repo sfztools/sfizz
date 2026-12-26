@@ -13,11 +13,15 @@
 namespace sfz {
 
 LayerEvents::LayerEvents(const Region& region) noexcept
-    : usesLastKeyswitch(region.lastKeyswitchRange || region.lastKeyswitch)
-    , upKeyswitch(region.upKeyswitch)
-    , downKeyswitch(region.downKeyswitch)
-    , previousKeyswitch(region.previousKeyswitch)
 {
+    if (region.sampleMissing)
+        return;
+
+    usesLastKeyswitch = region.lastKeyswitchRange || region.lastKeyswitch;
+    upKeyswitch = region.upKeyswitch;
+    downKeyswitch = region.downKeyswitch;
+    previousKeyswitch = region.previousKeyswitch;
+
     const auto setRange = [](BitArray<128>& keys, const UncheckedRange<uint8_t>& range) {
         for (unsigned key = range.getStart(); key <= range.getEnd() && key < keys.bit_size(); ++key)
             keys.set(key);

@@ -611,6 +611,11 @@ public:
 
     /**
      * @brief Return the current number of regions loaded.
+     *
+     * This counts every `<region>` of the file, and the N in the `/regionN/...`
+     * messages is its 0-based position in the file. A region whose sample is
+     * missing or unreadable keeps its number but never plays, and
+     * `/regionN/enabled` replies false for it.
      * @since 0.2.0
      */
     int getNumRegions() const noexcept;

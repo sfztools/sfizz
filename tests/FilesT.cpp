@@ -71,9 +71,14 @@ TEST_CASE("[Files] (regions_bad.sfz)")
 {
     Synth synth;
     synth.loadSfzFile(testFile("Regions/regions_bad.sfz"));
-    REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(synth.getRegionView(0)->sampleId.filename() == "dummy.wav");
-    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "dummy.wav");
+    REQUIRE(synth.getNumRegions() == 4);
+    std::vector<std::string> enabledSamples;
+    for (int i = 0; i < synth.getNumRegions(); ++i) {
+        const Region* region = synth.getRegionView(i);
+        if (!region->disabled())
+            enabledSamples.push_back(region->sampleId.filename());
+    }
+    REQUIRE(enabledSamples == std::vector<std::string> { "dummy.wav", "dummy.wav" });
 }
 
 TEST_CASE("[Files] Local include")
@@ -884,7 +889,7 @@ TEST_CASE("[Files] Lists the files that a load did not find")
         )");
         const std::vector<std::string> expected { pathOf("Kit/global.wav"), pathOf("Kit/group.wav") };
         REQUIRE(synth.getMissingFiles() == expected);
-        REQUIRE(synth.getNumRegions() == 3);
+        REQUIRE(synth.getNumRegions() == 6);
     }
 
     SECTION("Included files, even if the load fails")
@@ -1052,7 +1057,7 @@ TEST_CASE("[Files] Files loaded when freewheeling are collected once live again"
     REQUIRE(data->availableFrames.load() == 0);
 }
 
-TEST_CASE("[Files] Regions of sample files without frames are dropped")
+TEST_CASE("[Files] Regions of sample files without frames never play")
 {
     TempDir tempDir { "sfizz_empty_sample" };
     const fs::path& dir = tempDir.path;
@@ -1081,8 +1086,10 @@ TEST_CASE("[Files] Regions of sample files without frames are dropped")
         )"));
     }
 
-    REQUIRE(synth.getNumRegions() == 1);
+    REQUIRE(synth.getNumRegions() == 3);
     REQUIRE(synth.getRegionView(0)->sampleId.filename() == "*sine");
+    REQUIRE(synth.getRegionView(1)->disabled());
+    REQUIRE(synth.getRegionView(2)->disabled());
 
     synth.noteOn(0, 60, 100);
     for (int i = 0; i < 4; ++i)

@@ -25,6 +25,7 @@ struct Region;
  */
 struct LayerEvents {
     LayerEvents() = default;
+    // None for a region without its sample, which never plays
     explicit LayerEvents(const Region& region) noexcept;
 
     BitArray<128> notes;

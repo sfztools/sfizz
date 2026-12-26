@@ -465,19 +465,19 @@ TEST_CASE("[Logging] VoiceStarted reports what triggered the voice")
     REQUIRE(messages[3].args[4].i == 2);
 }
 
-TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after invalid regions are dropped")
+TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after a region without its sample")
 {
     sfz::Synth synth;
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
 
-    // Region 0 has a missing sample and will be dropped during finalizeSfzLoad();
-    // the remaining two regions must report indices 0 and 1 matching /region0 and /region1.
-    synth.loadSfzString(testFile("Logging/compacted.sfz"), R"(
+    // Region 0 has a missing sample but keeps its number: the other two regions
+    // must report indices 1 and 2 matching /region1 and /region2.
+    synth.loadSfzString(testFile("Logging/missing_sample.sfz"), R"(
         <region> key=58 sample=does_not_exist.wav
         <region> key=60 sample=*sine
         <region> key=62 sample=*saw
     )");
-    REQUIRE(synth.getNumRegions() == 2);
+    REQUIRE(synth.getNumRegions() == 3);
 
     Receiver receiver;
     synth.subscribe(SFIZZ_PATH_TRACE_VOICE_STARTED, receiver.client);
@@ -490,7 +490,7 @@ TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after inva
     int32_t voiceId = -1, regionIndex = -1, note = -1, trigger = -1;
     float velocity = 0.0f;
     REQUIRE(sfz::unpackMessageArgs(started->sig.c_str(), started->args.data(), voiceId, regionIndex, note, velocity, trigger));
-    REQUIRE(regionIndex == 1);
+    REQUIRE(regionIndex == 2);
     REQUIRE(note == 62);
 
     // Query /region<regionIndex>/sample via OSC and verify it resolves to *saw

@@ -2061,7 +2061,7 @@ sfz::Region::Connection* sfz::Region::getConnectionFromCC(int sourceCC, const Mo
 
 bool sfz::Region::disabled() const noexcept
 {
-    return (sampleEnd == 0);
+    return sampleMissing || sampleEnd == 0;
 }
 
 absl::optional<float> sfz::Region::ccModDepth(int cc, ModId id, uint8_t N, uint8_t X, uint8_t Y, uint8_t Z) const noexcept
