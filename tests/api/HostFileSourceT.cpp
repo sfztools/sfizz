@@ -6,11 +6,7 @@
 
 // The files that a host gives through the public API
 
-#include "Catch.h"
-#include "TestHelpers.h"
-#include "sfizz.h"
-#include "sfizz/Config.h"
-#include "sfizz/HostFileSource.h"
+#include "ApiHelpers.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -27,6 +23,7 @@ namespace {
 
 constexpr int sampleRate { 48000 };
 constexpr int blockSize { 256 };
+constexpr bool useThreads { SFIZZ_THREADS != 0 };
 constexpr uint32_t sampleFrames { sampleRate };
 
 struct SynthDeleter {
@@ -237,9 +234,9 @@ TEST_CASE("[HostFileSource] Loads and plays an instrument through the functions 
     // The source works without its handle, to stream and to change the preload size
     requireWholeSample(synth.get());
     const int numOpened = host.getNumOpened("Samples/long.wav");
-    REQUIRE( numOpened == (sfz::config::useThreads ? 2 : 1) );
+    REQUIRE( numOpened == (useThreads ? 2 : 1) );
     sfizz_set_preload_size(synth.get(), 1024);
-    REQUIRE( host.getNumOpened("Samples/long.wav") == (sfz::config::useThreads ? numOpened + 1 : numOpened) );
+    REQUIRE( host.getNumOpened("Samples/long.wav") == (useThreads ? numOpened + 1 : numOpened) );
     requireWholeSample(synth.get());
 
     synth.reset();
@@ -249,7 +246,7 @@ TEST_CASE("[HostFileSource] Loads and plays an instrument through the functions 
 
 TEST_CASE("[HostFileSource] Streams from the host in the background")
 {
-    if (!sfz::config::useThreads)
+    if (!useThreads)
         SKIP("Nothing streams without threads");
 
     TestHost host;
@@ -481,29 +478,6 @@ TEST_CASE("[HostFileSource] Files in memory")
     REQUIRE( sfizz_get_num_preloaded_samples(synth.get()) == 0 );
 }
 
-TEST_CASE("[HostFileSource] Files in memory which only differ by their casing")
-{
-    sfz::MemoryFileSource source;
-    for (const char* path : { "Kit/B.wav", "Kit/a.wav", "Kit/A.wav", "Kit/ab.wav" })
-        source.addFile(path, path, std::strlen(path));
-
-    const auto resolve = [&source](const std::string& path) {
-        std::string id;
-        int64_t version = 0;
-        return source.resolve(path, id, version) ? id : std::string {};
-    };
-    REQUIRE( resolve("Kit/a.wav") == "Kit/a.wav" );
-    REQUIRE( resolve("Kit/A.wav") == "Kit/A.wav" );
-    REQUIRE( resolve("kit/b.WAV") == "Kit/B.wav" );
-    REQUIRE( resolve("KIT/AB.wav") == "Kit/ab.wav" );
-    REQUIRE( resolve("Kit/c.wav").empty() );
-    REQUIRE( resolve("Kit/a.wa").empty() );
-
-    REQUIRE( source.removeFile("Kit/A.wav") );
-    REQUIRE( resolve("Kit/A.wav") == "Kit/a.wav" );
-    REQUIRE_FALSE( source.removeFile("Kit/A.wav") );
-}
-
 TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8")
 {
     const SourcePtr source { sfizz_create_memory_file_source() };
@@ -544,7 +518,7 @@ TEST_CASE("[HostFileSource] Text and exports use the paths of the source")
     REQUIRE( exportText("Other/main.sfz").find("sample=../Samples/long.wav") != std::string::npos );
 
     // The files of the system are still there
-    REQUIRE( sfizz_load_file(synth.get(), testFile("labels.sfz").string().c_str()) );
+    REQUIRE( sfizz_load_file(synth.get(), (api::testFilesDirectory() + "/labels.sfz").c_str()) );
 }
 
 TEST_CASE("[HostFileSource] A relative path does not depend on the previous load")

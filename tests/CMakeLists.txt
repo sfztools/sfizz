@@ -38,13 +38,11 @@ set(SFIZZ_TEST_SOURCES
     EGDescriptionT.cpp
     RangeT.cpp
     OpcodeT.cpp
-    OptionsT.cpp
     BufferT.cpp
     SIMDHelpersT.cpp
     ScopedFTZT.cpp
     FilesT.cpp
     FileSourceT.cpp
-    HostFileSourceT.cpp
     MidiStateT.cpp
     InterpolatorsT.cpp
     LoopSeamT.cpp
@@ -108,7 +106,6 @@ endif()
 target_compile_definitions(sfizz_tests PRIVATE
     "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
-    $<$<BOOL:${SFIZZ_USE_SNDFILE}>:SFIZZ_USE_SNDFILE=1>
 )
 target_link_libraries(sfizz_tests PRIVATE
     Catch2::Catch2
@@ -130,17 +127,20 @@ add_executable(sfizz_api_tests
     api/ApiHelpers.h
     api/ApiHelpers.cpp
     api/AudioFilesT.cpp
+    api/ConcurrencyT.cpp
     api/EffectsT.cpp
     api/ExtendedCCsT.cpp
     api/FilesT.cpp
     api/FilterEqT.cpp
     api/FlexEGT.cpp
+    api/HostFileSourceT.cpp
     api/InstrumentSwitchT.cpp
     api/LoggingT.cpp
     api/LoopSeamT.cpp
     api/MinSampleRateT.cpp
     api/ModConstantT.cpp
     api/ModulationsT.cpp
+    api/OptionsT.cpp
     api/PolyphonyT.cpp
     api/RegionActivationT.cpp
     api/RegionGainsT.cpp
@@ -163,6 +163,7 @@ target_link_libraries(sfizz_api_tests PRIVATE
 )
 target_compile_definitions(sfizz_api_tests PRIVATE
     "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
+    $<$<BOOL:${SFIZZ_USE_SNDFILE}>:SFIZZ_USE_SNDFILE=1>
 )
 sfizz_enable_lto_if_needed(sfizz_api_tests)
 add_dependencies(sfizz_tests sfizz_api_tests)
