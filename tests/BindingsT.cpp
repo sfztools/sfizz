@@ -59,43 +59,6 @@ TEST_CASE("[Bindings] Save C")
     sfizz_free(synth);
 }
 
-TEST_CASE("[Bindings] Label texts in C stay valid after the call")
-{
-    // Longer than the small string buffers, so that the texts are on the heap
-    const std::string firstKey = "A key label that is too long to be stored inline";
-    const std::string secondKey = "Another key label that is too long to be stored inline";
-    const std::string firstCC = "A controller label that is too long to be stored inline";
-    const std::string secondCC = "Another controller label that is too long to be stored inline";
-    const std::string sfz = "<control>"
-        "\nlabel_key36=" + firstKey + "\nlabel_key38=" + secondKey
-        + "\nlabel_cc20=" + firstCC + "\nlabel_cc21=" + secondCC
-        + "\n<region> sample=*sine\n";
-
-    sfizz_synth_t* synth = sfizz_create_synth();
-    REQUIRE(sfizz_load_string(synth, "labels.sfz", sfz.c_str()));
-    REQUIRE(sfizz_get_num_key_labels(synth) == 2);
-    // The default labels (CC 7, 10 and 11) come before those of the file
-    const int numCCs = static_cast<int>(sfizz_get_num_cc_labels(synth));
-    REQUIRE(numCCs >= 2);
-
-    const char* keyTexts[] { sfizz_get_key_label_text(synth, 0), sfizz_get_key_label_text(synth, 1) };
-    const char* ccTexts[] { sfizz_get_cc_label_text(synth, numCCs - 2), sfizz_get_cc_label_text(synth, numCCs - 1) };
-    REQUIRE(sfizz_get_key_label_number(synth, 0) == 36);
-    REQUIRE(sfizz_get_key_label_number(synth, 1) == 38);
-    REQUIRE(sfizz_get_cc_label_number(synth, numCCs - 2) == 20);
-    REQUIRE(sfizz_get_cc_label_number(synth, numCCs - 1) == 21);
-    REQUIRE(keyTexts[0] == firstKey);
-    REQUIRE(keyTexts[1] == secondKey);
-    REQUIRE(ccTexts[0] == firstCC);
-    REQUIRE(ccTexts[1] == secondCC);
-
-    REQUIRE(sfizz_get_key_label_text(synth, -1) == nullptr);
-    REQUIRE(sfizz_get_key_label_text(synth, 2) == nullptr);
-    REQUIRE(sfizz_get_cc_label_text(synth, -1) == nullptr);
-    REQUIRE(sfizz_get_cc_label_text(synth, numCCs) == nullptr);
-    sfizz_free(synth);
-}
-
 TEST_CASE("[Bindings] Missing files in C")
 {
     sfizz_synth_t* synth = sfizz_create_synth();

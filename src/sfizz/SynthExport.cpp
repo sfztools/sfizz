@@ -245,7 +245,7 @@ std::string Synth::exportSfz(const fs::path& directory, SfzExportMode mode) cons
         control.emplace_back("hint_release_voices_yield", Default::releaseVoicesYield.toString(releaseVoicesYield));
 
     const bool sustainCancelsRelease = instrument.sustainCancelsRelease.value_or(
-        hostSustainCancelsRelease_.load(std::memory_order_relaxed));
+        options_.get(HostOption::SustainCancelsRelease) != 0.0f);
     if (sustainCancelsRelease != Default::sustainCancelsRelease)
         control.emplace_back("hint_sustain_cancels_release", Default::sustainCancelsRelease.toString(sustainCancelsRelease));
 

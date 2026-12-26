@@ -26,8 +26,8 @@ namespace sfz {
 
 namespace {
 
-constexpr int defaultRootKey = 60;
-constexpr float defaultTuningFrequency = 440.0f;
+constexpr int defaultRootKey = Tuning::defaultRootKey;
+constexpr float defaultTuningFrequency = Tuning::defaultTuningFrequency;
 
 /**
  * @brief A value with its generation, which the audio thread increments each

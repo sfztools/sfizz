@@ -732,4 +732,22 @@ void Instrument::collectAllUsedCCs()
     usedCCs = used;
 }
 
+void Instrument::collectUsedKeys()
+{
+    usedKeys.clear();
+    lastKeyswitches.clear();
+    const auto setRange = [](BitArray<128>& keys, UncheckedRange<uint8_t> range) {
+        for (unsigned key = range.getStart(); key <= range.getEnd(); ++key)
+            keys.set(key);
+    };
+    for (const LayerPtr& layer : layers) {
+        const Region& region = layer->getRegion();
+        setRange(usedKeys, region.keyRange);
+        if (region.lastKeyswitch)
+            lastKeyswitches.set(*region.lastKeyswitch);
+        else if (region.lastKeyswitchRange)
+            setRange(lastKeyswitches, *region.lastKeyswitchRange);
+    }
+}
+
 } // namespace sfz

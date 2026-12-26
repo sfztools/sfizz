@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "Config.h"
+#include "HostOptions.h"
 #include "Synth.h"
 #include "Messaging.h"
 #include "utility/Macros.h"
@@ -12,6 +13,7 @@
 #include "sfizz.h"
 #include "sfizz_private.hpp"
 #include <absl/types/optional.h>
+#include <cmath>
 #include <limits>
 
 namespace {
@@ -104,31 +106,6 @@ bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text)
     return synth->synth.loadKbmString(text);
 }
 
-void sfizz_set_scala_root_key(sfizz_synth_t* synth, int root_key)
-{
-    synth->synth.setScalaRootKey(root_key);
-}
-
-int sfizz_get_scala_root_key(sfizz_synth_t* synth)
-{
-    return synth->synth.getScalaRootKey();
-}
-
-void sfizz_set_tuning_frequency(sfizz_synth_t* synth, float frequency)
-{
-    synth->synth.setTuningFrequency(frequency);
-}
-
-float sfizz_get_tuning_frequency(sfizz_synth_t* synth)
-{
-    return synth->synth.getTuningFrequency();
-}
-
-void sfizz_load_stretch_tuning_by_ratio(sfizz_synth_t* synth, float ratio)
-{
-    synth->synth.loadStretchTuningByRatio(ratio);
-}
-
 void sfizz_free(sfizz_synth_t* synth)
 {
     synth->forget();
@@ -139,18 +116,6 @@ int sfizz_get_num_regions(sfizz_synth_t* synth)
     return synth->synth.getNumRegions();
 }
 
-int sfizz_get_num_groups(sfizz_synth_t* synth)
-{
-    return synth->synth.getNumGroups();
-}
-int sfizz_get_num_masters(sfizz_synth_t* synth)
-{
-    return synth->synth.getNumMasters();
-}
-int sfizz_get_num_curves(sfizz_synth_t* synth)
-{
-    return synth->synth.getNumCurves();
-}
 size_t sfizz_get_num_preloaded_samples(sfizz_synth_t* synth)
 {
     return synth->synth.getNumPreloadedSamples();
@@ -248,58 +213,40 @@ void sfizz_render_block(sfizz_synth_t* synth, float** channels, int num_channels
     synth->synth.renderBlock(channelSpan);
 }
 
-unsigned int sfizz_get_preload_size(sfizz_synth_t* synth)
-{
-    return synth->synth.getPreloadSize();
-}
 void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size)
 {
     synth->synth.setPreloadSize(preload_size);
 }
 
-int sfizz_get_sample_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode)
+bool sfizz_set_option(sfizz_synth_t* synth, const char* path, float value)
 {
-    return synth->synth.getSampleQuality(static_cast<sfz::Synth::ProcessMode>(mode));
+    if (synth == nullptr || path == nullptr || std::isnan(value))
+        return false;
+
+    const absl::optional<sfz::HostOption> option = sfz::findHostOption(path);
+    if (!option)
+        return false;
+
+    synth->synth.setOption(*option, value);
+    return true;
 }
 
-void sfizz_set_sample_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode, int quality)
+bool sfizz_get_option(sfizz_synth_t* synth, const char* path, float* value)
 {
-    return synth->synth.setSampleQuality(static_cast<sfz::Synth::ProcessMode>(mode), quality);
-}
+    if (synth == nullptr || path == nullptr || value == nullptr)
+        return false;
 
-int sfizz_get_oscillator_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode)
-{
-    return synth->synth.getOscillatorQuality(static_cast<sfz::Synth::ProcessMode>(mode));
-}
+    const absl::string_view name { path };
+    if (const absl::optional<sfz::HostOption> option = sfz::findHostOption(name))
+        *value = synth->synth.getOption(*option);
+    else if (name == "/num_voices")
+        *value = static_cast<float>(synth->synth.getNumVoices());
+    else if (name == "/preload_size")
+        *value = static_cast<float>(synth->synth.getPreloadSize());
+    else
+        return false;
 
-void sfizz_set_oscillator_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode, int quality)
-{
-    return synth->synth.setOscillatorQuality(static_cast<sfz::Synth::ProcessMode>(mode), quality);
-}
-
-void sfizz_set_sustain_cancels_release(sfizz_synth_t* synth, bool value)
-{
-    return synth->synth.setSustainCancelsRelease(value);
-}
-
-void sfizz_set_legacy_levels(sfizz_synth_t* synth, bool value)
-{
-    synth->synth.setLegacyLevels(value);
-}
-
-bool sfizz_get_legacy_levels(sfizz_synth_t* synth)
-{
-    return synth->synth.getLegacyLevels();
-}
-
-void sfizz_set_minimum_note_duration(sfizz_synth_t* synth, float duration)
-{
-    synth->synth.setMinimumNoteDuration(duration);
-}
-
-float sfizz_get_minimum_note_duration(sfizz_synth_t* synth)
-{
-    return synth->synth.getMinimumNoteDuration();
+    return true;
 }
 
 void sfizz_set_volume(sfizz_synth_t* synth, float volume)
@@ -307,19 +254,9 @@ void sfizz_set_volume(sfizz_synth_t* synth, float volume)
     synth->synth.setVolume(volume);
 }
 
-float sfizz_get_volume(sfizz_synth_t* synth)
-{
-    return synth->synth.getVolume();
-}
-
 void sfizz_set_num_voices(sfizz_synth_t* synth, int num_voices)
 {
     synth->synth.setNumVoices(num_voices);
-}
-
-int sfizz_get_num_voices(sfizz_synth_t* synth)
-{
-    return synth->synth.getNumVoices();
 }
 
 void sfizz_enable_freewheeling(sfizz_synth_t* synth)
@@ -373,40 +310,6 @@ void sfizz_all_sound_off(sfizz_synth_t* synth)
     return synth->synth.allSoundOff();
 }
 
-unsigned int sfizz_get_num_key_labels(sfizz_synth_t* synth)
-{
-    return synth->synth.getKeyLabels().size();
-}
-
-int sfizz_get_key_label_number(sfizz_synth_t* synth, int label_index)
-{
-    const auto& keyLabels = synth->synth.getKeyLabels();
-    if (label_index < 0)
-        return SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX;
-
-    if (static_cast<unsigned int>(label_index) >= keyLabels.size())
-        return SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX;
-
-    // Sanity checks for the future or platforms
-    static_assert(
-        std::numeric_limits<sfz::NoteNamePair::first_type>::max() < std::numeric_limits<int>::max(),
-        "The C API sends back an int but the note index in NoteNamePair can overflow it on this platform"
-    );
-    return static_cast<int>(keyLabels[label_index].first);
-}
-
-const char * sfizz_get_key_label_text(sfizz_synth_t* synth, int label_index)
-{
-    const auto& keyLabels = synth->synth.getKeyLabels();
-    if (label_index < 0)
-        return NULL;
-
-    if (static_cast<unsigned int>(label_index) >= keyLabels.size())
-        return NULL;
-
-    return keyLabels[label_index].second.c_str();
-}
-
 unsigned int sfizz_get_num_missing_files(sfizz_synth_t* synth)
 {
     return synth->synth.getMissingFiles().size();
@@ -422,40 +325,6 @@ const char * sfizz_get_missing_file(sfizz_synth_t* synth, int file_index)
         return NULL;
 
     return missingFiles[file_index].c_str();
-}
-
-unsigned int sfizz_get_num_cc_labels(sfizz_synth_t* synth)
-{
-    return synth->synth.getCCLabels().size();
-}
-
-int sfizz_get_cc_label_number(sfizz_synth_t* synth, int label_index)
-{
-    const auto& ccLabels = synth->synth.getCCLabels();
-    if (label_index < 0)
-        return SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX;
-
-    if (static_cast<unsigned int>(label_index) >= ccLabels.size())
-        return SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX;
-
-    // Sanity checks for the future or platforms
-    static_assert(
-        std::numeric_limits<sfz::CCNamePair::first_type>::max() < std::numeric_limits<int>::max(),
-        "The C API sends back an int but the cc index in CCNamePair can overflow it on this platform"
-    );
-    return static_cast<int>(ccLabels[label_index].first);
-}
-
-const char * sfizz_get_cc_label_text(sfizz_synth_t* synth, int label_index)
-{
-    const auto& ccLabels = synth->synth.getCCLabels();
-    if (label_index < 0)
-        return NULL;
-
-    if (static_cast<unsigned int>(label_index) >= ccLabels.size())
-        return NULL;
-
-    return ccLabels[label_index].second.c_str();
 }
 
 void sfizz_free_memory(void* ptr)
@@ -481,6 +350,14 @@ void sfizz_set_receive_callback(sfizz_client_t* client, sfizz_receive_t* receive
 void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t* client, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 {
     synth->synth.dispatchMessage(*reinterpret_cast<sfz::Client*>(client), delay, path, sig, args);
+}
+
+bool sfizz_query_instrument(sfizz_synth_t* synth, sfizz_client_t* client, const char* path)
+{
+    if (synth == nullptr || client == nullptr || path == nullptr)
+        return false;
+
+    return synth->synth.queryInstrument(*reinterpret_cast<sfz::Client*>(client), path);
 }
 
 void sfizz_subscribe(sfizz_synth_t* synth, const char* path, sfizz_client_t* client)

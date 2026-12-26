@@ -626,7 +626,7 @@ void App::buildUI()
         }
         if (ImGui::BeginTabItem("Voices")) {
             voicesVisible = true;
-            waterfall_.drawContents(sfizz_get_num_voices(synth_.get()), regionSamples_);
+            waterfall_.drawContents(numVoices_, regionSamples_);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
@@ -704,11 +704,11 @@ void App::drawSynthSection()
         };
         row("Sample rate", "%.0f Hz", sampleRate_);
         row("Block", "%u frames", maxChunkFrames);
-        row("Active voices", "%d / %d", activeVoices_.load(std::memory_order_relaxed), sfizz_get_num_voices(synth_.get()));
+        row("Active voices", "%d / %d", activeVoices_.load(std::memory_order_relaxed), numVoices_);
         row("Regions", "%d", sfizz_get_num_regions(synth_.get()));
-        row("Groups", "%d", sfizz_get_num_groups(synth_.get()));
-        row("Masters", "%d", sfizz_get_num_masters(synth_.get()));
-        row("Curves", "%d", sfizz_get_num_curves(synth_.get()));
+        row("Groups", "%d", queryInstrumentCount(synth_.get(), "/num_groups"));
+        row("Masters", "%d", queryInstrumentCount(synth_.get(), "/num_masters"));
+        row("Curves", "%d", queryInstrumentCount(synth_.get(), "/num_curves"));
         row("Preloaded samples", "%zu", sfizz_get_num_preloaded_samples(synth_.get()));
         ImGui::EndTable();
     }

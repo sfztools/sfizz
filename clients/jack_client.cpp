@@ -208,10 +208,10 @@ bool loadInstrument(const char* fpath)
     std::cout << "Instrument loaded: " << fpath << '\n';
     std::cout << "===========================" << '\n';
     std::cout << "Total:" << '\n';
-    std::cout << "\tMasters: " << sfizz_get_num_masters(synth.get()) << '\n';
-    std::cout << "\tGroups: " << sfizz_get_num_groups(synth.get()) << '\n';
+    std::cout << "\tMasters: " << queryInstrumentCount(synth.get(), "/num_masters") << '\n';
+    std::cout << "\tGroups: " << queryInstrumentCount(synth.get(), "/num_groups") << '\n';
     std::cout << "\tRegions: " << sfizz_get_num_regions(synth.get()) << '\n';
-    std::cout << "\tCurves: " << sfizz_get_num_curves(synth.get()) << '\n';
+    std::cout << "\tCurves: " << queryInstrumentCount(synth.get(), "/num_curves") << '\n';
     std::cout << "\tPreloadedSamples: " << sfizz_get_num_preloaded_samples(synth.get()) << '\n';
     std::cout << "===========================" << '\n';
     const SynthTextPtr unknownOpcodes { sfizz_get_unknown_opcodes(synth.get()) };

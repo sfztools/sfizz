@@ -21,87 +21,21 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         #define MATCH(p, s) case hash(p "," s): if (m.match(p, s))
         MATCH("/hello", "") { m.reply(""); } break;
         //----------------------------------------------------------------------
-        MATCH("/num_regions", "") { m.reply(instrument.layers.size()); } break;
-        MATCH("/num_groups", "") { m.reply(instrument.numGroups); } break;
-        MATCH("/num_masters", "") { m.reply(instrument.numMasters); } break;
-        MATCH("/num_curves", "") { m.reply(instrument.curves.getNumCurves()); } break;
-        MATCH("/num_samples", "") { m.reply(instrument.numPreloadedSamples); } break;
-        MATCH("/octave_offset", "") { m.reply(instrument.octaveOffset); } break;
-        MATCH("/note_offset", "") { m.reply(instrument.noteOffset); } break;
-        MATCH("/num_outputs", "") { m.reply(instrument.numOutputs); } break;
+        MATCH("/num_voices", "") { m.reply(getNumVoices()); } break;
+        MATCH("/preload_size", "") { m.reply(getPreloadSize()); } break;
         MATCH("/num_active_voices", "") { m.reply(uint32_t(getNumActiveVoices())); } break;
-        MATCH("/sustain_cancels_release", "") { m.reply(&SynthConfig::sustainCancelsRelease); } break;
-        MATCH("/sample_quality", "") { m.reply(&SynthConfig::liveSampleQuality); } break;
-        MATCH("/sustain_cancels_release", "s") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;
-        MATCH("/sustain_cancels_release", "T") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;
-        MATCH("/sustain_cancels_release", "F") { m.set(&SynthConfig::sustainCancelsRelease, Default::sustainCancelsRelease); } break;
-        MATCH("/legacy_levels", "") { m.reply(&SynthConfig::legacyLevels); } break;
-        MATCH("/legacy_levels", "T") { m.set(&SynthConfig::legacyLevels, Default::legacyLevels); } break;
-        MATCH("/legacy_levels", "F") { m.set(&SynthConfig::legacyLevels, Default::legacyLevels); } break;
-        MATCH("/minimum_note_duration", "") { m.reply(&SynthConfig::minimumNoteDuration); } break;
-        MATCH("/minimum_note_duration", "f") { m.set(&SynthConfig::minimumNoteDuration, Default::minimumNoteDuration); } break;
-        MATCH("/retiring/instruments", "") { m.reply(&SynthConfig::retiringInstruments); } break;
-        MATCH("/retiring/instruments", "i") { m.set(&SynthConfig::retiringInstruments, Default::retiringInstruments); } break;
-        MATCH("/retiring/silence_level", "") { m.reply(&SynthConfig::retiringSilenceLevel); } break;
-        MATCH("/retiring/silence_level", "f") { m.set(&SynthConfig::retiringSilenceLevel, Default::retiringSilenceLevel); } break;
-        MATCH("/retiring/silence_time", "") { m.reply(&SynthConfig::retiringSilenceTime); } break;
-        MATCH("/retiring/silence_time", "f") { m.set(&SynthConfig::retiringSilenceTime, Default::retiringSilenceTime); } break;
-        MATCH("/retiring/max_tail", "") { m.reply(&SynthConfig::retiringMaxTail); } break;
-        MATCH("/retiring/max_tail", "f") { m.set(&SynthConfig::retiringMaxTail, Default::retiringMaxTail); } break;
-        MATCH("/sample_quality", "i") { m.set(&SynthConfig::liveSampleQuality, Default::sampleQuality); } break;
-        MATCH("/oscillator_quality", "") { m.reply(&SynthConfig::liveOscillatorQuality); } break;
-        MATCH("/oscillator_quality", "i") { m.set(&SynthConfig::liveOscillatorQuality, Default::oscillatorQuality); } break;
-        MATCH("/freewheeling_sample_quality", "") { m.reply(&SynthConfig::freeWheelingSampleQuality); } break;
-        MATCH("/freewheeling_sample_quality", "i") { m.set(&SynthConfig::freeWheelingSampleQuality, Default::sampleQuality); } break;
-        MATCH("/freewheeling_oscillator_quality", "") { m.reply(&SynthConfig::freeWheelingOscillatorQuality); } break;
-        MATCH("/freewheeling_oscillator_quality", "i") { m.set(&SynthConfig::freeWheelingOscillatorQuality, Default::oscillatorQuality); } break;
         //----------------------------------------------------------------------
-        MATCH("/key/slots", "") {
-            BitArray<128> slots;
-            for (const auto& layerPtr : instrument.layers) {
-                const UncheckedRange<uint8_t> keyRange = layerPtr->getRegion().keyRange;
-                for (unsigned key = keyRange.getStart(); key <= keyRange.getEnd(); ++key)
-                    slots.set(key);
-            }
-            m.reply(slots);
-        } break;
-        MATCH("/key&/label", "") { if (auto k = m.sindex(0)) m.reply(instrument.keyLabels.get(*k)); } break;
-        //----------------------------------------------------------------------
-        MATCH("/root_path", "") { m.reply(instrument.rootPath); } break;
-        MATCH("/image", "") { m.reply(instrument.image.c_str()); } break;
-        MATCH("/image_controls", "") { m.reply(instrument.imageControls.c_str()); } break;
-        //----------------------------------------------------------------------
-        MATCH("/sw/last/slots", "") {
-            BitArray<128> slots;
-            for (const auto& layerPtr : instrument.layers) {
-                const Region& region = layerPtr->getRegion();
-                if (absl::optional<uint8_t> sw = region.lastKeyswitch) {
-                    slots.set(*sw);
-                }
-                else if (absl::optional<UncheckedRange<uint8_t>> swRange = region.lastKeyswitchRange) {
-                    for (unsigned key = swRange->getStart(); key <= swRange->getEnd(); ++key)
-                        slots.set(key);
-                }
-            }
-            m.reply(slots);
-        } break;
         MATCH("/sw/last/current", "") { m.reply(instrument.activations.getCurrentSwitch()); } break;
-        MATCH("/sw/last/&/label", "") { if (auto k = m.sindex(0)) m.reply(instrument.keyswitchLabels.get(*k)); } break;
         //----------------------------------------------------------------------
-        MATCH("/cc/slots", "") { m.reply(instrument.usedCCs); } break;
-        MATCH("/cc&/default", "") { if (auto cc = m.checkCC()) m.reply(instrument.defaultCCValues[*cc]); } break;
         MATCH("/cc&/value", "") { if (auto cc = m.checkCC()) m.reply(resources_.getMidiState().getCCValue(*cc)); } break;
         MATCH("/cc&/value", "f") { if (auto cc = m.checkCC()) resources_.getMidiState().ccEvent(delay, *cc, args[0].f); } break;
-        MATCH("/cc&/label", "") { if (auto cc = m.checkCC()) m.reply(instrument.ccLabels.get(*cc)); } break;
         MATCH("/cc/changed", "") { m.reply(changedCCsThisCycle_); } break;
         MATCH("/cc/changed~", "") {  m.reply(changedCCsLastCycle_); } break;
-        MATCH("/sustain_or_sostenuto/slots", "") { m.reply(instrument.sustainOrSostenuto); } break;
         MATCH("/aftertouch", "") { m.reply(resources_.getMidiState().getChannelAftertouch()); } break;
         MATCH("/poly_aftertouch/&", "") { if (auto note = m.checkNote()) m.reply(resources_.getMidiState().getPolyAftertouch(*note)); } break;
         MATCH("/pitch_bend", "") { m.reply(resources_.getMidiState().getPitchBend()); } break;
         //----------------------------------------------------------------------
         MATCH("/mem/buffers", "") { m.reply(BufferCounter::counter().getTotalBytes()); } break;
-        //----------------------------------------------------------------------
         //----------------------------------------------------------------------
         MATCH("/region&/delay", "") { m.reply(&Region::delay); } break;
         MATCH("/region&/delay", "f") { m.set(&Region::delay, Default::delay); } break;
@@ -648,10 +582,91 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/voice&/remaining_delay", "") { m.reply(&Voice::getRemainingDelay); } break;
         MATCH("/voice&/source_position", "") { m.reply(&Voice::getSourcePosition); } break;
         #undef MATCH
+        default:
+            if (!replyInstrumentInfo(instrument, m))
+                dispatchHostOption(m, path, sig, args);
+            break;
+    }
+}
+
+bool sfz::Synth::queryInstrument(Client& client, const char* path)
+{
+    MessagingHelper m { client, 0, path, "", nullptr, *this };
+    return replyInstrumentInfo(controlInstrument(), m);
+}
+
+bool sfz::Synth::replyInstrumentInfo(const Instrument& instrument, MessagingHelper& m)
+{
+    // Only what a load fixes: a path in this list can be read on the control
+    // thread while the audio thread plays the instrument
+    const auto reply = [&m](const char* path, const auto& value) {
+        if (!m.match(path, ""))
+            return false;
+        m.reply(value);
+        return true;
+    };
+    const auto replyAt = [&m](const char* path, int size, auto&& getValue) {
+        if (!m.match(path, ""))
+            return false;
+        const absl::optional<int> index = m.sindex(0);
+        if (!index || *index < 0 || *index >= size)
+            return false;
+        m.reply(getValue(*index));
+        return true;
+    };
+
+    // The sizes have the same type on every platform
+    return reply("/num_regions", static_cast<int64_t>(instrument.layers.size()))
+        || reply("/num_groups", instrument.numGroups)
+        || reply("/num_masters", instrument.numMasters)
+        || reply("/num_curves", instrument.curves.getNumCurves())
+        || reply("/num_samples", static_cast<int64_t>(instrument.numPreloadedSamples))
+        || reply("/num_outputs", instrument.numOutputs)
+        || reply("/octave_offset", instrument.octaveOffset)
+        || reply("/note_offset", instrument.noteOffset)
+        || reply("/key/slots", instrument.usedKeys)
+        || replyAt("/key&/label", 128, [&](int key) { return instrument.keyLabels.get(key); })
+        || reply("/sw/last/slots", instrument.lastKeyswitches)
+        || replyAt("/sw/last/&/label", 128, [&](int key) { return instrument.keyswitchLabels.get(key); })
+        || reply("/cc/slots", instrument.usedCCs)
+        || replyAt("/cc&/label", config::numCCs, [&](int cc) { return instrument.ccLabels.get(cc); })
+        || replyAt("/cc&/default", config::numCCs, [&](int cc) { return instrument.defaultCCValues[cc]; })
+        || reply("/sustain_or_sostenuto/slots", instrument.sustainOrSostenuto)
+        || reply("/root_path", instrument.rootPath)
+        || reply("/image", instrument.image)
+        || reply("/image_controls", instrument.imageControls);
+}
+
+void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const char* sig, const sfizz_arg_t* args) noexcept
+{
+    const absl::optional<HostOption> option = findHostOption(path);
+    if (!option)
+        return;
+
+    const HostOptionSpec& spec = hostOptionSpec(*option);
+    const absl::string_view type { sig };
+    if (type.empty()) {
+        // The file can replace this one with a hint
+        const float value = *option == HostOption::SustainCancelsRelease ?
+            static_cast<float>(resources_.getSynthConfig().sustainCancelsRelease) : options_.get(*option);
+        switch (spec.type) {
+        case HostOptionSpec::Type::Bool: m.reply(value != 0.0f); break;
+        case HostOptionSpec::Type::Int: m.reply(static_cast<int32_t>(value)); break;
+        case HostOptionSpec::Type::Float: m.reply(value); break;
+        }
+        return;
     }
 
-    // For a load on the control thread to read
-    publishLoadSettings();
+    if (type == "T" || type == "F")
+        options_.set(*option, type == "T" ? 1.0f : 0.0f);
+    else if (type == "i")
+        options_.set(*option, static_cast<float>(args[0].i));
+    else if (type == "f")
+        options_.set(*option, args[0].f);
+    else if (type == "s" && spec.type == HostOptionSpec::Type::Bool)
+        options_.set(*option, Opcode::read(Default::sustainCancelsRelease, args[0].s) ? 1.0f : 0.0f);
+
+    applyHostOptions();
 }
 
 } // namespace sfz

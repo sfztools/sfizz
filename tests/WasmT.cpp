@@ -82,7 +82,9 @@ void loadInstrument(sfizz_synth_t* synth)
     REQUIRE(sfizz_load_file(synth, "main.sfz"));
     REQUIRE(sfizz_get_num_regions(synth) == 1);
     REQUIRE(sfizz_get_num_preloaded_samples(synth) == 1);
-    REQUIRE(sfizz_get_preload_size(synth) < sampleFrames / 2);
+    float preloadSize = 0.0f;
+    REQUIRE(sfizz_get_option(synth, "/preload_size", &preloadSize));
+    REQUIRE(preloadSize < static_cast<float>(sampleFrames / 2));
 }
 
 // The lowest level of the left channel over some blocks

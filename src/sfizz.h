@@ -54,15 +54,6 @@ extern "C" {
 typedef struct sfizz_synth_t sfizz_synth_t;
 
 /**
- * @brief Processing mode
- * @since 0.5.0
- */
-typedef enum {
-    SFIZZ_PROCESS_LIVE,
-    SFIZZ_PROCESS_FREEWHEELING,
-} sfizz_process_mode_t;
-
-/**
  * @brief How sfizz_save_file() lays out the headers of the saved file.
  * @since 1.3.0
  */
@@ -266,94 +257,12 @@ SFIZZ_EXPORTED_API bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* pa
 SFIZZ_EXPORTED_API bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text);
 
 /**
- * @brief Sets the scala root key.
- * @since 0.4.0
- *
- * @param synth     The synth.
- * @param root_key  The MIDI number of the Scala root key (default 60 for C4).
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_scala_root_key(sfizz_synth_t* synth, int root_key);
-
-/**
- * @brief Gets the scala root key.
- * @since 0.4.0
- *
- * @param synth  The synth.
- *
- * @return The MIDI number of the Scala root key (default 60 for C4).
- */
-SFIZZ_EXPORTED_API int sfizz_get_scala_root_key(sfizz_synth_t* synth);
-
-/**
- * @brief Sets the reference tuning frequency.
- * @since 0.4.0
- *
- * @param synth      The synth.
- * @param frequency  The frequency which indicates where standard tuning A4 is (default 440 Hz).
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_tuning_frequency(sfizz_synth_t* synth, float frequency);
-
-/**
- * @brief Gets the reference tuning frequency.
- * @since 0.4.0
- *
- * @param synth  The synth.
- *
- * @return The frequency which indicates where standard tuning A4 is (default 440 Hz).
- */
-SFIZZ_EXPORTED_API float sfizz_get_tuning_frequency(sfizz_synth_t* synth);
-
-/**
- * @brief Configure stretch tuning using a predefined parametric Railsback curve.
- *
- * A ratio 1/2 is supposed to match the average piano; 0 disables (the default).
- * @since 0.4.0
- *
- * @param synth  The synth.
- * @param ratio  The parameter in domain 0-1.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_load_stretch_tuning_by_ratio(sfizz_synth_t* synth, float ratio);
-
-/**
  * @brief Return the number of regions in the currently loaded SFZ file.
  * @since 0.2.0
  *
  * @param synth  The synth.
  */
 SFIZZ_EXPORTED_API int sfizz_get_num_regions(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of groups in the currently loaded SFZ file.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_groups(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of masters in the currently loaded SFZ file.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_masters(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of curves in the currently loaded SFZ file.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_curves(sfizz_synth_t* synth);
 
 /**
  * @brief Return the number of preloaded samples for the current SFZ file.
@@ -370,7 +279,7 @@ SFIZZ_EXPORTED_API size_t sfizz_get_num_preloaded_samples(sfizz_synth_t* synth);
  * In particular, it runs on the calling thread so voices may well start or stop
  * while the function is checking which voice is active. The count includes
  * the voices of the previous instruments that still play out after a load,
- * so it can exceed sfizz_get_num_voices().
+ * so it can exceed the number given to sfizz_set_num_voices().
  * @since 0.2.0
  *
  * @param synth  The synth.
@@ -779,16 +688,6 @@ SFIZZ_EXPORTED_API void sfizz_send_playback_state(sfizz_synth_t* synth, int dela
 SFIZZ_EXPORTED_API void sfizz_render_block(sfizz_synth_t* synth, float** channels, int num_channels, int num_frames);
 
 /**
- * @brief Get the size of the preloaded data.
- *
- * This returns the number of floats used in the preloading buffers.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API unsigned int sfizz_get_preload_size(sfizz_synth_t* synth);
-
-/**
  * @brief Set the size of the preloaded data in number of floats (not bytes).
  *
  * This reads the start of the samples again, and can take a long time to
@@ -806,145 +705,80 @@ SFIZZ_EXPORTED_API unsigned int sfizz_get_preload_size(sfizz_synth_t* synth);
 SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size);
 
 /**
- * @brief Get the default resampling quality.
+ * @brief Set an engine option.
  *
- * This is the quality setting which the engine uses when the instrument
- * does not use the opcode `sample_quality`. The engine uses distinct
- * default quality settings for live mode and freewheeling mode,
- * which both can be accessed by the means of this function.
- * @since 0.4.0
+ * The audio thread applies the value at its next call. A value out of the range
+ * of the option moves to its closest bound. The options keep their values when
+ * another file is loaded. The same paths work with sfizz_send_message() on the
+ * audio thread.
  *
- * @param      synth  The synth.
- * @param[in]  mode   The processing mode.
+ * | Path                               | Range         | Default | Meaning |
+ * |------------------------------------|---------------|---------|---------|
+ * | `/volume`                          | -144 to 48    | 0       | Volume of the synth, in dB |
+ * | `/tuning_frequency`                | 1 to 20000    | 440     | Frequency of A4, in Hz; replaces the loaded keyboard mapping |
+ * | `/scala_root_key`                  | 0 to 127      | 60      | MIDI key of the first note of the scale; replaces the loaded keyboard mapping |
+ * | `/stretch_tuning`                  | 0 to 1        | 0       | Amount of stretch tuning, along a Railsback curve |
+ * | `/sample_quality`                  | 0 to 10       | 2       | Resampling quality |
+ * | `/freewheeling_sample_quality`     | 0 to 10       | 10      | Resampling quality when freewheeling |
+ * | `/oscillator_quality`              | 0 to 3        | 1       | Oscillator quality |
+ * | `/freewheeling_oscillator_quality` | 0 to 3        | 3       | Oscillator quality when freewheeling |
+ * | `/sustain_cancels_release`         | 0 or 1        | 0       | Whether pressing the sustain pedal holds again the notes in their release; a file can replace it with `hint_sustain_cancels_release` |
+ * | `/minimum_note_duration`           | 0 to 10       | 0       | A note released earlier than this, in seconds, is released when it has played this long |
+ * | `/legacy_levels`                   | 0 or 1        | 0       | Whether to use the levels of sfizz 1.2 and earlier; reload the file for the CC connections to change |
+ * | `/retiring/instruments`            | 0 to 8        | 4       | How many replaced instruments can play out at once after a load; 0 stops the notes on a load |
+ * | `/retiring/silence_level`          | -160 to 0     | -90     | Level, in dB, under which the effects of a replaced instrument count as silent |
+ * | `/retiring/silence_time`           | 0 to 60       | 1       | How long they stay silent, in seconds, before the replaced instrument stops |
+ * | `/retiring/max_tail`               | 0 to 600      | 30      | Longest time, in seconds, that the effects of a replaced instrument ring out |
  *
- * @return The sample quality for the given mode, in the range 0 to 10.
- */
-SFIZZ_EXPORTED_API int sfizz_get_sample_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode);
-
-/**
- * @brief Set the default resampling quality.
+ * @since 2.0.0
  *
- * This is the quality setting which the engine uses when the instrument
- * does not use the opcode `sample_quality`. The engine uses distinct
- * default quality settings for live mode and freewheeling mode,
- * which both can be accessed by the means of this function.
- * @since 0.4.0
+ * @param synth  The synth.
+ * @param path   The path of the option.
+ * @param value  The value; 0 or 1 for an option which is on or off.
  *
- * @param      synth    The synth.
- * @param[in]  mode     The processing mode.
- * @param[in]  quality  The desired sample quality, in the range 0 to 10.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_sample_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode, int quality);
-
-/**
- * @brief Get the default oscillator quality.
- *
- * This is the quality setting which the engine uses when the instrument
- * does not use the opcode `oscillator_quality`. The engine uses distinct
- * default quality settings for live mode and freewheeling mode,
- * which both can be accessed by the means of this function.
- * @since 1.0.0
- *
- * @param      synth  The synth.
- * @param[in]  mode   The processing mode.
- *
- * @return The oscillator quality for the given mode, in the range 0 to 10.
- */
-SFIZZ_EXPORTED_API int sfizz_get_oscillator_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode);
-
-/**
- * @brief Set the default oscillator quality.
- *
- * This is the quality setting which the engine uses when the instrument
- * does not use the opcode `oscillator_quality`. The engine uses distinct
- * default quality settings for live mode and freewheeling mode,
- * which both can be accessed by the means of this function.
- * @since 1.0.0
- *
- * @param      synth    The synth.
- * @param[in]  mode     The processing mode.
- * @param[in]  quality  The desired oscillator quality, in the range 0 to 10.
+ * @return @false if this version has no such option, or if the value is not a
+ *         number. A host can use it to check for an option.
  *
  * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
+ * - Any thread can call this function
  */
-SFIZZ_EXPORTED_API void sfizz_set_oscillator_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode, int quality);
+SFIZZ_EXPORTED_API bool sfizz_set_option(sfizz_synth_t* synth, const char* path, float value);
 
 /**
- * @brief Set whether pressing the sustain pedal cancels the release stage.
- * It can be called while the audio thread renders; the audio thread applies
- * it at its next call.
- * @since 1.2.0
+ * @brief Get the value of an engine option.
  *
- * @param      synth    The synth.
- * @param value
-*/
-SFIZZ_EXPORTED_API void sfizz_set_sustain_cancels_release(sfizz_synth_t* synth, bool value);
-
-/**
- * @brief Use the levels of sfizz 1.2 and earlier: +3dB make-up gain per pan
- * stage, equal-power width, CC11 connected to amplitude by default, and CC7 and
- * CC10 controlling the volume and the pan unless a region uses them. The CC
- * connections change on the next file load. Hosts can turn it on for projects
- * saved with older versions.
- * It can be called while the audio thread renders; the audio thread applies
- * it at its next call.
- * @since 1.3.0
+ * This is the last value that the host set, or the default, even if the audio
+ * thread did not apply it yet, or if the file replaces it with a hint. Loading a
+ * keyboard mapping changes `/tuning_frequency` and `/scala_root_key`.
  *
- * @param      synth    The synth.
- * @param value
-*/
-SFIZZ_EXPORTED_API void sfizz_set_legacy_levels(sfizz_synth_t* synth, bool value);
-
-/**
- * @brief Whether the levels of sfizz 1.2 and earlier are used
- * @since 1.3.0
+ * Besides the paths of sfizz_set_option(), this reads `/num_voices` and
+ * `/preload_size`, which sfizz_set_num_voices() and sfizz_set_preload_size() set.
  *
- * @param      synth    The synth.
-*/
-SFIZZ_EXPORTED_API bool sfizz_get_legacy_levels(sfizz_synth_t* synth);
-
-/**
- * @brief Set the minimum duration of a note, in seconds. A note released
- * earlier has its release postponed until it has played this long, so very
- * short notes from pads or sequencers stay audible. 0 (the default) disables it.
- * @since 1.3.0
+ * @since 2.0.0
  *
- * @param      synth     The synth.
- * @param      duration  The duration in seconds, between 0 and 10.
-*/
-SFIZZ_EXPORTED_API void sfizz_set_minimum_note_duration(sfizz_synth_t* synth, float duration);
-
-/**
- * @brief Get the minimum duration of a note, in seconds.
- * @since 1.3.0
+ * @param      synth  The synth.
+ * @param      path   The path of the option.
+ * @param[out] value  The value; unchanged if this version has no such option.
  *
- * @param      synth    The synth.
-*/
-SFIZZ_EXPORTED_API float sfizz_get_minimum_note_duration(sfizz_synth_t* synth);
+ * @return @false if this version has no such option.
+ *
+ * @par Thread-safety constraints
+ * - Any thread can call this function
+ */
+SFIZZ_EXPORTED_API bool sfizz_get_option(sfizz_synth_t* synth, const char* path, float* value);
 
 /**
- * @brief Set the global instrument volume.
+ * @brief Set the global instrument volume, as sfizz_set_option() does with
+ * `/volume`.
  * @since 0.2.0
  *
  * @param synth   The synth.
- * @param volume  The new volume.
+ * @param volume  The new volume, in dB.
  *
  * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
+ * - Any thread can call this function
  */
 SFIZZ_EXPORTED_API void sfizz_set_volume(sfizz_synth_t* synth, float volume);
-
-/**
- * @brief Return the global instrument volume.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API float sfizz_get_volume(sfizz_synth_t* synth);
 
 /**
  * @brief Set the number of voices used by the synth.
@@ -960,14 +794,6 @@ SFIZZ_EXPORTED_API float sfizz_get_volume(sfizz_synth_t* synth);
  * - @b CT: the function must be invoked from the Control thread
  */
 SFIZZ_EXPORTED_API void sfizz_set_num_voices(sfizz_synth_t* synth, int num_voices);
-
-/**
- * @brief Return the number of voices.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_voices(sfizz_synth_t* synth);
 
 /**
  * @brief Enable freewheeling on the synth.
@@ -1098,72 +924,6 @@ SFIZZ_EXPORTED_API void sfizz_all_sound_off(sfizz_synth_t* synth);
 #define SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX (-1)
 
 /**
- * @brief Get the number of key labels registered in the current sfz file.
- * @since 0.4.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API unsigned int sfizz_get_num_key_labels(sfizz_synth_t* synth);
-
-/**
- * @brief Get the key number for the label registered at index label_index.
- * @since 0.4.0
- *
- * @param synth        The synth.
- * @param label_index  The label index.
- *
- * @returns the number or SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX if the index is out of bounds.
- */
-SFIZZ_EXPORTED_API int sfizz_get_key_label_number(sfizz_synth_t* synth, int label_index);
-
-/**
- * @brief Get the key text for the label registered at index label_index.
- * @since 0.4.0
- *
- * The text belongs to the synth, and is valid until the next call that loads an
- * SFZ file or string, even if that load fails, or until the synth is freed.
- *
- * @param synth        The synth.
- * @param label_index  The label index.
- *
- * @returns the label or @null if the index is out of bounds.
- */
-SFIZZ_EXPORTED_API const char * sfizz_get_key_label_text(sfizz_synth_t* synth, int label_index);
-
-/**
- * @brief Get the number of CC labels registered in the current sfz file
- * @since 0.4.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API unsigned int sfizz_get_num_cc_labels(sfizz_synth_t* synth);
-
-/**
- * @brief Get the CC number for the label registered at index label_index.
- * @since 0.4.0
- *
- * @param synth        The synth.
- * @param label_index  The label index.
- *
- * @returns the number or SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX if the index is out of bounds.
- */
-SFIZZ_EXPORTED_API int sfizz_get_cc_label_number(sfizz_synth_t* synth, int label_index);
-
-/**
- * @brief Get the CC text for the label registered at index label_index.
- * @since 0.4.0
- *
- * The text belongs to the synth, and is valid until the next call that loads an
- * SFZ file or string, even if that load fails, or until the synth is freed.
- *
- * @param synth        The synth.
- * @param label_index  The label index.
- *
- * @returns the label or @null if the index is out of bounds.
- */
-SFIZZ_EXPORTED_API const char * sfizz_get_cc_label_text(sfizz_synth_t* synth, int label_index);
-
-/**
  * @brief Free a block of memory allocated by the library.
  * @brief 1.0.0
  *
@@ -1223,6 +983,52 @@ SFIZZ_EXPORTED_API void sfizz_set_receive_callback(sfizz_client_t* client, sfizz
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t* client, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
+
+/**
+ * @brief Ask for information about the last loaded instrument.
+ *
+ * The answer goes to the receive callback of the client, on the calling thread,
+ * before this function returns. It only covers what does not change after the
+ * load; use sfizz_send_message() on the audio thread for the rest, such as
+ * `/region&/...`. The same paths work there too.
+ *
+ * In these paths, `&` stands for a number, such as `/cc74/label`.
+ *
+ * | Path                          | Type     | Meaning |
+ * |-------------------------------|----------|---------|
+ * | `/num_regions`                | `h`      | Number of regions |
+ * | `/num_groups`                 | `i`      | Number of groups |
+ * | `/num_masters`                | `i`      | Number of masters |
+ * | `/num_curves`                 | `i`      | Number of curves |
+ * | `/num_samples`                | `h`      | Number of preloaded samples |
+ * | `/num_outputs`                | `i`      | Number of stereo outputs |
+ * | `/key/slots`                  | `b`      | Keys that play a region, one bit for each key |
+ * | `/key&/label`                 | `s`, `N` | Label of a key, or nothing |
+ * | `/sw/last/slots`              | `b`      | Keyswitches, one bit for each key |
+ * | `/sw/last/&/label`            | `s`, `N` | Label of a keyswitch, or nothing |
+ * | `/octave_offset`              | `i`      | Value of `octave_offset` |
+ * | `/note_offset`                | `i`      | Value of `note_offset` |
+ * | `/cc/slots`                   | `b`      | CCs that the instrument uses, one bit for each CC |
+ * | `/cc&/label`                  | `s`, `N` | Label of a CC, or nothing |
+ * | `/cc&/default`                | `f`      | Default value of a CC, from 0 to 1 |
+ * | `/sustain_or_sostenuto/slots` | `b`      | CCs used as sustain or sostenuto pedals, one bit for each CC |
+ * | `/root_path`                  | `s`      | Directory of the file |
+ * | `/image`                      | `s`      | Background image |
+ * | `/image_controls`             | `s`      | Image of the controls |
+ *
+ * @since 2.0.0
+ *
+ * @param synth   The synth.
+ * @param client  The client that receives the answer.
+ * @param path    The path to read.
+ *
+ * @return @false if there is no answer: this is another path, or its number is
+ *         out of range.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API bool sfizz_query_instrument(sfizz_synth_t* synth, sfizz_client_t* client, const char* path);
 
 /// @brief Subscribe a client to a log, trace or event path (see SFIZZ_PATH_LOG_*,
 /// SFIZZ_PATH_TRACE_* and SFIZZ_PATH_EVENT_*).

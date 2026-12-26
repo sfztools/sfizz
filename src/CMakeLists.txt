@@ -116,6 +116,7 @@ set(SFIZZ_HEADERS
     sfizz/SIMDHelpers.h
     sfizz/SisterVoiceRing.h
     sfizz/Smoothers.h
+    sfizz/HostOptions.h
     sfizz/Synth.h
     sfizz/SynthConfig.h
     sfizz/Activations.h
@@ -133,6 +134,7 @@ set(SFIZZ_HEADERS
     sfizz.hpp)
 
 set(SFIZZ_SOURCES
+    sfizz/HostOptions.cpp
     sfizz/Synth.cpp
     sfizz/SynthExport.cpp
     sfizz/Activations.cpp

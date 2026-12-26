@@ -8,6 +8,11 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Added
 
+- `sfizz_set_option` and `sfizz_get_option` set and read the engine options by
+  path, such as `/tuning_frequency`, from any thread. The audio thread applies a
+  new value at its next call. The same paths work as messages.
+- `sfizz_query_instrument` reads what a load fixes, such as the labels and the
+  used keys and CCs, on the control thread while the audio thread plays.
 - Opt-in, real-time safe logging and tracing: clients can subscribe to log/trace
   OSC paths (`sfizz_subscribe`, e.g. `/trace/voice/started`, `/trace/voice/released`,
   or OSC `/*` and `//*` wildcards), and text log messages can be buffered and pumped
@@ -55,6 +60,12 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Changed
 
+- An option set by message, such as `/sustain_cancels_release`, now lasts after
+  the next load, like the ones set by function. A value out of range moves to the
+  closest bound instead of the default.
+- `sfizz_set_volume` can be called on any thread.
+- The messages `/key/slots` and `/sw/last/slots` give the keys of the loaded
+  file, and no longer follow the changes made to the regions by messages.
 - The modulations need less memory, especially with large blocks: the regions
   now share their buffers.
 - Loading a file, or reloading the current one, no longer cuts the notes that
@@ -112,11 +123,11 @@ This project tries to adhere to [Semantic Versioning][2].
   region is -3 dB, a hard-panned one is unity), `width` mixes the channels
   linearly, and CC11 is no longer connected to amplitude by default. Hosts can
   restore the previous pan, width and CC11 behaviour for existing projects with
-  `setLegacyLevels(true)` (`sfizz_set_legacy_levels`, OSC `/legacy_levels`).
+  `sfizz_set_option` and `/legacy_levels`.
 - CC7 and CC10 only control the volume and the pan of the files which don't
   mention them, as in ARIA. Any opcode ending in `cc7` or `cc10`, such as
   `set_cc7` or `label_cc7`, makes it an ordinary controller, which starts at 0
-  without a `set_ccN`. `setLegacyLevels(true)` restores the previous behaviour,
+  without a `set_ccN`. The `/legacy_levels` option restores the previous behaviour,
   where only the regions using them mattered and they started at 100 and 0.5.
 - Support the ARIA `pan_law=mma|balance` region opcode.
 - New `width_law=linear|power` region opcode (sfizz extension) to choose the
@@ -153,6 +164,31 @@ This project tries to adhere to [Semantic Versioning][2].
   - `sfizz_get_client_data`: the host gave this pointer to
     `sfizz_create_client`.
   - `sfizz_add_ref`: a synth has one owner, which calls `sfizz_free`.
+- The functions of the engine settings, replaced by `sfizz_set_option` and
+  `sfizz_get_option` with a path:
+
+  | Removed | Path |
+  | --- | --- |
+  | `sfizz_set_sample_quality`, `sfizz_get_sample_quality` | `/sample_quality`, or `/freewheeling_sample_quality` for `SFIZZ_PROCESS_FREEWHEELING` |
+  | `sfizz_set_oscillator_quality`, `sfizz_get_oscillator_quality` | `/oscillator_quality`, or `/freewheeling_oscillator_quality` |
+  | `sfizz_set_tuning_frequency`, `sfizz_get_tuning_frequency` | `/tuning_frequency` |
+  | `sfizz_set_scala_root_key`, `sfizz_get_scala_root_key` | `/scala_root_key` |
+  | `sfizz_load_stretch_tuning_by_ratio` | `/stretch_tuning` |
+  | `sfizz_set_sustain_cancels_release` | `/sustain_cancels_release` |
+  | `sfizz_set_legacy_levels`, `sfizz_get_legacy_levels` | `/legacy_levels` |
+  | `sfizz_set_minimum_note_duration`, `sfizz_get_minimum_note_duration` | `/minimum_note_duration` |
+  | `sfizz_get_volume` | `/volume` |
+  | `sfizz_get_num_voices` | `/num_voices` |
+  | `sfizz_get_preload_size` | `/preload_size` |
+
+  The type `sfizz_process_mode_t` goes with them.
+- The functions of the instrument information, replaced by
+  `sfizz_query_instrument` with a path: `sfizz_get_num_groups`
+  (`/num_groups`), `sfizz_get_num_masters` (`/num_masters`),
+  `sfizz_get_num_curves` (`/num_curves`), `sfizz_get_num_key_labels`,
+  `sfizz_get_key_label_number` and `sfizz_get_key_label_text` (`/key&/label`),
+  `sfizz_get_num_cc_labels`, `sfizz_get_cc_label_number` and
+  `sfizz_get_cc_label_text` (`/cc&/label`).
 - The unused file `Oversampler` class and the JACK client's `--oversampling`
   flag and `set_oversampling` command.
 

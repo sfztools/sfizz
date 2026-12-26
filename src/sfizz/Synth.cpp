@@ -45,7 +45,6 @@ Synth::Synth()
     resetAllControllers(0);
     // Start from settled controllers rather than ramps toward the defaults
     resources_.getMidiState().flushEvents();
-    publishLoadSettings();
 }
 
 Synth::~Synth()
@@ -60,7 +59,7 @@ InstrumentLoader::Settings Synth::getLoadSettings()
     InstrumentLoader::Settings settings;
     settings.numVoices = numVoices_;
     settings.preloadSize = preloadSize_;
-    settings.legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
+    settings.legacyLevels = getLegacyLevels();
 
     std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
     settings.sampleRate = sampleRate_;
@@ -126,7 +125,7 @@ void Synth::applyUpdate(InstrumentUpdate& update) noexcept
 
 void Synth::adoptPendingInstrument() noexcept
 {
-    applyHostSettings();
+    applyHostOptions();
     resources_.getTuning().adoptPending();
 
     // Take the update first: its instrument was published before it, so it is
@@ -156,25 +155,67 @@ void Synth::resetInstruments() noexcept
     stopRetiringInstruments();
 }
 
-void Synth::publishLoadSettings() noexcept
+void Synth::applyHostOptions() noexcept
 {
-    const SynthConfig& synthConfig = resources_.getSynthConfig();
-    legacyLevels_.store(synthConfig.legacyLevels, std::memory_order_relaxed);
+    // Only the options that changed, so that a file's hint stays
+    options_.takeChanged([this](HostOption option) { applyHostOption(option, options_.get(option)); });
 }
 
-void Synth::applyHostSettings() noexcept
+void Synth::applyHostOption(HostOption option, float value) noexcept
 {
-    // Only the settings that changed, so that a file's hint stays
-    if (hostSettingsChanged_.load(std::memory_order_relaxed) == 0)
-        return;
-
-    const unsigned changed = hostSettingsChanged_.exchange(0, std::memory_order_acquire);
     SynthConfig& synthConfig = resources_.getSynthConfig();
-    if (changed & kLegacyLevelsChanged)
-        synthConfig.legacyLevels = legacyLevels_.load(std::memory_order_relaxed);
-
-    if (changed & kSustainCancelsReleaseChanged)
-        synthConfig.sustainCancelsRelease = hostSustainCancelsRelease_.load(std::memory_order_relaxed);
+    switch (option) {
+    case HostOption::SustainCancelsRelease:
+        synthConfig.sustainCancelsRelease = value != 0.0f;
+        break;
+    case HostOption::LegacyLevels:
+        synthConfig.legacyLevels = value != 0.0f;
+        break;
+    case HostOption::MinimumNoteDuration:
+        synthConfig.minimumNoteDuration = value;
+        break;
+    case HostOption::SampleQuality:
+        synthConfig.liveSampleQuality = static_cast<int>(value);
+        break;
+    case HostOption::FreewheelingSampleQuality:
+        synthConfig.freeWheelingSampleQuality = static_cast<int>(value);
+        break;
+    case HostOption::OscillatorQuality:
+        synthConfig.liveOscillatorQuality = static_cast<int>(value);
+        break;
+    case HostOption::FreewheelingOscillatorQuality:
+        synthConfig.freeWheelingOscillatorQuality = static_cast<int>(value);
+        break;
+    case HostOption::Volume:
+        volume_ = value;
+        break;
+    case HostOption::TuningFrequency:
+        resources_.getTuning().setTuningFrequency(value);
+        break;
+    case HostOption::ScalaRootKey:
+        resources_.getTuning().setScalaRootKey(static_cast<int>(value));
+        break;
+    case HostOption::StretchTuning:
+        if (value > 0.0f)
+            resources_.getStretch() = StretchTuning::createRailsbackFromRatio(value);
+        else
+            resources_.getStretch().reset();
+        break;
+    case HostOption::RetiringInstruments:
+        synthConfig.retiringInstruments = static_cast<int>(value);
+        break;
+    case HostOption::RetiringSilenceLevel:
+        synthConfig.retiringSilenceLevel = value;
+        break;
+    case HostOption::RetiringSilenceTime:
+        synthConfig.retiringSilenceTime = value;
+        break;
+    case HostOption::RetiringMaxTail:
+        synthConfig.retiringMaxTail = value;
+        break;
+    case HostOption::Count:
+        break;
+    }
 }
 
 void Synth::playOut(Instrument* previous) noexcept
@@ -249,7 +290,7 @@ void Synth::activateInstrument(bool sameFile) noexcept
 
     // A file without the hint goes back to the host's setting
     synthConfig.sustainCancelsRelease = instrument.sustainCancelsRelease.value_or(
-        hostSustainCancelsRelease_.load(std::memory_order_relaxed));
+        options_.get(HostOption::SustainCancelsRelease) != 0.0f);
 }
 
 void Synth::handBackEndedInstruments() noexcept
@@ -382,44 +423,28 @@ bool Synth::loadScalaString(const std::string& text)
 
 bool Synth::loadKbmFile(const fs::path& path)
 {
-    return resources_.getTuning().loadKbmFile(path);
+    return loadMapping([&](Tuning& tuning) { return tuning.loadKbmFile(path); });
 }
 
 bool Synth::loadKbmString(const std::string& text)
 {
-    return resources_.getTuning().loadKbmString(text);
+    return loadMapping([&](Tuning& tuning) { return tuning.loadKbmString(text); });
 }
 
-void Synth::setScalaRootKey(int rootKey)
+bool Synth::loadMapping(absl::FunctionRef<bool(Tuning&)> load)
 {
-    resources_.getTuning().setScalaRootKey(rootKey);
-}
+    // The mapping has a root key and a frequency of its own, which replace the
+    // ones that the host set before, even if the audio thread did not run yet
+    Tuning& tuning = resources_.getTuning();
+    const unsigned withdrawn = options_.withdrawChanges({ HostOption::TuningFrequency, HostOption::ScalaRootKey });
+    if (!load(tuning)) {
+        options_.restoreChanges(withdrawn);
+        return false;
+    }
 
-int Synth::getScalaRootKey() const
-{
-    return resources_.getTuning().getScalaRootKey();
-}
-
-void Synth::setTuningFrequency(float frequency)
-{
-    resources_.getTuning().setTuningFrequency(frequency);
-}
-
-float Synth::getTuningFrequency() const
-{
-    return resources_.getTuning().getTuningFrequency();
-}
-
-void Synth::loadStretchTuningByRatio(float ratio)
-{
-    SFIZZ_CHECK(ratio >= 0.0f && ratio <= 1.0f);
-    ratio = clamp(ratio, 0.0f, 1.0f);
-
-    absl::optional<StretchTuning>& stretch = resources_.getStretch();
-    if (ratio > 0.0f)
-        stretch = StretchTuning::createRailsbackFromRatio(ratio);
-    else
-        stretch.reset();
+    options_.follow(HostOption::TuningFrequency, tuning.getTuningFrequency());
+    options_.follow(HostOption::ScalaRootKey, static_cast<float>(tuning.getScalaRootKey()));
+    return true;
 }
 
 int Synth::getNumActiveVoices() const noexcept
@@ -1019,114 +1044,6 @@ const std::vector<std::string>& Synth::getMissingFiles() const noexcept
 size_t Synth::getNumPreloadedSamples() const noexcept
 {
     return controlInstrument().numPreloadedSamples;
-}
-
-int Synth::getSampleQuality(ProcessMode mode)
-{
-    SynthConfig& synthConfig = resources_.getSynthConfig();
-    switch (mode) {
-    case ProcessLive:
-        return synthConfig.liveSampleQuality;
-    case ProcessFreewheeling:
-        return synthConfig.freeWheelingSampleQuality;
-    default:
-        SFIZZ_CHECK(false);
-        return 0;
-    }
-}
-
-void Synth::setSampleQuality(ProcessMode mode, int quality)
-{
-    SFIZZ_CHECK(quality >= 0 && quality <= 10);
-    quality = clamp(quality, 0, 10);
-    SynthConfig& synthConfig = resources_.getSynthConfig();
-
-    switch (mode) {
-    case ProcessLive:
-        synthConfig.liveSampleQuality = quality;
-        break;
-    case ProcessFreewheeling:
-        // DBG("Set freewheeling quality" << quality);
-        synthConfig.freeWheelingSampleQuality = quality;
-        break;
-    default:
-        SFIZZ_CHECK(false);
-        break;
-    }
-}
-
-int Synth::getOscillatorQuality(ProcessMode mode)
-{
-    SynthConfig& synthConfig = resources_.getSynthConfig();
-    switch (mode) {
-    case ProcessLive:
-        return synthConfig.liveOscillatorQuality;
-    case ProcessFreewheeling:
-        return synthConfig.freeWheelingOscillatorQuality;
-    default:
-        SFIZZ_CHECK(false);
-        return 0;
-    }
-}
-
-void Synth::setOscillatorQuality(ProcessMode mode, int quality)
-{
-    SFIZZ_CHECK(quality >= 0 && quality <= 3);
-    quality = clamp(quality, 0, 3);
-    SynthConfig& synthConfig = resources_.getSynthConfig();
-
-    switch (mode) {
-    case ProcessLive:
-        synthConfig.liveOscillatorQuality = quality;
-        break;
-    case ProcessFreewheeling:
-        // DBG("Set freewheeling oscillator quality" << quality);
-        synthConfig.freeWheelingOscillatorQuality = quality;
-        break;
-    default:
-        SFIZZ_CHECK(false);
-        break;
-    }
-}
-
-void Synth::setSustainCancelsRelease(bool value)
-{
-    // The audio thread applies it at its next call
-    hostSustainCancelsRelease_.store(value, std::memory_order_relaxed);
-    hostSettingsChanged_.fetch_or(kSustainCancelsReleaseChanged, std::memory_order_release);
-}
-
-void Synth::setLegacyLevels(bool value)
-{
-    // The audio thread applies it at its next call, and the next load
-    // reads it
-    legacyLevels_.store(value, std::memory_order_relaxed);
-    hostSettingsChanged_.fetch_or(kLegacyLevelsChanged, std::memory_order_release);
-}
-
-bool Synth::getLegacyLevels() const noexcept
-{
-    return legacyLevels_.load(std::memory_order_relaxed);
-}
-
-void Synth::setMinimumNoteDuration(float duration) noexcept
-{
-    resources_.getSynthConfig().minimumNoteDuration =
-        Default::minimumNoteDuration.bounds.clamp(duration);
-}
-
-float Synth::getMinimumNoteDuration() const noexcept
-{
-    return resources_.getSynthConfig().minimumNoteDuration;
-}
-
-float Synth::getVolume() const noexcept
-{
-    return volume_;
-}
-void Synth::setVolume(float volume) noexcept
-{
-    volume_ = Default::volume.bounds.clamp(volume);
 }
 
 int Synth::getNumVoices() const noexcept
