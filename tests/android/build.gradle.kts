@@ -32,7 +32,7 @@ android {
     sourceSets {
         getByName("main") {
             // The samples are those of the other tests
-            assets.srcDir("../TestFiles")
+            assets.directories += "../TestFiles"
         }
     }
 
