@@ -136,6 +136,7 @@ add_executable(sfizz_api_tests
     api/FilterEqT.cpp
     api/ModConstantT.cpp
     api/PolyphonyT.cpp
+    api/RegionActivationT.cpp
     api/RegionValuesSetT.cpp
     api/RegionValuesT.cpp
     api/SegmentWalkerT.cpp
