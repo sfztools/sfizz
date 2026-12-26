@@ -19,7 +19,9 @@
 #include "Layer.h"
 #include "Opcode.h"
 #include "RegionSet.h"
+#include "SisterVoiceRing.h"
 #include "SynthConfig.h"
+#include "TriggerEvent.h"
 #include "Voice.h"
 #include "VoiceManager.h"
 #include "VoiceStealing.h"
@@ -31,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <memory>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -51,6 +54,13 @@ struct Region;
  * Each instrument has its own voices, sized for its regions. What does not
  * depend on the file (MIDI state, sample pool) stays in the synth, and the
  * parser's working state in the InstrumentLoader.
+ *
+ * Once a load has published the instrument, the audio thread plays it: it owns
+ * the voices, the modulations, the activations, the held CCs and the state of
+ * the effects, and can change the regions. The preloads are for the control thread only. The
+ * rest stays as the load made it, so both threads can read it, apart from the
+ * sample rate, the block size and the oversampling: the host only changes these
+ * while the audio thread does not run.
  */
 struct Instrument {
     using LayerPtr = std::unique_ptr<Layer>;
@@ -299,10 +309,39 @@ struct Instrument {
      * The audio thread calls it. This can allocate, like the messages which
      * use it.
      *
-     * @param tempo the value given to Layer::registerTempo()
      * @param change changes the region of the layer
      */
-    void changeActivation(Layer& layer, float tempo, absl::FunctionRef<void(Region&)> change);
+    void changeActivation(Layer& layer, absl::FunctionRef<void(Region&)> change);
+
+    /**
+     * @brief Check all regions and start voices for note on events
+     *
+     * @param delay
+     * @param noteNumber
+     * @param velocity
+     */
+    void noteOnDispatch(int delay, int noteNumber, float velocity) noexcept;
+
+    /**
+     * @brief Check all regions and start voices for note off events. This does
+     * not release the voices of the note.
+     *
+     * @param delay
+     * @param noteNumber
+     * @param velocity
+     */
+    void noteOffDispatch(int delay, int noteNumber, float velocity) noexcept;
+
+    /**
+     * @brief Check all regions and start voices for cc events. This does not
+     * send the CC to the voices nor to the effects.
+     *
+     * @param delay
+     * @param ccNumber
+     * @param value
+     * @param extendedArg used for some extendedCC (eg. polyaftertouch note num, etc)
+     */
+    void ccDispatch(int delay, int ccNumber, float value, int extendedArg=-1) noexcept;
 
     /**
      * @brief Hand the <control> voice hints (stealing, release voices
@@ -316,7 +355,7 @@ struct Instrument {
      * and `hint_min_samplerate`. Voices only oversample if the file asks for
      * a minimum sample rate above the current one.
      */
-    void updateOversampling(Logger& logger);
+    void updateOversampling();
     void setSamplesPerBlock(int samplesPerBlock) noexcept;
 
     void addEffectBusesIfNecessary(uint16_t output, double sampleRate, int samplesPerBlock);
@@ -359,14 +398,14 @@ struct Instrument {
      * @brief Replace the voices with numVoices voices (plus the overflow
      * ones), set up for the sample rate, the block size and the regions.
      */
-    void resetVoices(Resources& resources, int numVoices);
+    void resetVoices(int numVoices);
     /**
      * @brief Make voices for the slots from `first` up to `last`, excluded,
      * ready to play the regions. This can run on the control thread while the
      * audio thread plays the instrument, which adds them with
      * VoiceManager::changeNumVoices().
      */
-    std::vector<Voice> makeVoices(Resources& resources, int first, int last);
+    std::vector<Voice> makeVoices(int first, int last);
     /**
      * @brief Set the voices up for the sample rate and the block size, and
      * size their filters, EQs, LFOs and envelopes for the regions
@@ -379,6 +418,51 @@ struct Instrument {
      * they are loaded
      */
     void collectPreloads();
+
+private:
+    /**
+     * @brief Start a voice for a specific region.
+     * This will do the needed polyphony checks and voice stealing.
+     *
+     * @param layer
+     * @param delay
+     * @param triggerEvent
+     * @param ring
+     */
+    void startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept;
+
+    /**
+     * @brief Start all delayed sustain release voices of the region if necessary
+     *
+     * @param layer
+     * @param delay
+     * @param ring
+     */
+    void startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
+
+    /**
+     * @brief Start all delayed sostenuto release voices of the region if necessary
+     *
+     * @param layer
+     * @param delay
+     * @param ring
+     */
+    void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
+
+    /**
+     * @brief Check if we have to kill any voice when starting a new one
+     *      on the specified region with the specified note/cc number
+     *
+     * @param region
+     * @param delay
+     * @param number
+     */
+    void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false);
+
+    Resources& resources_;
+
+    // Distribution used to generate random value for the *rand opcodes
+    std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
 };
 
 } // namespace sfz

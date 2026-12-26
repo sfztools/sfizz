@@ -29,10 +29,7 @@
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
 #include <algorithm>
-#include <chrono>
-#include <iostream>
 #include <iterator>
-#include <random>
 #include <utility>
 
 namespace sfz {
@@ -90,7 +87,7 @@ void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
     std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
     if (instrument->settingsPerVoice.sampleRate != sampleRate_) {
         instrument->setSampleRate(sampleRate_);
-        instrument->updateOversampling(resources_.getLogger());
+        instrument->updateOversampling();
     }
 
     if (instrument->settingsPerVoice.samplesPerBlock != samplesPerBlock_)
@@ -494,7 +491,7 @@ void Synth::setSampleRate(float sampleRate) noexcept
 
     impl.resources_.setSampleRate(sampleRate);
     impl.instrument_->setSampleRate(sampleRate);
-    impl.instrument_->updateOversampling(impl.resources_.getLogger());
+    impl.instrument_->updateOversampling();
 }
 
 void Synth::renderBlock(AudioSpan<float> buffer) noexcept
@@ -705,7 +702,7 @@ void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexce
     if (!impl.instrument_->activations.isLastKeyswitch(noteNumber))
         impl.resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
 
-    impl.noteOnDispatch(delay, noteNumber, normalizedVelocity);
+    impl.instrument_->noteOnDispatch(delay, noteNumber, normalizedVelocity);
 }
 
 void Synth::noteOff(int delay, int noteNumber, int velocity) noexcept
@@ -740,180 +737,13 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
         voice.registerNoteOff(delay, noteNumber, replacedVelocity);
     });
 
-    impl.noteOffDispatch(delay, noteNumber, replacedVelocity);
-}
-
-void Synth::Impl::startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept
-{
-    const Region& region = layer->getRegion();
-
-    if (!instrument_->voiceManager.checkPolyphony(&region, delay, triggerEvent))
-        return;
-
-    Voice* selectedVoice = instrument_->voiceManager.findFreeVoice();
-    if (selectedVoice == nullptr)
-        return;
-
-    selectedVoice->reset();
-    if (selectedVoice->startVoice(*instrument_, *layer, delay, triggerEvent)) {
-        ring.addVoiceToRing(selectedVoice);
-    } else {
-        // Clean up immediately, so the main render loop doesn't try to process it (and it's also available again)
-        selectedVoice->reset();
-    }
-}
-
-void Synth::Impl::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
-{
-    instrument_->forEachActiveVoice([&](Voice& voice) {
-        if (voice.checkOffGroup(region, delay, number)) {
-            const TriggerEvent& event = voice.getTriggerEvent();
-            if (event.type == TriggerEventType::NoteOn && !chokedByCC)
-                noteOffDispatch(delay, event.number, event.value);
-        }
-    });
-}
-
-void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
-{
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
-    SisterVoiceRingBuilder ring;
-    MidiState& midiState = resources_.getMidiState();
-    const TriggerEvent triggerEvent { TriggerEventType::NoteOff, noteNumber, velocity };
-
-    constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
-    for (int cc : noteOffExtendedCCs) {
-        for (Layer* layer : instrument_->activations.forCC(cc)) {
-            layer->updateCCState(cc, midiState.getCCValue(cc));
-        }
-    }
-
-    instrument_->activations.noteOff(noteNumber);
-
-    if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : instrument_->activations.forNote(noteNumber)) {
-            const Region& region = layer->getRegion();
-            if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
-                if (region.trigger == Trigger::release && !region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
-                    continue;
-
-                if (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
-                    continue;
-
-                checkOffGroups(&region, delay, noteNumber);
-                startVoice(layer, delay, triggerEvent, ring);
-            }
-        }
-    }
-}
-
-void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noexcept
-{
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
-    SisterVoiceRingBuilder ring;
-    MidiState& midiState = resources_.getMidiState();
-
-    if (instrument_->activations.noteOn(noteNumber))
-        resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
-
-    constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
-    for (int cc : noteOnExtendedCCs) {
-        for (Layer* layer : instrument_->activations.forCC(cc)) {
-            layer->updateCCState(cc, midiState.getCCValue(cc));
-        }
-    }
-
-    if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : instrument_->activations.forNote(noteNumber)) {
-            if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
-                const Region& region = layer->getRegion();
-                if (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
-                    continue;
-
-                checkOffGroups(&region, delay, noteNumber);
-                TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity };
-                startVoice(layer, delay, triggerEvent, ring);
-            }
-        }
-    }
-
-    instrument_->activations.setPreviousNote(noteNumber);
-}
-
-void Synth::Impl::startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept
-{
-    const Region& region = layer->getRegion();
-    const MidiState& midiState = resources_.getMidiState();
-
-    if ((!region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
-        || (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))) {
-        layer->delayedSustainReleases_.clear();
-        return;
-    }
-
-    for (auto& note: layer->delayedSustainReleases_) {
-        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
-        startVoice(layer, delay, noteOffEvent, ring);
-    }
-
-    layer->delayedSustainReleases_.clear();
-}
-
-void Synth::Impl::startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept
-{
-    const Region& region = layer->getRegion();
-    const MidiState& midiState = resources_.getMidiState();
-
-    if ((!region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
-        || (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))) {
-        layer->delayedSostenutoReleases_.clear();
-        return;
-    }
-
-    for (auto& note: layer->delayedSostenutoReleases_) {
-        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
-        startVoice(layer, delay, noteOffEvent, ring);
-    }
-    layer->delayedSostenutoReleases_.clear();
+    impl.instrument_->noteOffDispatch(delay, noteNumber, replacedVelocity);
 }
 
 void Synth::cc(int delay, int ccNumber, int ccValue) noexcept
 {
     const auto normalizedCC = normalizeCC(ccValue);
     hdcc(delay, ccNumber, normalizedCC);
-}
-
-void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedArg) noexcept
-{
-    SisterVoiceRingBuilder ring;
-    TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
-    MidiState& midiState = resources_.getMidiState();
-    for (Layer* layer : instrument_->activations.forCC(ccNumber)) {
-        const Region& region = layer->getRegion();
-
-        if (region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold)
-            startDelayedSustainReleases(layer, delay, ring);
-
-        if (region.checkSostenuto && ccNumber == region.sostenutoCC && value < region.sostenutoThreshold) {
-            if (layer->sustainPressed_) {
-                for (const auto& v: layer->delayedSostenutoReleases_)
-                    layer->delaySustainRelease(v.first, v.second);
-
-                layer->delayedSostenutoReleases_.clear();
-            } else {
-                startDelayedSostenutoReleases(layer, delay, ring);
-            }
-        }
-
-        if (layer->registerCC(ccNumber, value, randValue, extendedArg)) {
-            if (region.useTimerRange && ! instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
-                continue;
-
-            checkOffGroups(&region, delay, ccNumber, true);
-            startVoice(layer, delay, triggerEvent, ring);
-        }
-    }
 }
 
 void Synth::hdcc(int delay, int ccNumber, float normValue) noexcept
@@ -968,7 +798,7 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
         instrument.notifyEffectBusesCC(ccNumber, normValue);
     });
 
-    ccDispatch(delay, ccNumber, normValue, extendedArg);
+    instrument_->ccDispatch(delay, ccNumber, normValue, extendedArg);
 
     midiState.ccEvent(delay, ccNumber, normValue);
     forEachRetiringInstrument([&](Instrument& retiring) {
@@ -1396,8 +1226,7 @@ void Synth::setNumVoices(int numVoices) noexcept
     // After a lower polyphony, the instrument still has all its voices
     const int numSlots = VoiceManager::getNumSlots(numVoices);
     if (numSlots > impl.controlVoiceSlots_) {
-        std::vector<Voice> voices = impl.controlInstrument().makeVoices(
-            impl.resources_, impl.controlVoiceSlots_, numSlots);
+        std::vector<Voice> voices = impl.controlInstrument().makeVoices(impl.controlVoiceSlots_, numSlots);
         update->voices.insert(update->voices.end(),
             std::make_move_iterator(voices.begin()), std::make_move_iterator(voices.end()));
         impl.controlVoiceSlots_ = numSlots;

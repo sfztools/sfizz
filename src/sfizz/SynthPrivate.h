@@ -2,8 +2,6 @@
 
 #include "Synth.h"
 #include "Effects.h"
-#include "SisterVoiceRing.h"
-#include "TriggerEvent.h"
 #include "Layer.h"
 #include "FilePool.h"
 #include "Instrument.h"
@@ -221,63 +219,6 @@ struct Synth::Impl final {
         AudioSpan<float> tempSpan, AudioSpan<float> tempMixSpan) noexcept;
 
     /**
-     * @brief Check all regions and start voices for note on events
-     *
-     * @param delay
-     * @param noteNumber
-     * @param velocity
-     */
-    void noteOnDispatch(int delay, int noteNumber, float velocity) noexcept;
-
-    /**
-     * @brief Check all regions and start voices for note off events
-     *
-     * @param delay
-     * @param noteNumber
-     * @param velocity
-     */
-    void noteOffDispatch(int delay, int noteNumber, float velocity) noexcept;
-
-    /**
-     * @brief Check all regions and start voices for cc events
-     *
-     * @param delay
-     * @param ccNumber
-     * @param value
-     * @param extendedArg used for some extendedCC (eg. polyaftertouch note num, etc)
-     */
-    void ccDispatch(int delay, int ccNumber, float value, int extendedArg=-1) noexcept;
-
-    /**
-     * @brief Start a voice for a specific region.
-     * This will do the needed polyphony checks and voice stealing.
-     *
-     * @param layer
-     * @param delay
-     * @param triggerEvent
-     * @param ring
-     */
-    void startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept;
-
-    /**
-     * @brief Start all delayed sustain release voices of the region if necessary
-     *
-     * @param layer
-     * @param delay
-     * @param ring
-     */
-    void startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
-
-    /**
-     * @brief Start all delayed sostenuto release voices of the region if necessary
-     *
-     * @param layer
-     * @param delay
-     * @param ring
-     */
-    void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
-
-    /**
      * @brief Load an SFZ document: replace the instrument with a new one,
      * let the previous one play out if it still sounds, parse with `parse`
      * and finalize.
@@ -322,17 +263,6 @@ struct Synth::Impl final {
      * @param extendedArg for some extendedCC (eg. polyaftertouch: note num, etc)
      */
     void performHdcc(int delay, int ccNumber, float normValue, bool asMidi, int extendedArg=-1) noexcept;
-
-    /**
-     * @brief Check if we have to kill any voice when starting a new one
-     *      on the specified region with the specified note/cc number
-     *
-     * @param region
-     * @param delay
-     * @param number
-     */
-    void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false);
-
 
     /**
      * @brief Resets the callback duration breakdown to 0
@@ -399,9 +329,6 @@ struct Synth::Impl final {
     float volume_ { Default::globalVolume };
     // Atomic for the getters, which any thread can call
     std::atomic<int> numVoices_ { config::numVoices };
-
-    // Distribution used to generate random value for the *rand opcodes
-    std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
 
     CallbackBreakdown callbackBreakdown_;
     double dispatchDuration_ { 0 };
