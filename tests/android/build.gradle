@@ -41,7 +41,7 @@ android {
             localDevices {
                 emulator {
                     device = "Pixel 2"
-                    apiLevel = 30
+                    apiLevel = 34
                     systemImageSource = "aosp-atd"
                     testedAbi = emulatorAbi
                 }

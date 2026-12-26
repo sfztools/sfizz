@@ -187,7 +187,7 @@ cmake --preset android-arm64 \
 cmake --build --preset android-arm64-release -j
 ```
 
-[`tests/android`](tests/android) is a small application which loads an instrument from its assets and from a documents provider. Its tests run on an emulator, that Gradle downloads the first time (API 30). They need the Android SDK, and hardware virtualization (KVM on Linux):
+[`tests/android`](tests/android) is a small application which loads an instrument from its assets and from a documents provider. Its tests run on an emulator, that Gradle downloads the first time (API 34). They need the Android SDK, and hardware virtualization (KVM on Linux):
 
 ```bash
 cd tests/android
