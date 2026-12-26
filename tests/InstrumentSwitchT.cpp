@@ -82,6 +82,16 @@ const char* sawFile = R"(
     <region> sample=*saw ampeg_release=0.01 ampeg_sustain=100
 )";
 
+// Play a short note and return the samples that it started
+std::vector<std::string> samplesOfNote(sfz::Synth& synth, int key)
+{
+    synth.noteOn(0, key, 100);
+    std::vector<std::string> samples = playingSamples(synth);
+    synth.noteOff(1, key, 0);
+    synth.allSoundOff();
+    return samples;
+}
+
 } // namespace
 
 TEST_CASE("[Instrument switch] A held note plays on after loading another file")
@@ -1476,4 +1486,158 @@ TEST_CASE("[Live settings] The settings change while another thread renders")
     running.store(false);
     audio.join();
     REQUIRE(synth.getNumActiveVoices() == 0);
+}
+
+TEST_CASE("[Reload] The keyswitch that the player chose stays")
+{
+    using Samples = std::vector<std::string>;
+    const std::string path = testFile("reload_keyswitch.sfz");
+    const std::string regions = R"(
+        <region> sw_last=36 key=60 sample=*sine
+        <region> sw_last=37 key=60 sample=*saw
+        <region> sw_last=38 key=60 sample=*triangle
+    )";
+    const std::string from36 = "<global> sw_default=36 " + regions;
+    const std::string from38 = "<global> sw_default=38 " + regions;
+
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(path, from36));
+    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+
+    SECTION("Without a choice, the new default applies")
+    {
+        REQUIRE(synth.loadSfzString(path, from38));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*triangle" });
+    }
+
+    SECTION("The choice wins over the default, over several reloads")
+    {
+        synth.noteOn(0, 37, 100);
+        synth.noteOff(1, 37, 0);
+        REQUIRE(synth.loadSfzString(path, from36));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
+        // The audio thread never sees the first of these
+        REQUIRE(synth.loadSfzString(path, from36));
+        REQUIRE(synth.loadSfzString(path, from38));
+
+        std::vector<std::string> messages;
+        sfz::Client client(&messages);
+        client.setReceiveCallback(&simpleMessageReceiver);
+        synth.dispatchMessage(client, 0, "/sw/last/current", "", nullptr);
+        CHECK(messages == std::vector<std::string> { "/sw/last/current,i : { 37 }" });
+        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
+
+        // The next keyswitch replaces it
+        synth.noteOn(0, 36, 100);
+        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+    }
+
+    SECTION("Choosing the default counts as a choice")
+    {
+        synth.noteOn(0, 36, 100);
+        REQUIRE(synth.loadSfzString(path, from38));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+    }
+
+    SECTION("A version without the keyswitch uses its default")
+    {
+        synth.noteOn(0, 37, 100);
+        REQUIRE(synth.loadSfzString(path, R"(
+            <global> sw_default=36
+            <region> sw_last=36 key=60 sample=*sine
+            <region> sw_last=38 key=60 sample=*triangle
+        )"));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+
+        // The keyswitch is back
+        REQUIRE(synth.loadSfzString(path, from36));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
+    }
+
+    SECTION("A version which fails to load does not lose it")
+    {
+        synth.noteOn(0, 37, 100);
+        REQUIRE(!synth.loadSfzString(path, "<regoin> sample=*sine"));
+        renderPeak(synth);
+        REQUIRE(synth.loadSfzString(path, from36));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
+    }
+
+    SECTION("Another file starts from its default")
+    {
+        synth.noteOn(0, 37, 100);
+        REQUIRE(synth.loadSfzString(testFile("other_keyswitch.sfz"), from38));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*triangle" });
+        REQUIRE(synth.loadSfzString(path, from36));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+    }
+}
+
+TEST_CASE("[Reload] The regions follow the held keys and the previous note")
+{
+    using Samples = std::vector<std::string>;
+    const std::string path = testFile("reload_held_keys.sfz");
+    const std::string text = R"(
+        <region> sw_down=36 key=60 sample=*sine
+        <region> sw_up=36 key=60 sample=*saw
+        <region> sw_previous=62 key=61 sample=*triangle
+    )";
+
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(path, text));
+    synth.noteOn(0, 36, 100);
+    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+
+    REQUIRE(synth.loadSfzString(path, text));
+    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+    REQUIRE(synth.loadSfzString(testFile("other_held_keys.sfz"), text));
+    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+    synth.noteOff(0, 36, 0);
+    CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
+
+    synth.noteOn(0, 62, 100);
+    REQUIRE(synth.loadSfzString(testFile("other_held_keys.sfz"), text));
+    CHECK(samplesOfNote(synth, 61) == Samples { "*triangle" });
+}
+
+TEST_CASE("[Reload] The round robins carry on")
+{
+    using Samples = std::vector<std::string>;
+    const std::string path = testFile("reload_round_robin.sfz");
+    const std::string regions = R"(
+        <group> lokey=60 hikey=61 seq_length=3
+        <region> seq_position=1 sample=*sine
+        <region> seq_position=2 sample=*saw
+        <region> seq_position=3 sample=*triangle
+    )";
+
+    sfz::Synth synth;
+    synth.setSamplesPerBlock(blockSize);
+    REQUIRE(synth.loadSfzString(path, regions));
+    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+
+    SECTION("Same regions")
+    {
+        REQUIRE(synth.loadSfzString(path, regions));
+        CHECK(samplesOfNote(synth, 61) == Samples { "*saw" });
+        REQUIRE(synth.loadSfzString(path, regions));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*triangle" });
+        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+    }
+
+    SECTION("More regions before, and notes out of the range")
+    {
+        samplesOfNote(synth, 59);
+        samplesOfNote(synth, 62);
+        REQUIRE(synth.loadSfzString(path, "<region> key=20 sample=*noise " + regions));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
+    }
+
+    SECTION("Another file starts from the first position")
+    {
+        REQUIRE(synth.loadSfzString(testFile("other_round_robin.sfz"), regions));
+        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
+    }
 }
