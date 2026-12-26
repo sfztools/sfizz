@@ -51,6 +51,15 @@ public:
     }
 
     /**
+     * @brief Compute the curve for the value of a CC. The curves only cover
+     * [0:1], so the bipolar random CC, in [-1:1], is used as is.
+     */
+    float evalCC(int ccNumber, float value) const
+    {
+        return ccNumber == ExtendedCCs::bipolarRandom ? value : evalNormalized(value);
+    }
+
+    /**
      * @brief Kind of curve interpolator
      */
     enum class Interpolator {
