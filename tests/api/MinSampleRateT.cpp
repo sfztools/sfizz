@@ -79,7 +79,7 @@ TEST_CASE("[Min sample rate] The factor is the smallest power of 2 reaching the 
     REQUIRE(oversampling(8000, hint) == 8); // capped
 }
 
-TEST_CASE("[Min sample rate] Loading a file without the hint stops oversampling")
+TEST_CASE("[Min sample rate] Loading a file without the hint stops oversampling") // #1368
 {
     const std::string region = regionAt(api::Synth::sampleRate - 3000.0);
     api::Synth synth;
