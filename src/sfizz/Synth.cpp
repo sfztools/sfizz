@@ -22,7 +22,6 @@
 #include "Metronome.h"
 #include "SynthConfig.h"
 #include "ScopedFTZ.h"
-#include "utility/Timing.h"
 #include "Voice.h"
 #include "Interpolators.h"
 #include <absl/memory/memory.h>
@@ -509,14 +508,8 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 {
     ScopedFTZ ftz;
     adoptPendingInstrument();
-    resetCallbackBreakdown();
-    callbackBreakdown_.dispatch = dispatchDuration_;
-    dispatchDuration_ = 0.0;
 
-    { // Silence buffer
-        ScopedTiming logger { callbackBreakdown_.renderMethod };
-        buffer.fill(0.0f);
-    }
+    buffer.fill(0.0f);
 
     const size_t numFrames = buffer.getNumFrames();
     if (numFrames < 1) {
@@ -581,13 +574,11 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     changedCCsLastCycle_ = changedCCsThisCycle_;
     changedCCsThisCycle_.clear();
 
-    { // Clear events and advance midi time
-        ScopedTiming logger { callbackBreakdown_.dispatch, ScopedTiming::Operation::addToDuration };
-        midiState.advanceTime(buffer.getNumFrames());
-        forEachRetiringInstrument([numFrames](Instrument& retiring) {
-            retiring.flushHeldCCs(static_cast<int>(numFrames));
-        });
-    }
+    // Clear events and advance midi time
+    midiState.advanceTime(buffer.getNumFrames());
+    forEachRetiringInstrument([numFrames](Instrument& retiring) {
+        retiring.flushHeldCCs(static_cast<int>(numFrames));
+    });
 
     handBackEndedInstruments();
 
@@ -604,14 +595,10 @@ bool Synth::renderInstrument(Instrument& instrument, AudioSpan<float> buffer,
     ModMatrix& mm = *instrument.modMatrix;
     mm.beginCycle(numFrames);
 
-    { // Clear effect busses
-        ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
-        instrument.clearEffectBusInputs(numFrames);
-    }
+    // Clear effect busses
+    instrument.clearEffectBusInputs(numFrames);
 
     { // Main render block
-        ScopedTiming logger { callbackBreakdown_.renderMethod, ScopedTiming::Operation::addToDuration };
-
         if (instrument.hasEffects && instrument.hasActiveVoices())
             instrument.effectsFed = true;
 
@@ -631,10 +618,6 @@ bool Synth::renderInstrument(Instrument& instrument, AudioSpan<float> buffer,
                     bus->addToInputs(tempSpan, addGain, numFrames);
                 }
             }
-            callbackBreakdown_.data += voice.getLastDataDuration();
-            callbackBreakdown_.amplitude += voice.getLastAmplitudeDuration();
-            callbackBreakdown_.filters += voice.getLastFilterDuration();
-            callbackBreakdown_.panning += voice.getLastPanningDuration();
 
             mm.endVoice();
 
@@ -653,8 +636,6 @@ bool Synth::renderInstrument(Instrument& instrument, AudioSpan<float> buffer,
     { // Apply effect buses
         // -- note(jpc) there is always a "main" bus which is initially empty.
         //    without any <effect>, the signal is just going to flow through it.
-        ScopedTiming logger { callbackBreakdown_.effects, ScopedTiming::Operation::addToDuration };
-
         const int numChannels = static_cast<int>(buffer.getNumChannels());
         for (int i = 0; i < instrument.numOutputs; ++i) {
             const auto outputStart = numChannels == 0 ? 0 : (2 * i) % numChannels;
@@ -705,7 +686,6 @@ void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexce
     ASSERT(noteNumber < 128);
     ASSERT(noteNumber >= 0);
     adoptPendingInstrument();
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     if (!instrument_->activations.isLastKeyswitch(noteNumber))
         resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
@@ -724,7 +704,6 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     ASSERT(noteNumber < 128);
     ASSERT(noteNumber >= 0);
     adoptPendingInstrument();
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     // FIXME: Some keyboards (e.g. Casio PX5S) can send a real note-off velocity. In this case, do we have a
     // way in sfz to specify that a release trigger should NOT use the note-on velocity?
@@ -769,8 +748,6 @@ void Synth::performHdcc(int delay, int ccNumber, float normValue, bool asMidi, i
 {
     ASSERT(ccNumber < config::numCCs);
     ASSERT(ccNumber >= 0);
-
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     changedCCsThisCycle_.set(ccNumber);
     ccChangedByHost_.set(ccNumber);
@@ -835,7 +812,6 @@ void Synth::hdPitchWheel(int delay, float normalizedPitch) noexcept
 {
     adoptPendingInstrument();
 
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
     resources_.getMidiState().pitchBendEvent(delay, normalizedPitch);
 
     for (const Instrument::LayerPtr& layer : instrument_->layers) {
@@ -867,7 +843,6 @@ void Synth::channelAftertouch(int delay, int aftertouch) noexcept
 void Synth::hdChannelAftertouch(int delay, float normAftertouch) noexcept
 {
     adoptPendingInstrument();
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     resources_.getMidiState().channelAftertouchEvent(delay, normAftertouch);
 
@@ -891,7 +866,6 @@ void Synth::polyAftertouch(int delay, int noteNumber, int aftertouch) noexcept
 void Synth::hdPolyAftertouch(int delay, int noteNumber, float normAftertouch) noexcept
 {
     adoptPendingInstrument();
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     resources_.getMidiState().polyAftertouchEvent(delay, noteNumber, normAftertouch);
 
@@ -905,7 +879,6 @@ void Synth::hdPolyAftertouch(int delay, int noteNumber, float normAftertouch) no
 void Synth::tempo(int delay, float secondsPerBeat) noexcept
 {
     adoptPendingInstrument();
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     resources_.getBeatClock().setTempo(delay, secondsPerBeat);
 }
@@ -919,7 +892,6 @@ void Synth::bpmTempo(int delay, float beatsPerMinute) noexcept
 void Synth::timeSignature(int delay, int beatsPerBar, int beatUnit)
 {
     adoptPendingInstrument();
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     resources_.getBeatClock().setTimeSignature(delay, TimeSignature(beatsPerBar, beatUnit));
 }
@@ -927,7 +899,6 @@ void Synth::timeSignature(int delay, int beatsPerBar, int beatUnit)
 void Synth::timePosition(int delay, int bar, double barBeat)
 {
     adoptPendingInstrument();
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     BeatClock& beatClock = resources_.getBeatClock();
 
@@ -946,7 +917,6 @@ void Synth::timePosition(int delay, int bar, double barBeat)
 void Synth::playbackState(int delay, int playbackState)
 {
     adoptPendingInstrument();
-    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     resources_.getBeatClock().setPlaying(delay, playbackState == 1);
 }
@@ -1095,11 +1065,6 @@ void Synth::setNumVoices(int numVoices) noexcept
     updateHandoff_.publish(std::move(update));
 }
 
-void Synth::resetCallbackBreakdown()
-{
-    callbackBreakdown_ = CallbackBreakdown();
-}
-
 void Synth::setPreloadSize(uint32_t preloadSize) noexcept
 {
     if (preloadSize == preloadSize_)
@@ -1227,12 +1192,6 @@ bool Synth::shouldReloadKbm()
 {
     return resources_.getTuning().shouldReloadKbm();
 }
-
-const Synth::CallbackBreakdown& Synth::getCallbackBreakdown() const noexcept
-{
-    return callbackBreakdown_;
-}
-
 
 void Synth::allSoundOff() noexcept
 {

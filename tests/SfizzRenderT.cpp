@@ -333,26 +333,6 @@ TEST_CASE("[sfizz_render] rejects invalid channel mappings", "[sfizz_render]")
     REQUIRE(runRender(base + " --percussion-sfz " + quote(dir.path / "missing.sfz")) != 0);
 }
 
-TEST_CASE("[sfizz_render] writes a callback log", "[sfizz_render]")
-{
-    TempDir dir("sfizz_render_e2e");
-    writeSfzFile(dir.path / "main.sfz", "<region> sample=*sine lokey=0 hikey=127 lovel=0 hivel=127\n");
-    writeMidiFile(dir.path / "in.mid", {
-        { 0, { 0x90, 60, 100 } },
-        { 240, { 0x80, 60, 0 } },
-        { 0, { 0xFF, 0x2F, 0 } },
-    });
-    const auto log = dir.path / "render.log";
-    const int rc = runRender("--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid")
-        + " --wav " + quote(dir.path / "out.wav") + " --log " + quote(log) + " -s 8000");
-    REQUIRE(rc == 0);
-    std::ifstream stream(log);
-    REQUIRE(stream.good());
-    std::string header;
-    std::getline(stream, header);
-    REQUIRE(header == "Dispatch,RenderMethod,Data,Amplitude,Filters,Panning,Effects,NumVoices,NumSamples");
-}
-
 TEST_CASE("[sfizz_render] enharmonic note names render like their canonical equivalent", "[sfizz_render]")
 {
     TempDir dir("sfizz_render_e2e");

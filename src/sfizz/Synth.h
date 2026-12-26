@@ -719,24 +719,6 @@ public:
      */
     bool shouldReloadKbm();
 
-    struct CallbackBreakdown
-    {
-        double dispatch { 0 };
-        double renderMethod { 0 };
-        double data { 0 };
-        double amplitude { 0 };
-        double filters { 0 };
-        double panning { 0 };
-        double effects { 0 };
-    };
-    /**
-     * @brief View the callback breakdown for the last frame.
-     * Call from the real-time thread after a renderBlock call.
-     *
-     * @return const CallbackBreakdown&
-     */
-    const CallbackBreakdown& getCallbackBreakdown() const noexcept;
-
     /**
      * @brief Shuts down the current processing, clear buffers and reset the voices.
      *
@@ -1099,11 +1081,6 @@ private:
      */
     void performHdcc(int delay, int ccNumber, float normValue, bool asMidi, int extendedArg=-1) noexcept;
 
-    /**
-     * @brief Resets the callback duration breakdown to 0
-     */
-    void resetCallbackBreakdown();
-
     // Singletons passed as references to the voices (declared before the
     // instruments and the loader, so that the logger outlives them)
     Resources resources_;
@@ -1149,9 +1126,6 @@ private:
     float volume_ { Default::globalVolume };
     // Atomic for the getters, which any thread can call
     std::atomic<int> numVoices_ { config::numVoices };
-
-    CallbackBreakdown callbackBreakdown_;
-    double dispatchDuration_ { 0 };
 
     absl::optional<std::string> lastPath_;
     std::shared_ptr<const FileSource> lastSource_;
