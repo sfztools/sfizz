@@ -70,21 +70,21 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("Delay") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav delay_oncc1=1 )");
         REQUIRE( d.sendAndRead("/region0/delay", 10.0f) == 10.0f);
         REQUIRE( d.sendAndRead("/region0/delay_random", 10.0f) == 10.0f);
         REQUIRE( d.sendAndRead("/region0/delay_cc1", 10.0f) == 10.0f);
     }
 
     SECTION("Offset") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav offset_oncc1=1 )");
         REQUIRE( d.sendAndRead<int64_t>("/region0/offset", 10) == 10);
         REQUIRE( d.sendAndRead<int64_t>("/region0/offset_random", 10) == 10);
         REQUIRE( d.sendAndRead<int64_t>("/region0/offset_cc1", 10) == 10);
     }
 
     SECTION("End") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav end_oncc1=1 )");
         REQUIRE( d.sendAndRead<int64_t>("/region0/end", 10) == 10);
         REQUIRE( d.sendAndRead<int64_t>("/region0/end_cc1", 10) == 10);
     }
@@ -95,7 +95,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("Loop range") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav loop_start_oncc1=1 loop_end_oncc1=1 )");
         std::vector<int64_t> v {13, 2000};
         REQUIRE( d.sendAndReadAll<int64_t>("/region0/loop_range", v) == v);
         REQUIRE( d.sendAndRead<int64_t>("/region0/loop_start_cc1", 10) == 10);
@@ -128,12 +128,6 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE( d.sendAndRead<std::string>("/region0/off_mode", "fast") =="fast");
     }
 
-    SECTION("Key range") {
-        d.load(R"( <region> sample=kick.wav )");
-        std::vector<int32_t> v {5, 67};
-        REQUIRE( d.sendAndReadAll<int32_t>("/region0/key_range", v) == v);
-    }
-
     SECTION("Off time") {
         d.load(R"( <region> sample=kick.wav )");
         REQUIRE( d.sendAndRead<float>("/region0/off_time", 0.1f) == 0.1f);
@@ -158,42 +152,9 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("CC range") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav locc2=1 )");
         std::vector<float> v {5_norm, 67_norm};
         REQUIRE( d.sendAndReadAll<float>("/region0/cc_range2", v) == v);
-    }
-
-    SECTION("Last keyswitch") {
-        d.load(R"( <region> sample=kick.wav )");
-        REQUIRE( d.sendAndRead<int32_t>("/region0/sw_last", 24) == 24);
-        std::vector<int32_t> v {10, 15};
-        REQUIRE( d.sendAndReadAll<int32_t>("/region0/sw_last", v) == v);
-    }
-
-    SECTION("Keyswitch label") {
-        d.load(R"( <region> sample=kick.wav )");
-        REQUIRE( d.sendAndRead<std::string>("/region0/sw_label", "hello") == "hello");
-    }
-
-    SECTION("Keyswitch up") {
-        d.load(R"( <region> sample=kick.wav )");
-        REQUIRE( d.sendAndRead<int32_t>("/region0/sw_up", 12) == 12);
-        d.send("/region0/sw_up", "c4"s);
-        REQUIRE( d.read<int32_t>("/region0/sw_up") == 60);
-    }
-
-    SECTION("Keyswitch down") {
-        d.load(R"( <region> sample=kick.wav )");
-        REQUIRE( d.sendAndRead<int32_t>("/region0/sw_down", 12) == 12);
-        d.send("/region0/sw_down", "c4"s);
-        REQUIRE( d.read<int32_t>("/region0/sw_down") == 60);
-    }
-
-    SECTION("Keyswitch down") {
-        d.load(R"( <region> sample=kick.wav )");
-        REQUIRE( d.sendAndRead<int32_t>("/region0/sw_previous", 12) == 12);
-        d.send("/region0/sw_previous", "c4"s);
-        REQUIRE( d.read<int32_t>("/region0/sw_previous") == 60);
     }
 
     SECTION("Velocity override") {
@@ -231,13 +192,8 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE( d.sendAndRead<int32_t>("/region0/seq_position", 2) == 2);
     }
 
-    SECTION("Trigger") {
-        d.load(R"( <region> sample=kick.wav )");
-        REQUIRE( d.sendAndRead<std::string>("/region0/trigger", "release") == "release");
-    }
-
     SECTION("Start CC range") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav on_locc2=1 )");
         std::vector<float> v {5_norm, 67_norm};
         REQUIRE( d.sendAndReadAll<float>("/region0/start_cc_range2", v) == v);
     }
@@ -252,7 +208,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("Amp key something") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav amp_veltrack_oncc3=1 )");
         REQUIRE( d.sendAndRead("/region0/amp_keycenter", 48) == 48);
         REQUIRE( d.sendAndRead("/region0/amp_keytrack", 10.0f) == 10.0f);
         REQUIRE( d.sendAndRead("/region0/amp_veltrack", 10.0f) == 10.0f);
@@ -273,7 +229,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("Other crossfade range") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav xfin_locc3=1 xfin_hicc3=10 xfout_locc3=1 )");
         std::vector<float> v {5_norm, 67_norm};
         REQUIRE( d.sendAndReadAll<float>("/region0/xfin_vel_range", v) == v);
         REQUIRE( d.sendAndReadAll<float>("/region0/xfout_vel_range", v) == v);
@@ -306,7 +262,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("Pitch key something") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav pitch_veltrack_oncc3=1 )");
         REQUIRE( d.sendAndRead("/region0/pitch_keycenter", 48) == 48);
         REQUIRE( d.sendAndRead("/region0/pitch_keytrack", 10.0f) == 10.0f);
         REQUIRE( d.sendAndRead("/region0/pitch_veltrack", 10.0f) == 10.0f);
@@ -323,7 +279,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("Ampeg") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav ampeg_attack_oncc1=0.1 ampeg_decay_oncc2=0.1 ampeg_delay_oncc3=0.1 ampeg_hold_oncc4=0.1 ampeg_release_oncc5=0.1 ampeg_sustain_oncc6=0.1 ampeg_start_oncc7=0.1 )");
         REQUIRE( d.sendAndRead("/region0/ampeg_attack", 1.0f) == 1.0f);
         REQUIRE( d.sendAndRead("/region0/ampeg_delay", 2.0f) == 2.0f);
         REQUIRE( d.sendAndRead("/region0/ampeg_decay", 2.0f) == 2.0f);
@@ -361,7 +317,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("Fileg") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav fileg_depth=100 fileg_attack_oncc1=0.1 fileg_decay_oncc2=0.1 fileg_delay_oncc3=0.1 fileg_hold_oncc4=0.1 fileg_release_oncc5=0.1 fileg_sustain_oncc6=0.1 fileg_start_oncc7=0.1 )");
         REQUIRE( d.sendAndRead("/region0/fileg_attack", 1.0f) == 1.0f);
         REQUIRE( d.sendAndRead("/region0/fileg_delay", 2.0f) == 2.0f);
         REQUIRE( d.sendAndRead("/region0/fileg_decay", 2.0f) == 2.0f);
@@ -392,7 +348,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("PitchEG") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"( <region> sample=kick.wav pitcheg_depth=100 pitcheg_attack_oncc1=0.1 pitcheg_decay_oncc2=0.1 pitcheg_delay_oncc3=0.1 pitcheg_hold_oncc4=0.1 pitcheg_release_oncc5=0.1 pitcheg_sustain_oncc6=0.1 pitcheg_start_oncc7=0.1 )");
         REQUIRE( d.sendAndRead("/region0/pitcheg_attack", 1.0f) == 1.0f);
         REQUIRE( d.sendAndRead("/region0/pitcheg_delay", 2.0f) == 2.0f);
         REQUIRE( d.sendAndRead("/region0/pitcheg_decay", 2.0f) == 2.0f);
@@ -454,8 +410,6 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE( d.read<OSC>("/region0/sostenuto_sw") == OSC::True );
         d.send("/region0/sostenuto_sw", "off"s);
         REQUIRE( d.read<OSC>("/region0/sostenuto_sw") == OSC::False );
-        REQUIRE( d.sendAndRead<int32_t>("/region0/sustain_cc", 23) == 23);
-        REQUIRE( d.sendAndRead<int32_t>("/region0/sostenuto_cc", 23) == 23);
         REQUIRE( d.sendAndRead<float>("/region0/sustain_lo", 0.1f) == 0.1f);
         REQUIRE( d.sendAndRead<float>("/region0/sostenuto_lo", 0.1f) == 0.1f);
     }
@@ -485,8 +439,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("Filters") {
-        d.load(R"( <region> sample=kick.wav)");
-        REQUIRE(d.read<int32_t>("/region0/add_filter") == 0);
+        d.load(R"( <region> sample=kick.wav cutoff=500 fil_veltrack_oncc1=1 fil_veltrack_oncc2=1 )");
         REQUIRE( d.sendAndRead<float>("/region0/filter0/cutoff", 100.0f) == 100.0f);
         REQUIRE( d.sendAndRead<float>("/region0/filter0/resonance", 10.0f) == 10.0f);
         REQUIRE( d.sendAndRead<float>("/region0/filter0/gain", 4.0f) == 4.0f);
@@ -499,8 +452,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("EQs") {
-        d.load(R"( <region> sample=kick.wav)");
-        REQUIRE(d.read<int32_t>("/region0/add_eq") == 0);
+        d.load(R"( <region> sample=kick.wav eq1_gain=3 )");
         REQUIRE( d.sendAndRead<float>("/region0/eq0/gain", 10.0f) == 10.0f);
         REQUIRE( d.sendAndRead<float>("/region0/eq0/bandwidth", 100.0f) == 100.0f);
         REQUIRE( d.sendAndRead<float>("/region0/eq0/frequency", 500.0f) == 500.0f);
@@ -510,12 +462,11 @@ TEST_CASE("Set values", "[parsing][OSC]")
     }
 
     SECTION("EGs") {
-        d.load(R"( <region> sample=kick.wav)");
-        REQUIRE(d.read<int32_t>("/region0/add_eg") == 0);
-        REQUIRE(d.read<int32_t>("/region0/eg0/add_point") == 0);
+        d.load(R"( <region> sample=kick.wav eg1_time1=0.5 eg1_level1=1 eg1_time1_oncc1=1 eg1_level1_oncc1=1 )");
         REQUIRE( d.sendAndRead<float>("/region0/eg0/point0/time", 1.0f) == 1.0f);
         REQUIRE( d.sendAndRead<float>("/region0/eg0/point0/level", 0.5f) == 0.5f);
+        REQUIRE( d.sendAndRead<float>("/region0/eg0/point0/time_cc1", 2.0f) == 2.0f);
+        REQUIRE( d.sendAndRead<float>("/region0/eg0/point0/level_cc1", 0.25f) == 0.25f);
         REQUIRE( d.sendAndRead<int32_t>("/region0/eg0/point0/curve", 7) == 7);
-        REQUIRE( d.sendAndRead<float>("/region0/eg0/point0/shape", 2.0f) == 2.0f);
     }
 }

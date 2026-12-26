@@ -75,6 +75,18 @@ public:
     }
 
     /**
+     * @brief Returns the held object at the index, or null if not present
+     *
+     * @param index
+     * @return ValueType*
+     */
+    ValueType* find(int index) noexcept
+    {
+        auto it = absl::c_lower_bound(container, index, CCDataComparator<ValueType> {});
+        return it != container.end() && it->cc == index ? &it->data : nullptr;
+    }
+
+    /**
      * @brief Get the value at index or emplace a new one if not present
      *
      * @param index the index of the element
