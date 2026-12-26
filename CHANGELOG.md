@@ -59,6 +59,11 @@ This project tries to adhere to [Semantic Versioning][2].
   not start when there is nothing else to take. On by default: set it to 0 for
   the previous behaviour, where the `hint_stealing` algorithm alone picks the
   voice (based on work in the txhiago/sfizz fork).
+- OSC messages to change the values of a region while it plays, such as its
+  volume, its filter cutoffs or its envelope times. They only change what the
+  region already has: a value for a CC, a filter, an EQ or an envelope that the
+  file doesn't give it is ignored. Adding these, and changing its keys,
+  keyswitches, trigger, pedal CCs or group, needs the file to be loaded again.
 
 ### Changed
 
@@ -66,8 +71,10 @@ This project tries to adhere to [Semantic Versioning][2].
   the next load, like the ones set by function. A value out of range moves to the
   closest bound instead of the default.
 - `sfizz_set_volume` can be called on any thread.
-- The messages `/key/slots` and `/sw/last/slots` give the keys of the loaded
-  file, and no longer follow the changes made to the regions by messages.
+- A region whose sample is missing or unreadable keeps its number, instead of
+  shifting the ones after it: `/regionN` is now always the Nth `<region>` of the
+  file, starting at 0. It never plays, `/regionN/enabled` replies false for it,
+  `sfizz_get_num_regions()` counts it and `sfizz_save_file()` writes it back.
 - The modulations need less memory, especially with large blocks: the regions
   now share their buffers.
 - Loading a file, or reloading the current one, no longer cuts the notes that
@@ -216,11 +223,9 @@ This project tries to adhere to [Semantic Versioning][2].
 - Fix a ModMatrix bug (#1242)
 - Fixed a bug that causes invalid effect output (#1243 by @KKQ-KKQ)
 - Support `lotimer/hitimer` on `trigger=release` regions (#1264)
-- Changing the keys, the keyswitches, the CC conditions and triggers, the
-  trigger or the pedals of a region with an OSC message now fully applies. The
-  added keys and CCs did nothing before, and a new keyswitch did not switch the
-  region. Changing the `group` of a region while it plays no longer leaves its
-  voices in the previous group.
+- Changing the CC conditions or triggers of a region, or its pedal, pitch bend,
+  aftertouch, program or tempo conditions, with an OSC message now applies from
+  the current state of the controllers.
 - Regions dropped at load time for a missing sample were left dangling in the
   keyswitch lists and region sets (use-after-free on the next note)
 - Data races between synth instances running on different threads: the random
@@ -264,6 +269,7 @@ This project tries to adhere to [Semantic Versioning][2].
   taken for chunks
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
+- Every OSC message allocated memory on the audio thread
 
 ## [1.2.3] - 2024-01-15
 

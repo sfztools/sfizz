@@ -549,15 +549,77 @@ TEST_CASE("[Synth] Region by identifier")
         <region>sample=*sine
     )");
 
-    REQUIRE(synth.getNumRegions() == 4);
-    REQUIRE(synth.getRegionView(0) == synth.getRegionById(NumericId<sfz::Region>{0}));
-    REQUIRE(synth.getRegionView(1) == synth.getRegionById(NumericId<sfz::Region>{1}));
-    REQUIRE(nullptr == synth.getRegionById(NumericId<sfz::Region>{2}));
-    REQUIRE(synth.getRegionView(2) == synth.getRegionById(NumericId<sfz::Region>{3}));
-    REQUIRE(nullptr == synth.getRegionById(NumericId<sfz::Region>{4}));
-    REQUIRE(synth.getRegionView(3) == synth.getRegionById(NumericId<sfz::Region>{5}));
+    // The regions without their sample keep their number
+    REQUIRE(synth.getNumRegions() == 6);
+    for (int i = 0; i < 6; ++i) {
+        REQUIRE(synth.getRegionView(i) != nullptr);
+        REQUIRE(synth.getRegionView(i) == synth.getRegionById(NumericId<sfz::Region>{i}));
+        REQUIRE(synth.getLayerView(i)->getIndex() == i);
+        REQUIRE(synth.getRegionView(i)->disabled() == (i == 2 || i == 4));
+    }
     REQUIRE(nullptr == synth.getRegionById(NumericId<sfz::Region>{6}));
     REQUIRE(nullptr == synth.getRegionById(NumericId<sfz::Region>{}));
+}
+
+TEST_CASE("[Synth] Regions without their sample keep their number and never play")
+{
+    sfz::Synth synth;
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    std::vector<std::string> messageList;
+    sfz::Client client(&messageList);
+    client.setReceiveCallback(&simpleMessageReceiver);
+
+    REQUIRE(synth.loadSfzString(testFile("missing_samples.sfz"), R"(
+        <region> key=60 sample=*sine
+        <region> key=60 sample=doesNotExist.wav on_locc20=1 on_hicc20=127 tune_oncc21=100 output=3 eq1_gain=3
+        <region> key=60
+        <region> key=60 sample=doesNotExist.wav oscillator=on
+        <region> key=62 sample=*saw eq1_gain=3
+        <region> key=64 sample=doesNotExist.wav sw_last=24
+    )"));
+    REQUIRE(synth.getNumRegions() == 6);
+    REQUIRE(synth.getInstrument().usedKeys.test(62));
+    REQUIRE_FALSE(synth.getInstrument().usedKeys.test(64));
+    REQUIRE_FALSE(synth.getInstrument().lastKeyswitches.test(24));
+    REQUIRE(synth.getInstrument().numOutputs == 1);
+    REQUIRE_FALSE(synth.getInstrument().usedCCs.test(20));
+    REQUIRE_FALSE(synth.getInstrument().usedCCs.test(21));
+
+    synth.noteOn(0, 60, 100);
+    synth.cc(0, 20, 64);
+    synth.renderBlock(buffer);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { "*sine" });
+
+    // The messages reach the regions of the file, and changing a region without
+    // its sample does not make it play
+    sfizz_arg_t args[2];
+    args[0].f = 6.0f;
+    synth.dispatchMessage(client, 0, "/region4/eq0/gain", "f", args);
+    synth.dispatchMessage(client, 0, "/region1/eq0/gain", "f", args);
+    args[0].i = 62;
+    args[1].i = 62;
+    synth.dispatchMessage(client, 0, "/region1/key_range", "ii", args);
+    synth.dispatchMessage(client, 0, "/region4/sample", "", nullptr);
+    synth.dispatchMessage(client, 0, "/region4/eq0/gain", "", nullptr);
+    synth.dispatchMessage(client, 0, "/region4/enabled", "", nullptr);
+    synth.dispatchMessage(client, 0, "/region1/eq0/gain", "", nullptr);
+    synth.dispatchMessage(client, 0, "/region1/eq0/frequency", "", nullptr);
+    synth.dispatchMessage(client, 0, "/region1/key_range", "", nullptr);
+    synth.dispatchMessage(client, 0, "/region1/enabled", "", nullptr);
+    REQUIRE(messageList == std::vector<std::string> {
+        "/region4/sample,s : { *saw }",
+        "/region4/eq0/gain,f : { 6 }",
+        "/region4/enabled,T : {  }",
+        "/region1/eq0/gain,f : { 6 }",
+        "/region1/eq0/frequency,f : { 50 }",
+        "/region1/key_range,ii : { 60, 60 }",
+        "/region1/enabled,F : {  }",
+    });
+
+    synth.allSoundOff();
+    synth.noteOn(0, 62, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(playingSamples(synth) == std::vector<std::string> { "*saw" });
 }
 
 TEST_CASE("[Synth] sample quality")

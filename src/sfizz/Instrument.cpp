@@ -57,31 +57,6 @@ void Instrument::addPolyphonyGroup(int group, absl::optional<unsigned> polyphony
         voiceManager.ensureNumPolyphonyGroups(group);
 }
 
-void Instrument::changeGroup(Region& region, int64_t group)
-{
-    if (region.group == group)
-        return;
-
-    addPolyphonyGroup(static_cast<int>(group));
-    PolyphonyGroup& previous = voiceManager.getPolyphonyGroup(static_cast<int>(region.group));
-    PolyphonyGroup& next = voiceManager.getPolyphonyGroup(static_cast<int>(group));
-    region.group = group;
-    forEachActiveVoice([&](Voice& voice) {
-        if (voice.getRegion() == &region) {
-            previous.removeVoice(&voice);
-            next.registerVoice(&voice);
-        }
-    });
-}
-
-void Instrument::changeActivation(Layer& layer, absl::FunctionRef<void(Region&)> change)
-{
-    change(layer.getRegion());
-    activations.update(layer, &layer.midiState_);
-    layer.reserveDelayedReleases();
-    layer.syncWithMidiState(static_cast<float>(resources_.getBeatClock().getBeatsPerSecond()));
-}
-
 void Instrument::startFromKeys(const Instrument* previousVersion) noexcept
 {
     const MidiState& midiState = resources_.getMidiState();
@@ -646,19 +621,11 @@ void Instrument::setCurrentSwitch(uint8_t noteValue) noexcept
 
 Layer* Instrument::getLayerById(NumericId<Region> id) const noexcept
 {
-    const size_t size = layers.size();
-    if (size == 0 || !id.valid())
+    // The identifiers are the indices of the layers
+    if (!id.valid() || static_cast<size_t>(id.number()) >= layers.size())
         return nullptr;
 
-    // search a sequence of ordered identifiers with potential gaps
-    size_t index = static_cast<size_t>(id.number());
-    index = std::min(index, size - 1);
-
-    while (index > 0 && layers[index]->getRegion().getId().number() > id.number())
-        --index;
-
-    return (layers[index]->getRegion().getId() == id) ?
-        layers[index].get() : nullptr;
+    return layers[id.number()].get();
 }
 
 void Instrument::collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region)
@@ -746,6 +713,9 @@ void Instrument::collectAllUsedCCs()
     BitArray<config::numCCs> used;
     sustainOrSostenuto.clear();
     for (const LayerPtr& layerPtr : layers) {
+        if (layerPtr->getRegion().sampleMissing)
+            continue;
+
         collectUsedCCsFromRegion(used, layerPtr->getRegion());
         sustainOrSostenuto.set(layerPtr->region_.sustainCC);
         sustainOrSostenuto.set(layerPtr->region_.sostenutoCC);
@@ -764,6 +734,9 @@ void Instrument::collectUsedKeys()
     };
     for (const LayerPtr& layer : layers) {
         const Region& region = layer->getRegion();
+        if (region.sampleMissing)
+            continue;
+
         setRange(usedKeys, region.keyRange);
         if (region.lastKeyswitch)
             lastKeyswitches.set(*region.lastKeyswitch);

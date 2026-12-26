@@ -17,6 +17,9 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
     Instrument& instrument = *instrument_;
     using ModParam = MessagingHelper::ModParam;
 
+    // The messages below change the values which a region already has. What adds
+    // something to a region, or changes the events which play it (keys,
+    // keyswitches, trigger, pedal CCs, group), needs the file to be loaded again.
     switch (hashMessagePath(path, sig)) {
         #define MATCH(p, s) case hash(p "," s): if (m.match(p, s))
         MATCH("/hello", "") { m.reply(""); } break;
@@ -82,17 +85,12 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/output", "") { m.reply(&Region::output); } break;
         MATCH("/region&/output", "i") { m.set(&Region::output, Default::output); } break;
         MATCH("/region&/group", "") { m.reply(&Region::group); } break;
-        MATCH("/region&/group", "h") {
-            if (auto region = m.getRegion())
-                instrument.changeGroup(*region, Opcode::transform(Default::group, args[0].h));
-        } break;
         MATCH("/region&/off_by", "") { m.reply(&Region::offBy); } break;
         MATCH("/region&/off_by", "h") { m.set(&Region::offBy, Default::group); } break;
         MATCH("/region&/off_by", "N") { m.set(&Region::offBy, Default::group); } break;
         MATCH("/region&/off_mode", "") { m.reply(&Region::offMode); } break;
         MATCH("/region&/off_mode", "s") { m.set(&Region::offMode, Default::offMode); } break;
         MATCH("/region&/key_range", "") { m.reply(&Region::keyRange); } break;
-        MATCH("/region&/key_range", "ii") { m.setActivation(&Region::keyRange, Default::loKey, Default::hiKey); } break;
         MATCH("/region&/off_time", "") { m.reply(&Region::offTime); } break;
         MATCH("/region&/off_time", "f") { m.set(&Region::offTime, Default::offTime); } break;
         MATCH("/region&/pitch_keycenter", "") { m.reply(&Region::pitchKeycenter); } break;
@@ -100,48 +98,29 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/vel_range", "") { m.reply(&Region::velocityRange); } break;
         MATCH("/region&/vel_range", "ff") { m.set(&Region::velocityRange); } break;
         MATCH("/region&/bend_range", "") { m.reply(&Region::bendRange); } break;
-        MATCH("/region&/bend_range", "ff") { m.setActivation(&Region::bendRange); } break;
+        MATCH("/region&/bend_range", "ff") { m.setCondition(&Region::bendRange); } break;
         MATCH("/region&/program_range", "") { m.reply(&Region::programRange); } break;
-        MATCH("/region&/program_range", "ii") { m.setActivation(&Region::programRange); } break;
+        MATCH("/region&/program_range", "ii") { m.setCondition(&Region::programRange); } break;
         MATCH("/region&/cc_range&", "") { m.reply(&Region::ccConditions); } break;
-        MATCH("/region&/cc_range&", "ff") { m.setActivation(&Region::ccConditions); } break;
+        MATCH("/region&/cc_range&", "ff") { m.setCondition(&Region::ccConditions); } break;
         MATCH("/region&/sw_last", "") {
             if (auto region = m.getRegion()) {
                 if (region->lastKeyswitch) m.reply(region->lastKeyswitch);
                 else m.reply(region->lastKeyswitchRange);
             }
         } break;
-        MATCH("/region&/sw_last", "i") {
-            m.changeActivation([&](Region& region) {
-                m.set(&Region::lastKeyswitch, Default::key);
-                region.lastKeyswitchRange.reset();
-            });
-        } break;
-        MATCH("/region&/sw_last", "ii") {
-            m.changeActivation([&](Region& region) {
-                region.lastKeyswitch.reset();
-                m.set(&Region::lastKeyswitchRange, Default::key, Default::key);
-            });
-        } break;
         MATCH("/region&/sw_label", "") { m.reply(&Region::keyswitchLabel); } break;
-        MATCH("/region&/sw_label", "s") { m.set(&Region::keyswitchLabel); } break;
         MATCH("/region&/sw_up", "") { m.reply(&Region::upKeyswitch); } break;
-        MATCH("/region&/sw_up", "i") { m.setActivation(&Region::upKeyswitch, Default::key); } break;
-        MATCH("/region&/sw_up", "s") { m.setActivation(&Region::upKeyswitch, Default::key); } break;
         MATCH("/region&/sw_down", "") { m.reply(&Region::downKeyswitch); } break;
-        MATCH("/region&/sw_down", "i") { m.setActivation(&Region::downKeyswitch, Default::key); } break;
-        MATCH("/region&/sw_down", "s") { m.setActivation(&Region::downKeyswitch, Default::key); } break;
         MATCH("/region&/sw_previous", "") { m.reply(&Region::previousKeyswitch); } break;
-        MATCH("/region&/sw_previous", "i") { m.setActivation(&Region::previousKeyswitch, Default::key); } break;
-        MATCH("/region&/sw_previous", "s") { m.setActivation(&Region::previousKeyswitch, Default::key); } break;
         MATCH("/region&/sw_vel", "") { m.reply(&Region::velocityOverride); } break;
         MATCH("/region&/sw_vel", "s") { m.set(&Region::velocityOverride, Default::velocityOverride); } break;
         MATCH("/region&/chanaft_range", "") { m.reply(&Region::aftertouchRange); } break;
-        MATCH("/region&/chanaft_range", "ff") { m.setActivation(&Region::aftertouchRange); } break;
+        MATCH("/region&/chanaft_range", "ff") { m.setCondition(&Region::aftertouchRange); } break;
         MATCH("/region&/polyaft_range", "") { m.reply(&Region::polyAftertouchRange); } break;
         MATCH("/region&/polyaft_range", "ff") { m.set(&Region::polyAftertouchRange); } break;
         MATCH("/region&/bpm_range", "") { m.reply(&Region::bpmRange); } break;
-        MATCH("/region&/bpm_range", "ff") { m.setActivation(&Region::bpmRange, Default::loBPM, Default::hiBPM); } break;
+        MATCH("/region&/bpm_range", "ff") { m.setCondition(&Region::bpmRange, Default::loBPM, Default::hiBPM); } break;
         MATCH("/region&/rand_range", "") { m.reply(&Region::randRange); } break;
         MATCH("/region&/rand_range", "ff") { m.set(&Region::randRange, Default::loNormalized, Default::hiNormalized); } break;
         MATCH("/region&/seq_length", "") { m.reply(&Region::sequenceLength); } break;
@@ -154,14 +133,8 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             }
         } break;
         MATCH("/region&/trigger", "") { m.reply(&Region::trigger); } break;
-        MATCH("/region&/trigger", "s") { m.setActivation(&Region::trigger, Default::trigger); } break;
         MATCH("/region&/start_cc_range&", "") { m.reply(&Region::ccTriggers, false); } break;
-        MATCH("/region&/start_cc_range&", "ff") {
-            m.changeActivation([&](Region& region) {
-                m.set(&Region::ccTriggers);
-                region.triggerOnCC = true;
-            });
-        } break;
+        MATCH("/region&/start_cc_range&", "ff") { m.set(&Region::ccTriggers); } break;
         MATCH("/region&/volume", "") { m.reply(&Region::volume); } break;
         MATCH("/region&/volume", "f") { m.set(&Region::volume, Default::volume); } break;
         // Probably need to rethink the way we set these in both the Region parsing and here before making changes
@@ -432,21 +405,19 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/rt_dead", "T") { m.set(&Region::rtDead, Default::rtDead); } break;
         MATCH("/region&/rt_dead", "F") { m.set(&Region::rtDead, Default::rtDead); } break;
         MATCH("/region&/sustain_sw", "") { m.reply(&Region::checkSustain); } break;
-        MATCH("/region&/sustain_sw", "s") { m.setActivation(&Region::checkSustain, Default::checkSustain); } break;
-        MATCH("/region&/sustain_sw", "T") { m.setActivation(&Region::checkSustain, Default::checkSustain); } break;
-        MATCH("/region&/sustain_sw", "F") { m.setActivation(&Region::checkSustain, Default::checkSustain); } break;
+        MATCH("/region&/sustain_sw", "s") { m.setCondition(&Region::checkSustain, Default::checkSustain); } break;
+        MATCH("/region&/sustain_sw", "T") { m.setCondition(&Region::checkSustain, Default::checkSustain); } break;
+        MATCH("/region&/sustain_sw", "F") { m.setCondition(&Region::checkSustain, Default::checkSustain); } break;
         MATCH("/region&/sostenuto_sw", "") { m.reply(&Region::checkSostenuto); } break;
-        MATCH("/region&/sostenuto_sw", "s") { m.setActivation(&Region::checkSostenuto, Default::checkSostenuto); } break;
-        MATCH("/region&/sostenuto_sw", "T") { m.setActivation(&Region::checkSostenuto, Default::checkSostenuto); } break;
-        MATCH("/region&/sostenuto_sw", "F") { m.setActivation(&Region::checkSostenuto, Default::checkSostenuto); } break;
+        MATCH("/region&/sostenuto_sw", "s") { m.setCondition(&Region::checkSostenuto, Default::checkSostenuto); } break;
+        MATCH("/region&/sostenuto_sw", "T") { m.setCondition(&Region::checkSostenuto, Default::checkSostenuto); } break;
+        MATCH("/region&/sostenuto_sw", "F") { m.setCondition(&Region::checkSostenuto, Default::checkSostenuto); } break;
         MATCH("/region&/sustain_cc", "") { m.reply(&Region::sustainCC); } break;
-        MATCH("/region&/sustain_cc", "i") { m.setActivation(&Region::sustainCC, Default::sustainCC); } break;
         MATCH("/region&/sostenuto_cc", "") { m.reply(&Region::sostenutoCC); } break;
-        MATCH("/region&/sostenuto_cc", "i") { m.setActivation(&Region::sostenutoCC, Default::sostenutoCC); } break;
         MATCH("/region&/sustain_lo", "") { m.reply(&Region::sustainThreshold); } break;
-        MATCH("/region&/sustain_lo", "f") { m.setActivation(&Region::sustainThreshold); } break;
+        MATCH("/region&/sustain_lo", "f") { m.setCondition(&Region::sustainThreshold); } break;
         MATCH("/region&/sostenuto_lo", "") { m.reply(&Region::sostenutoThreshold); } break;
-        MATCH("/region&/sostenuto_lo", "f") { m.setActivation(&Region::sostenutoThreshold); } break;
+        MATCH("/region&/sostenuto_lo", "f") { m.setCondition(&Region::sostenutoThreshold); } break;
         MATCH("/region&/note_selfmask", "") { m.reply(&Region::selfMask); } break;
         MATCH("/region&/note_selfmask", "s") { m.set(&Region::selfMask, Default::selfMask); } break;
         MATCH("/region&/oscillator_phase", "") { m.reply(&Region::oscillatorPhase); } break;
@@ -475,15 +446,6 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
                     if (effectIdx > 0 && effectIdx < ssize(region->gainToEffect))
                         m.set(region->gainToEffect[*effectIdx], Default::effect);
         } break;
-        MATCH("/region&/add_filter", "") {
-            if (auto region = m.getRegion()) {
-                region->filters.emplace_back();
-                int32_t index = region->filters.size() - 1;
-                instrument.settingsPerVoice.maxFilters = max(instrument.settingsPerVoice.maxFilters, region->filters.size());
-                instrument.applySettingsPerVoice();
-                m.reply(index);
-            }
-        } break;
         MATCH("/region&/filter&/cutoff", "") { m.reply(&FilterDescription::cutoff); } break;
         MATCH("/region&/filter&/cutoff", "f") { m.set(&FilterDescription::cutoff, Default::filterCutoff); } break;
         MATCH("/region&/filter&/cutoff_cc&", "") { m.reply(ModId::FilCutoff, ModParam::Depth); } break;
@@ -507,15 +469,6 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/filter&/type", "") { m.reply(&FilterDescription::type); } break;
         MATCH("/region&/filter&/type", "s") { m.set(&FilterDescription::type, Default::filter); } break;
         //----------------------------------------------------------------------
-        MATCH("/region&/add_eq", "") {
-            if (auto region = m.getRegion()) {
-                region->equalizers.emplace_back();
-                int32_t index = region->equalizers.size() - 1;
-                instrument.settingsPerVoice.maxEQs = max(instrument.settingsPerVoice.maxEQs, region->equalizers.size());
-                instrument.applySettingsPerVoice();
-                m.reply(index);
-            }
-        } break;
         MATCH("/region&/eq&/gain", "") { m.reply(&EQDescription::gain); } break;
         MATCH("/region&/eq&/gain", "f") { m.set(&EQDescription::gain, Default::eqGain); } break;
         MATCH("/region&/eq&/bandwidth", "") { m.reply(&EQDescription::bandwidth); } break;
@@ -538,25 +491,6 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/lfo&/wave&", "") { m.reply(&LFODescription::Sub::wave); } break;
         MATCH("/region&/lfo&/wave&", "i") { m.set(&LFODescription::Sub::wave, Default::lfoWave); } break;
         //----------------------------------------------------------------------
-        MATCH("/region&/add_eg", "") {
-            if (auto region = m.getRegion()) {
-                region->flexEGs.emplace_back();
-                region->flexEGs.back().points.emplace_back();
-                int32_t index = region->flexEGs.size() - 1;
-                instrument.settingsPerVoice.maxFlexEGs = max(instrument.settingsPerVoice.maxFlexEGs, region->flexEGs.size());
-                instrument.applySettingsPerVoice();
-                m.reply(index);
-            }
-        } break;
-        MATCH("/region&/eg&/add_point", "") {
-            if (auto region = m.getRegion()) {
-                if (auto eg = m.getEG(*region)) {
-                    eg->points.emplace_back();
-                    int32_t index = eg->points.size() - 2;
-                    m.reply(index);
-                }
-            }
-        } break;
         MATCH("/region&/eg&/point&/time", "") { m.reply(&FlexEGPoint::time); } break;
         MATCH("/region&/eg&/point&/time", "f") { m.set(&FlexEGPoint::time, Default::flexEGPointTime); } break;
         MATCH("/region&/eg&/point&/time_cc&", "") { m.reply(&FlexEGPoint::ccTime); } break;
@@ -568,13 +502,6 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/eg&/point&/curve", "") { m.reply(&FlexEGPoint::curveIndex); } break;
         MATCH("/region&/eg&/point&/curve", "i") { m.set(&FlexEGPoint::curveIndex, Default::curveCC); } break;
         MATCH("/region&/eg&/point&/shape", "") { if (auto point = m.getEGPoint()) m.reply(point->shape()); } break;
-        MATCH("/region&/eg&/point&/shape", "f") {
-            if (auto point = m.getEGPoint()) {
-                float shape;
-                m.set(shape, Default::flexEGPointShape);
-                point->setShape(shape);
-            }
-        } break;
         //----------------------------------------------------------------------
         MATCH("/voice&/trigger_value", "") { m.reply(&TriggerEvent::value); } break;
         MATCH("/voice&/trigger_number", "") { m.reply(&TriggerEvent::number); } break;

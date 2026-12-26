@@ -434,6 +434,11 @@ SFIZZ_EXPORTED_API bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* 
 
 /**
  * @brief Return the number of regions in the currently loaded SFZ file.
+ *
+ * This counts every `<region>` of the file, and the N in the `/regionN/...`
+ * messages is its 0-based position in the file. A region whose sample is
+ * missing or unreadable keeps its number but never plays, and
+ * `/regionN/enabled` replies false for it.
  * @since 0.2.0
  *
  * @param synth  The synth.
@@ -1148,6 +1153,12 @@ SFIZZ_EXPORTED_API void sfizz_set_receive_callback(sfizz_client_t* client, sfizz
 /**
  * @brief Send a message to the synth engine
  * @since 1.0.0
+ *
+ * The messages under /regionN change the values which the region already has. They
+ * can't add a CC, a filter, an EQ or an envelope to it, nor change its keys,
+ * keyswitches, trigger, pedal CCs or group: change the SFZ text and load it again
+ * for that. A value for a CC or an envelope that the region doesn't have is
+ * ignored, with a warning in the log.
  *
  * @param synth        The synth.
  * @param client       The client sending the message.

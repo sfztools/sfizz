@@ -567,9 +567,6 @@ void InstrumentLoader::finalize(const Settings& settings)
     // instrument (activateInstrument()), since they touch what it reads.
     building_->applyVoiceHints();
 
-    size_t currentRegionIndex = 0;
-    size_t currentRegionCount = building_->layers.size();
-
     struct PendingSample {
         uint32_t maxOffset { 0 };
         bool forceFull { false };
@@ -577,17 +574,14 @@ void InstrumentLoader::finalize(const Settings& settings)
     };
     absl::flat_hash_map<sfz::FileId, PendingSample> filesToLoad;
 
-    auto removeCurrentRegion = [this, &currentRegionIndex, &currentRegionCount]() {
-        Layer* layer = building_->layers[currentRegionIndex].get();
-        const Region& region = layer->getRegion();
-        resources_.getLogger().log(LogMessage::Debug, "Removing the region with sample %s", region.sampleId.filename().c_str());
-
-        // buildRegion() registered the region there, do not leave it dangling
-        if (region.parent != nullptr)
-            region.parent->removeRegion(&region);
-
-        building_->layers.erase(building_->layers.begin() + currentRegionIndex);
-        --currentRegionCount;
+    // These regions stay in the instrument, so that the region numbers follow
+    // the file, but nothing triggers them
+    size_t numMissingSamples = 0;
+    const auto disableRegion = [this, &numMissingSamples](Region& region) {
+        resources_.getLogger().log(LogMessage::Debug, "Disabling region %d with sample %s",
+            region.getId().number(), region.sampleId.filename().c_str());
+        region.sampleMissing = true;
+        ++numMissingSamples;
     };
 
     size_t maxFilters { 0 };
@@ -605,15 +599,15 @@ void InstrumentLoader::finalize(const Settings& settings)
     absl::flat_hash_set<std::string> missingSamples;
 
     // Pass 1: resolve sample paths and accumulate maxOffset/forceFull without audio I/O.
-    while (currentRegionIndex < currentRegionCount) {
-        Region& region = building_->layers[currentRegionIndex]->getRegion();
+    for (const Instrument::LayerPtr& layer : building_->layers) {
+        Region& region = layer->getRegion();
         if (!region.isGenerator()) {
             if (!loader.checkSampleId(region.sampleId)) {
                 const std::string path = building_->fileSource->publicPath(rootDirectory / u8Path(region.sampleId.filename()));
                 if (missingSamples.insert(path).second)
                     missingFiles_.push_back(path);
 
-                removeCurrentRegion();
+                disableRegion(region);
                 continue;
             }
 
@@ -623,8 +617,6 @@ void InstrumentLoader::finalize(const Settings& settings)
             else
                 entry.maxOffset = max(entry.maxOffset, region.getMaxOffset());
         }
-
-        ++currentRegionIndex;
     }
 
     // Pass 2: open and load each unique sample file once.
@@ -633,17 +625,36 @@ void InstrumentLoader::finalize(const Settings& settings)
 
     // Pass 3: configure regions using the loaded FileData.
     absl::flat_hash_set<const FileData*> uniqueSamples;
-    currentRegionIndex = 0;
-    while (currentRegionIndex < currentRegionCount) {
-        Layer& layer = *building_->layers[currentRegionIndex];
-        Region& region = layer.getRegion();
+    for (const Instrument::LayerPtr& layer : building_->layers) {
+        Region& region = layer->getRegion();
+
+        // Set the default frequencies on equalizers if needed
+        if (region.equalizers.size() > 0
+            && region.equalizers[0].frequency == Default::eqFrequency) {
+            region.equalizers[0].frequency = Default::defaultEQFreq[0];
+            if (region.equalizers.size() > 1
+                && region.equalizers[1].frequency == Default::eqFrequency) {
+                region.equalizers[1].frequency = Default::defaultEQFreq[1];
+                if (region.equalizers.size() > 2
+                    && region.equalizers[2].frequency == Default::eqFrequency) {
+                    region.equalizers[2].frequency = Default::defaultEQFreq[2];
+                }
+            }
+        }
+
+        if (!region.velocityPoints.empty())
+            region.velCurve = Curve::buildFromVelcurvePoints(
+                region.velocityPoints, Curve::Interpolator::Linear);
+
+        if (region.sampleMissing)
+            continue;
 
         FileDataPtr sampleData;
 
         if (!region.isGenerator()) {
             PendingSample& pending = filesToLoad[region.sampleId];
             if (!pending.data) {
-                removeCurrentRegion();
+                disableRegion(region);
                 continue;
             }
 
@@ -654,7 +665,7 @@ void InstrumentLoader::finalize(const Settings& settings)
                 if (!sampleData->fullyLoaded) {
                     sampleData = loader.loadFile(region.sampleId, 0, true);
                     if (!sampleData) {
-                        removeCurrentRegion();
+                        disableRegion(region);
                         continue;
                     }
 
@@ -716,7 +727,7 @@ void InstrumentLoader::finalize(const Settings& settings)
         else if (!region.isGenerator()) {
             region.waveData = wavePool.createFileWave(loader, region.sampleId.filename());
             if (!region.waveData) {
-                removeCurrentRegion();
+                disableRegion(region);
                 continue;
             }
         }
@@ -732,24 +743,6 @@ void InstrumentLoader::finalize(const Settings& settings)
             }
         }
 
-        // Set the default frequencies on equalizers if needed
-        if (region.equalizers.size() > 0
-            && region.equalizers[0].frequency == Default::eqFrequency) {
-            region.equalizers[0].frequency = Default::defaultEQFreq[0];
-            if (region.equalizers.size() > 1
-                && region.equalizers[1].frequency == Default::eqFrequency) {
-                region.equalizers[1].frequency = Default::defaultEQFreq[1];
-                if (region.equalizers.size() > 2
-                    && region.equalizers[2].frequency == Default::eqFrequency) {
-                    region.equalizers[2].frequency = Default::defaultEQFreq[2];
-                }
-            }
-        }
-
-        if (!region.velocityPoints.empty())
-            region.velCurve = Curve::buildFromVelcurvePoints(
-                region.velocityPoints, Curve::Interpolator::Linear);
-
         maxFilters = max(maxFilters, region.filters.size());
         maxEQs = max(maxEQs, region.equalizers.size());
         maxLFOs = max(maxLFOs, region.lfos.size());
@@ -760,23 +753,16 @@ void InstrumentLoader::finalize(const Settings& settings)
         havePitchLFO = havePitchLFO || region.pitchLFO != absl::nullopt;
         haveFilterLFO = haveFilterLFO || region.filterLFO != absl::nullopt;
         building_->numOutputs = max(region.output + 1, building_->numOutputs);
-
-        ++currentRegionIndex;
     }
 
     building_->numPreloadedSamples = uniqueSamples.size();
 
-    // Remove bad regions with unknown files
-    if (currentRegionCount < building_->layers.size()) {
-        resources_.getLogger().log(LogMessage::Debug, "Removing %zu out of %zu regions",
-            building_->layers.size() - currentRegionCount, building_->layers.size());
+    if (numMissingSamples > 0) {
+        resources_.getLogger().log(LogMessage::Debug, "Disabled %zu out of %zu regions",
+            numMissingSamples, building_->layers.size());
     }
-    building_->layers.resize(currentRegionCount);
-    for (size_t i = 0; i < building_->layers.size(); ++i) {
-        Layer& layer = *building_->layers[i];
-        layer.setIndex(static_cast<int>(i));
-        building_->activations.update(layer);
-    }
+    for (const Instrument::LayerPtr& layer : building_->layers)
+        building_->activations.update(*layer);
 
     building_->collectPreloads();
 
@@ -784,6 +770,9 @@ void InstrumentLoader::finalize(const Settings& settings)
     BitArray<config::numCCs> usedCCs;
     for (const Instrument::LayerPtr& layerPtr : building_->layers) {
         const Region& region = layerPtr->getRegion();
+        if (region.sampleMissing)
+            continue;
+
         Instrument::collectUsedCCsFromRegion(usedCCs, region);
         for (const Region::Connection& connection : region.connections) {
             if (connection.sourceDepthSet && connection.source.id() == ModId::Controller)
@@ -800,6 +789,9 @@ void InstrumentLoader::finalize(const Settings& settings)
     const BitArray<config::numCCs>& takenCCs = legacyLevels ? usedCCs : building_->ccMentionedInFile;
     for (const Instrument::LayerPtr& layerPtr : building_->layers) {
         Region& region = layerPtr->getRegion();
+        if (region.sampleMissing)
+            continue;
+
         constexpr unsigned defaultSmoothness = 10;
         if (!takenCCs.test(7))
             connectImplicitCC(region, ModKey::createCC(7, 4, defaultSmoothness, 0), ModId::Amplitude);

@@ -48,10 +48,6 @@ public:
      * @brief Get the 0-based index of this layer/region in Synth (matches OSC /region<N>).
      */
     int getIndex() const noexcept { return index_; }
-    /**
-     * @brief Set the 0-based index of this layer/region in Synth after compaction.
-     */
-    void setIndex(int index) noexcept { index_ = index; }
 
     /**
      * @brief Reset the activations to their initial states.
