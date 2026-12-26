@@ -1288,3 +1288,18 @@ TEST_CASE("[Parsing] UTF-8 byte order mark (sfizz-ui issue #160)")
     REQUIRE(mock.errors.empty());
     REQUIRE(mock.warnings.empty());
 }
+
+TEST_CASE("[Parsing] A relative path starts from the current directory each time")
+{
+    sfz::Parser parser;
+    const fs::path directory = fs::current_path() / "relative";
+
+    for (int i = 0; i < 3; ++i) {
+        parser.parseString("relative/file.sfz", "<region> sample=*sine");
+        REQUIRE(parser.originalDirectory() == directory);
+    }
+
+    parser.parseFile(testFile("defines.sfz"));
+    parser.parseString("relative/file.sfz", "<region> sample=*sine");
+    REQUIRE(parser.originalDirectory() == directory);
+}
