@@ -130,6 +130,7 @@ add_executable(sfizz_api_tests
     api/ApiHelpers.h
     api/ApiHelpers.cpp
     api/EffectsT.cpp
+    api/ExtendedCCsT.cpp
     api/FilesT.cpp
     api/FilterEqT.cpp
     api/FlexEGT.cpp
