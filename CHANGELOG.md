@@ -28,8 +28,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,
   `sfizz_unrandomize`, `sfizz_importer` and `sfizz_preprocessor` so that they run
   without installing anything else. The CI builds them for Linux (glibc 2.28 or
-  later), macOS and Windows, and publishes them in the releases and in a
-  nightly prerelease.
+  later), macOS and Windows, and publishes them in the releases and in
+  nightly prereleases.
 - WebAssembly builds with Emscripten, with threads: `wasm` and `wasm-test` CMake
   presets, and a CI job which runs smoke tests under Node.
 - `SFIZZ_THREADS` CMake option: when `OFF`, the library starts no threads and

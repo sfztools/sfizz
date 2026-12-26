@@ -79,7 +79,7 @@ scripts/check-programs.sh /tmp/sfizz-programs/bin     # runs them, with the UI i
 On Linux, the programs need the glibc of the build machine or later. The CI builds them on AlmaLinux 8 with GCC 14, for glibc 2.28, see [`programs.yml`](.github/workflows/programs.yml). `sfizz_ui` loads the libraries for the display (X11 or Wayland), OpenGL and the audio (PulseAudio, ALSA or JACK) when it runs. `sfizz_jack` is not included, since it needs the JACK library of the system.
 
 The CI publishes them as `sfizz-programs-<version>-<system>`:
-- **Nightly builds:** each night, [`nightly.yml`](.github/workflows/nightly.yml) replaces the files of the `nightly` prerelease if `develop` changed. It can also be started by hand.
+- **Nightly builds:** each night, [`nightly.yml`](.github/workflows/nightly.yml) publishes a prerelease with a tag of its own, such as `nightly-2026-12-26-a67ec12`, if `develop` changed. The last 7 are kept. It can also be started by hand.
 - **Releases:** pushing a tag such as `1.3.0` publishes a release, with the library and the source code too. A tag with a `-`, such as `1.3.0-rc1`, publishes a prerelease.
 
 ---
