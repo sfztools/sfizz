@@ -95,26 +95,6 @@ float noteGain(const Region& region, int noteNumber, float velocity, const MidiS
     return baseGain;
 }
 
-float crossfadeGain(const Region& region, const MidiState& midiState) noexcept
-{
-    float gain { 1.0f };
-
-    // Crossfades due to CC states
-    for (const auto& ccData : region.crossfadeCCInRange) {
-        const auto ccValue = midiState.getCCValue(ccData.cc);
-        const auto crossfadeRange = ccData.data;
-        gain *= crossfadeIn(crossfadeRange, ccValue, region.crossfadeCCCurve);
-    }
-
-    for (const auto& ccData : region.crossfadeCCOutRange) {
-        const auto ccValue = midiState.getCCValue(ccData.cc);
-        const auto crossfadeRange = ccData.data;
-        gain *= crossfadeOut(crossfadeRange, ccValue, region.crossfadeCCCurve);
-    }
-
-    return gain;
-}
-
 float velocityCurve(const Region& region, float velocity, const MidiState& midiState, const CurveSet& curveSet) noexcept
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);

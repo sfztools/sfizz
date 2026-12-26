@@ -160,13 +160,6 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     }
 
     /**
-     * @brief Get the number of polyphony groups
-     *
-     * @return size_t
-     */
-    size_t getNumPolyphonyGroups() const noexcept { return polyphonyGroups_.size(); }
-
-    /**
      * @brief Find a voice that is not currently playing, or one that was
      * choked once all the voices and overflow voices are in use
      *

@@ -739,12 +739,6 @@ int Voice::Impl::getCurrentSampleQuality() const noexcept
         *region_->sampleQuality : resources_.getSynthConfig().currentSampleQuality();
 }
 
-int Voice::getCurrentSampleQuality() const noexcept
-{
-    Impl& impl = *impl_;
-    return impl.getCurrentSampleQuality();
-}
-
 int Voice::Impl::getCurrentOscillatorQuality() const noexcept
 {
     return (region_ && region_->oscillatorQuality) ?
@@ -2600,12 +2594,6 @@ float Voice::getSampleRate() const noexcept
 {
     Impl& impl = *impl_;
     return impl.sampleRate_;
-}
-
-int Voice::getSamplesPerBlock() const noexcept
-{
-    Impl& impl = *impl_;
-    return impl.samplesPerBlock_;
 }
 
 bool Voice::toBeCleanedUp() const

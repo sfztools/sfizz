@@ -154,20 +154,6 @@ public:
     void setGainToMix(float gain) { _gainToMix = gain; }
 
     /**
-     * @brief Returns the gain for the main out
-     *
-     * @return float
-     */
-    float gainToMain() const { return _gainToMain; }
-
-    /**
-     * @brief Returns the gain for the mix out
-     *
-     * @return float
-     */
-    float gainToMix() const { return _gainToMix; }
-
-    /**
        @brief Resets the input buffers to zero.
      */
     void clearInputs(unsigned nframes);

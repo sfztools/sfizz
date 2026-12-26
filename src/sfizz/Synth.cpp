@@ -811,13 +811,6 @@ void Synth::performHdcc(int delay, int ccNumber, float normValue, bool asMidi, i
     });
 }
 
-float Synth::getHdcc(int ccNumber)
-{
-    ASSERT(ccNumber >= 0);
-    ASSERT(ccNumber < config::numCCs);
-    return resources_.getMidiState().getCCValue(ccNumber);
-}
-
 float Synth::getDefaultHdcc(int ccNumber)
 {
     ASSERT(ccNumber >= 0);
@@ -956,21 +949,6 @@ int Synth::getNumRegions() const noexcept
     return static_cast<int>(controlInstrument().layers.size());
 }
 
-int Synth::getNumGroups() const noexcept
-{
-    return controlInstrument().numGroups;
-}
-
-int Synth::getNumMasters() const noexcept
-{
-    return controlInstrument().numMasters;
-}
-
-int Synth::getNumCurves() const noexcept
-{
-    return static_cast<int>(controlInstrument().curves.getNumCurves());
-}
-
 const Layer* Synth::getLayerView(int idx) const noexcept
 {
     const Instrument& instrument = controlInstrument();
@@ -987,12 +965,6 @@ const EffectBus* Synth::getEffectBusView(int idx, int output) const noexcept
 {
     const Instrument& instrument = controlInstrument();
     return (size_t)idx < instrument.effectBuses[output].size() ? instrument.effectBuses[output][idx].get() : nullptr;
-}
-
-const RegionSet* Synth::getRegionSetView(int idx) const noexcept
-{
-    const Instrument& instrument = controlInstrument();
-    return (size_t)idx < instrument.sets.size() ? instrument.sets[idx].get() : nullptr;
 }
 
 const PolyphonyGroup* Synth::getPolyphonyGroupView(int idx) const noexcept
@@ -1017,11 +989,6 @@ const Voice* Synth::getVoiceView(int idx) const noexcept
     return idx < numVoices ? &instrument_->voiceManager[idx] : nullptr;
 }
 
-bool Synth::getReleaseVoicesYield() const noexcept
-{
-    return controlInstrument().voiceManager.getReleaseVoicesYield();
-}
-
 int Synth::getNumVoiceSlots() const noexcept
 {
     return static_cast<int>(instrument_->voiceManager.cend() - instrument_->voiceManager.cbegin());
@@ -1035,11 +1002,6 @@ const Voice* Synth::getVoiceSlotView(int slot) const noexcept
 int Synth::nextActiveVoiceSlot(int slot) const noexcept
 {
     return instrument_->voiceManager.nextActiveSlot(slot);
-}
-
-unsigned Synth::getNumPolyphonyGroups() const noexcept
-{
-    return controlInstrument().voiceManager.getNumPolyphonyGroups();
 }
 
 const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
@@ -1243,11 +1205,6 @@ void Synth::allSoundOff() noexcept
     instrument_->clearEffectBuses();
     stopRetiringInstruments();
     adoptPendingInstrument();
-}
-
-const BitArray<config::numCCs>& Synth::getUsedCCs() const noexcept
-{
-    return controlInstrument().usedCCs;
 }
 
 void sfz::Synth::subscribe(absl::string_view path, Client& client)
