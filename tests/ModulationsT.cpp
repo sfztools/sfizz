@@ -700,7 +700,7 @@ TEST_CASE("[Modulations] Synths sum the sources of a target in the same order")
     std::vector<std::unique_ptr<sfz::Synth>> synths;
     for (size_t i = 0; i < numSynths; ++i) {
         synths.emplace_back(new sfz::Synth);
-        synths.back()->loadSfzString(fs::current_path() / "tests/TestFiles/mod_order.sfz", sfz);
+        synths.back()->loadSfzString(testFile("mod_order.sfz"), sfz);
     }
 
     std::vector<std::vector<float>> outputs;
@@ -731,7 +731,7 @@ TEST_CASE("[Modulations] Regions with different modulations do not mix them up")
 
     auto render = [&sfz](const std::vector<int>& notes) {
         sfz::Synth synth;
-        synth.loadSfzString(fs::current_path() / "tests/TestFiles/shared_buffers.sfz", sfz);
+        synth.loadSfzString(testFile("shared_buffers.sfz"), sfz);
         synth.setSamplesPerBlock(512);
         for (int cc : { 20, 21, 22, 23 })
             synth.cc(0, cc, 90);
