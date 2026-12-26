@@ -372,6 +372,8 @@ jobs:
       - name: Run the file tests on an emulator
         working-directory: tests/android
         run: ./gradlew emulatorDebugAndroidTest
+      - name: List the tests that ran
+        run: grep -rhE '<testsuite |<testcase ' --include='TEST-*.xml' tests/android/build/outputs/androidTest-results
       - name: Upload the test report
         if: failure()
         uses: actions/upload-artifact@v7
