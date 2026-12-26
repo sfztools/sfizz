@@ -5,12 +5,15 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "Instrument.h"
+#include "BeatClock.h"
 #include "FilePool.h"
 #include "Logger.h"
 #include "MathHelpers.h"
 #include "MidiState.h"
 #include "Region.h"
+#include "Resources.h"
 #include "SIMDHelpers.h"
+#include "Tuning.h"
 #include "utility/Debug.h"
 #include <absl/container/flat_hash_map.h>
 #include <algorithm>
@@ -19,11 +22,12 @@ namespace sfz {
 
 Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
     : modMatrix(new ModMatrix(resources, voiceManager, curves))
+    , resources_(resources)
 {
     voiceManager.setLogger(&resources.getLogger());
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
     settingsPerVoice.samplesPerBlock = samplesPerBlock;
-    resetVoices(resources, numVoices);
+    resetVoices(numVoices);
     modMatrix->setSampleRate(sampleRate);
     modMatrix->setSamplesPerBlock(samplesPerBlock);
     resetDefaultCCValues();
@@ -36,12 +40,12 @@ Instrument::~Instrument()
     forEachActiveVoice([](Voice& voice) { voice.reset(); });
 }
 
-void Instrument::resetVoices(Resources& resources, int numVoices)
+void Instrument::resetVoices(int numVoices)
 {
     for (auto& set : sets)
         set->removeAllVoices();
 
-    voiceManager.requireNumVoices(numVoices, resources);
+    voiceManager.requireNumVoices(numVoices, resources_);
     applySettingsPerVoice();
 }
 
@@ -70,12 +74,179 @@ void Instrument::changeGroup(Region& region, int64_t group)
     });
 }
 
-void Instrument::changeActivation(Layer& layer, float tempo, absl::FunctionRef<void(Region&)> change)
+void Instrument::changeActivation(Layer& layer, absl::FunctionRef<void(Region&)> change)
 {
     change(layer.getRegion());
     activations.update(layer, &layer.midiState_);
     layer.reserveDelayedReleases();
-    layer.syncWithMidiState(tempo);
+    layer.syncWithMidiState(static_cast<float>(resources_.getBeatClock().getBeatsPerSecond()));
+}
+
+void Instrument::startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept
+{
+    const Region& region = layer->getRegion();
+
+    if (!voiceManager.checkPolyphony(&region, delay, triggerEvent))
+        return;
+
+    Voice* selectedVoice = voiceManager.findFreeVoice();
+    if (selectedVoice == nullptr)
+        return;
+
+    selectedVoice->reset();
+    if (selectedVoice->startVoice(*this, *layer, delay, triggerEvent)) {
+        ring.addVoiceToRing(selectedVoice);
+    } else {
+        // Clean up immediately, so the main render loop doesn't try to process it (and it's also available again)
+        selectedVoice->reset();
+    }
+}
+
+void Instrument::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
+{
+    forEachActiveVoice([&](Voice& voice) {
+        if (voice.checkOffGroup(region, delay, number)) {
+            const TriggerEvent& event = voice.getTriggerEvent();
+            if (event.type == TriggerEventType::NoteOn && !chokedByCC)
+                noteOffDispatch(delay, event.number, event.value);
+        }
+    });
+}
+
+void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
+{
+    const auto randValue = randNoteDistribution_(Random::randomGenerator);
+    SisterVoiceRingBuilder ring;
+    MidiState& midiState = resources_.getMidiState();
+    const TriggerEvent triggerEvent { TriggerEventType::NoteOff, noteNumber, velocity };
+
+    constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
+    for (int cc : noteOffExtendedCCs) {
+        for (Layer* layer : activations.forCC(cc)) {
+            layer->updateCCState(cc, midiState.getCCValue(cc));
+        }
+    }
+
+    activations.noteOff(noteNumber);
+
+    if (resources_.getTuning().isKeyMapped(noteNumber)) {
+        for (Layer* layer : activations.forNote(noteNumber)) {
+            const Region& region = layer->getRegion();
+            if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
+                if (region.trigger == Trigger::release && !region.rtDead && !voiceManager.playingAttackVoice(&region))
+                    continue;
+
+                if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
+                    continue;
+
+                checkOffGroups(&region, delay, noteNumber);
+                startVoice(layer, delay, triggerEvent, ring);
+            }
+        }
+    }
+}
+
+void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity) noexcept
+{
+    const auto randValue = randNoteDistribution_(Random::randomGenerator);
+    SisterVoiceRingBuilder ring;
+    MidiState& midiState = resources_.getMidiState();
+
+    if (activations.noteOn(noteNumber))
+        resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
+
+    constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
+    for (int cc : noteOnExtendedCCs) {
+        for (Layer* layer : activations.forCC(cc)) {
+            layer->updateCCState(cc, midiState.getCCValue(cc));
+        }
+    }
+
+    if (resources_.getTuning().isKeyMapped(noteNumber)) {
+        for (Layer* layer : activations.forNote(noteNumber)) {
+            if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
+                const Region& region = layer->getRegion();
+                if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
+                    continue;
+
+                checkOffGroups(&region, delay, noteNumber);
+                TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity };
+                startVoice(layer, delay, triggerEvent, ring);
+            }
+        }
+    }
+
+    activations.setPreviousNote(noteNumber);
+}
+
+void Instrument::startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept
+{
+    const Region& region = layer->getRegion();
+    const MidiState& midiState = resources_.getMidiState();
+
+    if ((!region.rtDead && !voiceManager.playingAttackVoice(&region))
+        || (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))) {
+        layer->delayedSustainReleases_.clear();
+        return;
+    }
+
+    for (auto& note: layer->delayedSustainReleases_) {
+        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
+        startVoice(layer, delay, noteOffEvent, ring);
+    }
+
+    layer->delayedSustainReleases_.clear();
+}
+
+void Instrument::startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept
+{
+    const Region& region = layer->getRegion();
+    const MidiState& midiState = resources_.getMidiState();
+
+    if ((!region.rtDead && !voiceManager.playingAttackVoice(&region))
+        || (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))) {
+        layer->delayedSostenutoReleases_.clear();
+        return;
+    }
+
+    for (auto& note: layer->delayedSostenutoReleases_) {
+        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
+        startVoice(layer, delay, noteOffEvent, ring);
+    }
+    layer->delayedSostenutoReleases_.clear();
+}
+
+void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedArg) noexcept
+{
+    SisterVoiceRingBuilder ring;
+    TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
+    const auto randValue = randNoteDistribution_(Random::randomGenerator);
+    MidiState& midiState = resources_.getMidiState();
+    for (Layer* layer : activations.forCC(ccNumber)) {
+        const Region& region = layer->getRegion();
+
+        if (region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold)
+            startDelayedSustainReleases(layer, delay, ring);
+
+        if (region.checkSostenuto && ccNumber == region.sostenutoCC && value < region.sostenutoThreshold) {
+            if (layer->sustainPressed_) {
+                for (const auto& v: layer->delayedSostenutoReleases_)
+                    layer->delaySustainRelease(v.first, v.second);
+
+                layer->delayedSostenutoReleases_.clear();
+            } else {
+                startDelayedSostenutoReleases(layer, delay, ring);
+            }
+        }
+
+        if (layer->registerCC(ccNumber, value, randValue, extendedArg)) {
+            if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
+                continue;
+
+            checkOffGroups(&region, delay, ccNumber, true);
+            startVoice(layer, delay, triggerEvent, ring);
+        }
+    }
 }
 
 void Instrument::applyVoiceHints()
@@ -106,9 +277,9 @@ void Instrument::applySettingsPerVoice(Voice& voice) const
     voice.setFilterLFOEnabledPerVoice(settingsPerVoice.haveFilterLFO);
 }
 
-std::vector<Voice> Instrument::makeVoices(Resources& resources, int first, int last)
+std::vector<Voice> Instrument::makeVoices(int first, int last)
 {
-    std::vector<Voice> voices = voiceManager.makeVoices(first, last, resources);
+    std::vector<Voice> voices = voiceManager.makeVoices(first, last, resources_);
     for (Voice& voice : voices)
         applySettingsPerVoice(voice);
 
@@ -287,14 +458,14 @@ void Instrument::setSampleRate(double sampleRate)
     }
 }
 
-void Instrument::updateOversampling(Logger& logger)
+void Instrument::updateOversampling()
 {
     int factor = 1;
     while (factor < config::maxOversampling && settingsPerVoice.sampleRate * factor < minSampleRate)
         factor *= 2;
 
     if (factor != oversampling)
-        logger.log(LogMessage::Info, "Oversampling sample playback by %d", factor);
+        resources_.getLogger().log(LogMessage::Info, "Oversampling sample playback by %d", factor);
 
     // The buffer pool is sized for the largest factor, so that a load never
     // has to resize it while the audio thread uses it
