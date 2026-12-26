@@ -322,9 +322,9 @@ jobs:
           "${{ github.workspace }}/simple"
 
   build_for_android:
-    name: Android (arm64-v8a)
+    name: Android (arm64-v8a & emulator)
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -348,25 +348,6 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="${NDK_PATH}/build/cmake/android.toolchain.cmake"
       - name: Build Android libraries
         run: cmake --build --preset android-arm64-release --parallel 2
-
-  test_on_android:
-    name: Android emulator
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Set CPM cache path
-        run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
-      - name: Cache CPM dependencies
-        id: cpm-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.CPM_SOURCE_CACHE }}
-          key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
-      - name: Populate CPM cache on miss
-        if: steps.cpm-cache.outputs.cache-hit != 'true'
-        run: cmake -S . -B "${{ runner.temp }}/cpm-warm" -DSFIZZ_DOWNLOAD_DEPENDENCIES_ONLY=ON
       - name: Allow the emulator to use KVM
         run: sudo chmod a+rw /dev/kvm
       - name: Run the file tests on an emulator
