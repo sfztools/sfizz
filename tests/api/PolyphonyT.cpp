@@ -6,6 +6,7 @@
 
 #include "ApiHelpers.h"
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 #include <string>
 #include <vector>
 
@@ -336,4 +337,142 @@ TEST_CASE("[Polyphony] A note chokes the ones which start before it or with it")
     REQUIRE( synth.keys() == Keys { 69, 81 } );
     synth.renderSeconds(1.5f);
     REQUIRE( synth.keys() == (chokeDelay < 2 ? Keys { 69, 81 } : Keys { 81 }) );
+}
+
+TEST_CASE("[Polyphony] A region takes the limit of the closest header, unless it has its own") // #275
+{
+    api::Synth synth { R"(
+        <region> key=61 sample=*sine polyphony=2
+        <group> polyphony=2
+        <region> key=62 sample=*sine
+        <master> polyphony=3
+        <region> key=63 sample=*sine
+        <group> polyphony=4
+        <region> key=64 sample=*sine polyphony=5
+        <region> key=65 sample=*sine
+    )" };
+    std::vector<int> limits;
+    for (int i = 0; i < 5; ++i)
+        limits.push_back(synth.readInt("/region" + std::to_string(i) + "/polyphony"));
+
+    REQUIRE( limits == std::vector<int> { 2, 2, 3, 5, 4 } );
+}
+
+TEST_CASE("[Polyphony] A region sets the limit of its polyphony group") // #142
+{
+    api::Synth synth { R"(
+        <group> polyphony=2
+        <region> key=60 sample=*sine
+        <group> group=1 polyphony=3
+        <region> key=61 sample=*sine
+        <region> key=62 sample=*sine group=2 polyphony=4
+        <region> key=63 sample=*sine group=4 polyphony=5
+        <group> group=4
+        <region> key=64 sample=*sine
+    )" };
+    // Plays more notes than any limit
+    const auto play = [&synth](int key) {
+        for (int i = 0; i < 6; ++i)
+            synth.noteOn(0, key, 64);
+
+        synth.settle();
+        const int numVoices = synth.numVoices();
+        sfizz_all_sound_off(synth.get());
+        synth.render();
+        return numVoices;
+    };
+    REQUIRE( play(60) == 2 );
+    REQUIRE( play(61) == 3 );
+    REQUIRE( play(62) == 4 );
+    REQUIRE( play(64) == 5 ); // The limit from the previous header
+}
+
+namespace {
+
+// By default the release voices yield, and a load goes back to it
+struct YieldHint {
+    const char* text;
+    bool yields;
+};
+const YieldHint yieldHints[] { { "hint_release_voices_yield=0", false }, { "hint_release_voices_yield=1", true }, { "", true } };
+
+void loadWithHint(api::Synth& synth, const YieldHint& hint, const std::string& sfz)
+{
+    synth.load("<control> hint_release_voices_yield=0 <region> sample=*sine");
+    synth.load(std::string("<control> ") + hint.text + "\n" + sfz);
+    synth.render(); // Switches to the new instrument
+}
+
+} // namespace
+
+TEST_CASE("[Polyphony] Release voices yield to held notes at the engine polyphony") // #1398
+{
+    // A chord at the polyphony limit, three of its notes let go: each starts
+    // a release voice, which takes the oldest voice, a held note, when
+    // release voices don't yield. When they do, the first one takes a released
+    // note, and each of the next ones the release voice before it.
+    const YieldHint& hint = GENERATE(from_range(yieldHints));
+    CAPTURE(hint.text);
+    api::Synth synth;
+    sfizz_set_num_voices(synth.get(), 8);
+    loadWithHint(synth, hint, R"(
+        <region> lokey=60 hikey=80 sample=*sine
+        <region> lokey=60 hikey=80 sample=*saw trigger=release
+    )");
+    for (int key = 60; key < 68; ++key)
+        synth.noteOn(0, key, 100);
+
+    synth.render();
+    for (int key = 65; key < 68; ++key)
+        synth.noteOff(10, key);
+
+    synth.settle();
+    if (hint.yields)
+        REQUIRE( synth.voices() == Voices { { "note_on", 60, 100 }, { "note_on", 61, 100 }, { "note_on", 62, 100 },
+            { "note_on", 63, 100 }, { "note_on", 64, 100 }, { "note_off", 67, 100 } } );
+    else
+        REQUIRE( synth.voices() == Voices { { "note_on", 63, 100 }, { "note_on", 64, 100 },
+            { "note_off", 65, 100 }, { "note_off", 66, 100 }, { "note_off", 67, 100 } } );
+}
+
+TEST_CASE("[Polyphony] A release voice which finds only held notes does not start when release voices yield") // #1398
+{
+    const YieldHint& hint = GENERATE(from_range(yieldHints));
+    CAPTURE(hint.text);
+    api::Synth synth;
+    synth.addConstantSample("long.wav", 4.0f);
+    sfizz_set_num_voices(synth.get(), 4);
+    loadWithHint(synth, hint, R"(
+        <region> lokey=60 hikey=70 sample=*sine
+        <region> key=71 sample=long.wav loop_mode=one_shot
+        <region> key=71 sample=*saw trigger=release
+    )");
+    for (int key = 60; key < 63; ++key)
+        synth.noteOn(0, key, 100);
+
+    // A one-shot note is not released by its note-off, so it stays a held
+    // note when its release voice starts
+    synth.noteOn(0, 71, 100);
+    synth.render();
+    synth.noteOff(10, 71);
+    synth.settle();
+    REQUIRE( synth.keys() == (hint.yields ? Keys { 60, 61, 62, 71 } : Keys { 61, 62, 71, 71 }) );
+}
+
+TEST_CASE("[Polyphony] A new note takes a released note before a held one, unless release voices don't yield") // #1398
+{
+    const YieldHint& hint = GENERATE(from_range(yieldHints));
+    CAPTURE(hint.text);
+    api::Synth synth;
+    sfizz_set_num_voices(synth.get(), 4);
+    loadWithHint(synth, hint, R"(<region> lokey=60 hikey=80 sample=*sine ampeg_release=5)");
+    for (int key = 60; key < 64; ++key)
+        synth.noteOn(0, key, 100);
+
+    synth.render();
+    synth.noteOff(0, 63);
+    synth.noteOn(10, 64, 100);
+    synth.settle();
+    // The released note still sounds, unless it was taken
+    REQUIRE( synth.keys() == (hint.yields ? Keys { 60, 61, 62, 64 } : Keys { 61, 62, 63, 64 }) );
 }
