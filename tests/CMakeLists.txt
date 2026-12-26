@@ -139,6 +139,7 @@ add_executable(sfizz_api_tests
     api/LoggingT.cpp
     api/MinSampleRateT.cpp
     api/ModConstantT.cpp
+    api/ModulationsT.cpp
     api/PolyphonyT.cpp
     api/RegionActivationT.cpp
     api/RegionTriggersT.cpp
