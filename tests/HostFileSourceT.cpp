@@ -223,7 +223,7 @@ TEST_CASE("[HostFileSource] Loads and plays an instrument through the functions 
     {
         const SourcePtr source = host.makeSource();
         REQUIRE( source );
-        REQUIRE( sfizz_load_file_from_source(synth.get(), source.get(), "Piano/main.sfz") );
+        REQUIRE( sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get()) );
     }
     REQUIRE( sfizz_get_num_regions(synth.get()) == 1 );
     REQUIRE( sfizz_get_num_preloaded_samples(synth.get()) == 1 );
@@ -253,7 +253,7 @@ TEST_CASE("[HostFileSource] Streams from the host in the background")
     TestHost host;
     host.files["long.wav"] = makeConstantWav(16384);
     SynthPtr synth = makeSynth();
-    REQUIRE( sfizz_load_string_from_source(synth.get(), host.makeSource().get(), "main.sfz", (region + "long.wav").c_str()) );
+    REQUIRE( sfizz_load_string_from_source(synth.get(), "main.sfz", (region + "long.wav").c_str(), host.makeSource().get()) );
     REQUIRE( host.found == std::set<std::string> { "long.wav" } );
 
     sfizz_send_note_on(synth.get(), 0, 60, 127);
@@ -277,11 +277,11 @@ TEST_CASE("[HostFileSource] A replaced instrument plays out from its own source"
 
     SynthPtr synth = makeSynth();
     sfizz_enable_freewheeling(synth.get());
-    REQUIRE( sfizz_load_file_from_source(synth.get(), loud.makeSource().get(), "main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "main.sfz", loud.makeSource().get()) );
     sfizz_send_note_on(synth.get(), 0, 60, 127);
 
     // Its sample starts to stream after the load
-    REQUIRE( sfizz_load_file_from_source(synth.get(), negative.makeSource().get(), "main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "main.sfz", negative.makeSource().get()) );
     render(synth.get(), firstBlocks);
     REQUIRE( render(synth.get(), steadyBlocks).minimum > 0.1f );
     REQUIRE( loud.numReleased == 0 );
@@ -320,13 +320,13 @@ TEST_CASE("[HostFileSource] The same path in another source is another file")
         return value;
     };
 
-    REQUIRE( sfizz_load_file_from_source(handle, source.get(), "main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(handle, "main.sfz", source.get()) );
     render(handle, 1);
     sfizz_send_cc(handle, 0, 20, 127);
     REQUIRE( getCC20() == 1.0f );
-    REQUIRE( sfizz_load_file_from_source(handle, source.get(), "main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(handle, "main.sfz", source.get()) );
     REQUIRE( getCC20() == 1.0f );
-    REQUIRE( sfizz_load_file_from_source(handle, otherSource.get(), "main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(handle, "main.sfz", otherSource.get()) );
     REQUIRE( getCC20() < 0.1f );
 }
 
@@ -337,13 +337,13 @@ TEST_CASE("[HostFileSource] Reloading shares the samples which did not change")
     host.files["a.wav"] = makeConstantWav(16384);
     const SourcePtr source = host.makeSource();
     SynthPtr synth = makeSynth();
-    REQUIRE( sfizz_load_file_from_source(synth.get(), source.get(), "main.sfz") );
-    REQUIRE( sfizz_load_file_from_source(synth.get(), source.get(), "main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
     REQUIRE( host.getNumOpened("main.sfz") == 2 );
     REQUIRE( host.getNumOpened("a.wav") == 1 );
 
     host.version = 2;
-    REQUIRE( sfizz_load_file_from_source(synth.get(), source.get(), "main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
     REQUIRE( host.getNumOpened("a.wav") == 2 );
 }
 
@@ -363,7 +363,7 @@ TEST_CASE("[HostFileSource] A host downloads what a load did not find")
     bool loaded = false;
     do {
         host.missing.clear();
-        loaded = sfizz_load_file_from_source(synth.get(), source.get(), "Kit/main.sfz");
+        loaded = sfizz_load_file_from_source(synth.get(), "Kit/main.sfz", source.get());
         ++numLoads;
         for (const std::string& path : host.missing)
             host.files[path] = server.files.at(path);
@@ -383,7 +383,7 @@ TEST_CASE("[HostFileSource] The missing files have the paths of the source")
     SynthPtr synth = makeSynth();
     const std::string sfz = "#include \"parts/../other.sfzh\"\n#include \"other.sfzh\"\n"
         + region + "../Samples/a.wav\n" + region + "..\\Kit/../Samples/a.wav\n" + region + "b.wav";
-    sfizz_load_string_from_source(synth.get(), source.get(), "Kit/main.sfz", sfz.c_str());
+    sfizz_load_string_from_source(synth.get(), "Kit/main.sfz", sfz.c_str(), source.get());
 
     std::vector<std::string> missing;
     for (unsigned i = 0; i < sfizz_get_num_missing_files(synth.get()); ++i)
@@ -397,7 +397,7 @@ TEST_CASE("[HostFileSource] The missing files have the paths of the source")
     for (const std::string& path : missing)
         add(memory.get(), path, path == "Kit/other.sfzh" ? "" : makeConstantWav(16384, 1000));
 
-    REQUIRE( sfizz_load_string_from_source(synth.get(), memory.get(), "Kit/main.sfz", sfz.c_str()) );
+    REQUIRE( sfizz_load_string_from_source(synth.get(), "Kit/main.sfz", sfz.c_str(), memory.get()) );
     REQUIRE( sfizz_get_num_missing_files(synth.get()) == 0 );
     REQUIRE( sfizz_get_num_regions(synth.get()) == 3 );
 }
@@ -434,8 +434,8 @@ TEST_CASE("[HostFileSource] A host which fails")
             callbacks.read = [](void*, void*, uint64_t, void*, size_t count) -> int64_t { return static_cast<int64_t>(count) + 1; };
         }
         const SourcePtr source { sfizz_create_file_source(&callbacks, &host) };
-        REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), source.get(), "main.sfz") );
-        sfizz_load_string_from_source(synth.get(), source.get(), "main.sfz", host.files["main.sfz"].c_str());
+        REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
+        sfizz_load_string_from_source(synth.get(), "main.sfz", host.files["main.sfz"].c_str(), source.get());
         REQUIRE( sfizz_get_num_regions(synth.get()) == 0 );
         REQUIRE( host.openFiles == 0 );
     }
@@ -443,9 +443,9 @@ TEST_CASE("[HostFileSource] A host which fails")
     SECTION("Null arguments")
     {
         const SourcePtr source = host.makeSource();
-        REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), nullptr, "main.sfz") );
-        REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), source.get(), nullptr) );
-        REQUIRE_FALSE( sfizz_load_string_from_source(synth.get(), source.get(), "main.sfz", nullptr) );
+        REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), "main.sfz", nullptr) );
+        REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), nullptr, source.get()) );
+        REQUIRE_FALSE( sfizz_load_string_from_source(synth.get(), "main.sfz", nullptr, source.get()) );
         REQUIRE_FALSE( sfizz_add_memory_file(source.get(), "a.wav", "", 0) );
         REQUIRE_FALSE( sfizz_remove_memory_file(source.get(), "a.wav") );
         sfizz_free_file_source(nullptr);
@@ -460,14 +460,14 @@ TEST_CASE("[HostFileSource] Files in memory")
     add(source.get(), "./Piano/../Samples/long.wav", makeConstantWav(16384));
 
     SynthPtr synth = makeSynth();
-    REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), source.get(), "main.sfz") );
-    REQUIRE( sfizz_load_file_from_source(synth.get(), source.get(), "Piano/main.sfz") );
+    REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get()) );
     REQUIRE( sfizz_get_num_regions(synth.get()) == 1 );
     requireWholeSample(synth.get());
 
     // The next load reads the new file
     add(source.get(), "Samples/long.wav", makeConstantWav(-16384));
-    REQUIRE( sfizz_load_file_from_source(synth.get(), source.get(), "Piano/main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get()) );
     sfizz_enable_freewheeling(synth.get());
     sfizz_send_note_on(synth.get(), 0, 60, 127);
     render(synth.get(), firstBlocks);
@@ -475,8 +475,31 @@ TEST_CASE("[HostFileSource] Files in memory")
 
     REQUIRE_FALSE( sfizz_remove_memory_file(source.get(), "long.wav") );
     REQUIRE( sfizz_remove_memory_file(source.get(), "Samples/long.wav") );
-    sfizz_load_file_from_source(synth.get(), source.get(), "Piano/main.sfz");
+    sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get());
     REQUIRE( sfizz_get_num_regions(synth.get()) == 0 );
+}
+
+TEST_CASE("[HostFileSource] Files in memory which only differ by their casing")
+{
+    sfz::MemoryFileSource source;
+    for (const char* path : { "Kit/B.wav", "Kit/a.wav", "Kit/A.wav", "Kit/ab.wav" })
+        source.addFile(path, path, std::strlen(path));
+
+    const auto resolve = [&source](const std::string& path) {
+        std::string id;
+        int64_t version = 0;
+        return source.resolve(path, id, version) ? id : std::string {};
+    };
+    REQUIRE( resolve("Kit/a.wav") == "Kit/a.wav" );
+    REQUIRE( resolve("Kit/A.wav") == "Kit/A.wav" );
+    REQUIRE( resolve("kit/b.WAV") == "Kit/B.wav" );
+    REQUIRE( resolve("KIT/AB.wav") == "Kit/ab.wav" );
+    REQUIRE( resolve("Kit/c.wav").empty() );
+    REQUIRE( resolve("Kit/a.wa").empty() );
+
+    REQUIRE( source.removeFile("Kit/A.wav") );
+    REQUIRE( resolve("Kit/A.wav") == "Kit/a.wav" );
+    REQUIRE_FALSE( source.removeFile("Kit/A.wav") );
 }
 
 TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8")
@@ -486,7 +509,7 @@ TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8")
     add(source.get(), "/Kits/\xC3\xA9t\xC3\xA9/\xE9\x9F\xB3.wav", makeConstantWav(16384));
     add(source.get(), "/shared.wav", makeConstantWav(16384));
     SynthPtr synth = makeSynth();
-    REQUIRE( sfizz_load_file_from_source(synth.get(), source.get(), "/Kits/\xC3\xA9t\xC3\xA9/main.sfz") );
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "/Kits/\xC3\xA9t\xC3\xA9/main.sfz", source.get()) );
     REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
 }
 
@@ -524,7 +547,7 @@ TEST_CASE("[HostFileSource] A relative path does not depend on the previous load
     const SourcePtr source = host.makeSource();
     SynthPtr synth = makeSynth();
     for (int i = 0; i < 2; ++i) {
-        REQUIRE( sfizz_load_string_from_source(synth.get(), source.get(), "Kit/main.sfz", (region + "a.wav").c_str()) );
+        REQUIRE( sfizz_load_string_from_source(synth.get(), "Kit/main.sfz", (region + "a.wav").c_str(), source.get()) );
         REQUIRE( sfizz_get_num_regions(synth.get()) == 1 );
     }
 }

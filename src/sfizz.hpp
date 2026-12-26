@@ -185,7 +185,9 @@ public:
  * there and on its background threads too, possibly several at once, as long as
  * an instrument loaded from the source plays: the samples stream from their
  * files, which are opened again when needed. When freewheeling, the thread which
- * renders can also do it. The audio thread never does it in live mode.
+ * renders can also do it. The audio thread never does it in live mode. If synths
+ * with different control threads share a source, they can also call resolve() at
+ * the same time.
  *
  * These functions must not throw, nor call the synth.
  *
@@ -209,8 +211,10 @@ public:
      *                with the file name: the headerless formats are only known
      *                by it.
      * @param version A number that changes with the content of the file, such
-     *                as a modification time, or 0 if this is not known. With
-     *                the same number, a sample still in memory is not read again.
+     *                as a modification time, or 0 if this is not known. A load
+     *                does not read a sample again if it is still in memory with
+     *                the same number, so with a constant number it can miss a
+     *                change of the file.
      *
      * @return @false if there is no such file.
      */
@@ -347,8 +351,10 @@ public:
      * at the switch.
      *
      * Loading the path of the previous load again keeps the CCs that the host
-     * sent. Replacing it by another path sets all the CCs to the defaults of
-     * the new file, so send the ones to restore after the load.
+     * sent, the keyswitch that the player chose if the file still has it, and
+     * the round robin positions. Replacing it by another path sets all the CCs
+     * to the defaults of the new file, so send the ones to restore after the
+     * load, and starts from its sw_default.
      *
      * @since 0.2.0
      *

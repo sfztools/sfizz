@@ -82,6 +82,27 @@ void Instrument::changeActivation(Layer& layer, absl::FunctionRef<void(Region&)>
     layer.syncWithMidiState(static_cast<float>(resources_.getBeatClock().getBeatsPerSecond()));
 }
 
+void Instrument::startFromKeys(const Instrument* previousVersion) noexcept
+{
+    const MidiState& midiState = resources_.getMidiState();
+    if (previousVersion != nullptr) {
+        activations.keepKeyswitches(previousVersion->activations);
+        noteCounts_ = previousVersion->noteCounts_;
+    }
+
+    // The number of notes below each key, to count the ones of any range
+    std::array<int, 129> notesBelow {};
+    for (size_t key = 0; key < noteCounts_.size(); ++key)
+        notesBelow[key + 1] = notesBelow[key] + noteCounts_[key];
+
+    for (const LayerPtr& layer : layers) {
+        activations.resetKeyswitches(*layer, &midiState);
+        const auto& keyRange = layer->getRegion().keyRange;
+        if (keyRange.isValid())
+            layer->setSequenceCounter(notesBelow[keyRange.getEnd() + 1] - notesBelow[keyRange.getStart()]);
+    }
+}
+
 void Instrument::startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept
 {
     const Region& region = layer->getRegion();
@@ -163,6 +184,7 @@ void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity) noexc
     }
 
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
+        ++noteCounts_[noteNumber];
         for (Layer* layer : activations.forNote(noteNumber)) {
             if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
                 const Region& region = layer->getRegion();

@@ -81,6 +81,11 @@ This project tries to adhere to [Semantic Versioning][2].
   file, or since the last controller reset (CC 121), and sets the others to
   the defaults of the file, which may have changed. The first load of a synth
   also keeps the CCs already sent.
+- Reloading the same path keeps the keyswitch that the player chose, instead of
+  going back to `sw_default`, unless no region uses it anymore. The regions with
+  `sw_previous` still know the last note, and the `seq_position` round robins
+  carry on for the regions triggered by notes. After any load, `sw_down` and
+  `sw_up` follow the keys which are already down.
 - `sfizz_load_file()` and `sfizz_load_string()` (and the C++ equivalents)
   can run on the control thread while the audio thread renders. The file is
   parsed and its samples preloaded aside, and the synth switches to the new
