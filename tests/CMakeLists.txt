@@ -134,6 +134,7 @@ add_executable(sfizz_api_tests
     api/ApiHelpers.h
     api/ApiHelpers.cpp
     api/FilterEqT.cpp
+    api/InstrumentSwitchT.cpp
     api/ModConstantT.cpp
     api/PolyphonyT.cpp
     api/RegionActivationT.cpp

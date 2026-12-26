@@ -59,13 +59,16 @@ public:
     Synth();
     explicit Synth(const std::string& sfz, unsigned numMissingFiles = 0);
 
-    /// Adds a mono WAV file with a constant level
+    /// Adds a mono WAV file of 16 bits, at the default sample rate
+    void addSample(const std::string& path, const std::vector<float>& frames);
     void addConstantSample(const std::string& path, float seconds, float level = 0.5f);
     /// Adds a file of tests/TestFiles
     void addTestFile(const std::string& path);
     void load(const std::string& sfz, unsigned numMissingFiles = 0) { loadAs("test.sfz", sfz, numMissingFiles); }
     /// The controllers keep the values from the host in a load of the same path
     void loadAs(const std::string& path, const std::string& sfz, unsigned numMissingFiles = 0);
+    /// For a load which can fail
+    bool tryLoad(const std::string& path, const std::string& sfz);
 
     // The velocities and the values are the MIDI ones, from 0 to 127
     void noteOn(int delay, int key, int velocity) { sfizz_send_note_on(get(), delay, key, velocity); }
@@ -85,6 +88,7 @@ public:
 
     void allSoundOff() { sfizz_all_sound_off(get()); }
     void setNumVoices(int num) { sfizz_set_num_voices(get(), num); }
+    void setOption(const std::string& path, float value) { REQUIRE( sfizz_set_option(get(), path.c_str(), value) ); }
     int numRegions() { return sfizz_get_num_regions(get()); }
 
     void setSampleRate(int rate);
@@ -110,8 +114,11 @@ public:
     std::vector<int> velocities();
     /// Not more than the polyphony, even if other voices fade out above it
     int numVoices();
-    /// The slots of these voices, for the messages such as /voice0/state
+    /// The slots of the voices of the current instrument, for the messages such
+    /// as /voice0/state
     std::vector<int> voiceSlots();
+    /// The replaced instruments which still play out
+    int numRetiring() { return read<int32_t>("/retiring/count"); }
     /// The indices of the bits set in the answer to a message such as /key/slots
     std::vector<int> slots(const std::string& path);
     bool usesCC(int number);
@@ -183,6 +190,8 @@ private:
 
 bool allFinite(const std::vector<float>& signal);
 double rms(const std::vector<float>& signal);
+/// The largest absolute value
+float peak(const std::vector<float>& signal);
 /// The largest difference between two signals of the same size
 float maxDifference(const std::vector<float>& a, const std::vector<float>& b);
 

@@ -46,14 +46,17 @@ Synth::Synth(const std::string& sfz, unsigned numMissingFiles)
 
 void Synth::addConstantSample(const std::string& path, float seconds, float level)
 {
+    addSample(path, std::vector<float>(static_cast<size_t>(seconds * sampleRate), level));
+}
+
+void Synth::addSample(const std::string& path, const std::vector<float>& frames)
+{
     std::string wav;
     const auto append = [&wav](uint32_t value, int numBytes) {
         for (int i = 0; i < numBytes; ++i)
             wav.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
     };
-    const auto numFrames = static_cast<uint32_t>(seconds * sampleRate);
-    const auto value = static_cast<int16_t>(std::lround(level * 32767.0f));
-    const uint32_t dataSize = 2 * numFrames;
+    const auto dataSize = static_cast<uint32_t>(2 * frames.size());
     wav += "RIFF";
     append(36 + dataSize, 4);
     wav += "WAVEfmt ";
@@ -66,8 +69,8 @@ void Synth::addConstantSample(const std::string& path, float seconds, float leve
     append(16, 2); // Bits per sample
     wav += "data";
     append(dataSize, 4);
-    for (uint32_t i = 0; i < numFrames; ++i)
-        append(static_cast<uint16_t>(value), 2);
+    for (float frame : frames)
+        append(static_cast<uint16_t>(std::lround(frame * 32767.0f)), 2);
 
     addFile(path, wav);
 }
@@ -89,8 +92,13 @@ void Synth::addFile(const std::string& path, const std::string& contents)
 
 void Synth::loadAs(const std::string& path, const std::string& sfz, unsigned numMissingFiles)
 {
-    REQUIRE( sfizz_load_string_from_source(get(), path.c_str(), sfz.c_str(), files_.get()) );
+    REQUIRE( tryLoad(path, sfz) );
     REQUIRE( sfizz_get_num_missing_files(get()) == numMissingFiles );
+}
+
+bool Synth::tryLoad(const std::string& path, const std::string& sfz)
+{
+    return sfizz_load_string_from_source(get(), path.c_str(), sfz.c_str(), files_.get());
 }
 
 void Synth::setSampleRate(int rate)
@@ -145,7 +153,9 @@ std::vector<int> Synth::voiceSlots()
     const std::vector<int> voices = slots("/voice/slots");
     // The messages only reach the voices of the current instrument, while the
     // number of voices counts those of the replaced ones too
-    REQUIRE( std::min(static_cast<int>(voices.size()), read<int32_t>("/num_voices")) == numVoices() );
+    if (numRetiring() == 0)
+        REQUIRE( std::min(static_cast<int>(voices.size()), read<int32_t>("/num_voices")) == numVoices() );
+
     return voices;
 }
 
@@ -274,6 +284,15 @@ double rms(const std::vector<float>& signal)
         sum += static_cast<double>(x) * x;
 
     return std::sqrt(sum / static_cast<double>(signal.size()));
+}
+
+float peak(const std::vector<float>& signal)
+{
+    float peak = 0.0f;
+    for (float x : signal)
+        peak = std::max(peak, std::abs(x));
+
+    return peak;
 }
 
 float maxDifference(const std::vector<float>& a, const std::vector<float>& b)
