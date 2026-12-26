@@ -41,6 +41,7 @@ set(SFIZZ_TEST_SOURCES
     EGDescriptionT.cpp
     RangeT.cpp
     OpcodeT.cpp
+    OptionsT.cpp
     BufferT.cpp
     SIMDHelpersT.cpp
     ScopedFTZT.cpp

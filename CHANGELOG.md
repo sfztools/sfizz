@@ -8,6 +8,11 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Added
 
+- `sfizz_set_option` and `sfizz_get_option` set and read the engine options by
+  path, such as `/tuning_frequency`, from any thread. The audio thread applies a
+  new value at its next call. The same paths work as messages.
+- `sfizz_query_instrument` reads what a load fixes, such as the labels and the
+  used keys and CCs, on the control thread while the audio thread plays.
 - Opt-in, real-time safe logging and tracing: clients can subscribe to log/trace
   OSC paths (`sfizz_subscribe`, e.g. `/trace/voice/started`, `/trace/voice/released`,
   or OSC `/*` and `//*` wildcards), and text log messages can be buffered and pumped
@@ -15,8 +20,7 @@ This project tries to adhere to [Semantic Versioning][2].
   Text log messages are tagged with the component that emitted them when it is
   known (`"ss"`: text, source, the source being empty if untagged; and
   `sfizz_log_record_t::source`, NULL if untagged), e.g. `filepool`.
-  See the `SFIZZ_PATH_LOG_*`/`SFIZZ_PATH_TRACE_*` macros and
-  `sfz::unpackMessageArgs`.
+  See the `SFIZZ_PATH_LOG_*`/`SFIZZ_PATH_TRACE_*` macros.
 - Engine events for subscribed clients: `/event/loaded` after an SFZ file or
   string is loaded, and `/event/keyswitch` when a note changes the current
   `sw_last` keyswitch (`SFIZZ_PATH_EVENT_*` macros). These cover the broadcast
@@ -25,10 +29,8 @@ This project tries to adhere to [Semantic Versioning][2].
   cannot open them by path, such as Android assets and documents, or a web page:
   `sfizz_load_file_from_source` and `sfizz_load_string_from_source`, with a source
   made of functions of the host (`sfizz_create_file_source`) or of files in memory
-  (`sfizz_create_memory_file_source`). In C++, `sfz::HostFileSource` and
-  `sfz::MemoryFileSource`. Each load has its own source.
-- `sfizz_get_num_missing_files` and `sfizz_get_missing_file` (`getMissingFiles` in
-  C++), for the paths of the included files and samples that a load did not find.
+  (`sfizz_create_memory_file_source`). Each load has its own source.
+- `sfizz_get_num_missing_files` and `sfizz_get_missing_file`, for the paths of the included files and samples that a load did not find.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,
@@ -46,11 +48,10 @@ This project tries to adhere to [Semantic Versioning][2].
   playback is oversampled by the next power of 2 (at most 8x) and decimated, so
   pitching samples up no longer aliases. Nothing changes for files without it
   (#1013, based on #566 by @PythonBlue).
-- Save the loaded instrument to an SFZ file (`sfizz_save_file`,
-  `sfz::Sfizz::saveSfzFile`), with the regions as they are now. Three layouts:
+- Save the loaded instrument to an SFZ file (`sfizz_save_file`), with the regions as they are now. Three layouts:
   flat regions, one `<group>` per loaded group (the default), or the loaded
   `<global>`/`<master>`/`<group>` headers. The text is also available as a
-  string (`sfizz_export_string`, `sfz::Sfizz::exportSfzString`) for hosts that
+  string (`sfizz_export_string`) for hosts that
   store it themselves. Based on work by Jesse Chappell.
 - `hint_release_voices_yield` (`<control>`): at the engine polyphony, the voices
   started by a note-off make room first, then the released notes, before any
@@ -66,6 +67,10 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Changed
 
+- An option set by message, such as `/sustain_cancels_release`, now lasts after
+  the next load, like the ones set by function. A value out of range moves to the
+  closest bound instead of the default.
+- `sfizz_set_volume` can be called on any thread.
 - A region whose sample is missing or unreadable keeps its number, instead of
   shifting the ones after it: `/regionN` is now always the Nth `<region>` of the
   file, starting at 0. It never plays, `/regionN/enabled` replies false for it,
@@ -132,11 +137,11 @@ This project tries to adhere to [Semantic Versioning][2].
   region is -3 dB, a hard-panned one is unity), `width` mixes the channels
   linearly, and CC11 is no longer connected to amplitude by default. Hosts can
   restore the previous pan, width and CC11 behaviour for existing projects with
-  `setLegacyLevels(true)` (`sfizz_set_legacy_levels`, OSC `/legacy_levels`).
+  `sfizz_set_option` and `/legacy_levels`.
 - CC7 and CC10 only control the volume and the pan of the files which don't
   mention them, as in ARIA. Any opcode ending in `cc7` or `cc10`, such as
   `set_cc7` or `label_cc7`, makes it an ordinary controller, which starts at 0
-  without a `set_ccN`. `setLegacyLevels(true)` restores the previous behaviour,
+  without a `set_ccN`. The `/legacy_levels` option restores the previous behaviour,
   where only the regions using them mattered and they started at 100 and 0.5.
 - Support the ARIA `pan_law=mma|balance` region opcode.
 - New `width_law=linear|power` region opcode (sfizz extension) to choose the
@@ -150,15 +155,61 @@ This project tries to adhere to [Semantic Versioning][2].
 - Updated abseil-cpp to 20240116.0.
 - Usual little CI improvements.
 
-### Deprecated
+### Removed
 
-- `sfizz_set_broadcast_callback` (and `Sfizz::setBroadcastCallback`) is
-  deprecated and has no effect: the engine never sent broadcast messages.
-  Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
-- `sfizz_set_oversampling_factor` / `sfizz_get_oversampling_factor` (and the
-  `Sfizz` methods) are marked deprecated: they have done nothing since 1.0.
-  The unused file `Oversampler` class and the JACK client's `--oversampling`
-  flag and `set_oversampling` command are removed.
+- The C++ API, `sfizz.hpp`. Use the C API, `sfizz.h`, in C++ too: it has the
+  same features, and does not depend on the compiler and the standard library
+  that built sfizz.
+- The deprecated functions of the C API:
+  - `sfizz_send_aftertouch`: use `sfizz_send_channel_aftertouch`.
+  - `sfizz_send_tempo`: use `sfizz_send_bpm_tempo`, which takes beats per
+    minute instead of seconds per beat (`60 / seconds_per_beat`).
+  - `sfizz_set_oversampling_factor`, `sfizz_get_oversampling_factor` and the
+    type `sfizz_oversampling_factor_t`: they have done nothing since 1.0.
+  - `sfizz_enable_logging`, `sfizz_disable_logging` and
+    `sfizz_set_logging_prefix`: they did nothing. Subscribe a client to the
+    `/log/*` paths with `sfizz_subscribe` instead.
+  - `sfizz_set_broadcast_callback`: the engine never sent broadcast messages.
+    Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
+- `sfizz_export_midnam` (#1417): build the document from the labels, which
+  `sfizz_query_instrument` gives. The LV2 plugin of sfizz-ui has an example.
+- These functions of the C API, which had few or no known callers:
+  - `sfizz_get_num_bytes`: send the message `/mem/buffers` instead.
+  - `sfizz_add_external_definitions` and `sfizz_clear_external_definitions`:
+    write `#define` lines before the text given to `sfizz_load_string`.
+  - `sfizz_get_num_buffers`, a debugging count.
+  - `sfizz_get_callback_breakdown` and the type `sfizz_callback_breakdown_t`:
+    time the calls to `sfizz_render_block` instead.
+  - `sfizz_get_client_data`: the host gave this pointer to
+    `sfizz_create_client`.
+  - `sfizz_add_ref`: a synth has one owner, which calls `sfizz_free`.
+- The functions of the engine settings, replaced by `sfizz_set_option` and
+  `sfizz_get_option` with a path:
+
+  | Removed | Path |
+  | --- | --- |
+  | `sfizz_set_sample_quality`, `sfizz_get_sample_quality` | `/sample_quality`, or `/freewheeling_sample_quality` for `SFIZZ_PROCESS_FREEWHEELING` |
+  | `sfizz_set_oscillator_quality`, `sfizz_get_oscillator_quality` | `/oscillator_quality`, or `/freewheeling_oscillator_quality` |
+  | `sfizz_set_tuning_frequency`, `sfizz_get_tuning_frequency` | `/tuning_frequency` |
+  | `sfizz_set_scala_root_key`, `sfizz_get_scala_root_key` | `/scala_root_key` |
+  | `sfizz_load_stretch_tuning_by_ratio` | `/stretch_tuning` |
+  | `sfizz_set_sustain_cancels_release` | `/sustain_cancels_release` |
+  | `sfizz_set_legacy_levels`, `sfizz_get_legacy_levels` | `/legacy_levels` |
+  | `sfizz_set_minimum_note_duration`, `sfizz_get_minimum_note_duration` | `/minimum_note_duration` |
+  | `sfizz_get_volume` | `/volume` |
+  | `sfizz_get_num_voices` | `/num_voices` |
+  | `sfizz_get_preload_size` | `/preload_size` |
+
+  The type `sfizz_process_mode_t` goes with them.
+- The functions of the instrument information, replaced by
+  `sfizz_query_instrument` with a path: `sfizz_get_num_groups`
+  (`/num_groups`), `sfizz_get_num_masters` (`/num_masters`),
+  `sfizz_get_num_curves` (`/num_curves`), `sfizz_get_num_key_labels`,
+  `sfizz_get_key_label_number` and `sfizz_get_key_label_text` (`/key&/label`),
+  `sfizz_get_num_cc_labels`, `sfizz_get_cc_label_number` and
+  `sfizz_get_cc_label_text` (`/cc&/label`).
+- The unused file `Oversampler` class and the JACK client's `--oversampling`
+  flag and `set_oversampling` command.
 
 ### Fixed
 

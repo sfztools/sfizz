@@ -5,7 +5,6 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "HostFileSource.h"
-#include "sfizz.hpp"
 #include "utility/U8Strings.h"
 #include <absl/memory/memory.h>
 #include <absl/strings/ascii.h>

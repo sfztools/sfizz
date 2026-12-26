@@ -825,6 +825,7 @@ void InstrumentLoader::finalize(const Settings& settings)
 
     // cache the set of used CCs for future access
     building_->collectAllUsedCCs();
+    building_->collectUsedKeys();
     building_->makeHeldCCs();
 }
 

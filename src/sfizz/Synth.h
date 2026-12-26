@@ -12,6 +12,7 @@
 #include "FilePool.h"
 #include "FileSource.h"
 #include "Filesystem.h"
+#include "HostOptions.h"
 #include "Instrument.h"
 #include "InstrumentLoader.h"
 #include "LabelTable.h"
@@ -87,6 +88,8 @@ enum class SfzExportMode {
  * The jack_client.cpp file contains examples of the most classical usage of the
  * synth and can be used as a reference.
  */
+class MessagingHelper;
+
 class Synth final {
 public:
     /**
@@ -211,35 +214,34 @@ public:
      */
     bool loadKbmString(const std::string& text);
     /**
-     * @brief Sets the scala root key.
-     *
-     * @param rootKey The MIDI number of the Scala root key (default 60 for C4).
+     * @brief Set an engine option, moved into its range, on any thread. The
+     * audio thread applies it at its next call.
      */
-    void setScalaRootKey(int rootKey);
+    void setOption(HostOption option, float value) noexcept { options_.set(option, value); }
     /**
-     * @brief Gets the scala root key.
-     *
-     * @return The MIDI number of the Scala root key (default 60 for C4).
+     * @brief Get the last value that the host gave to an option, or its
+     * default, on any thread. A keyboard mapping also changes the root key and
+     * the tuning frequency.
      */
-    int getScalaRootKey() const;
-    /**
-     * @brief Sets the reference tuning frequency.
-     *
-     * @param frequency The frequency which indicates where standard tuning A4 is (default 440 Hz).
-     */
-    void setTuningFrequency(float frequency);
-    /**
-     * @brief Gets the reference tuning frequency.
-     *
-     * @return The frequency which indicates where standard tuning A4 is (default 440 Hz).
-     */
-    float getTuningFrequency() const;
-    /**
-     * @brief Configure stretch tuning using a predefined parametric Railsback curve.
-     *
-     * @param ratio The parameter in domain 0-1.
-     */
-    void loadStretchTuningByRatio(float ratio);
+    float getOption(HostOption option) const noexcept { return options_.get(option); }
+
+    // Shorter names for some options
+    void setScalaRootKey(int rootKey) noexcept { setOption(HostOption::ScalaRootKey, static_cast<float>(rootKey)); }
+    int getScalaRootKey() const noexcept { return static_cast<int>(getOption(HostOption::ScalaRootKey)); }
+    void setTuningFrequency(float frequency) noexcept { setOption(HostOption::TuningFrequency, frequency); }
+    float getTuningFrequency() const noexcept { return getOption(HostOption::TuningFrequency); }
+    void loadStretchTuningByRatio(float ratio) noexcept { setOption(HostOption::StretchTuning, ratio); }
+    void setSustainCancelsRelease(bool value) noexcept { setOption(HostOption::SustainCancelsRelease, value); }
+    void setLegacyLevels(bool value) noexcept { setOption(HostOption::LegacyLevels, value); }
+    bool getLegacyLevels() const noexcept { return getOption(HostOption::LegacyLevels) != 0.0f; }
+    void setMinimumNoteDuration(float duration) noexcept { setOption(HostOption::MinimumNoteDuration, duration); }
+    float getMinimumNoteDuration() const noexcept { return getOption(HostOption::MinimumNoteDuration); }
+    void setVolume(float volume) noexcept { setOption(HostOption::Volume, volume); }
+    float getVolume() const noexcept { return getOption(HostOption::Volume); }
+    void setSampleQuality(ProcessMode mode, int quality) noexcept { setOption(sampleQualityOption(mode), static_cast<float>(quality)); }
+    int getSampleQuality(ProcessMode mode) const noexcept { return static_cast<int>(getOption(sampleQualityOption(mode))); }
+    void setOscillatorQuality(ProcessMode mode, int quality) noexcept { setOption(oscillatorQualityOption(mode), static_cast<float>(quality)); }
+    int getOscillatorQuality(ProcessMode mode) const noexcept { return static_cast<int>(getOption(oscillatorQualityOption(mode))); }
     /**
      * @brief Get the current number of regions loaded
      *
@@ -409,84 +411,6 @@ public:
      * @param sampleRate
      */
     void setSampleRate(float sampleRate) noexcept;
-    /**
-     * @brief Get the default resampling quality for the given mode.
-     *
-     * @param mode the processing mode
-     *
-     * @return the quality setting
-     */
-    int getSampleQuality(ProcessMode mode);
-    /**
-     * @brief Set the default resampling quality for the given mode.
-     *
-     * @param mode the processing mode
-     * @param quality the quality setting
-     */
-    void setSampleQuality(ProcessMode mode, int quality);
-    /**
-     * @brief Get the default oscillator quality for the given mode.
-     *
-     * @param mode the processing mode
-     *
-     * @return the quality setting
-     */
-    int getOscillatorQuality(ProcessMode mode);
-    /**
-     * @brief Set the default oscillator quality for the given mode.
-     *
-     * @param mode the processing mode
-     * @param quality the quality setting
-     */
-    void setOscillatorQuality(ProcessMode mode, int quality);
-    /**
-     * @brief Set whether pressing the sustain pedal cancels the releases.
-     * It can be called while the audio thread renders; the audio thread
-     * applies it at its next call.
-     *
-     * @param value
-     */
-    void setSustainCancelsRelease(bool value);
-    /**
-     * @brief Use the levels of sfizz 1.2 and earlier: +3dB make-up gain per
-     * pan stage, equal-power width, CC11 connected to amplitude by default,
-     * and CC7 and CC10 controlling the volume and the pan unless a region
-     * uses them. The CC connections change on the next file load.
-     * It can be called while the audio thread renders; the audio thread
-     * applies it at its next call.
-     *
-     * @param value
-     */
-    void setLegacyLevels(bool value);
-    /**
-     * @brief Whether the levels of sfizz 1.2 and earlier are used
-     */
-    bool getLegacyLevels() const noexcept;
-    /**
-     * @brief Set the minimum duration of a note, in seconds. A note released
-     * earlier has its release postponed until it has played this long.
-     * 0 (the default) disables it.
-     *
-     * @param duration
-     */
-    void setMinimumNoteDuration(float duration) noexcept;
-    /**
-     * @brief Get the minimum duration of a note, in seconds.
-     */
-    float getMinimumNoteDuration() const noexcept;
-    /**
-     * @brief Get the current value for the volume, in dB.
-     *
-     * @return float
-     */
-    float getVolume() const noexcept;
-    /**
-     * @brief Set the value for the volume. This value will be
-     * clamped within sfz::default::volumeRange.
-     *
-     * @param volume
-     */
-    void setVolume(float volume) noexcept;
 
     /**
      * @brief Send a note on event to the synth
@@ -735,20 +659,6 @@ public:
     uint32_t getPreloadSize() const noexcept;
 
     /**
-     * @brief Gets the number of allocated buffers.
-     *
-     * @return  The allocated buffers.
-     */
-    int getAllocatedBuffers() const noexcept { return Buffer<float>::counter().getNumBuffers(); }
-
-    /**
-     * @brief Gets the number of bytes allocated through the buffers
-     *
-     * @return  The allocated bytes.
-     */
-    int getAllocatedBytes() const noexcept { return Buffer<float>::counter().getTotalBytes(); }
-
-    /**
      * @brief Enable freewheeling on the synth. This will wait for background
      * loaded files to finish loading before each render callback to ensure that
      * there will be no dropouts.
@@ -834,18 +744,6 @@ public:
     void allSoundOff() noexcept;
 
     /**
-     * @brief Add external definitions prior to loading.
-     *
-     */
-    void addExternalDefinition(const std::string& id, const std::string& value);
-
-    /**
-     * @brief Clears external definitions for the next file loading.
-     *
-     */
-    void clearExternalDefinitions();
-
-    /**
      * @brief Get the parser.
      *
      * @return    A reference to the parser.
@@ -890,13 +788,21 @@ public:
      */
     void dispatchMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
+    /**
+     * @brief Reply to the client about what the last load fixed, on the control
+     * thread. The audio thread can render meanwhile.
+     *
+     * @return false for any other path, or for an index out of range
+     */
+    bool queryInstrument(Client& client, const char* path);
+
     /// @brief Subscribe a client to a log, trace or event path (e.g. "/trace/voice/started",
     /// "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).
     ///
     /// The client's receive callback is invoked from the thread that emits the
     /// message (the real-time thread for traces and keyswitch events) and must
     /// be real-time safe. Subscribing enables the corresponding messages.
-    /// @since 1.3.0
+    /// @since 2.0.0
     ///
     /// @param path         The log/trace/event path.
     /// @param client       The client receiving the messages.
@@ -904,7 +810,7 @@ public:
 
     /**
      * @brief Unsubscribe from a log, trace or event path.
-     * @since 1.3.0
+     * @since 2.0.0
      *
      * @param path         The log/trace/event path.
      */
@@ -912,7 +818,7 @@ public:
 
     /**
      * @brief Enable or disable buffering of text log messages for pumpLog().
-     * @since 1.3.0
+     * @since 2.0.0
      *
      * @param enabled      Whether to buffer text log messages.
      */
@@ -920,7 +826,7 @@ public:
 
     /**
      * @brief Pump the buffered text log records to a sink. Control thread only.
-     * @since 1.3.0
+     * @since 2.0.0
      *
      * @param sink         The function receiving the log records.
      * @param data         The opaque data pointer passed to the sink.
@@ -930,7 +836,7 @@ public:
 
     /**
      * @brief Number of log records dropped because the buffer was full.
-     * @since 1.3.0
+     * @since 2.0.0
      */
     uint64_t droppedLogCount() const noexcept;
 
@@ -1012,17 +918,40 @@ private:
      */
     void resetInstruments() noexcept;
 
-    /**
-     * @brief Publish the settings that a load reads and the audio thread
-     * may change, on the audio thread.
-     */
-    void publishLoadSettings() noexcept;
 
     /**
-     * @brief Apply the settings that the host changed from another thread
-     * (legacy levels, sustain cancels release), on the audio thread.
+     * @brief Apply the options that the host changed, on the audio thread.
      */
-    void applyHostSettings() noexcept;
+    void applyHostOptions() noexcept;
+    void applyHostOption(HostOption option, float value) noexcept;
+
+    static constexpr HostOption sampleQualityOption(ProcessMode mode) noexcept
+    {
+        return mode == ProcessFreewheeling ? HostOption::FreewheelingSampleQuality : HostOption::SampleQuality;
+    }
+    static constexpr HostOption oscillatorQualityOption(ProcessMode mode) noexcept
+    {
+        return mode == ProcessFreewheeling ? HostOption::FreewheelingOscillatorQuality : HostOption::OscillatorQuality;
+    }
+
+    /**
+     * @brief Load a keyboard mapping, which replaces the root key and the
+     * tuning frequency of the host.
+     */
+    bool loadMapping(absl::FunctionRef<bool(Tuning&)> load);
+
+    /**
+     * @brief Reply to a message about what a load fixes: it reads nothing that
+     * the audio thread changes, so that the control thread can call it too.
+     *
+     * @return false if this is another path, or an index out of range
+     */
+    static bool replyInstrumentInfo(const Instrument& instrument, MessagingHelper& m);
+
+    /**
+     * @brief Read or set an option by message, on the audio thread.
+     */
+    void dispatchHostOption(MessagingHelper& m, const char* path, const char* sig, const sfizz_arg_t* args) noexcept;
 
     /**
      * @brief Let a replaced instrument play out in a free slot. When the
@@ -1207,16 +1136,7 @@ private:
 
     // Counts the instruments that started to play out, to find the oldest
     uint64_t retirementCount_ { 0 };
-    // SynthConfig::legacyLevels for the control thread: set by
-    // setLegacyLevels(), or by the audio thread after a message
-    std::atomic<bool> legacyLevels_ { false };
-    // Set by the host setters, one bit per setting; the audio thread then
-    // applies the settings that changed
-    enum : unsigned {
-        kLegacyLevelsChanged = 1 << 0,
-        kSustainCancelsReleaseChanged = 1 << 1,
-    };
-    std::atomic<unsigned> hostSettingsChanged_ { 0 };
+    HostOptions options_;
 
     // The host can change the sample rate and the block size on one thread
     // while another one loads a file: this keeps an instrument or an update
@@ -1225,6 +1145,7 @@ private:
     std::mutex audioSettingsMutex_;
     int samplesPerBlock_ { config::defaultSamplesPerBlock };
     float sampleRate_ { config::defaultSampleRate };
+    // Volume of the audio thread
     float volume_ { Default::globalVolume };
     // Atomic for the getters, which any thread can call
     std::atomic<int> numVoices_ { config::numVoices };
@@ -1239,9 +1160,6 @@ private:
     FileWatch sfzWatch_;
 
     std::atomic<uint32_t> preloadSize_ { config::preloadSize };
-    // Set by setSustainCancelsRelease(); a file's hint_sustain_cancels_release
-    // replaces it until the next load
-    std::atomic<bool> hostSustainCancelsRelease_ { Default::sustainCancelsRelease };
 
     BitArray<config::numCCs> changedCCsThisCycle_;
     BitArray<config::numCCs> changedCCsLastCycle_;

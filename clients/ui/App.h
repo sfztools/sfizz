@@ -20,7 +20,7 @@
 #include "SpscRing.h"
 #include "StructureView.h"
 #include "VoiceWaterfall.h"
-#include "sfizz.hpp"
+#include "SynthHandles.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -34,7 +34,7 @@ struct GLFWwindow;
  * @brief Owns the synth, the audio device and the UI state.
  *
  * Threading follows the sfizz two-task contract: the miniaudio callback is
- * the RT thread (renderBlock + MIDI dispatch + messaging queries), the
+ * the RT thread (rendering + MIDI dispatch + messaging queries), the
  * GLFW/ImGui loop is the CT thread (file loading, settings). The engine lets
  * the CT thread load files and change settings while the RT thread renders,
  * so there is no lock between them.
@@ -101,16 +101,18 @@ private:
     //! Files dropped on the window: loads the first SFZ file among them.
     static void dropTrampoline(GLFWwindow* window, int count, const char** paths);
     void loadDefaultInstrument();
+    void readUnknownOpcodes();
     void resetInstrumentState();
     void querySampleNames();
     void syncVoiceSubscription(bool visible);
     void addRecent(const std::string& path);
     void enqueueQuery(const char* path);
 
-    sfz::Sfizz synth_;
-    sfz::Sfizz::ClientPtr client_;
-    sfz::Sfizz::ClientPtr eventClient_; // receives /event/loaded and /event/keyswitch
-    sfz::Sfizz::ClientPtr waterfallClient_; // receives the voice lifecycle for the voices pane
+    const SynthPtr synth_ { sfizz_create_synth() };
+    ClientPtr client_;
+    ClientPtr eventClient_; // receives /event/loaded and /event/keyswitch
+    ClientPtr waterfallClient_; // receives the voice lifecycle for the voices pane
+    std::vector<std::string> unknownOpcodes_; // of the last loaded file
     static constexpr const char* voiceTracePath = "/trace/voice/*";
     AudioDevice audio_;
     SpscRing<MidiEvent, 2048> uiEvents_;

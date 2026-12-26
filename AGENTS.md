@@ -11,7 +11,7 @@ Before modifying CMake scripts, dependencies, compiler flags, targets, Makefiles
 
 ## Coding & Real-Time Audio Rules
 
-Follow the C++17 coding style (`.clang-format`, `.editorconfig`) and real-time audio guidelines in [`CONTRIBUTING.md`](CONTRIBUTING.md)—in particular, never allocate heap memory, throw exceptions, perform I/O, or block on locks on the real-time audio thread (`Synth::renderBlock` and MIDI event callbacks), and keep public headers (`src/sfizz.h`, `src/sfizz.hpp`, `src/sfizz_message.h`) free of third-party header dependencies.
+Follow the C++17 coding style (`.clang-format`, `.editorconfig`) and real-time audio guidelines in [`CONTRIBUTING.md`](CONTRIBUTING.md)—in particular, never allocate heap memory, throw exceptions, perform I/O, or block on locks on the real-time audio thread (`Synth::renderBlock` and MIDI event callbacks), and keep public headers (`src/sfizz.h`, `src/sfizz_message.h`) free of third-party header dependencies.
 
 - Add a blank line after unbraced single-statement `if`, `for`, or `while` statements before any following statement (unless immediately followed by a closing `}`).
 - When adding or changing a region opcode in `Region::parseOpcode()`, also update `Region::generateOpcodes()` so that the region writes it back. The round-trip test in `tests/RegionWriteT.cpp` checks this for every field that has an OSC getter.
