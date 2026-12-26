@@ -86,12 +86,18 @@ public:
     void addSample(const std::string& path, const std::vector<float>& frames);
     void addConstantSample(const std::string& path, float seconds, float level = 0.5f);
     /// Adds a file of tests/TestFiles
-    void addTestFile(const std::string& path);
+    void addTestFile(const std::string& path) { addTestFile(path, path); }
+    void addTestFile(const std::string& path, const std::string& pathInSynth);
+    /// Adds a file with any contents, such as an SFZ file to include
+    void addFile(const std::string& path, const std::string& contents);
     void load(const std::string& sfz, unsigned numMissingFiles = 0) { loadAs("test.sfz", sfz, numMissingFiles); }
     /// The controllers keep the values from the host in a load of the same path
     void loadAs(const std::string& path, const std::string& sfz, unsigned numMissingFiles = 0);
     /// For a load which can fail
     bool tryLoad(const std::string& path, const std::string& sfz);
+    /// Loads an SFZ file which was added before
+    void loadFile(const std::string& path);
+    std::vector<std::string> missingFiles();
 
     // The velocities and the values are the MIDI ones, from 0 to 127
     void noteOn(int delay, int key, int velocity) { sfizz_send_note_on(get(), delay, key, velocity); }
@@ -112,6 +118,7 @@ public:
     void allSoundOff() { sfizz_all_sound_off(get()); }
     void setNumVoices(int num) { sfizz_set_num_voices(get(), num); }
     void setOption(const std::string& path, float value) { REQUIRE( sfizz_set_option(get(), path.c_str(), value) ); }
+    int numPreloadedSamples() { return static_cast<int>(sfizz_get_num_preloaded_samples(get())); }
     int numRegions() { return sfizz_get_num_regions(get()); }
 
     void setSampleRate(int rate);
@@ -195,7 +202,7 @@ public:
 
     /// The log since the last call. The first one only starts to keep it.
     std::vector<LogLine> log();
-    std::string exportSfz();
+    std::string exportSfz(sfizz_export_mode_t mode = SFIZZ_EXPORT_GROUPS_ONLY, const std::string& path = "test.sfz");
 
     /// For the functions which are not above
     sfizz_synth_t* get() const { return synth_.get(); }
@@ -204,7 +211,6 @@ private:
     static void receive(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
     /// Sends a message without arguments, and returns whether there is an answer
     bool ask(const std::string& path);
-    void addFile(const std::string& path, const std::string& contents);
 
     int sampleRate_ { sampleRate };
     int blockSize_ { blockSize };
@@ -230,6 +236,9 @@ public:
 private:
     std::unique_ptr<sfizz_client_t, Deleter> client_;
 };
+
+/// Where tests/TestFiles is, for the functions which read the disk
+std::string testFilesDirectory();
 
 bool allFinite(const std::vector<float>& signal);
 double rms(const std::vector<float>& signal);

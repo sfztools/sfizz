@@ -96,14 +96,12 @@ void Synth::addSample(const std::string& path, const std::vector<float>& frames)
     addFile(path, wav);
 }
 
-void Synth::addTestFile(const std::string& path)
+void Synth::addTestFile(const std::string& path, const std::string& pathInSynth)
 {
-    const char* directory = std::getenv("SFIZZ_TEST_FILES");
-    const std::string root { directory && directory[0] != '\0' ? directory : SFIZZ_TEST_FILES };
-    std::ifstream stream { root + "/" + path, std::ios::binary };
+    std::ifstream stream { testFilesDirectory() + "/" + path, std::ios::binary };
     INFO( path );
     REQUIRE( stream.good() );
-    addFile(path, { std::istreambuf_iterator<char> { stream }, {} });
+    addFile(pathInSynth, { std::istreambuf_iterator<char> { stream }, {} });
 }
 
 void Synth::addFile(const std::string& path, const std::string& contents)
@@ -120,6 +118,21 @@ void Synth::loadAs(const std::string& path, const std::string& sfz, unsigned num
 bool Synth::tryLoad(const std::string& path, const std::string& sfz)
 {
     return sfizz_load_string_from_source(get(), path.c_str(), sfz.c_str(), files_.get());
+}
+
+void Synth::loadFile(const std::string& path)
+{
+    REQUIRE( sfizz_load_file_from_source(get(), path.c_str(), files_.get()) );
+    REQUIRE( missingFiles().empty() );
+}
+
+std::vector<std::string> Synth::missingFiles()
+{
+    std::vector<std::string> files;
+    for (unsigned i = 0; i < sfizz_get_num_missing_files(get()); ++i)
+        files.push_back(sfizz_get_missing_file(get(), static_cast<int>(i)));
+
+    return files;
 }
 
 void Synth::setSampleRate(int rate)
@@ -290,9 +303,9 @@ std::vector<LogLine> Synth::log()
     return lines;
 }
 
-std::string Synth::exportSfz()
+std::string Synth::exportSfz(sfizz_export_mode_t mode, const std::string& path)
 {
-    char* text = sfizz_export_string(get(), "test.sfz", SFIZZ_EXPORT_GROUPS_ONLY);
+    char* text = sfizz_export_string(get(), path.c_str(), mode);
     REQUIRE( text != nullptr );
     std::string sfz { text };
     sfizz_free_memory(text);
@@ -313,6 +326,12 @@ std::vector<Message> Listener::at(const std::string& path) const
     std::copy_if(messages.begin(), messages.end(), std::back_inserter(found),
         [&path](const Message& message) { return message.path == path; });
     return found;
+}
+
+std::string testFilesDirectory()
+{
+    const char* directory = std::getenv("SFIZZ_TEST_FILES");
+    return directory && directory[0] != '\0' ? directory : SFIZZ_TEST_FILES;
 }
 
 bool allFinite(const std::vector<float>& signal)
