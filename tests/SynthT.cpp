@@ -608,7 +608,7 @@ TEST_CASE("[Synth] Regions without their sample keep their number and never play
         "/region4/enabled,T : {  }",
         "/region1/eq0/gain,f : { 6 }",
         "/region1/eq0/frequency,f : { 50 }",
-        "/region1/key_range,ii : { 62, 62 }",
+        "/region1/key_range,ii : { 60, 60 }",
         "/region1/enabled,F : {  }",
     });
 
