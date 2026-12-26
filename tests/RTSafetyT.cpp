@@ -654,6 +654,34 @@ TEST_CASE("[RTSafety] Playing out a replaced instrument with its own CC values i
     REQUIRE(numRetiring == 1);
 }
 
+TEST_CASE("[RTSafety] Switching to a reloaded file with the same keyswitch and round robins is RT-safe")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    const char* text = R"(
+        <global> sw_default=36 seq_length=2
+        <region> sw_last=36 sample=*sine
+        <region> sw_last=37 seq_position=2 sample=*saw
+        <region> sw_down=38 sample=*triangle
+    )";
+    REQUIRE(synth.loadSfzString("reload.sfz", text));
+    synth.noteOn(0, 37, 100);
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    REQUIRE(synth.loadSfzString("reload.sfz", text));
+
+    int rtViolations = 0;
+    {
+        ScopedRTGuard guard;
+        synth.noteOn(0, 60, 100);
+        synth.renderBlock(buffer);
+        rtViolations = ScopedRTGuard::violations();
+    }
+
+    REQUIRE(rtViolations == 0);
+}
+
 TEST_CASE("[RTSafety] Switching to a loaded tuning and changing it is RT-safe")
 {
     sfz::Synth synth;

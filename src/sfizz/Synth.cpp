@@ -137,6 +137,8 @@ void Synth::adoptPendingInstrument() noexcept
 
     if (Instrument* next = instrumentHandoff_.take()) {
         const bool sameFile = next->fileNumber == instrument_->fileNumber;
+        // Before the replaced instrument goes back to the control thread
+        next->startFromKeys(sameFile ? instrument_ : nullptr);
         playOut(instrument_);
         instrument_ = next;
         activateInstrument(sameFile);

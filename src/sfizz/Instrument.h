@@ -355,6 +355,16 @@ struct Instrument {
     void equipVoicesForAdditions();
 
     /**
+     * @brief Start from the keys, before the first event: the layers follow
+     * the keys which are down. Real-time safe.
+     *
+     * @param previousVersion the instrument that a reload of the same file
+     *      replaces, to keep its keyswitches and its round robin positions; null
+     *      for another file
+     */
+    void startFromKeys(const Instrument* previousVersion) noexcept;
+
+    /**
      * @brief Check all regions and start voices for note on events
      *
      * @param delay
@@ -510,6 +520,10 @@ private:
     SpareVectors<EQDescription> spareEQs_;
     SpareVectors<FlexEGDescription> spareFlexEGs_;
     SpareVectors<FlexEGPoint> spareFlexEGPoints_;
+    // How many times each note played since the file was first loaded. The
+    // layers count the notes of their key range for their round robin, so this
+    // gives their positions in a new version of the file, whatever its regions.
+    std::array<int, 128> noteCounts_ {};
 
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
