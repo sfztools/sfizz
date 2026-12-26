@@ -126,10 +126,18 @@ void Activations::update(Layer& layer, const MidiState* pressedKeys)
         resetKeyswitches(layer, pressedKeys);
 }
 
+void Activations::keepKeyswitches(const Activations& previous) noexcept
+{
+    playedSwitch_ = previous.playedSwitch_;
+    previousNote_ = previous.previousNote_;
+    if (playedSwitch_ && isLastKeyswitch(*playedSwitch_))
+        currentSwitch_ = playedSwitch_;
+}
+
 void Activations::resetKeyswitches(Layer& layer, const MidiState* pressedKeys) noexcept
 {
     const LayerEvents& events = layer.events_;
-    layer.previousKeySwitched_ = !events.previousKeyswitch;
+    layer.previousKeySwitched_ = !events.previousKeyswitch || events.previousKeyswitch == previousNote_;
 
     if (events.usesLastKeyswitch && currentSwitch_) {
         layer.keySwitched_ = events.lastKeyswitches.test(*currentSwitch_);
@@ -149,7 +157,11 @@ void Activations::resetKeyswitches(Layer& layer, const MidiState* pressedKeys) n
 
 bool Activations::noteOn(int note) noexcept
 {
-    const bool newSwitch = isLastKeyswitch(note) && currentSwitch_ != note;
+    const bool isSwitch = isLastKeyswitch(note);
+    const bool newSwitch = isSwitch && currentSwitch_ != note;
+    if (isSwitch)
+        playedSwitch_ = static_cast<uint8_t>(note);
+
     if (newSwitch) {
         if (currentSwitch_)
             switchLayers(lastKeyswitch_[*currentSwitch_], false);
@@ -165,6 +177,7 @@ bool Activations::noteOn(int note) noexcept
 
 void Activations::setPreviousNote(int note) noexcept
 {
+    previousNote_ = static_cast<uint8_t>(note);
     for (Layer* layer : previousKeyswitch_)
         layer->previousKeySwitched_ = layer->events_.previousKeyswitch == note;
 }
