@@ -1491,7 +1491,7 @@ TEST_CASE("[Live settings] The settings change while another thread renders")
 TEST_CASE("[Reload] The keyswitch that the player chose stays")
 {
     using Samples = std::vector<std::string>;
-    const std::string path = testFile("reload_keyswitch.sfz");
+    const fs::path path = testFile("reload_keyswitch.sfz");
     const std::string regions = R"(
         <region> sw_last=36 key=60 sample=*sine
         <region> sw_last=37 key=60 sample=*saw
@@ -1577,7 +1577,7 @@ TEST_CASE("[Reload] The keyswitch that the player chose stays")
 TEST_CASE("[Reload] The regions follow the held keys and the previous note")
 {
     using Samples = std::vector<std::string>;
-    const std::string path = testFile("reload_held_keys.sfz");
+    const fs::path path = testFile("reload_held_keys.sfz");
     const std::string text = R"(
         <region> sw_down=36 key=60 sample=*sine
         <region> sw_up=36 key=60 sample=*saw
@@ -1605,7 +1605,7 @@ TEST_CASE("[Reload] The regions follow the held keys and the previous note")
 TEST_CASE("[Reload] The round robins carry on")
 {
     using Samples = std::vector<std::string>;
-    const std::string path = testFile("reload_round_robin.sfz");
+    const fs::path path = testFile("reload_round_robin.sfz");
     const std::string regions = R"(
         <group> lokey=60 hikey=61 seq_length=3
         <region> seq_position=1 sample=*sine
