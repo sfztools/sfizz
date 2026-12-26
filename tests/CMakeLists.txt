@@ -141,6 +141,7 @@ add_executable(sfizz_api_tests
     api/RegionValuesSetT.cpp
     api/RegionValuesT.cpp
     api/SegmentWalkerT.cpp
+    api/SynthT.cpp
     api/VoiceGainStageT.cpp
     api/VoiceMessagesT.cpp
     Catch.h
