@@ -275,11 +275,6 @@ void sfz::Sfizz::hdPitchWheel(int delay, float pitch) noexcept
     synth->synth.hdPitchWheel(delay, pitch);
 }
 
-void sfz::Sfizz::aftertouch(int delay, int aftertouch) noexcept
-{
-    synth->synth.channelAftertouch(delay, aftertouch);
-}
-
 void sfz::Sfizz::channelAftertouch(int delay, int aftertouch) noexcept
 {
     synth->synth.channelAftertouch(delay, aftertouch);
@@ -298,11 +293,6 @@ void sfz::Sfizz::polyAftertouch(int delay, int noteNumber, int aftertouch) noexc
 void sfz::Sfizz::hdPolyAftertouch(int delay, int noteNumber, float aftertouch) noexcept
 {
     synth->synth.hdPolyAftertouch(delay, noteNumber, aftertouch);
-}
-
-void sfz::Sfizz::tempo(int delay, float secondsPerBeat) noexcept
-{
-    synth->synth.tempo(delay, secondsPerBeat);
 }
 
 void sfz::Sfizz::bpmTempo(int delay, float beatsPerMinute) noexcept
@@ -344,17 +334,6 @@ int sfz::Sfizz::getNumVoices() const noexcept
 void sfz::Sfizz::setNumVoices(int numVoices) noexcept
 {
     synth->synth.setNumVoices(numVoices);
-}
-
-bool sfz::Sfizz::setOversamplingFactor(int) noexcept
-{
-    return true;
-}
-
-
-int sfz::Sfizz::getOversamplingFactor() const noexcept
-{
-    return 1;
 }
 
 void sfz::Sfizz::setPreloadSize(uint32_t preloadSize) noexcept
@@ -400,24 +379,6 @@ bool sfz::Sfizz::shouldReloadScala()
 bool sfz::Sfizz::shouldReloadKbm()
 {
     return synth->synth.shouldReloadKbm();
-}
-
-void sfz::Sfizz::enableLogging() noexcept
-{
-}
-
-void sfz::Sfizz::enableLogging(const std::string& prefix) noexcept
-{
-    (void)prefix;
-}
-
-void sfz::Sfizz::setLoggingPrefix(const std::string& prefix) noexcept
-{
-    (void)prefix;
-}
-
-void sfz::Sfizz::disableLogging() noexcept
-{
 }
 
 sfz::Sfizz::CallbackBreakdown sfz::Sfizz::getCallbackBreakdown() noexcept
@@ -482,13 +443,6 @@ void sfz::Sfizz::setReceiveCallback(Client& client, sfizz_receive_t* receive)
 void sfz::Sfizz::sendMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 {
     synth->synth.dispatchMessage(client, delay, path, sig, args);
-}
-
-void sfz::Sfizz::setBroadcastCallback(sfizz_receive_t* broadcast, void* data)
-{
-    // Deprecated: the engine sends its events to subscribed clients instead
-    (void)broadcast;
-    (void)data;
 }
 
 void sfz::Sfizz::subscribe(std::string_view path, Client& client)

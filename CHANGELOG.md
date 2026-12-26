@@ -130,15 +130,21 @@ This project tries to adhere to [Semantic Versioning][2].
 - Updated abseil-cpp to 20240116.0.
 - Usual little CI improvements.
 
-### Deprecated
+### Removed
 
-- `sfizz_set_broadcast_callback` (and `Sfizz::setBroadcastCallback`) is
-  deprecated and has no effect: the engine never sent broadcast messages.
-  Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
-- `sfizz_set_oversampling_factor` / `sfizz_get_oversampling_factor` (and the
-  `Sfizz` methods) are marked deprecated: they have done nothing since 1.0.
-  The unused file `Oversampler` class and the JACK client's `--oversampling`
-  flag and `set_oversampling` command are removed.
+- The deprecated functions of the C API, and the matching `Sfizz` methods:
+  - `sfizz_send_aftertouch`: use `sfizz_send_channel_aftertouch`.
+  - `sfizz_send_tempo`: use `sfizz_send_bpm_tempo`, which takes beats per
+    minute instead of seconds per beat (`60 / seconds_per_beat`).
+  - `sfizz_set_oversampling_factor`, `sfizz_get_oversampling_factor` and the
+    type `sfizz_oversampling_factor_t`: they have done nothing since 1.0.
+  - `sfizz_enable_logging`, `sfizz_disable_logging` and
+    `sfizz_set_logging_prefix`: they did nothing. Subscribe a client to the
+    `/log/*` paths with `sfizz_subscribe` instead.
+  - `sfizz_set_broadcast_callback`: the engine never sent broadcast messages.
+    Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
+- The unused file `Oversampler` class and the JACK client's `--oversampling`
+  flag and `set_oversampling` command.
 
 ### Fixed
 

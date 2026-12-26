@@ -106,9 +106,6 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 ///   text logs or "/trace/voice/*" for all voice events.
 /// - A trailing "//*" matches the whole subtree at any depth (OSC 1.1), e.g.
 ///   "/trace//*" for all trace events or "//*" for everything.
-///
-/// Subscribing to these paths with sfizz_subscribe() replaces the former
-/// broadcast callback (sfizz_set_broadcast_callback()), which is deprecated.
 #define SFIZZ_PATH_LOG_DEBUG                     "/log/debug"
 #define SFIZZ_PATH_LOG_INFO                      "/log/info"
 #define SFIZZ_PATH_LOG_WARNING                   "/log/warning"

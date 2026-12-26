@@ -29,14 +29,6 @@
   #define SFIZZ_EXPORTED_API
 #endif
 
-//! @cond Doxygen_Suppress
-#if defined _WIN32
-  #define SFIZZ_DEPRECATED_API __declspec(deprecated)
-#else
-  #define SFIZZ_DEPRECATED_API __attribute__ ((deprecated))
-#endif
-//! @endcond
-
 struct sfizz_synth_t;
 
 namespace sfz
@@ -852,24 +844,6 @@ public:
     void hdPitchWheel(int delay, float pitch) noexcept;
 
     /**
-     * @brief Send an aftertouch event to the synth.
-     *
-     * This command should be delay-ordered with all other midi-type events
-     * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
-     * synth is undefined.
-     *
-     * @since 0.2.0
-     *
-     * @param delay the delay at which the event occurs; this should be lower
-     *              than the size of the block in the next call to renderBlock().
-     * @param aftertouch the aftertouch value, in domain 0 to 127.
-     *
-     * @par Thread-safety constraints
-     * - @b RT: the function must be invoked from the Real-time thread
-     */
-    SFIZZ_DEPRECATED_API void aftertouch(int delay, int aftertouch) noexcept;
-
-    /**
      * @brief Send a channel aftertouch (channel pressure) event to the synth.
      *
      * This command should be delay-ordered with all other midi-type events
@@ -949,25 +923,7 @@ public:
      * @brief Send a tempo event to the synth.
      *
      * This command should be delay-ordered with all other time/signature commands, namely
-     * tempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
-     * of the synth is undefined.
-     *
-     * @since 0.2.0
-     *
-     * @param delay the delay at which the event occurs; this should be lower
-     *              than the size of the block in the next call to renderBlock().
-     * @param secondsPerBeat the new period of the beat.
-     *
-     * @par Thread-safety constraints
-     * - @b RT: the function must be invoked from the Real-time thread
-     */
-    SFIZZ_DEPRECATED_API void tempo(int delay, float secondsPerBeat) noexcept;
-
-    /**
-     * @brief Send a tempo event to the synth.
-     *
-     * This command should be delay-ordered with all other time/signature commands, namely
-     * tempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
+     * bpmTempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
      * of the synth is undefined.
      *
      * @since 1.0.0
@@ -985,7 +941,7 @@ public:
      * @brief Send the time signature.
      *
      * This command should be delay-ordered with all other time/signature commands, namely
-     * tempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
+     * bpmTempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
      * of the synth is undefined.
      *
      * @since 0.5.0
@@ -1003,7 +959,7 @@ public:
      * @brief Send the time position.
      *
      * This command should be delay-ordered with all other time/signature commands, namely
-     * tempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
+     * bpmTempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
      * of the synth is undefined.
      *
      * @since 0.5.0
@@ -1021,7 +977,7 @@ public:
      * @brief Send the playback state.
      *
      * This command should be delay-ordered with all other time/signature commands, namely
-     * tempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
+     * bpmTempo(), timeSignature(), timePosition(), and playbackState(), otherwise the behavior
      * of the synth is undefined.
      *
      * @since 0.5.0
@@ -1083,33 +1039,6 @@ public:
      * - @b CT: the function must be invoked from the Control thread
      */
     void setNumVoices(int numVoices) noexcept;
-
-    /**
-     * @brief Set the oversampling factor to a new value.
-     *
-     * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
-     *
-     *
-     * @since 0.2.0
-     *
-     * @param factor The oversampling factor.
-     *
-     * @return @true if the factor did indeed change, @false otherwise.
-     *
-     * @par Thread-safety constraints
-     * - @b CT: the function must be invoked from the Control thread
-     * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
-     */
-    SFIZZ_DEPRECATED_API bool setOversamplingFactor(int factor) noexcept;
-
-    /**
-     * @brief Return the current oversampling factor.
-     * @since 0.2.0
-     *
-     * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
-     *
-     */
-    SFIZZ_DEPRECATED_API int getOversamplingFactor() const noexcept;
 
     /**
      * @brief Set the preloaded file size.
@@ -1210,59 +1139,6 @@ public:
      * - @b CT: the function must be invoked from the Control thread
      */
     bool shouldReloadKbm();
-
-    /**
-     * @brief Enable logging of timings to sidecar CSV files.
-     * @since 0.3.0
-     *
-     * @note This can produce many outputs so use with caution.
-     *
-     * @param prefix the file prefix to use for logging.
-     *
-     * @par Thread-safety constraints
-     * - TBD ?
-     */
-    SFIZZ_DEPRECATED_API void enableLogging() noexcept;
-
-    /**
-     * @brief Enable logging of timings to sidecar CSV files.
-     *
-     * @since 0.3.2
-     *
-     * @note This can produce many outputs so use with caution.
-     * Deprecated since 1.2.0
-     *
-     * @param prefix the file prefix to use for logging.
-     *
-     * @par Thread-safety constraints
-     * - TBD ?
-     */
-    SFIZZ_DEPRECATED_API void enableLogging(const std::string& prefix) noexcept;
-
-    /**
-     * @brief Set the logging prefix.
-     *
-     * @since 0.3.2
-     * @note Deprecated since 1.2.0
-     *
-     * @param prefix
-     *
-     *
-     * @par Thread-safety constraints
-     * - TBD ?
-     */
-    SFIZZ_DEPRECATED_API void setLoggingPrefix(const std::string& prefix) noexcept;
-
-    /**
-     * @brief Disable logging of timings to sidecar CSV files.
-     *
-     * @since 0.3.0
-     * @note Deprecated since 1.2.0
-     *
-     * @par Thread-safety constraints
-     * - TBD ?
-     */
-    SFIZZ_DEPRECATED_API void disableLogging() noexcept;
 
     struct CallbackBreakdown
     {
@@ -1392,24 +1268,6 @@ public:
      * - @b RT: the function must be invoked from the Real-time thread
      */
     void sendMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
-
-    /**
-     * @brief Set the function which receives broadcast messages from the synth engine.
-     *
-     * @since 1.0.0
-     *
-     * @deprecated since 1.3.0: the engine never sent broadcast messages, and
-     * this function has no effect. Subscribe a client to the engine events
-     * instead with subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED,
-     * SFIZZ_PATH_EVENT_KEYSWITCH, or all paths under "/event/".
-     *
-     * @param broadcast    The pointer to the receiving function.
-     * @param data         The opaque data pointer which is passed to the receiver.
-     *
-     * @par Thread-safety constraints
-     * - @b RT: the function must be invoked from the Real-time thread
-     */
-    SFIZZ_DEPRECATED_API void setBroadcastCallback(sfizz_receive_t* broadcast, void* data);
 
     /// @brief Subscribe a client to a log, trace or event path (e.g. SFIZZ_PATH_TRACE_VOICE_STARTED,
     /// SFIZZ_PATH_EVENT_LOADED, "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).

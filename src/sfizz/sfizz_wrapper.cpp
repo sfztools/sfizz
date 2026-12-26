@@ -214,10 +214,6 @@ void sfizz_send_program_change(sfizz_synth_t* synth, int delay, int program)
 {
     synth->synth.programChange(delay, program);
 }
-void sfizz_send_aftertouch(sfizz_synth_t* synth, int delay, int aftertouch)
-{
-    synth->synth.channelAftertouch(delay, aftertouch);
-}
 void sfizz_send_channel_aftertouch(sfizz_synth_t* synth, int delay, int aftertouch)
 {
     synth->synth.channelAftertouch(delay, aftertouch);
@@ -233,10 +229,6 @@ void sfizz_send_poly_aftertouch(sfizz_synth_t* synth, int delay, int note_number
 void sfizz_send_hd_poly_aftertouch(sfizz_synth_t* synth, int delay, int note_number, float aftertouch)
 {
     synth->synth.hdPolyAftertouch(delay, note_number, aftertouch);
-}
-void sfizz_send_tempo(sfizz_synth_t* synth, int delay, float seconds_per_quarter)
-{
-    synth->synth.tempo(delay, seconds_per_quarter);
 }
 void sfizz_send_bpm_tempo(sfizz_synth_t* synth, int delay, float beats_per_minute)
 {
@@ -268,16 +260,6 @@ unsigned int sfizz_get_preload_size(sfizz_synth_t* synth)
 void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size)
 {
     synth->synth.setPreloadSize(preload_size);
-}
-
-sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfizz_synth_t*)
-{
-    return SFIZZ_OVERSAMPLING_X1;
-}
-
-bool sfizz_set_oversampling_factor(sfizz_synth_t*, sfizz_oversampling_factor_t)
-{
-    return true;
 }
 
 int sfizz_get_sample_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode)
@@ -399,23 +381,6 @@ bool sfizz_should_reload_scala(sfizz_synth_t* synth)
 bool sfizz_should_reload_kbm(sfizz_synth_t* synth)
 {
     return synth->synth.shouldReloadKbm();
-}
-
-void sfizz_enable_logging(sfizz_synth_t* synth, const char* prefix)
-{
-    (void)synth;
-    (void)prefix;
-}
-
-void sfizz_set_logging_prefix(sfizz_synth_t* synth, const char* prefix)
-{
-    (void)synth;
-    (void)prefix;
-}
-
-void sfizz_disable_logging(sfizz_synth_t* synth)
-{
-    (void)synth;
 }
 
 void sfizz_get_callback_breakdown(sfizz_synth_t* synth, sfizz_callback_breakdown_t* breakdown)
@@ -558,14 +523,6 @@ void sfizz_set_receive_callback(sfizz_client_t* client, sfizz_receive_t* receive
 void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t* client, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 {
     synth->synth.dispatchMessage(*reinterpret_cast<sfz::Client*>(client), delay, path, sig, args);
-}
-
-void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz_receive_t* broadcast, void* data)
-{
-    // Deprecated: the engine sends its events to subscribed clients instead
-    (void)synth;
-    (void)broadcast;
-    (void)data;
 }
 
 void sfizz_subscribe(sfizz_synth_t* synth, const char* path, sfizz_client_t* client)

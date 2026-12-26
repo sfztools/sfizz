@@ -43,14 +43,6 @@
   #define SFIZZ_EXPORTED_API
 #endif
 
-//! @cond Doxygen_Suppress
-#if defined _WIN32
-  #define SFIZZ_DEPRECATED_API __declspec(deprecated)
-#else
-  #define SFIZZ_DEPRECATED_API __attribute__ ((deprecated))
-#endif
-//! @endcond
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -60,17 +52,6 @@ extern "C" {
  * @since 0.2.0
  */
 typedef struct sfizz_synth_t sfizz_synth_t;
-
-/**
- * @brief Oversampling factor
- * @since 0.2.0
- */
-typedef enum {
-    SFIZZ_OVERSAMPLING_X1 = 1,
-    SFIZZ_OVERSAMPLING_X2 = 2,
-    SFIZZ_OVERSAMPLING_X4 = 4,
-    SFIZZ_OVERSAMPLING_X8 = 8
-} sfizz_oversampling_factor_t;
 
 /**
  * @brief Processing mode
@@ -633,24 +614,6 @@ SFIZZ_EXPORTED_API void sfizz_send_pitch_wheel(sfizz_synth_t* synth, int delay, 
 SFIZZ_EXPORTED_API void sfizz_send_hd_pitch_wheel(sfizz_synth_t* synth, int delay, float pitch);
 
 /**
- * @brief Send an aftertouch event.
- * @since 0.2.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
- * @param synth      The synth.
- * @param delay      The delay at which the event occurs; this should be lower
- *                   than the size of the block in the next call to sfizz_render_block().
- * @param aftertouch The aftertouch value, in domain 0 to 127.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_send_aftertouch(sfizz_synth_t* synth, int delay, int aftertouch);
-
-/**
  * @brief Send a channel aftertouch (channel pressure) event.
  * @since 1.0.0
  *
@@ -730,25 +693,7 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_poly_aftertouch(sfizz_synth_t* synth, int 
  * @brief Send a tempo event.
  *
  * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
- *
- * @since 0.2.0
- *
- * @param synth             The synth.
- * @param delay             The delay.
- * @param seconds_per_beat  The seconds per beat.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_send_tempo(sfizz_synth_t* synth, int delay, float seconds_per_beat);
-
-/**
- * @brief Send a tempo event.
- *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
+ * sfizz_send_bpm_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
  * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
  *
  * @since 1.0.0
@@ -766,7 +711,7 @@ SFIZZ_EXPORTED_API void sfizz_send_bpm_tempo(sfizz_synth_t* synth, int delay, fl
  * @brief Send the time signature.
  *
  * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
+ * sfizz_send_bpm_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
  * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
  *
  * @since 0.5.0
@@ -785,7 +730,7 @@ SFIZZ_EXPORTED_API void sfizz_send_time_signature(sfizz_synth_t* synth, int dela
  * @brief Send the time position.
  *
  * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
+ * sfizz_send_bpm_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
  * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
  *
  * @since 0.5.0
@@ -804,7 +749,7 @@ SFIZZ_EXPORTED_API void sfizz_send_time_position(sfizz_synth_t* synth, int delay
  * @brief Send the playback state.
  *
  * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
+ * sfizz_send_bpm_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
  * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
  *
  * @since 0.5.0
@@ -867,34 +812,6 @@ SFIZZ_EXPORTED_API unsigned int sfizz_get_preload_size(sfizz_synth_t* synth);
  * - @b CT: the function must be invoked from the Control thread
  */
 SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size);
-
-/**
- * @brief Get the internal oversampling rate.
- *
- * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
- *
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfizz_synth_t* synth);
-
-/**
- * @brief Set the internal oversampling rate.
- *
- * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
- * @since 0.2.0
- *
- * @param      synth         The synth.
- * @param[in]  oversampling  The oversampling factor.
- *
- * @return @true if the oversampling factor was correct, @false otherwise.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API bool sfizz_set_oversampling_factor(sfizz_synth_t* synth, sfizz_oversampling_factor_t oversampling);
 
 /**
  * @brief Get the default resampling quality.
@@ -1191,48 +1108,6 @@ SFIZZ_EXPORTED_API bool sfizz_should_reload_scala(sfizz_synth_t* synth);
 SFIZZ_EXPORTED_API bool sfizz_should_reload_kbm(sfizz_synth_t* synth);
 
 /**
- * @brief Enable logging of timings to sidecar CSV files.
- * @since 0.3.0
- *
- * @note This can produce many outputs so use with caution.
- *  Deprecated since 1.2.0.
- *
- * @param synth  The synth.
- * @param prefix The prefix.
- *
- * @par Thread-safety constraints
- * - TBD ?
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_enable_logging(sfizz_synth_t* synth, const char* prefix);
-
-/**
- * @brief Disable logging.
- * @since 0.3.0
- *
- * @param synth  The synth.
- *  Deprecated since 1.2.0.
- *
- * @par Thread-safety constraints
- * - TBD ?
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_disable_logging(sfizz_synth_t* synth);
-
-/**
- * @brief Enable logging of timings to sidecar CSV files.
- * @since 0.3.2
- *
- * @note This can produce many outputs so use with caution.
- *  Deprecated since 1.2.0.
- *
- * @param synth  The synth.
- * @param prefix The prefix.
- *
- * @par Thread-safety constraints
- * - TBD ?
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_set_logging_prefix(sfizz_synth_t* synth, const char* prefix);
-
-/**
  * @brief The callback breakdown structure.
  * @note Times are in seconds.
  */
@@ -1441,23 +1316,6 @@ SFIZZ_EXPORTED_API void sfizz_set_receive_callback(sfizz_client_t* client, sfizz
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t* client, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
-
-/**
- * @brief Set the function which receives broadcast messages from the synth engine.
- * @since 1.0.0
- * @deprecated since 1.3.0: the engine never sent broadcast messages, and this
- * function has no effect. Subscribe a client to the engine events instead with
- * sfizz_subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED, SFIZZ_PATH_EVENT_KEYSWITCH,
- * or all paths under "/event/".
- *
- * @param synth        The synth.
- * @param broadcast    The pointer to the receiving function.
- * @param data         The opaque data pointer which is passed to the receiver.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz_receive_t* broadcast, void* data);
 
 /// @brief Subscribe a client to a log, trace or event path (see SFIZZ_PATH_LOG_*,
 /// SFIZZ_PATH_TRACE_* and SFIZZ_PATH_EVENT_*).
