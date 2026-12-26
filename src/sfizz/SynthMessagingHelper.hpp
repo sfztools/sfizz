@@ -358,7 +358,10 @@ public:
     }
 
     template <class T, class... Args>
-    void set(CCMap<T>& map, Args&&... args) { set(map[lastIndex()], std::forward<Args>(args)...); }
+    void set(CCMap<T>& map, Args&&... args)
+    {
+        set(synth.instrument_->getOrAddCC(map, static_cast<int>(lastIndex())), std::forward<Args>(args)...);
+    }
 
     // Below are all methods that will fetch various data structure elements (regions,
     // egs, ...), check that they exist, and call an actual "concrete" reply

@@ -103,6 +103,8 @@ namespace config {
     constexpr int spareEnvelopes { 128 };
     constexpr int spareEnvelopesPerRegion { 4 };
     constexpr int spareEnvelopeCapacity { 16 };
+    // The settings of the regions which can get more CCs, for each type of value
+    constexpr int spareCCMaps { 256 };
     // Envelope points whose shape messages can change
     constexpr int spareShapes { 128 };
     constexpr int oscillatorsPerVoice { 9 };

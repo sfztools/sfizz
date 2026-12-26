@@ -36,6 +36,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -348,6 +349,14 @@ struct Instrument {
      */
     void changeFlexEGShape(FlexEGPoint& point, float shape);
     /**
+     * @brief Get what a region sets for a CC, or add it if there is nothing yet
+     */
+    template <class T>
+    T& getOrAddCC(CCMap<T>& map, int cc)
+    {
+        return map.getOrEmplace(cc, std::get<SpareVectors<CCData<T>>>(spareCCs_));
+    }
+    /**
      * @brief Make room for what the functions above add, once the regions are
      * loaded, on the control thread
      */
@@ -515,6 +524,13 @@ private:
     SpareVectors<EQDescription> spareEQs_;
     SpareVectors<FlexEGDescription> spareFlexEGs_;
     SpareVectors<FlexEGPoint> spareFlexEGPoints_;
+    // One for each type of CCMap that messages change
+    std::tuple<
+        SpareVectors<CCData<float>>,
+        SpareVectors<CCData<int64_t>>,
+        SpareVectors<CCData<UncheckedRange<float>>>,
+        SpareVectors<CCData<ModifierCurvePair<float>>>>
+        spareCCs_;
     // Curves for the shapes that messages set, then the ones they replaced
     std::vector<std::shared_ptr<Curve>> spareShapeCurves_;
     size_t numSpareShapeCurves_ { 0 };

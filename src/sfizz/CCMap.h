@@ -6,6 +6,7 @@
 
 #pragma once
 #include "SfzHelpers.h"
+#include "SpareVectors.h"
 #include "utility/LeakDetector.h"
 #include <vector>
 #include <absl/algorithm/container.h>
@@ -89,6 +90,22 @@ public:
         } else {
             return it->data;
         }
+    }
+
+    /**
+     * @brief Get the value at index or emplace a new one if not present, on the
+     * audio thread: this only allocates once the spares run out.
+     *
+     * @param index the index of the element
+     * @param spares where to find room for a new element
+     * @return ValueType&
+     */
+    ValueType& getOrEmplace(int index, SpareVectors<CCData<ValueType>>& spares)
+    {
+        if (!contains(index))
+            spares.makeRoom(container);
+
+        return (*this)[index];
     }
 
     /**

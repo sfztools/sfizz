@@ -10,6 +10,7 @@
 #include "sfizz/FilePool.h"
 #include "sfizz/Logger.h"
 #include "sfizz/Messaging.h"
+#include "sfizz/Region.h"
 #include "sfizz/Synth.h"
 #include <atomic>
 #include <cerrno>
@@ -775,6 +776,31 @@ TEST_CASE("[RTSafety] Messages that read and change the regions are RT-safe")
     CHECK(countViolations("/region1/eg0/point0/shape", "f") == 0);
     CHECK(countViolations("/region0/filter2/cutoff", "f") == 0);
     CHECK(countViolations("/region0/eq3/frequency", "f") == 0);
+
+    // Each type of CC map, twice for the same CC and up to several CCs
+    for (const char* path : { "/region1/delay_cc33", "/region1/delay_cc33", "/region1/delay_cc20",
+             "/region1/filter0/veltrack_cc33", "/region1/ampeg_attack_cc33", "/region0/ampeg_attack_cc33",
+             "/region1/eg0/point0/time_cc33", "/region1/eg0/point0/level_cc33" }) {
+        INFO(path);
+        CHECK(countViolations(path, "f") == 0);
+    }
+
+    CHECK(countViolations("/region1/ampeg_attack_curvecc34", "i") == 0);
+    sfizz_arg_t args[2] {};
+    args[0].f = 0.1f;
+    args[1].f = 0.9f;
+    {
+        ScopedRTGuard guard;
+        synth.dispatchMessage(client, 0, "/region1/xfin_cc_range33", "ff", args);
+        args[0].h = 100;
+        synth.dispatchMessage(client, 0, "/region1/offset_cc33", "h", args);
+        CHECK(ScopedRTGuard::violations() == 0);
+    }
+
+    const sfz::Region& region = *synth.getRegionView(1);
+    CHECK(region.delayCC.size() == 2);
+    CHECK(region.delayCC.contains(20));
+    CHECK(region.offsetCC.getWithDefault(33) == 100);
 
     ScopedRTGuard guard;
     synth.noteOn(0, 60, 100);

@@ -144,6 +144,10 @@ void Instrument::reserveAdditions()
         min(layers.size() * config::spareEnvelopesPerRegion, size_t { config::spareEnvelopes }),
         config::spareEnvelopeCapacity);
 
+    std::apply([&](auto&... spares) {
+        (spares.reset(config::spareCCMaps, config::spareRegionCapacity), ...);
+    }, spareCCs_);
+
     spareShapeCurves_.clear();
     numSpareShapeCurves_ = min(layers.size() * config::spareEnvelopeCapacity, size_t { config::spareShapes });
     for (size_t i = 0; i < numSpareShapeCurves_; ++i)
