@@ -16,9 +16,21 @@
 #include <iosfwd>
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace api {
+
+/// The arguments of the messages which only have a type
+enum class OSC { True, False, None };
+using Argument = std::variant<int32_t, int64_t, float, double, std::string, std::vector<uint8_t>, OSC>;
+
+/// The MIDI values, normalized
+namespace literals {
+    constexpr float operator""_norm(unsigned long long value) { return static_cast<float>(value) / 127.0f; }
+    constexpr float operator""_bend(unsigned long long value) { return static_cast<float>(value) / 8191.0f; }
+    constexpr float operator""_bend(long double value) { return static_cast<float>(value) / 8191.0f; }
+}
 
 struct Deleter {
     void operator()(sfizz_synth_t* synth) const { sfizz_free(synth); }
@@ -40,6 +52,7 @@ std::ostream& operator<<(std::ostream& os, const Voice& voice);
 /// instrument which uses them.
 class Synth {
 public:
+    // Unless a test changes them
     static constexpr int sampleRate { 48000 };
     static constexpr int blockSize { 1024 };
 
@@ -48,6 +61,8 @@ public:
 
     /// Adds a mono WAV file with a constant level
     void addConstantSample(const std::string& path, float seconds, float level = 0.5f);
+    /// Adds a file of tests/TestFiles
+    void addTestFile(const std::string& path);
     void load(const std::string& sfz, unsigned numMissingFiles = 0);
 
     // The velocities and the values are the MIDI ones, from 0 to 127
@@ -56,8 +71,15 @@ public:
     void cc(int delay, int number, int value) { sfizz_send_cc(get(), delay, number, value); }
     void polyAftertouch(int delay, int key, int value) { sfizz_send_poly_aftertouch(get(), delay, key, value); }
 
+    void setSampleRate(int rate);
+    void setSamplesPerBlock(int size);
+
     /// Renders whole blocks, and returns the left output
-    std::vector<float> render(int numBlocks = 1);
+    std::vector<float> render(int numBlocks = 1) { return renderStereo(numBlocks).left; }
+    struct Stereo {
+        std::vector<float> left, right;
+    };
+    Stereo renderStereo(int numBlocks = 1);
 
     /// Renders the time that a voice which is released or choked takes to end,
     /// with the default ampeg_release. The voices left are the held ones.
@@ -73,27 +95,66 @@ public:
     /// The slots of these voices, for the messages such as /voice0/state
     std::vector<int> voiceSlots();
 
+    /// The samples of the voices which are neither released nor choked, by slot
+    std::vector<std::string> playingSamples();
+    int numPlayingVoices();
+
     // The answers to messages. A test fails when there is none, or when it has
     // another type.
-    int readInt(const std::string& path);
-    float readFloat(const std::string& path);
-    std::string readText(const std::string& path);
+    template <class T>
+    T read(const std::string& path)
+    {
+        const std::vector<T> values = readAll<T>(path);
+        INFO( path );
+        REQUIRE( !values.empty() );
+        return values.front();
+    }
+
+    template <class T>
+    std::vector<T> readAll(const std::string& path)
+    {
+        INFO( path );
+        ask(path);
+        std::vector<T> values;
+        for (const Argument& argument : answer_) {
+            REQUIRE( std::holds_alternative<T>(argument) );
+            values.push_back(std::get<T>(argument));
+        }
+        return values;
+    }
+
+    bool replied(const std::string& path) { return ask(path); }
+
+    void sendAll(const std::string& path, const std::vector<Argument>& arguments);
+    void send(const std::string& path, const Argument& argument) { sendAll(path, { argument }); }
+
+    template <class T>
+    T sendAndRead(const std::string& path, T value)
+    {
+        send(path, value);
+        return read<T>(path);
+    }
+
+    template <class T>
+    std::vector<T> sendAndReadAll(const std::string& path, const std::vector<T>& values)
+    {
+        sendAll(path, std::vector<Argument>(values.begin(), values.end()));
+        return readAll<T>(path);
+    }
 
     /// For the functions which are not above
     sfizz_synth_t* get() const { return synth_.get(); }
 
 private:
-    // The answer to the last message, which has one argument here
-    struct Answer {
-        std::string signature;
-        std::string text;
-        std::vector<uint8_t> blob;
-        sfizz_arg_t arg;
-    };
     static void receive(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
-    const Answer& ask(const std::string& path, const std::string& signature);
+    /// Sends a message without arguments, and returns whether there is an answer
+    bool ask(const std::string& path);
+    void addFile(const std::string& path, const std::string& contents);
 
-    Answer answer_ {};
+    int sampleRate_ { sampleRate };
+    int blockSize_ { blockSize };
+    std::vector<Argument> answer_;
+    bool answered_ { false };
     std::unique_ptr<sfizz_file_source_t, Deleter> files_;
     std::unique_ptr<sfizz_synth_t, Deleter> synth_;
     std::unique_ptr<sfizz_client_t, Deleter> client_;

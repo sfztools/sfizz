@@ -26,11 +26,9 @@ endif()
 
 set(SFIZZ_TEST_SOURCES
     DirectRegionT.cpp
-    RegionValuesT.cpp
     RegionWriteT.cpp
     SfzExportT.cpp
     RoundTripHelpers.cpp
-    RegionValuesSetT.cpp
     TestHelpers.h
     TestHelpers.cpp
     ParsingT.cpp
@@ -140,6 +138,8 @@ add_executable(sfizz_api_tests
     api/ApiHelpers.cpp
     api/FilterEqT.cpp
     api/PolyphonyT.cpp
+    api/RegionValuesT.cpp
+    api/RegionValuesSetT.cpp
     api/VoiceMessagesT.cpp
     Catch.h
 )
@@ -147,6 +147,9 @@ target_link_libraries(sfizz_api_tests PRIVATE
     Catch2::Catch2WithMain
     sfizz::static
     sfizz_compile_options
+)
+target_compile_definitions(sfizz_api_tests PRIVATE
+    "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
 )
 sfizz_enable_lto_if_needed(sfizz_api_tests)
 add_dependencies(sfizz_tests sfizz_api_tests)

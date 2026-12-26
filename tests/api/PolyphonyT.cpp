@@ -353,7 +353,7 @@ TEST_CASE("[Polyphony] A region takes the limit of the closest header, unless it
     )" };
     std::vector<int> limits;
     for (int i = 0; i < 5; ++i)
-        limits.push_back(synth.readInt("/region" + std::to_string(i) + "/polyphony"));
+        limits.push_back(synth.read<int32_t>("/region" + std::to_string(i) + "/polyphony"));
 
     REQUIRE( limits == std::vector<int> { 2, 2, 3, 5, 4 } );
 }

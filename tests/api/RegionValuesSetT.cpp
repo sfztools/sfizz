@@ -4,20 +4,19 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
-#include "SynthDiscussion.h"
-#include "SfzHelpers.h"
-#include "Catch.h"
+#include "ApiHelpers.h"
+#include <string>
+#include <vector>
 
-using namespace Catch::literals;
-using namespace sfz;
-using namespace sfz::literals;
+using namespace api::literals;
+using api::OSC;
 using namespace std::literals;
-
-using OSC = OSCValueLess;
 
 TEST_CASE("Set values", "[parsing][OSC]")
 {
-    SynthDiscussion d;
+    api::Synth d;
+    d.addTestFile("kick.wav");
+    d.addTestFile("looped_flute.wav");
 
     SECTION("Pitch keycenter") {
         d.load(R"( <region> sample=*sine pitch_keycenter=48 )");
@@ -54,9 +53,9 @@ TEST_CASE("Set values", "[parsing][OSC]")
     SECTION("Sustain cancels release") {
         d.load(R"( <region> sample=kick.wav )");
         REQUIRE( d.read<OSC>("/sustain_cancels_release") == OSC::False );
-        d.send("/sustain_cancels_release", true);
+        d.send("/sustain_cancels_release", OSC::True);
         REQUIRE( d.read<OSC>("/sustain_cancels_release") == OSC::True );
-        d.send("/sustain_cancels_release", false);
+        d.send("/sustain_cancels_release", OSC::False);
         REQUIRE( d.read<OSC>("/sustain_cancels_release") == OSC::False );
         d.send("/sustain_cancels_release", "on"s);
         REQUIRE( d.read<OSC>("/sustain_cancels_release") == OSC::True );
@@ -105,7 +104,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
     SECTION("Loop count") {
         d.load(R"( <region> sample=kick.wav )");
         REQUIRE( d.sendAndRead<int32_t>("/region0/loop_count", 3) == 3);
-        d.send("/region0/loop_count", nullptr);
+        d.send("/region0/loop_count", OSC::None);
         REQUIRE( d.read<OSC>("/region0/loop_count") == OSC::None);
     }
 
@@ -118,7 +117,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
         d.load(R"( <region> sample=kick.wav )");
         REQUIRE( d.read<OSC>("/region0/off_by") == OSC::None);
         REQUIRE( d.sendAndRead<int64_t>("/region0/off_by", 2) == 2);
-        d.send("/region0/off_by", nullptr);
+        d.send("/region0/off_by", OSC::None);
         REQUIRE( d.read<OSC>("/region0/off_by") == OSC::None);
     }
 
@@ -310,7 +309,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE( d.sendAndRead("/region0/ampeg_vel2sustain", 1.0f) == 1.0f);
         REQUIRE( d.sendAndRead("/region0/ampeg_vel2depth", 1.0f) == 1.0f);
         REQUIRE( d.read<OSC>("/region0/ampeg_dynamic") == OSC::False);
-        d.send("/region0/ampeg_dynamic", true);
+        d.send("/region0/ampeg_dynamic", OSC::True);
         REQUIRE( d.read<OSC>("/region0/ampeg_dynamic") == OSC::True);
         d.send("/region0/ampeg_dynamic", "off"s);
         REQUIRE( d.read<OSC>("/region0/ampeg_dynamic") == OSC::False);
@@ -341,7 +340,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE( d.sendAndRead("/region0/fileg_sustain_curvecc6", 2) == 2);
         REQUIRE( d.sendAndRead("/region0/fileg_start_curvecc7", 2) == 2);
         REQUIRE( d.read<OSC>("/region0/fileg_dynamic") == OSC::False);
-        d.send("/region0/fileg_dynamic", true);
+        d.send("/region0/fileg_dynamic", OSC::True);
         REQUIRE( d.read<OSC>("/region0/fileg_dynamic") == OSC::True);
         d.send("/region0/fileg_dynamic", "off"s);
         REQUIRE( d.read<OSC>("/region0/fileg_dynamic") == OSC::False);
@@ -372,7 +371,7 @@ TEST_CASE("Set values", "[parsing][OSC]")
         REQUIRE( d.sendAndRead("/region0/pitcheg_sustain_curvecc6", 2) == 2);
         REQUIRE( d.sendAndRead("/region0/pitcheg_start_curvecc7", 2) == 2);
         REQUIRE( d.read<OSC>("/region0/pitcheg_dynamic") == OSC::False);
-        d.send("/region0/pitcheg_dynamic", true);
+        d.send("/region0/pitcheg_dynamic", OSC::True);
         REQUIRE( d.read<OSC>("/region0/pitcheg_dynamic") == OSC::True);
         d.send("/region0/pitcheg_dynamic", "off"s);
         REQUIRE( d.read<OSC>("/region0/pitcheg_dynamic") == OSC::False);
@@ -386,9 +385,9 @@ TEST_CASE("Set values", "[parsing][OSC]")
     SECTION("RT dead") {
         d.load(R"( <region> sample=kick.wav )");
         REQUIRE( d.read<OSC>("/region0/rt_dead") == OSC::False );
-        d.send("/region0/rt_dead", true);
+        d.send("/region0/rt_dead", OSC::True);
         REQUIRE( d.read<OSC>("/region0/rt_dead") == OSC::True );
-        d.send("/region0/rt_dead", false);
+        d.send("/region0/rt_dead", OSC::False);
         REQUIRE( d.read<OSC>("/region0/rt_dead") == OSC::False );
         d.send("/region0/rt_dead", "on"s);
         REQUIRE( d.read<OSC>("/region0/rt_dead") == OSC::True );
@@ -397,16 +396,16 @@ TEST_CASE("Set values", "[parsing][OSC]")
     SECTION("Sustain/sostenuto") {
         d.load(R"( <region> sample=kick.wav )");
         REQUIRE( d.read<OSC>("/region0/sustain_sw") == OSC::True );
-        d.send("/region0/sustain_sw", false);
+        d.send("/region0/sustain_sw", OSC::False);
         REQUIRE( d.read<OSC>("/region0/sustain_sw") == OSC::False );
-        d.send("/region0/sustain_sw", true);
+        d.send("/region0/sustain_sw", OSC::True);
         REQUIRE( d.read<OSC>("/region0/sustain_sw") == OSC::True );
         d.send("/region0/sustain_sw", "off"s);
         REQUIRE( d.read<OSC>("/region0/sustain_sw") == OSC::False );
         REQUIRE( d.read<OSC>("/region0/sostenuto_sw") == OSC::True );
-        d.send("/region0/sostenuto_sw", false);
+        d.send("/region0/sostenuto_sw", OSC::False);
         REQUIRE( d.read<OSC>("/region0/sostenuto_sw") == OSC::False );
-        d.send("/region0/sostenuto_sw", true);
+        d.send("/region0/sostenuto_sw", OSC::True);
         REQUIRE( d.read<OSC>("/region0/sostenuto_sw") == OSC::True );
         d.send("/region0/sostenuto_sw", "off"s);
         REQUIRE( d.read<OSC>("/region0/sostenuto_sw") == OSC::False );

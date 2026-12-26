@@ -4,22 +4,18 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
-#include "TestHelpers.h"
-#include "sfizz/Synth.h"
-#include "Catch.h"
-#include <stdexcept>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_format.h>
-#include "SynthDiscussion.h"
+#include "ApiHelpers.h"
+#include <string>
+#include <vector>
 
-using namespace Catch::literals;
-using namespace sfz;
-using namespace sfz::literals;
-using OSC = OSCValueLess;
+using namespace api::literals;
+using api::OSC;
+using namespace std::literals;
 
 TEST_CASE("Read values", "[parsing][OSC]")
 {
-    SynthDiscussion d;
+    api::Synth d;
+    d.addTestFile("kick.wav");
 
     SECTION("Delay basic")
     {
@@ -184,7 +180,8 @@ TEST_CASE("Read values", "[parsing][OSC]")
 
     SECTION("Loop mode")
     {
-        SynthDiscussion d;
+        api::Synth d;
+        d.addTestFile("kick.wav");
         d.load(R"(
             <region> sample=kick.wav
             <region> sample=kick.wav loop_mode=one_shot

@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <ostream>
 #include <tuple>
 
@@ -28,8 +31,8 @@ Synth::Synth()
     , synth_ { sfizz_create_synth() }
     , client_ { sfizz_create_client(this) }
 {
-    sfizz_set_sample_rate(get(), sampleRate);
-    sfizz_set_samples_per_block(get(), blockSize);
+    setSampleRate(sampleRate);
+    setSamplesPerBlock(blockSize);
     // The tests render faster than the files stream, so load the first seconds whole
     sfizz_set_preload_size(get(), 10 * sampleRate);
     sfizz_set_receive_callback(client_.get(), &Synth::receive);
@@ -66,7 +69,22 @@ void Synth::addConstantSample(const std::string& path, float seconds, float leve
     for (uint32_t i = 0; i < numFrames; ++i)
         append(static_cast<uint16_t>(value), 2);
 
-    REQUIRE( sfizz_add_memory_file(files_.get(), path.c_str(), wav.data(), wav.size()) );
+    addFile(path, wav);
+}
+
+void Synth::addTestFile(const std::string& path)
+{
+    const char* directory = std::getenv("SFIZZ_TEST_FILES");
+    const std::string root { directory && directory[0] != '\0' ? directory : SFIZZ_TEST_FILES };
+    std::ifstream stream { root + "/" + path, std::ios::binary };
+    INFO( path );
+    REQUIRE( stream.good() );
+    addFile(path, { std::istreambuf_iterator<char> { stream }, {} });
+}
+
+void Synth::addFile(const std::string& path, const std::string& contents)
+{
+    REQUIRE( sfizz_add_memory_file(files_.get(), path.c_str(), contents.data(), contents.size()) );
 }
 
 void Synth::load(const std::string& sfz, unsigned numMissingFiles)
@@ -75,27 +93,39 @@ void Synth::load(const std::string& sfz, unsigned numMissingFiles)
     REQUIRE( sfizz_get_num_missing_files(get()) == numMissingFiles );
 }
 
-std::vector<float> Synth::render(int numBlocks)
+void Synth::setSampleRate(int rate)
 {
-    std::vector<float> left(static_cast<size_t>(numBlocks) * blockSize);
-    std::vector<float> right(blockSize);
-    for (int i = 0; i < numBlocks; ++i) {
-        float* channels[] { left.data() + i * blockSize, right.data() };
-        sfizz_render_block(get(), channels, 2, blockSize);
+    sampleRate_ = rate;
+    sfizz_set_sample_rate(get(), static_cast<float>(rate));
+}
+
+void Synth::setSamplesPerBlock(int size)
+{
+    blockSize_ = size;
+    sfizz_set_samples_per_block(get(), size);
+}
+
+Synth::Stereo Synth::renderStereo(int numBlocks)
+{
+    const auto numFrames = static_cast<size_t>(numBlocks) * static_cast<size_t>(blockSize_);
+    Stereo output { std::vector<float>(numFrames), std::vector<float>(numFrames) };
+    for (size_t i = 0; i < numFrames; i += static_cast<size_t>(blockSize_)) {
+        float* channels[] { output.left.data() + i, output.right.data() + i };
+        sfizz_render_block(get(), channels, 2, blockSize_);
     }
 
-    return left;
+    return output;
 }
 
 void Synth::renderSeconds(float seconds)
 {
-    render(static_cast<int>(std::ceil(seconds * sampleRate / blockSize)));
+    render(static_cast<int>(std::ceil(seconds * static_cast<float>(sampleRate_) / static_cast<float>(blockSize_))));
 }
 
 std::vector<int> Synth::voiceSlots()
 {
     std::vector<int> slots;
-    const std::vector<uint8_t> bits = ask("/voice/slots", "b").blob;
+    const std::vector<uint8_t> bits = read<std::vector<uint8_t>>("/voice/slots");
     for (size_t i = 0; i < 8 * bits.size(); ++i) {
         if ((bits[i / 8] >> (i % 8)) & 1)
             slots.push_back(static_cast<int>(i));
@@ -103,7 +133,7 @@ std::vector<int> Synth::voiceSlots()
 
     // The messages only reach the voices of the current instrument, while the
     // number of voices counts those of the replaced ones too
-    REQUIRE( std::min(static_cast<int>(slots.size()), readInt("/num_voices")) == numVoices() );
+    REQUIRE( std::min(static_cast<int>(slots.size()), read<int32_t>("/num_voices")) == numVoices() );
     return slots;
 }
 
@@ -112,8 +142,8 @@ std::vector<Voice> Synth::voices()
     std::vector<Voice> voices;
     for (int slot : voiceSlots()) {
         const std::string prefix = "/voice" + std::to_string(slot);
-        voices.push_back({ readText(prefix + "/trigger_type"), readInt(prefix + "/trigger_number"),
-            static_cast<int>(std::lround(127.0f * readFloat(prefix + "/trigger_value"))) });
+        voices.push_back({ read<std::string>(prefix + "/trigger_type"), read<int32_t>(prefix + "/trigger_number"),
+            static_cast<int>(std::lround(127.0f * read<float>(prefix + "/trigger_value"))) });
     }
 
     std::sort(voices.begin(), voices.end(), [](const Voice& a, const Voice& b) {
@@ -145,30 +175,79 @@ int Synth::numVoices()
     return sfizz_get_num_active_voices(get());
 }
 
+std::vector<std::string> Synth::playingSamples()
+{
+    std::vector<std::string> samples;
+    for (int slot : voiceSlots()) {
+        const std::string prefix = "/voice" + std::to_string(slot);
+        if (read<std::string>(prefix + "/state") == "playing")
+            samples.push_back(read<std::string>("/region" + std::to_string(read<int32_t>(prefix + "/region")) + "/sample"));
+    }
+
+    return samples;
+}
+
+int Synth::numPlayingVoices()
+{
+    return static_cast<int>(playingSamples().size());
+}
+
 void Synth::receive(void* data, int, const char*, const char* sig, const sfizz_arg_t* args)
 {
-    Answer& answer = static_cast<Synth*>(data)->answer_;
-    answer.signature = sig;
-    if (answer.signature == "s")
-        answer.text = args[0].s;
-    else if (answer.signature == "b")
-        answer.blob.assign(args[0].b->data, args[0].b->data + args[0].b->size);
-    else if (!answer.signature.empty())
-        answer.arg = args[0];
+    auto& self = *static_cast<Synth*>(data);
+    self.answered_ = true;
+    self.answer_.clear();
+    for (; *sig != '\0'; ++sig, ++args) {
+        switch (*sig) {
+        case 'i': self.answer_.emplace_back(args->i); break;
+        case 'h': self.answer_.emplace_back(args->h); break;
+        case 'f': self.answer_.emplace_back(args->f); break;
+        case 'd': self.answer_.emplace_back(args->d); break;
+        case 's': self.answer_.emplace_back(std::string { args->s }); break;
+        case 'b': self.answer_.emplace_back(std::vector<uint8_t>(args->b->data, args->b->data + args->b->size)); break;
+        case 'T': self.answer_.emplace_back(OSC::True); break;
+        case 'F': self.answer_.emplace_back(OSC::False); break;
+        case 'N': self.answer_.emplace_back(OSC::None); break;
+        default: FAIL( "Unknown type of argument" );
+        }
+    }
 }
 
-const Synth::Answer& Synth::ask(const std::string& path, const std::string& signature)
+bool Synth::ask(const std::string& path)
 {
-    INFO( path );
-    answer_ = {};
+    answered_ = false;
+    answer_.clear();
     sfizz_send_message(get(), client_.get(), 0, path.c_str(), "", nullptr);
-    REQUIRE( answer_.signature == signature );
-    return answer_;
+    return answered_;
 }
 
-int Synth::readInt(const std::string& path) { return ask(path, "i").arg.i; }
-float Synth::readFloat(const std::string& path) { return ask(path, "f").arg.f; }
-std::string Synth::readText(const std::string& path) { return ask(path, "s").text; }
+void Synth::sendAll(const std::string& path, const std::vector<Argument>& arguments)
+{
+    std::string signature;
+    std::vector<sfizz_arg_t> args(arguments.size());
+    for (size_t i = 0; i < arguments.size(); ++i) {
+        const Argument& argument = arguments[i];
+        if (const auto* integer = std::get_if<int32_t>(&argument)) {
+            signature += 'i';
+            args[i].i = *integer;
+        } else if (const auto* longInteger = std::get_if<int64_t>(&argument)) {
+            signature += 'h';
+            args[i].h = *longInteger;
+        } else if (const auto* number = std::get_if<float>(&argument)) {
+            signature += 'f';
+            args[i].f = *number;
+        } else if (const auto* text = std::get_if<std::string>(&argument)) {
+            signature += 's';
+            args[i].s = text->c_str();
+        } else if (const auto* flag = std::get_if<OSC>(&argument)) {
+            signature += *flag == OSC::True ? 'T' : *flag == OSC::False ? 'F' : 'N';
+        } else {
+            FAIL( "This type of argument is not sent" );
+        }
+    }
+
+    sfizz_send_message(get(), client_.get(), 0, path.c_str(), signature.c_str(), args.data());
+}
 
 bool allFinite(const std::vector<float>& signal)
 {

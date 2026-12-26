@@ -21,7 +21,7 @@ TEST_CASE("[VoiceMessages] The region and the state of the voices")
         std::vector<std::string> states(4);
         for (int slot : synth.voiceSlots()) {
             const std::string prefix = "/voice" + std::to_string(slot);
-            states.at(synth.readInt(prefix + "/region")) = synth.readText(prefix + "/state");
+            states.at(synth.read<int32_t>(prefix + "/region")) = synth.read<std::string>(prefix + "/state");
         }
         return states;
     };
