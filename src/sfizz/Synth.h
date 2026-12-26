@@ -10,6 +10,7 @@
 #include "Config.h"
 #include "Defaults.h"
 #include "FilePool.h"
+#include "FileSource.h"
 #include "Filesystem.h"
 #include "HostOptions.h"
 #include "Instrument.h"
@@ -131,10 +132,13 @@ public:
      * concurrent threads.
      *
      * @param file
+     * @param source where the file, the files it includes and its samples are
+     *               read from, as long as the instrument plays
      * @return true
      * @return false if the file was not found or no regions were loaded.
      */
-    bool loadSfzFile(const fs::path& file);
+    bool loadSfzFile(const fs::path& file,
+        std::shared_ptr<const FileSource> source = FileSource::fileSystem());
     /**
      * @brief Replace the current instrument with an SFZ document from memory.
      *
@@ -145,10 +149,13 @@ public:
      *
      * @param path The virtual path of the SFZ file, as string.
      * @param text The contents of the virtual SFZ file.
+     * @param source where the included files and the samples are read from, as
+     *               long as the instrument plays
      *
      * @return @false if no regions were loaded, @true otherwise.
      */
-    bool loadSfzString(const fs::path& path, absl::string_view text);
+    bool loadSfzString(const fs::path& path, absl::string_view text,
+        std::shared_ptr<const FileSource> source = FileSource::fileSystem());
 
     /**
      * @brief Save the loaded instrument to an SFZ file.
@@ -1089,10 +1096,12 @@ private:
      * and finalize.
      *
      * @param path the path of the document, real or virtual
+     * @param source where the document, the files it includes and its samples
+     *               are read from
      * @param parse calls the parser on the document
      * @return false if the load failed
      */
-    bool loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse);
+    bool loadSfz(const fs::path& path, std::shared_ptr<const FileSource> source, absl::FunctionRef<void(Parser&)> parse);
 
     /**
      * @brief Write the loaded instrument as SFZ text.
@@ -1171,6 +1180,7 @@ private:
     double dispatchDuration_ { 0 };
 
     absl::optional<std::string> lastPath_;
+    std::shared_ptr<const FileSource> lastSource_;
     // Instrument::fileNumber of the last load
     uint64_t lastFileNumber_ { 0 };
     FileWatch sfzWatch_;

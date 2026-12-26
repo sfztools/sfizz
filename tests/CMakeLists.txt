@@ -47,6 +47,7 @@ set(SFIZZ_TEST_SOURCES
     ScopedFTZT.cpp
     FilesT.cpp
     FileSourceT.cpp
+    HostFileSourceT.cpp
     FilterEqT.cpp
     MidiStateT.cpp
     ModConstantT.cpp

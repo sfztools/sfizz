@@ -14,6 +14,7 @@
 #include "Defaults.h"
 #include "Effects.h"
 #include "FileId.h"
+#include "FileSource.h"
 #include "Filesystem.h"
 #include "LabelTable.h"
 #include "Layer.h"
@@ -100,6 +101,9 @@ struct Instrument {
     LabelTable<uint16_t> ccLabels;
     LabelTable<uint8_t> keyLabels;
     LabelTable<uint8_t> keyswitchLabels;
+
+    // Where the samples are read from, as long as the instrument lives
+    std::shared_ptr<const FileSource> fileSource { FileSource::fileSystem() };
 
     // Control opcodes
     fs::path rootDirectory;

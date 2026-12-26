@@ -338,7 +338,7 @@ void Synth::stopRetiringInstruments() noexcept
     }
 }
 
-bool Synth::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse)
+bool Synth::loadSfz(const fs::path& path, std::shared_ptr<const FileSource> source, absl::FunctionRef<void(Parser&)> parse)
 {
     // Runs on the control thread while the audio thread may render: build
     // the instrument aside, then hand it over for the audio thread to switch
@@ -348,7 +348,7 @@ bool Synth::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse
     freeReplacedInstruments();
 
     std::string newPath = path.string();
-    if (lastPath_ == newPath) {
+    if (lastPath_ == newPath && lastSource_ && lastSource_->identity() == source->identity()) {
         resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
     } else {
         // The first file replaces none, and keeps the CCs already sent
@@ -357,15 +357,18 @@ bool Synth::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse
 
         lastPath_ = std::move(newPath);
     }
+    lastSource_ = source;
 
     // The current instrument keeps its samples loaded while it plays, so
     // the new one shares the files they have in common
     sfzWatch_.clear();
     const InstrumentLoader::Settings settings = getLoadSettings();
-    std::unique_ptr<Instrument> instrument = loader_.load(settings, parse);
+    std::unique_ptr<Instrument> instrument = loader_.load(settings, source, parse);
     const bool success = instrument != nullptr;
     if (success) {
-        sfzWatch_.watchAll(loader_.getParser().getIncludedFiles());
+        // The other sources tell nothing when their files change
+        if (source->hasNativePaths())
+            sfzWatch_.watchAll(loader_.getParser().getIncludedFiles());
     } else {
         // A failed load leaves an empty instrument, as before
         instrument = absl::make_unique<Instrument>(
@@ -386,9 +389,15 @@ bool Synth::loadSfz(const fs::path& path, absl::FunctionRef<void(Parser&)> parse
     return success;
 }
 
-bool Synth::loadSfzFile(const fs::path& file)
+bool Synth::loadSfzFile(const fs::path& file, std::shared_ptr<const FileSource> source)
 {
-    return loadSfz(file, [&file](Parser& parser) {
+    const bool nativePaths = source->hasNativePaths();
+    return loadSfz(file, std::move(source), [&file, nativePaths](Parser& parser) {
+        if (!nativePaths) {
+            parser.parseFile(file);
+            return;
+        }
+
         std::error_code ec;
         fs::path realFile = fs::canonical(file, ec);
         if (ec) {
@@ -406,9 +415,9 @@ bool Synth::loadSfzFile(const fs::path& file)
     });
 }
 
-bool Synth::loadSfzString(const fs::path& path, absl::string_view text)
+bool Synth::loadSfzString(const fs::path& path, absl::string_view text, std::shared_ptr<const FileSource> source)
 {
-    return loadSfz(path, [&path, text](Parser& parser) {
+    return loadSfz(path, std::move(source), [&path, text](Parser& parser) {
         parser.parseString(path, text);
     });
 }
@@ -1114,7 +1123,8 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
         preloadSize,
         instrument.ramBased,
         {},
-        &resources_.getLogger()
+        &resources_.getLogger(),
+        instrument.fileSource
     };
 
     // The current data is still in the cache, so a smaller preload has to ask

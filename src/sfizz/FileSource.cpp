@@ -217,6 +217,11 @@ std::unique_ptr<OpenFile> openMemory(const void* memory, size_t length)
     return absl::make_unique<MemoryFile>(memory, length);
 }
 
+std::string FileSource::publicPath(const fs::path& path) const
+{
+    return u8EncodedString(path);
+}
+
 const std::shared_ptr<const FileSource>& FileSource::fileSystem()
 {
     static const std::shared_ptr<const FileSource> source = std::make_shared<FileSystemSource>();
