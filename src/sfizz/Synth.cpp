@@ -17,6 +17,7 @@
 #include "BufferPool.h"
 #include "FilePool.h"
 #include "Logger.h"
+#include "MathHelpers.h"
 #include "Tuning.h"
 #include "BeatClock.h"
 #include "Metronome.h"
@@ -157,6 +158,39 @@ void Synth::resetInstruments() noexcept
     stopRetiringInstruments();
 }
 
+bool Synth::setOption(HostOption option, float value) noexcept
+{
+    if (fp_isnan(value))
+        return false;
+
+    value = hostOptionSpec(option).adjust(value);
+    switch (option) {
+    case HostOption::TuningFrequency:
+        resources_.getTuning().setTuningFrequency(value);
+        break;
+    case HostOption::ScalaRootKey:
+        resources_.getTuning().setScalaRootKey(static_cast<int>(value));
+        break;
+    default:
+        options_.set(option, value);
+        break;
+    }
+
+    return true;
+}
+
+float Synth::getOption(HostOption option) const noexcept
+{
+    switch (option) {
+    case HostOption::TuningFrequency:
+        return resources_.getTuning().getTuningFrequency();
+    case HostOption::ScalaRootKey:
+        return static_cast<float>(resources_.getTuning().getScalaRootKey());
+    default:
+        return options_.get(option);
+    }
+}
+
 void Synth::applyHostOptions() noexcept
 {
     // Only the options that changed, so that a file's hint stays
@@ -192,10 +226,8 @@ void Synth::applyHostOption(HostOption option, float value) noexcept
         volume_ = value;
         break;
     case HostOption::TuningFrequency:
-        resources_.getTuning().setTuningFrequency(value);
-        break;
     case HostOption::ScalaRootKey:
-        resources_.getTuning().setScalaRootKey(static_cast<int>(value));
+        // The tuning has them, see setOption()
         break;
     case HostOption::StretchTuning:
         if (value > 0.0f)
@@ -434,28 +466,12 @@ bool Synth::loadScalaString(const std::string& text)
 
 bool Synth::loadKbmFile(const fs::path& path)
 {
-    return loadMapping([&](Tuning& tuning) { return tuning.loadKbmFile(path); });
+    return resources_.getTuning().loadKbmFile(path);
 }
 
 bool Synth::loadKbmString(const std::string& text)
 {
-    return loadMapping([&](Tuning& tuning) { return tuning.loadKbmString(text); });
-}
-
-bool Synth::loadMapping(absl::FunctionRef<bool(Tuning&)> load)
-{
-    // The mapping has a root key and a frequency of its own, which replace the
-    // ones that the host set before, even if the audio thread did not run yet
-    Tuning& tuning = resources_.getTuning();
-    const unsigned withdrawn = options_.withdrawChanges({ HostOption::TuningFrequency, HostOption::ScalaRootKey });
-    if (!load(tuning)) {
-        options_.restoreChanges(withdrawn);
-        return false;
-    }
-
-    options_.follow(HostOption::TuningFrequency, tuning.getTuningFrequency());
-    options_.follow(HostOption::ScalaRootKey, static_cast<float>(tuning.getScalaRootKey()));
-    return true;
+    return resources_.getTuning().loadKbmString(text);
 }
 
 int Synth::getNumActiveVoices() const noexcept

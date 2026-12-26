@@ -510,8 +510,10 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/voice&/source_position", "") { m.reply(&Voice::getSourcePosition); } break;
         #undef MATCH
         default:
-            if (!replyInstrumentInfo(instrument, m))
+            // A message with a value never asks for information
+            if (sig[0] != '\0' || !replyInstrumentInfo(instrument, m))
                 dispatchHostOption(m, path, sig, args);
+
             break;
     }
 }
@@ -529,15 +531,18 @@ bool sfz::Synth::replyInstrumentInfo(const Instrument& instrument, MessagingHelp
     const auto reply = [&m](const char* path, const auto& value) {
         if (!m.match(path, ""))
             return false;
+
         m.reply(value);
         return true;
     };
     const auto replyAt = [&m](const char* path, int size, auto&& getValue) {
         if (!m.match(path, ""))
             return false;
+
         const absl::optional<int> index = m.sindex(0);
         if (!index || *index < 0 || *index >= size)
             return false;
+
         m.reply(getValue(*index));
         return true;
     };
@@ -575,7 +580,7 @@ void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const 
     if (type.empty()) {
         // The file can replace this one with a hint
         const float value = *option == HostOption::SustainCancelsRelease ?
-            static_cast<float>(resources_.getSynthConfig().sustainCancelsRelease) : options_.get(*option);
+            static_cast<float>(resources_.getSynthConfig().sustainCancelsRelease) : getOption(*option);
         switch (spec.type) {
         case HostOptionSpec::Type::Bool: m.reply(value != 0.0f); break;
         case HostOptionSpec::Type::Int: m.reply(static_cast<int32_t>(value)); break;
@@ -584,16 +589,23 @@ void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const 
         return;
     }
 
-    if (type == "T" || type == "F")
-        options_.set(*option, type == "T" ? 1.0f : 0.0f);
-    else if (type == "i")
-        options_.set(*option, static_cast<float>(args[0].i));
+    // Many controllers only send floats or integers, so every option takes both.
+    // The other types only make sense for the options which are on or off.
+    const bool isSwitch = spec.type == HostOptionSpec::Type::Bool;
+    absl::optional<float> value;
+    if (type == "i")
+        value = static_cast<float>(args[0].i);
     else if (type == "f")
-        options_.set(*option, args[0].f);
-    else if (type == "s" && spec.type == HostOptionSpec::Type::Bool)
-        options_.set(*option, Opcode::read(Default::sustainCancelsRelease, args[0].s) ? 1.0f : 0.0f);
+        value = args[0].f;
+    else if (isSwitch && (type == "T" || type == "F"))
+        value = type == "T" ? 1.0f : 0.0f;
+    else if (isSwitch && type == "s") {
+        if (const auto on = Opcode::readOptional(Default::sustainCancelsRelease, args[0].s))
+            value = *on ? 1.0f : 0.0f;
+    }
 
-    applyHostOptions();
+    if (value && setOption(*option, *value))
+        applyHostOptions();
 }
 
 } // namespace sfz

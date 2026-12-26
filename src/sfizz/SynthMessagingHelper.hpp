@@ -18,7 +18,6 @@
 #include "FilePool.h"
 #include "Curve.h"
 #include "MidiState.h"
-#include "SynthConfig.h"
 #include "TriggerEvent.h"
 #include "utility/Size.h"
 #include <array>
@@ -420,12 +419,6 @@ public:
         if (auto region = getRegion())
             if (auto filter = getFilter(*region))
                 std::invoke(std::forward<F>(f), this, (*filter).*member, std::forward<Args>(args)...);
-    }
-
-    template <class T, class F, class... Args>
-    void dispatch(F&& f, T SynthConfig::*member, Args&&... args)
-    {
-        std::invoke(std::forward<F>(f), this, (synth.resources_.getSynthConfig()).*member, std::forward<Args>(args)...);
     }
 
     template <class T, class F, class... Args>

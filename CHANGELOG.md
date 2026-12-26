@@ -69,7 +69,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 - An option set by message, such as `/sustain_cancels_release`, now lasts after
   the next load, like the ones set by function. A value out of range moves to the
-  closest bound instead of the default.
+  closest bound instead of the default. Every option takes a value of type `f` or
+  `i`.
 - `sfizz_set_volume` can be called on any thread.
 - A region whose sample is missing or unreadable keeps its number, instead of
   shifting the ones after it: `/regionN` is now always the Nth `<region>` of the
@@ -207,7 +208,8 @@ This project tries to adhere to [Semantic Versioning][2].
   `sfizz_get_num_curves` (`/num_curves`), `sfizz_get_num_key_labels`,
   `sfizz_get_key_label_number` and `sfizz_get_key_label_text` (`/key&/label`),
   `sfizz_get_num_cc_labels`, `sfizz_get_cc_label_number` and
-  `sfizz_get_cc_label_text` (`/cc&/label`).
+  `sfizz_get_cc_label_text` (`/cc&/label`). The macro
+  `SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX` goes with them.
 - The unused file `Oversampler` class and the JACK client's `--oversampling`
   flag and `set_oversampling` command.
 

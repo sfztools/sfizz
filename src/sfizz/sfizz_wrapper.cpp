@@ -9,14 +9,11 @@
 #include "HostOptions.h"
 #include "Synth.h"
 #include "Messaging.h"
-#include "utility/Macros.h"
 #include "utility/U8Strings.h"
 #include "sfizz.h"
 #include "sfizz_private.hpp"
 #include <absl/memory/memory.h>
 #include <absl/types/optional.h>
-#include <cmath>
-#include <limits>
 #include <memory>
 #include <string>
 
@@ -351,15 +348,11 @@ void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size)
 
 bool sfizz_set_option(sfizz_synth_t* synth, const char* path, float value)
 {
-    if (synth == nullptr || path == nullptr || std::isnan(value))
+    if (synth == nullptr || path == nullptr)
         return false;
 
     const absl::optional<sfz::HostOption> option = sfz::findHostOption(path);
-    if (!option)
-        return false;
-
-    synth->synth.setOption(*option, value);
-    return true;
+    return option && synth->synth.setOption(*option, value);
 }
 
 bool sfizz_get_option(sfizz_synth_t* synth, const char* path, float* value)

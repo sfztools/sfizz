@@ -10,7 +10,6 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
-#include <initializer_list>
 
 namespace sfz {
 
@@ -51,7 +50,7 @@ struct HostOptionSpec {
     float lower;
     float upper;
 
-    //! The closest value that the option can have.
+    //! The closest value that the option can have, for a @p value which is a number.
     float adjust(float value) const noexcept;
 };
 
@@ -61,6 +60,9 @@ absl::optional<HostOption> findHostOption(absl::string_view path) noexcept;
 /**
  * @brief The values that the host gave to the options. Any thread can read and
  * set them; the audio thread takes the ones that changed at its next call.
+ *
+ * Synth::setOption() sets them, and keeps those of the tuning in Tuning instead,
+ * since a keyboard mapping changes them too.
  */
 class HostOptions {
 public:
@@ -72,15 +74,9 @@ public:
     }
 
     /**
-     * @brief Set the value, moved into the range of the option.
+     * @brief Set the value, which has to be in the range of the option.
      */
     void set(HostOption option, float value) noexcept;
-
-    /**
-     * @brief Set the value without telling the audio thread, when it follows
-     * something that the engine did by itself.
-     */
-    void follow(HostOption option, float value) noexcept;
 
     /**
      * @brief Call a function with each option that changed, on the audio thread.
@@ -98,15 +94,6 @@ public:
                 apply(option);
         }
     }
-
-    /**
-     * @brief Take back the changes of these options that the audio thread did
-     * not see yet.
-     *
-     * @return what to give to restoreChanges() to cancel this
-     */
-    unsigned withdrawChanges(std::initializer_list<HostOption> options) noexcept;
-    void restoreChanges(unsigned changes) noexcept { changed_.fetch_or(changes, std::memory_order_release); }
 
 private:
     static constexpr unsigned bit(HostOption option) noexcept { return 1u << static_cast<unsigned>(option); }

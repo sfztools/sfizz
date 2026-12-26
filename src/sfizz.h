@@ -891,7 +891,8 @@ SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned in
  * The audio thread applies the value at its next call. A value out of the range
  * of the option moves to its closest bound. The options keep their values when
  * another file is loaded. The same paths work with sfizz_send_message() on the
- * audio thread.
+ * audio thread, with a value of type `f` or `i`; the options which are on or off
+ * take `T`, `F`, and `s` with the text of an opcode such as `on` too.
  *
  * | Path                               | Range         | Default | Meaning |
  * |------------------------------------|---------------|---------|---------|
@@ -950,7 +951,7 @@ SFIZZ_EXPORTED_API bool sfizz_get_option(sfizz_synth_t* synth, const char* path,
 
 /**
  * @brief Set the global instrument volume, as sfizz_set_option() does with
- * `/volume`.
+ * `/volume`. A value which is not a number changes nothing.
  * @since 0.2.0
  *
  * @param synth   The synth.
@@ -1098,12 +1099,6 @@ SFIZZ_EXPORTED_API bool sfizz_should_reload_kbm(sfizz_synth_t* synth);
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_all_sound_off(sfizz_synth_t* synth);
-
-/**
- * @brief Index out of bound error for the requested CC/key label.
- * @since 0.4.0
- */
-#define SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX (-1)
 
 /**
  * @brief Free a block of memory allocated by the library.
