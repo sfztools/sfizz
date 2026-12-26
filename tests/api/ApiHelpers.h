@@ -48,6 +48,29 @@ struct Voice {
 };
 std::ostream& operator<<(std::ostream& os, const Voice& voice);
 
+/// A message from the synth
+struct Message {
+    std::string path;
+    int delay;
+    std::vector<Argument> arguments;
+
+    template <class T>
+    T get(size_t index) const
+    {
+        INFO( path );
+        REQUIRE( index < arguments.size() );
+        REQUIRE( std::holds_alternative<T>(arguments[index]) );
+        return std::get<T>(arguments[index]);
+    }
+};
+
+/// A line of the log
+struct LogLine {
+    sfizz_log_level_t level;
+    std::string text;
+    std::string source; ///< Empty without a source
+};
+
 /// A synth with its own files in memory. The files have to come before the
 /// instrument which uses them.
 class Synth {
@@ -170,6 +193,10 @@ public:
         return readAll<T>(path);
     }
 
+    /// The log since the last call. The first one only starts to keep it.
+    std::vector<LogLine> log();
+    std::string exportSfz();
+
     /// For the functions which are not above
     sfizz_synth_t* get() const { return synth_.get(); }
 
@@ -185,6 +212,22 @@ private:
     bool answered_ { false };
     std::unique_ptr<sfizz_file_source_t, Deleter> files_;
     std::unique_ptr<sfizz_synth_t, Deleter> synth_;
+    std::unique_ptr<sfizz_client_t, Deleter> client_;
+};
+
+/// Receives the messages of the paths which it subscribes to. The synth must not
+/// play any more once the listener is gone.
+class Listener {
+public:
+    Listener();
+    Listener(Synth& synth, const std::string& path) : Listener() { subscribe(synth, path); }
+    void subscribe(Synth& synth, const std::string& path) { sfizz_subscribe(synth.get(), path.c_str(), client_.get()); }
+    /// The messages received at a path
+    std::vector<Message> at(const std::string& path) const;
+
+    std::vector<Message> messages;
+
+private:
     std::unique_ptr<sfizz_client_t, Deleter> client_;
 };
 

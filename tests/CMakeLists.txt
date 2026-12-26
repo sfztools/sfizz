@@ -50,7 +50,6 @@ set(SFIZZ_TEST_SOURCES
     InterpolatorsT.cpp
     LoopSeamT.cpp
     VoiceStartT.cpp
-    MinSampleRateT.cpp
     SmoothersT.cpp
     PolyphonyT.cpp
     ActivationsT.cpp
@@ -64,7 +63,6 @@ set(SFIZZ_TEST_SOURCES
     InstrumentSwitchT.cpp
     CurveT.cpp
     RegionTriggersT.cpp
-    RegionUpdateT.cpp
     FloatHelpersT.cpp
     RandomHelpersT.cpp
     WavetablesT.cpp
@@ -135,10 +133,13 @@ add_executable(sfizz_api_tests
     api/ApiHelpers.cpp
     api/FilterEqT.cpp
     api/InstrumentSwitchT.cpp
+    api/LoggingT.cpp
+    api/MinSampleRateT.cpp
     api/ModConstantT.cpp
     api/PolyphonyT.cpp
     api/RegionActivationT.cpp
     api/RegionTriggersT.cpp
+    api/RegionUpdateT.cpp
     api/RegionValuesSetT.cpp
     api/RegionValuesT.cpp
     api/SegmentWalkerT.cpp

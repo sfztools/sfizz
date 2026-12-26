@@ -16,6 +16,27 @@
 
 namespace api {
 
+static std::vector<Argument> readArguments(const char* sig, const sfizz_arg_t* args)
+{
+    std::vector<Argument> arguments;
+    for (; *sig != '\0'; ++sig, ++args) {
+        switch (*sig) {
+        case 'i': arguments.emplace_back(args->i); break;
+        case 'h': arguments.emplace_back(args->h); break;
+        case 'f': arguments.emplace_back(args->f); break;
+        case 'd': arguments.emplace_back(args->d); break;
+        case 's': arguments.emplace_back(std::string { args->s }); break;
+        case 'b': arguments.emplace_back(std::vector<uint8_t>(args->b->data, args->b->data + args->b->size)); break;
+        case 'T': arguments.emplace_back(OSC::True); break;
+        case 'F': arguments.emplace_back(OSC::False); break;
+        case 'N': arguments.emplace_back(OSC::None); break;
+        default: FAIL( "Unknown type of argument" );
+        }
+    }
+
+    return arguments;
+}
+
 bool Voice::operator==(const Voice& other) const
 {
     return trigger == other.trigger && number == other.number && velocity == other.velocity;
@@ -219,21 +240,7 @@ void Synth::receive(void* data, int, const char*, const char* sig, const sfizz_a
 {
     auto& self = *static_cast<Synth*>(data);
     self.answered_ = true;
-    self.answer_.clear();
-    for (; *sig != '\0'; ++sig, ++args) {
-        switch (*sig) {
-        case 'i': self.answer_.emplace_back(args->i); break;
-        case 'h': self.answer_.emplace_back(args->h); break;
-        case 'f': self.answer_.emplace_back(args->f); break;
-        case 'd': self.answer_.emplace_back(args->d); break;
-        case 's': self.answer_.emplace_back(std::string { args->s }); break;
-        case 'b': self.answer_.emplace_back(std::vector<uint8_t>(args->b->data, args->b->data + args->b->size)); break;
-        case 'T': self.answer_.emplace_back(OSC::True); break;
-        case 'F': self.answer_.emplace_back(OSC::False); break;
-        case 'N': self.answer_.emplace_back(OSC::None); break;
-        default: FAIL( "Unknown type of argument" );
-        }
-    }
+    self.answer_ = readArguments(sig, args);
 }
 
 bool Synth::ask(const std::string& path)
@@ -270,6 +277,42 @@ void Synth::sendAll(const std::string& path, const std::vector<Argument>& argume
     }
 
     sfizz_send_message(get(), client_.get(), 0, path.c_str(), signature.c_str(), args.data());
+}
+
+std::vector<LogLine> Synth::log()
+{
+    sfizz_set_log_buffering_enabled(get(), true);
+    std::vector<LogLine> lines;
+    sfizz_pump_log(get(), [](void* data, const sfizz_log_record_t* record) {
+        static_cast<std::vector<LogLine>*>(data)->push_back(
+            { record->level, { record->text, record->length }, record->source ? record->source : "" });
+    }, &lines);
+    return lines;
+}
+
+std::string Synth::exportSfz()
+{
+    char* text = sfizz_export_string(get(), "test.sfz", SFIZZ_EXPORT_GROUPS_ONLY);
+    REQUIRE( text != nullptr );
+    std::string sfz { text };
+    sfizz_free_memory(text);
+    return sfz;
+}
+
+Listener::Listener()
+    : client_ { sfizz_create_client(this) }
+{
+    sfizz_set_receive_callback(client_.get(), [](void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args) {
+        static_cast<Listener*>(data)->messages.push_back({ path, delay, readArguments(sig, args) });
+    });
+}
+
+std::vector<Message> Listener::at(const std::string& path) const
+{
+    std::vector<Message> found;
+    std::copy_if(messages.begin(), messages.end(), std::back_inserter(found),
+        [&path](const Message& message) { return message.path == path; });
+    return found;
 }
 
 bool allFinite(const std::vector<float>& signal)
