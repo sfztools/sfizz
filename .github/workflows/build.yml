@@ -583,15 +583,15 @@ jobs:
       - name: Display file information
         run: ls -lR
       - name: Release
-        uses: softprops/action-gh-release@v3
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: Release ${{ github.ref_name }}
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }} # such as 1.3.0-rc1
-          files: |
-            sfizz-programs-${{ github.ref_name }}-*
-            sfizz-${{ github.ref_name }}-*
-            sfizz-${{ github.ref_name }}.*
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          options=(--verify-tag --title "Release $TAG" --notes "")
+          if [[ "$TAG" == *-* ]]; then # such as 1.3.0-rc1
+            options+=(--prerelease)
+          fi
+          # The releases are immutable: this uploads the files to a draft first
+          gh release create "$TAG" "${options[@]}" \
+            "sfizz-programs-$TAG-"* "sfizz-$TAG-"* "sfizz-$TAG."*
