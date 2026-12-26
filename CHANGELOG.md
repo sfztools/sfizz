@@ -17,7 +17,8 @@ This project tries to adhere to [Semantic Versioning][2].
   not free, `/voice&/region` is the number of its region, and `/voice&/state` is
   `playing`, `released` or `choked`. The `/voice&` messages now also reach the
   voices above the polyphony, which fade out. `/region&/polyphony` is the limit
-  of a region.
+  of a region. `/retiring/count` is the number of replaced instruments which
+  still play out.
 - Opt-in, real-time safe logging and tracing: clients can subscribe to log/trace
   OSC paths (`sfizz_subscribe`, e.g. `/trace/voice/started`, `/trace/voice/released`,
   or OSC `/*` and `//*` wildcards), and text log messages can be buffered and pumped

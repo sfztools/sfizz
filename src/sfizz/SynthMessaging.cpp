@@ -27,6 +27,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/num_voices", "") { m.reply(getNumVoices()); } break;
         MATCH("/preload_size", "") { m.reply(getPreloadSize()); } break;
         MATCH("/num_active_voices", "") { m.reply(uint32_t(getNumActiveVoices())); } break;
+        MATCH("/retiring/count", "") { m.reply(getNumRetiringInstruments()); } break;
         //----------------------------------------------------------------------
         MATCH("/sw/last/current", "") { m.reply(instrument.activations.getCurrentSwitch()); } break;
         //----------------------------------------------------------------------
