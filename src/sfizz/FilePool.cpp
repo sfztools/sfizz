@@ -209,9 +209,10 @@ namespace sfz {
 // FileData
 // =============================================================================
 
-FileData::FileData(FileCacheKey key,
+FileData::FileData(std::shared_ptr<const FileSource> source, FileCacheKey key,
                    FileAudioBuffer preloaded, FileInformation info, bool fullyLoaded)
-    : key(std::move(key))
+    : source(std::move(source))
+    , key(std::move(key))
     , displayPath(u8EncodedString(this->key.path))
     , preloadedData(std::move(preloaded))
     , information(std::move(info))
@@ -283,12 +284,15 @@ size_t FilePool::getNumCachedFiles() const noexcept
 
 FileDataPtr FilePool::findCached(const FileCacheKey& key, uint32_t minFrames, bool requireFull, bool exactSize) const
 {
+    // Declared before the lock: this can be the last reference, and freeing the
+    // data can release a source of the host
+    FileDataPtr data;
     std::lock_guard<std::mutex> guard { cacheMutex_ };
     const auto it = cache_.find(key);
     if (it == cache_.end())
         return {};
 
-    FileDataPtr data = it->second.lock();
+    data = it->second.lock();
     if (!data)
         return {};
 
@@ -309,10 +313,13 @@ FileDataPtr FilePool::publishCached(FileDataPtr data, bool exactSize)
 
     const FileCacheKey& key = data->key;
     const size_t newFrames = data->preloadedData.getNumFrames();
+    // Declared before the lock, as in findCached()
+    FileDataPtr existing;
     std::lock_guard<std::mutex> guard { cacheMutex_ };
     const auto it = cache_.find(key);
     if (it != cache_.end()) {
-        if (FileDataPtr existing = it->second.lock()) {
+        existing = it->second.lock();
+        if (existing) {
             const size_t numFrames = existing->preloadedData.getNumFrames();
             const bool enough = existing->fullyLoaded
                 || (!data->fullyLoaded && numFrames >= newFrames);
@@ -385,7 +392,7 @@ void FilePool::loadingJob(const QueuedFileData& queued) noexcept
 void FilePool::streamFile(const FileDataPtr& data, Logger* logger) noexcept
 {
     std::error_code readError;
-    AudioReaderPtr reader = createAudioReader(*data->key.source, data->key.path, data->key.reverse, &readError);
+    AudioReaderPtr reader = createAudioReader(*data->source, data->key.path, data->key.reverse, &readError);
 
     if (readError) {
         if (logger) {
@@ -393,6 +400,18 @@ void FilePool::streamFile(const FileDataPtr& data, Logger* logger) noexcept
                 "Reading the file errored for %s with code %d: %s",
                 data->displayPath.c_str(),
                 readError.value(), readError.message().c_str());
+        }
+        return;
+    }
+
+    // The file can have been replaced since it was loaded, but the voices play
+    // with the number of channels that it had then
+    if (reader->frames() <= 0 || reader->channels() != static_cast<unsigned>(data->information.numChannels)) {
+        if (logger) {
+            logger->log(LogMessage::Error, kFilePoolLogSource,
+                "Not streaming %s: the file was replaced since it was loaded, by one with "
+                "no frames or another number of channels",
+                data->displayPath.c_str());
         }
         return;
     }
@@ -506,7 +525,8 @@ void FilePool::beginFreeWheeling() noexcept
 
 void FilePool::endFreeWheeling() noexcept
 {
-    if (freewheelingCount_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+    // Without threads, nothing waits for the semaphore
+    if (freewheelingCount_.fetch_sub(1, std::memory_order_acq_rel) == 1 && usesThreads()) {
         std::error_code ec;
         semGarbageBarrier_.post(ec);
         ASSERT(!ec);
@@ -687,7 +707,7 @@ FileDataPtr FileLoader::loadFromMemory(const FileId& id,
     FileCacheKey key;
     key.reverse = id.isReverse();
     auto fileData = std::make_shared<FileData>(
-        std::move(key), readFromFile(*reader, frames), *fileInformation, true);
+        nullptr, std::move(key), readFromFile(*reader, frames), *fileInformation, true);
     if (logger) {
         logger->log(LogMessage::Debug, kFilePoolLogSource,
             "Added a file %s", id.filename().c_str());
@@ -737,7 +757,7 @@ absl::optional<FileCacheKey> FileLoader::resolveKey(const FileId& fileId) const 
         return {};
 
     FileCacheKey key;
-    key.source = source_;
+    key.sourceIdentity = source_->identity();
     key.path = std::move(file->path);
     key.reverse = fileId.isReverse();
     key.fileSize = file->size;
@@ -764,7 +784,7 @@ FileDataPtr FileLoader::loadFile(const FileId& fileId, uint32_t maxOffset, bool 
     if (FileDataPtr pooled = pool_.findCached(*key, minFrames, loadFull, exactSize))
         return pooled;
 
-    AudioReaderPtr reader = createAudioReader(*key->source, key->path, key->reverse);
+    AudioReaderPtr reader = createAudioReader(*source_, key->path, key->reverse);
     auto information = getReaderInformation(reader.get());
     if (!information)
         return {};
@@ -777,7 +797,7 @@ FileDataPtr FileLoader::loadFile(const FileId& fileId, uint32_t maxOffset, bool 
     const bool fullyLoaded = (framesToLoad == frames);
 
     auto created = std::make_shared<FileData>(
-        *key, readFromFile(*reader, framesToLoad), *information, fullyLoaded);
+        source_, *key, readFromFile(*reader, framesToLoad), *information, fullyLoaded);
     return pool_.publishCached(std::move(created), exactSize);
 }
 

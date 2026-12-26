@@ -13,7 +13,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/string_view.h>
-#include <limits>
 #include <map>
 #include <vector>
 #include <string>
@@ -188,8 +187,8 @@ bool MetadataReader::Impl::openFlac()
         const uint32_t blockType = (header >> 24) & 0x7f;
         const uint32_t blockSize = header & ((1 << 24) - 1);
 
-        const off_t offStartBlock = parent->doTell();
-        const off_t offNextBlock = offStartBlock + blockSize;
+        const int64_t offStartBlock = parent->doTell();
+        const int64_t offNextBlock = offStartBlock + blockSize;
 
         if (blockType == 2) { // APPLICATION block
             char blockId[4];
@@ -286,13 +285,7 @@ bool MetadataReader::Impl::skipChunkData(uint32_t chunkSize)
 {
     // Chunks are padded to an even size
     const int64_t skip = static_cast<int64_t>(chunkSize) + (chunkSize & 1);
-
-    // Where `long` has 32 bits, a larger size would turn into a seek backwards,
-    // which can lead to the same chunk again and never end
-    if (skip > std::numeric_limits<long>::max())
-        return false;
-
-    return parent->doSeek(static_cast<long>(skip), SEEK_CUR) == 0;
+    return parent->doSeek(skip, SEEK_CUR) == 0;
 }
 
 size_t MetadataReader::riffChunkCount() const
@@ -680,7 +673,7 @@ size_t FileMetadataReader::doRead(void* ptr, size_t size, size_t n)
     return (size == 0) ? 0 : (total / size);
 }
 
-int FileMetadataReader::doSeek(long off, int whence)
+int FileMetadataReader::doSeek(int64_t off, int whence)
 {
     Impl& impl = *impl_;
     int64_t position = off;
@@ -706,9 +699,9 @@ void FileMetadataReader::doRewind()
     impl_->position = 0;
 }
 
-long FileMetadataReader::doTell()
+int64_t FileMetadataReader::doTell()
 {
-    return static_cast<long>(impl_->position);
+    return impl_->position;
 }
 
 } // namespace sfz

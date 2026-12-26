@@ -75,11 +75,6 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     void setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept;
 
     /**
-     * @brief Get a polyphony group which exists already
-     */
-    PolyphonyGroup& getPolyphonyGroup(int idx) noexcept;
-
-    /**
      * @brief Get a view into a given polyphony group
      *
      * @param idx

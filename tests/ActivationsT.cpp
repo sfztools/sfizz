@@ -22,75 +22,56 @@ Layers list(absl::Span<sfz::Layer* const> layers)
 
 } // namespace
 
-TEST_CASE("[Activations] The lists follow the changes of a region")
-{
-    sfz::MidiState midiState;
-    sfz::Layer layer { 0, "", midiState };
-    sfz::Region& region = layer.getRegion();
-    region.keyRange = { 60, 62 };
-    region.ccConditions[20] = { 0.5f, 1.0f };
-
-    sfz::Activations activations;
-    activations.update(layer);
-    CHECK(activations.forNote(59).empty());
-    CHECK(list(activations.forNote(60)) == Layers { &layer });
-    CHECK(list(activations.forNote(62)) == Layers { &layer });
-    CHECK(list(activations.forCC(20)) == Layers { &layer });
-    CHECK(activations.forCC(64).empty());
-
-    // Any number of changes before the update
-    region.keyRange = { 10, 20 };
-    region.keyRange = { 62, 63 };
-    region.ccConditions = decltype(region.ccConditions) {};
-    region.trigger = sfz::Trigger::release;
-    activations.update(layer);
-    CHECK(activations.forNote(10).empty());
-    CHECK(activations.forNote(60).empty());
-    CHECK(list(activations.forNote(62)) == Layers { &layer });
-    CHECK(list(activations.forNote(63)) == Layers { &layer });
-    CHECK(activations.forCC(20).empty());
-    CHECK(list(activations.forCC(64)) == Layers { &layer });
-
-    // An update without a change lists nothing twice
-    activations.update(layer);
-    CHECK(list(activations.forNote(62)) == Layers { &layer });
-}
-
-TEST_CASE("[Activations] The lists stay in the order of the indices")
+TEST_CASE("[Activations] The layers are listed for the events of their regions")
 {
     sfz::MidiState midiState;
     sfz::Layer first { 0, "", midiState };
     sfz::Layer second { 1, "", midiState };
     sfz::Layer third { 2, "", midiState };
+    sfz::Layer missing { 3, "", midiState };
+    first.getRegion().keyRange = { 60, 62 };
+    first.getRegion().ccConditions[20] = { 0.5f, 1.0f };
+    // Both a trigger and a condition: listed once
+    second.getRegion().keyRange = { 62, 127 };
+    second.getRegion().ccConditions[20] = { 0.5f, 1.0f };
+    second.getRegion().ccTriggers[20] = { 0.5f, 1.0f };
+    third.getRegion().keyRange = { 62, 61 };
+    third.getRegion().trigger = sfz::Trigger::release;
+    missing.getRegion().sampleMissing = true;
+    missing.getRegion().lastKeyswitch = 30;
 
     sfz::Activations activations;
-    activations.update(third);
-    activations.update(first);
-    activations.update(second);
-    CHECK(list(activations.forNote(60)) == Layers { &first, &second, &third });
+    for (sfz::Layer* layer : { &first, &second, &third, &missing })
+        activations.add(*layer);
 
-    second.getRegion().keyRange = { 0, 10 };
-    activations.update(second);
-    CHECK(list(activations.forNote(60)) == Layers { &first, &third });
-
-    second.getRegion().keyRange = { 0, 127 };
-    activations.update(second);
-    CHECK(list(activations.forNote(60)) == Layers { &first, &second, &third });
+    CHECK(activations.forNote(59).empty());
+    CHECK(list(activations.forNote(60)) == Layers { &first });
+    CHECK(list(activations.forNote(62)) == Layers { &first, &second });
+    CHECK(list(activations.forNote(127)) == Layers { &second });
+    CHECK(list(activations.forCC(20)) == Layers { &first, &second });
+    CHECK(list(activations.forCC(64)) == Layers { &third });
+    CHECK(list(activations.forCC(66)) == Layers { &third });
+    CHECK(activations.forCC(21).empty());
+    CHECK(!activations.isLastKeyswitch(30));
 }
 
-TEST_CASE("[Activations] The keyswitches follow the notes and the changes of a region")
+TEST_CASE("[Activations] The keyswitches follow the notes")
 {
     sfz::MidiState midiState;
     sfz::Layer layer { 0, "", midiState };
     sfz::Region& region = layer.getRegion();
     sfz::Activations activations;
-    activations.update(layer, &midiState);
-    CHECK(layer.isSwitchedOn());
+
+    SECTION("No keyswitch")
+    {
+        activations.add(layer);
+        CHECK(layer.isSwitchedOn());
+    }
 
     SECTION("sw_last")
     {
         region.lastKeyswitchRange = { 30, 31 };
-        activations.update(layer, &midiState);
+        activations.add(layer);
         CHECK(!layer.isSwitchedOn());
         CHECK(activations.isLastKeyswitch(31));
         CHECK(!activations.isLastKeyswitch(32));
@@ -104,62 +85,60 @@ TEST_CASE("[Activations] The keyswitches follow the notes and the changes of a r
         // Not a keyswitch
         CHECK(!activations.noteOn(40));
         CHECK(activations.getCurrentSwitch() == 31);
-
-        region.lastKeyswitchRange = { 32, 33 };
-        activations.update(layer, &midiState);
-        CHECK(!layer.isSwitchedOn());
-        region.lastKeyswitchRange = { 31, 33 };
-        activations.update(layer, &midiState);
-        CHECK(layer.isSwitchedOn());
     }
 
     SECTION("sw_default")
     {
-        sfz::Activations loaded;
-        loaded.setCurrentSwitch(30);
-        sfz::Layer first { 0, "", midiState };
+        activations.setCurrentSwitch(30);
         sfz::Layer second { 1, "", midiState };
-        first.getRegion().lastKeyswitch = 30;
+        sfz::Layer third { 2, "", midiState };
+        region.lastKeyswitch = 30;
         second.getRegion().lastKeyswitch = 31;
-        loaded.update(first);
-        loaded.update(second);
-        CHECK(first.isSwitchedOn());
+        third.getRegion().lastKeyswitchRange = { 29, 31 };
+        activations.add(layer);
+        activations.add(second);
+        activations.add(third);
+        CHECK(layer.isSwitchedOn());
         CHECK(!second.isSwitchedOn());
+        CHECK(third.isSwitchedOn());
     }
 
-    SECTION("sw_down and sw_up")
+    SECTION("sw_down")
     {
         region.downKeyswitch = 30;
-        activations.update(layer, &midiState);
+        activations.add(layer);
         CHECK(!layer.isSwitchedOn());
         activations.noteOn(30);
-        CHECK(layer.isSwitchedOn());
-
-        // Something else changed: the key is still down
-        region.keyRange = { 60, 62 };
-        activations.update(layer, &midiState);
         CHECK(layer.isSwitchedOn());
         activations.noteOff(30);
         CHECK(!layer.isSwitchedOn());
 
-        // The new keyswitch is already down
-        midiState.noteOnEvent(0, 35, 1.0f);
-        region.downKeyswitch = 35;
-        activations.update(layer, &midiState);
+        // The key is already down
+        midiState.noteOnEvent(0, 30, 1.0f);
+        activations.resetKeyswitches(layer, &midiState);
         CHECK(layer.isSwitchedOn());
+    }
 
-        region.downKeyswitch.reset();
+    SECTION("sw_up")
+    {
         region.upKeyswitch = 35;
-        activations.update(layer, &midiState);
+        activations.add(layer);
+        CHECK(layer.isSwitchedOn());
+        activations.noteOn(35);
         CHECK(!layer.isSwitchedOn());
         activations.noteOff(35);
         CHECK(layer.isSwitchedOn());
+
+        // The key is already down
+        midiState.noteOnEvent(0, 35, 1.0f);
+        activations.resetKeyswitches(layer, &midiState);
+        CHECK(!layer.isSwitchedOn());
     }
 
     SECTION("sw_previous")
     {
         region.previousKeyswitch = 50;
-        activations.update(layer, &midiState);
+        activations.add(layer);
         CHECK(!layer.isSwitchedOn());
         activations.noteOn(50);
         CHECK(!layer.isSwitchedOn());
@@ -168,4 +147,30 @@ TEST_CASE("[Activations] The keyswitches follow the notes and the changes of a r
         activations.setPreviousNote(51);
         CHECK(!layer.isSwitchedOn());
     }
+}
+
+TEST_CASE("[Activations] The keyswitches of the previous version of a file")
+{
+    sfz::MidiState midiState;
+    sfz::Layer layer { 0, "", midiState };
+    layer.getRegion().lastKeyswitchRange = { 30, 33 };
+    sfz::Activations previous;
+    previous.add(layer);
+    previous.noteOn(31);
+
+    sfz::Layer first { 0, "", midiState };
+    sfz::Layer second { 1, "", midiState };
+    first.getRegion().lastKeyswitch = 30;
+    second.getRegion().lastKeyswitch = 31;
+    sfz::Activations activations;
+    activations.setCurrentSwitch(30);
+    activations.add(first);
+    activations.add(second);
+    CHECK(first.isSwitchedOn());
+
+    activations.keepKeyswitches(previous);
+    activations.resetKeyswitches(first, &midiState);
+    activations.resetKeyswitches(second, &midiState);
+    CHECK(!first.isSwitchedOn());
+    CHECK(second.isSwitchedOn());
 }

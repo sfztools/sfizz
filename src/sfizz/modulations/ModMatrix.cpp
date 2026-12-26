@@ -26,9 +26,10 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/string_view.h>
+#include <algorithm>
+#include <array>
 #include <map>
 #include <vector>
-#include <algorithm>
 
 namespace sfz {
 
@@ -58,6 +59,12 @@ struct ModMatrix::Impl {
      */
     ModGenerator* findGenerator(ModId id) noexcept;
 
+    std::array<ModGenerator*, 6> generators() noexcept
+    {
+        return { &controllerSource_, &lfoSource_, &flexEnvelopeSource_,
+            &adsrEnvelopeSource_, &channelAftertouchSource_, &polyAftertouchSource_ };
+    }
+
     double sampleRate_ {};
     uint32_t samplesPerBlock_ {};
 
@@ -84,7 +91,6 @@ struct ModMatrix::Impl {
 
     struct Target {
         ModKey key;
-        uint32_t region {};
         // Ordered by source index: the sources are summed in this order, and a
         // hash map's iteration order depends on the address of its table, so
         // two synths with the same patch could round differently
@@ -107,7 +113,9 @@ struct ModMatrix::Impl {
     void registerRegion(NumericId<Region> region) noexcept;
     size_t regionIndex(NumericId<Region> region) const noexcept
     {
-        return static_cast<size_t>(region.number() - firstRegionIdx_);
+        const auto index = static_cast<size_t>(region.number() - firstRegionIdx_);
+        ASSERT(index < sourceIndicesForRegion_.size());
+        return index;
     }
     std::vector<std::vector<uint32_t>> sourceIndicesForRegion_;
     std::vector<std::vector<uint32_t>> targetIndicesForRegion_;
@@ -168,23 +176,6 @@ ModMatrix::~ModMatrix()
 {
 }
 
-void ModMatrix::clear()
-{
-    Impl& impl = *impl_;
-
-    impl.sourceIndex_.clear();
-    impl.targetIndex_.clear();
-    impl.sources_.clear();
-    impl.targets_.clear();
-    impl.buffers_.clear();
-    impl.sourceIndicesForGlobal_.clear();
-    impl.targetIndicesForGlobal_.clear();
-    impl.sourceIndicesForRegion_.clear();
-    impl.targetIndicesForRegion_.clear();
-    impl.firstRegionIdx_ = -1;
-    impl.maxRegionIdx_ = -1;
-}
-
 void ModMatrix::setSampleRate(double sampleRate)
 {
     Impl& impl = *impl_;
@@ -194,8 +185,8 @@ void ModMatrix::setSampleRate(double sampleRate)
 
     impl.sampleRate_ = sampleRate;
 
-    for (Impl::Source &source : impl.sources_)
-        source.gen->setSampleRate(sampleRate);
+    for (ModGenerator* generator : impl.generators())
+        generator->setSampleRate(sampleRate);
 }
 
 void ModMatrix::setSamplesPerBlock(unsigned samplesPerBlock)
@@ -207,8 +198,8 @@ void ModMatrix::setSamplesPerBlock(unsigned samplesPerBlock)
 
     impl.samplesPerBlock_ = samplesPerBlock;
 
-    for (Impl::Source &source : impl.sources_)
-        source.gen->setSamplesPerBlock(samplesPerBlock);
+    for (ModGenerator* generator : impl.generators())
+        generator->setSamplesPerBlock(samplesPerBlock);
 
     for (Buffer<float>& buffer : impl.buffers_)
         buffer.resize(samplesPerBlock);
@@ -299,9 +290,6 @@ ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& g
 
     impl.sourceIndex_[key] = id.number();
     impl.registerRegion(key.region());
-
-    gen.setSampleRate(impl.sampleRate_);
-    gen.setSamplesPerBlock(impl.samplesPerBlock_);
 
     return id;
 }
@@ -442,7 +430,6 @@ void ModMatrix::initVoice(NumericId<Voice> voiceId, NumericId<Region> regionId, 
 {
     Impl& impl = *impl_;
     ASSERT(regionId);
-    ASSERT(impl.regionIndex(regionId) < impl.sourceIndicesForRegion_.size());
 
     const auto idNumber = impl.regionIndex(regionId);
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
@@ -540,7 +527,6 @@ void ModMatrix::endVoice()
     const NumericId<Region> regionId = impl.currentRegionId_;
 
     ASSERT(regionId);
-    ASSERT(impl.regionIndex(regionId) < impl.sourceIndicesForRegion_.size());
 
     const auto idNumber = impl.regionIndex(regionId);
 

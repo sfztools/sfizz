@@ -31,16 +31,18 @@ static sf_count_t sndfile_io_get_filelen(void* user_data)
 static sf_count_t sndfile_io_seek(sf_count_t offset, int whence, void* user_data)
 {
     struct st_audio_file* af = user_data;
+    sf_count_t base = 0;
     if (whence == SEEK_CUR)
-        offset += af->offset;
+        base = af->offset;
     else if (whence == SEEK_END)
-        offset += af->io.size(af->io.user_data);
+        base = af->io.size(af->io.user_data);
 
-    if (offset < 0)
+    // The sizes in a damaged file can add up past what the offset holds
+    if (base < 0 || offset > INT64_MAX - base || base + offset < 0)
         return -1;
 
-    af->offset = offset;
-    return offset;
+    af->offset = base + offset;
+    return af->offset;
 }
 
 static sf_count_t sndfile_io_read(void* ptr, sf_count_t count, void* user_data)

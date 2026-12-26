@@ -5,7 +5,8 @@
 # it. Hence each nightly build has a release and a tag of its own.
 #
 # Usage: publish-nightly.sh <file>...
-# It uses the GitHub CLI, with GITHUB_REPOSITORY and GITHUB_SHA from the CI.
+# It uses the GitHub CLI, with GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_EVENT_NAME
+# and GITHUB_RUN_NUMBER from the CI.
 set -euo pipefail
 
 if [ $# -eq 0 ]; then
@@ -22,6 +23,10 @@ The macOS programs are not signed: after extracting them, run \
 \`xattr -dr com.apple.quarantine\` on their directory."
 
 tag="nightly-$date-${GITHUB_SHA:0:7}"
+# A manual build can come after another one of the same commit, on the same day
+if [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ]; then
+  tag="$tag-$GITHUB_RUN_NUMBER"
+fi
 export GH_REPO="$GITHUB_REPOSITORY"
 # This uploads the files to a draft first, as they can't be added afterwards
 gh release create "$tag" --target "$GITHUB_SHA" \
@@ -29,7 +34,12 @@ gh release create "$tag" --target "$GITHUB_SHA" \
 
 # Only now, so that there is always one
 others="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
-  ".[] | select((.tag_name | startswith(\"nightly\")) and .tag_name != \"$tag\") | .tag_name")"
-for other in $others; do
-  gh release delete "$other" --cleanup-tag --yes
-done
+  ".[] | select((.tag_name | startswith(\"nightly\")) and .tag_name != \"$tag\") | \"\(.draft) \(.id) \(.tag_name)\"")"
+while read -r draft id other; do
+  if [ "$draft" = true ]; then
+    # Left by a build which failed to upload its files. It has no tag to delete.
+    gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+  elif [ "$draft" = false ]; then
+    gh release delete "$other" --cleanup-tag --yes
+  fi
+done <<< "$others"

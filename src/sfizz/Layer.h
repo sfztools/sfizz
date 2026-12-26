@@ -5,7 +5,6 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
-#include "Activations.h"
 #include "Region.h"
 #include "Config.h"
 #include "utility/NumericId.h"
@@ -110,9 +109,9 @@ public:
      * @brief Bring the switches of the layer in line with the current MIDI
      * state, when the instrument starts playing. Real-time safe.
      *
-     * @param tempo the value given to registerTempo()
+     * @param beatsPerMinute the current tempo
      */
-    void syncWithMidiState(float tempo) noexcept;
+    void syncWithMidiState(float beatsPerMinute) noexcept;
     /**
      * @brief Register a new CC event,. This method updates the internal CC state with respect
      * to CC events (sustain, CC switch, etc) and checks if the region should trigger on this
@@ -141,9 +140,9 @@ public:
     /**
      * @brief Register tempo
      *
-     * @param secondsPerQuarter
+     * @param beatsPerMinute
      */
-    void registerTempo(float secondsPerQuarter) noexcept;
+    void registerTempo(float beatsPerMinute) noexcept;
     /**
      * @brief Register program change
      *
@@ -172,9 +171,6 @@ public:
     bool bpmSwitched_ {};
     bool aftertouchSwitched_ {};
     std::bitset<config::numCCs> ccSwitched_;
-
-    // The events that the layer is listed for, which only Activations changes
-    LayerEvents events_;
 
     int sequenceCounter_ { 0 };
     int index_ { 0 };

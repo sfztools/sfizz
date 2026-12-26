@@ -1232,7 +1232,7 @@ private:
     CallbackBreakdown callbackBreakdown_;
     double dispatchDuration_ { 0 };
 
-    absl::optional<std::string> lastPath_;
+    absl::optional<fs::path> lastPath_;
     std::shared_ptr<const FileSource> lastSource_;
     // Instrument::fileNumber of the last load
     uint64_t lastFileNumber_ { 0 };
