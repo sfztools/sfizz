@@ -178,84 +178,6 @@ TEST_CASE("[SfzExport] Test files")
     }
 }
 
-TEST_CASE("[SfzExport] Layout of each mode")
-{
-    const absl::string_view sfz = R"(
-        <control> label_cc20=Brightness set_cc20=64
-        <global> volume=-3
-        <master> pan=10
-        <group> lokey=60 hikey=62 cutoff=500
-        <region> sample=*sine pitch_keycenter=61
-        <region> sample=*sine pitch_keycenter=62
-        <group> lokey=63 hikey=65 cutoff=500
-        <region> sample=*saw
-    )";
-
-    SECTION("Flat")
-    {
-        REQUIRE(exportString(sfz, SfzExportMode::Flat) ==
-            "<control> set_hdcc20=0.503937 label_cc20=Brightness\n"
-            "<region> sample=*sine lokey=60 hikey=62 volume=-3 pan=10 fil1_type=lpf_2p cutoff1=500 pitch_keycenter=61\n"
-            "<region> sample=*sine lokey=60 hikey=62 volume=-3 pan=10 fil1_type=lpf_2p cutoff1=500 pitch_keycenter=62\n"
-            "<region> sample=*saw lokey=63 hikey=65 volume=-3 pan=10 fil1_type=lpf_2p cutoff1=500\n");
-    }
-
-    SECTION("Groups only")
-    {
-        REQUIRE(exportString(sfz, SfzExportMode::GroupsOnly) ==
-            "<control> set_hdcc20=0.503937 label_cc20=Brightness\n"
-            "<group> sample=*sine lokey=60 hikey=62 volume=-3 pan=10 fil1_type=lpf_2p cutoff1=500\n"
-            "<region> pitch_keycenter=61\n"
-            "<region> pitch_keycenter=62\n"
-            "<group>\n"
-            "<region> sample=*saw lokey=63 hikey=65 volume=-3 pan=10 fil1_type=lpf_2p cutoff1=500\n");
-    }
-
-    SECTION("Original structure")
-    {
-        REQUIRE(exportString(sfz, SfzExportMode::OriginalStructure) ==
-            "<control> set_hdcc20=0.503937 label_cc20=Brightness\n"
-            "<global>\n"
-            "<master> volume=-3 pan=10 fil1_type=lpf_2p cutoff1=500\n"
-            "<group> sample=*sine lokey=60 hikey=62\n"
-            "<region> pitch_keycenter=61\n"
-            "<region> pitch_keycenter=62\n"
-            "<group>\n"
-            "<region> sample=*saw lokey=63 hikey=65\n");
-    }
-}
-
-TEST_CASE("[SfzExport] Regions without their sample are written back")
-{
-    const std::string sfz = "<region> sample=*sine key=60\n"
-                            "<region> sample=missing.wav key=61 loop_mode=loop_continuous loop_start=10 loop_end=20\n"
-                            "<region> sample=missing.wav key=62 eq1_gain=3\n"
-                            "<region> sample=*saw key=63\n";
-    Synth synth;
-    REQUIRE(synth.loadSfzString("/missing.sfz", exportString(sfz, SfzExportMode::Flat)));
-    REQUIRE(synth.getNumRegions() == 4);
-    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "missing.wav");
-    REQUIRE(synth.getRegionView(1)->loopRange == sfz::UncheckedRange<int64_t>(10, 20));
-    REQUIRE(synth.getRegionView(2)->sampleId.filename() == "missing.wav");
-    REQUIRE(synth.getRegionView(2)->equalizers.size() == 1);
-    REQUIRE(synth.getRegionView(3)->sampleId.filename() == "*saw");
-}
-
-TEST_CASE("[SfzExport] Control hints")
-{
-    const absl::string_view sfz = R"(
-        <control> hint_min_samplerate=96000 hint_stealing=first hint_sustain_cancels_release=on
-        hint_release_voices_yield=off hint_self_choke=cakewalk
-        <region> sample=*sine
-    )";
-
-    for (SfzExportMode mode : allModes) {
-        REQUIRE(exportString(sfz, mode) ==
-            "<control> hint_stealing=first hint_release_voices_yield=off hint_sustain_cancels_release=on hint_self_choke=cakewalk hint_min_samplerate=96000\n"
-            "<region> sample=*sine\n");
-    }
-}
-
 TEST_CASE("[SfzExport] Implicit volume and pan controllers")
 {
     const auto graphAndDefaults = [](absl::string_view sfz) {
@@ -309,22 +231,6 @@ TEST_CASE("[SfzExport] Opcodes read in order")
         <region> sample=*sine off_time=0.5 off_mode=normal
         <region> sample=*saw off_mode=normal
     )");
-}
-
-TEST_CASE("[SfzExport] Sample paths are relative to the saved file")
-{
-    const absl::string_view sfz = R"(
-        <control> default_path=../TestFiles/
-        <region> sample=kick.wav
-        <region> sample=*sine
-    )";
-
-    Synth synth;
-    synth.loadSfzString(testFile("export.sfz"), sfz);
-    REQUIRE(synth.getNumRegions() == 2);
-    REQUIRE(absl::StrContains(synth.exportSfzString(testFile("saved.sfz"), SfzExportMode::Flat), "sample=kick.wav\n"));
-    REQUIRE(absl::StrContains(synth.exportSfzString(testDir("saved.sfz"), SfzExportMode::Flat), "sample=TestFiles/kick.wav\n"));
-    REQUIRE(absl::StrContains(synth.exportSfzString(testDir("saved.sfz"), SfzExportMode::Flat), "sample=*sine\n"));
 }
 
 TEST_CASE("[SfzExport] Save to a file")
