@@ -124,9 +124,11 @@ public:
      * audio thread switches to the new instrument at its next call, and the
      * getters show it at once. The set_ccN values and the hints of the file
      * take effect at the switch. Loading the path of the previous load again
-     * keeps the CCs that the host sent; replacing it by another path sets all
-     * the CCs to the defaults of the new file. It is not reentrant, so you should not call
-     * it from concurrent threads.
+     * keeps the CCs that the host sent, the keyswitch that the player chose if
+     * the file still has it, and the round robin positions; replacing it by
+     * another path sets all the CCs to the defaults of the new file, and starts
+     * from its sw_default. It is not reentrant, so you should not call it from
+     * concurrent threads.
      *
      * @param file
      * @return true
