@@ -1,5 +1,5 @@
-# Publish the programs of the default branch in the "nightly" prerelease, if there
-# were changes since the last time.
+# Publish the programs of the default branch in a prerelease, if there were changes
+# since the last one.
 name: Nightly build
 on:
   schedule:
@@ -25,9 +25,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The release moves the tag last, so a failed one is tried again
-          last="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/nightly" --jq .sha || true)"
-          echo "Last build: $last"
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
+            '[.[] | select((.tag_name | startswith("nightly")) and (.draft | not))]
+             | max_by(.published_at).tag_name // empty')"
+          last=""
+          if [ -n "$tag" ]; then
+            last="$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)"
+          fi
+          echo "Last build: $last ($tag)"
           echo "This one: $GITHUB_SHA"
           if [ "$last" != "$GITHUB_SHA" ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
