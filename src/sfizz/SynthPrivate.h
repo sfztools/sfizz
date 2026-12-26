@@ -7,42 +7,21 @@
 #include "Layer.h"
 #include "FilePool.h"
 #include "Instrument.h"
+#include "InstrumentLoader.h"
 #include "BitArray.h"
 #include <absl/functional/function_ref.h>
 #include <atomic>
 #include <algorithm>
 #include <array>
 #include <mutex>
-#include "parser/Parser.h"
-#include "parser/ParserListener.h"
 #include "utility/FileWatch.h"
 #include "utility/Handoff.h"
 
 namespace sfz {
 
-struct Synth::Impl final: public Parser::Listener {
+struct Synth::Impl final {
     Impl();
     ~Impl();
-
-    /**
-     * @brief The parser callback; this is called by the parent object each time
-     * a new region, group, master, global, curve or control set of opcodes
-     * appears in the parser
-     *
-     * @param header the header for the set of opcodes
-     * @param members the opcode members
-     */
-    void onParseFullBlock(const std::string& header, const std::vector<Opcode>& members) final;
-
-    /**
-     * @brief The parser callback when an error occurs.
-     */
-    void onParseError(const SourceRange& range, const std::string& message) final;
-
-    /**
-     * @brief The parser callback when a warning occurs.
-     */
-    void onParseWarning(const SourceRange& range, const std::string& message) final;
 
     /**
      * @brief Reset all CCs; to be used on CC 121
@@ -53,14 +32,15 @@ struct Synth::Impl final: public Parser::Listener {
     void resetAllControllers(int delay) noexcept;
 
     // Switching instruments while the audio thread runs. A load builds the
-    // instrument aside on the control thread (`building_`) and publishes it
+    // instrument aside on the control thread (`loader_`) and publishes it
     // through `instrumentHandoff_`; the audio thread adopts it at its next
     // call, and gives back the instruments it no longer uses.
 
     /**
-     * @brief Start building an empty instrument and clear the parsing state.
+     * @brief The settings of the synth that a load starts with, on the control
+     * thread.
      */
-    void startBuilding();
+    InstrumentLoader::Settings getLoadSettings();
 
     /**
      * @brief Hand an instrument over to the audio thread, on the control
@@ -241,51 +221,6 @@ struct Synth::Impl final: public Parser::Listener {
         AudioSpan<float> tempSpan, AudioSpan<float> tempMixSpan) noexcept;
 
     /**
-     * @brief Helper function to dispatch <global> opcodes
-     *
-     * @param members the opcodes of the <global> block
-     */
-    void handleGlobalOpcodes(const std::vector<Opcode>& members);
-    /**
-     * @brief Helper function to dispatch <master> opcodes
-     *
-     * @param members the opcodes of the <master> block
-     */
-    void handleMasterOpcodes(const std::vector<Opcode>& members);
-    /**
-     * @brief Helper function to dispatch <group> opcodes
-     *
-     * @param members the opcodes of the <group> block
-     */
-    void handleGroupOpcodes(const std::vector<Opcode>& members, const std::vector<Opcode>& masterMembers);
-    /**
-     * @brief Helper function to dispatch <control> opcodes
-     *
-     * @param members the opcodes of the <control> block
-     */
-    void handleControlOpcodes(const std::vector<Opcode>& members);
-    /**
-     * @brief Helper function to dispatch <effect> opcodes
-     *
-     * @param members the opcodes of the <effect> block
-     */
-    void handleEffectOpcodes(const std::vector<Opcode>& members);
-    /**
-     * @brief Helper function to dispatch <effect> opcodes
-     *
-     * @param members the opcodes of the <effect> block
-     */
-    void handleSampleOpcodes(const std::vector<Opcode>& members);
-    /**
-     * @brief Helper function to merge all the currently active opcodes
-     * as set by the successive callbacks and create a new region to store
-     * in the synth.
-     *
-     * @param regionOpcodes the opcodes that are specific to the region
-     */
-    void buildRegion(const std::vector<Opcode>& regionOpcodes);
-
-    /**
      * @brief Check all regions and start voices for note on events
      *
      * @param delay
@@ -369,19 +304,6 @@ struct Synth::Impl final: public Parser::Listener {
     }
 
     /**
-     * @brief Finalize SFZ loading, following a successful execution of the
-     * parsing step.
-     */
-    void finalizeSfzLoad();
-
-    /**
-     * @brief Set the oversampling factor of the voices from the sample rate
-     * and `hint_min_samplerate`. Voices only oversample if the file asks for
-     * a minimum sample rate above the current one.
-     */
-    void updateOversampling(Instrument& instrument);
-
-    /**
      * @brief Write the loaded instrument as SFZ text.
      *
      * Implemented in SynthExport.cpp.
@@ -419,33 +341,19 @@ struct Synth::Impl final: public Parser::Listener {
      */
     void resetCallbackBreakdown();
 
-    // Parse-time working state (not part of the loaded Instrument)
-    std::vector<Opcode> globalOpcodes_;
-    std::vector<Opcode> masterOpcodes_;
-    std::vector<Opcode> groupOpcodes_;
-    bool globalOpcodesLogged_ { false };
-    bool masterOpcodesLogged_ { false };
-    bool groupOpcodesLogged_ { false };
-    std::string defaultPath_;
-    absl::flat_hash_map<FileId, FileDataPtr> embeddedSamples_;
-
     using RegionViewVector = std::vector<Region*>;
     using VoiceViewVector = std::vector<Voice*>;
     using LayerPtr = std::unique_ptr<Layer>;
     using RegionPtr = std::unique_ptr<Region>;
     using RegionSetPtr = std::unique_ptr<RegionSet>;
     // Singletons passed as references to the voices (declared before the
-    // instrument and effectFactory_ so Logger outlives them)
+    // instruments and the loader, so that the logger outlives them)
     Resources resources_;
 
-    // These are more general "groups" than sfz and encapsulates the full hierarchy
-    RegionSet* currentSet_ { nullptr };
+    // Builds the instruments from the files. Declared before the instruments:
+    // its effect factory outlives their effect buses.
+    InstrumentLoader loader_ { resources_ };
 
-    // Effect factory and buses
-    EffectFactory effectFactory_;
-
-    // The loaded instrument (declared after the effect factory, which
-    // outlives its effect buses)
     // The instrument the audio thread plays, which it owns (deleted through
     // instrumentHandoff_ or by the destructor)
     Instrument* instrument_ { nullptr };
@@ -464,8 +372,6 @@ struct Synth::Impl final: public Parser::Listener {
     int controlVoiceSlots_ { 0 };
     // Counts the instruments, for Instrument::number
     uint64_t publishedCount_ { 0 };
-    // The instrument a load is building, on the control thread
-    std::unique_ptr<Instrument> building_;
 
     // Changes of the voices and the preload size
     Handoff<InstrumentUpdate> updateHandoff_;
@@ -502,11 +408,8 @@ struct Synth::Impl final: public Parser::Listener {
     CallbackBreakdown callbackBreakdown_;
     double dispatchDuration_ { 0 };
 
-    Parser parser_;
     absl::optional<std::string> lastPath_;
     std::shared_ptr<const FileSource> lastSource_;
-    // Kept apart from the instrument, since a load which fails has some too
-    std::vector<std::string> missingFiles_;
     // Instrument::fileNumber of the last load
     uint64_t lastFileNumber_ { 0 };
     FileWatch sfzWatch_;

@@ -137,7 +137,7 @@ The sfizz library also uses in some subprojects:
 [libsndfile]:            http://www.mega-nerd.com/libsndfile/
 [our website]:           https://sfztools.github.io/sfizz/
 [our wiki]:              https://sfztools.github.io/sfizz-wiki/
-[nightly build]:         https://github.com/sfztools/sfizz/releases/tag/nightly
+[nightly build]:         https://github.com/sfztools/sfizz/releases?q=nightly
 [releases]:              https://github.com/sfztools/sfizz/releases/
 [Carla]:                 https://kx.studio/Applications:Carla
 [Ardour]:                https://ardour.org/
