@@ -72,7 +72,7 @@ struct ModMatrix::Impl {
         ModGenerator* gen {};
         bool bufferReady {};
         bool constant {};
-        Buffer<float> buffer;
+        uint32_t buffer {}; // index in buffers_
     };
 
     struct ConnectionData {
@@ -91,7 +91,7 @@ struct ModMatrix::Impl {
         std::map<uint32_t, ConnectionData> connectedSources;
         bool bufferReady {};
         bool constant {};
-        Buffer<float> buffer;
+        uint32_t buffer {}; // index in buffers_
     };
 
     absl::flat_hash_map<ModKey, uint32_t> sourceIndex_;
@@ -114,6 +114,12 @@ struct ModMatrix::Impl {
 
     std::vector<Source> sources_;
     std::vector<Target> targets_;
+
+    // The buffers of the global sources and targets, then those of the region
+    // of the current voice. A single voice is processed at a time, so all the
+    // regions share the latter.
+    std::vector<Buffer<float>> buffers_;
+    absl::Span<float> getBuffer(uint32_t index) noexcept { return { buffers_[index].data(), numFrames_ }; }
 };
 
 void ModMatrix::Impl::registerRegion(NumericId<Region> region) noexcept
@@ -170,6 +176,7 @@ void ModMatrix::clear()
     impl.targetIndex_.clear();
     impl.sources_.clear();
     impl.targets_.clear();
+    impl.buffers_.clear();
     impl.sourceIndicesForGlobal_.clear();
     impl.targetIndicesForGlobal_.clear();
     impl.sourceIndicesForRegion_.clear();
@@ -200,12 +207,11 @@ void ModMatrix::setSamplesPerBlock(unsigned samplesPerBlock)
 
     impl.samplesPerBlock_ = samplesPerBlock;
 
-    for (Impl::Source &source : impl.sources_) {
-        source.buffer.resize(samplesPerBlock);
+    for (Impl::Source &source : impl.sources_)
         source.gen->setSamplesPerBlock(samplesPerBlock);
-    }
-    for (Impl::Target &target : impl.targets_)
-        target.buffer.resize(samplesPerBlock);
+
+    for (Buffer<float>& buffer : impl.buffers_)
+        buffer.resize(samplesPerBlock);
 }
 
 void ModMatrix::connectRegions(absl::Span<const std::unique_ptr<Layer>> layers, Logger* logger)
@@ -288,7 +294,6 @@ ModMatrix::SourceId ModMatrix::registerSource(const ModKey& key, ModGenerator& g
     source.key = key;
     source.gen = &gen;
     source.bufferReady = false;
-    source.buffer.resize(impl.samplesPerBlock_);
 
     impl.sourceIndex_[key] = id.number();
     impl.registerRegion(key.region());
@@ -313,7 +318,6 @@ ModMatrix::TargetId ModMatrix::registerTarget(const ModKey& key)
     Impl::Target &target = impl.targets_.back();
     target.key = key;
     target.bufferReady = false;
-    target.buffer.resize(impl.samplesPerBlock_);
 
     impl.targetIndex_[key] = id.number();
     impl.registerRegion(key.region());
@@ -408,6 +412,28 @@ void ModMatrix::init()
             impl.targetIndicesForRegion_[impl.regionIndex(target.key.region())].push_back(i);
         }
     }
+
+    // Number the buffers, and make as many as the largest region needs
+    uint32_t numGlobal = 0;
+    for (auto idx : impl.sourceIndicesForGlobal_)
+        impl.sources_[idx].buffer = numGlobal++;
+    for (auto idx : impl.targetIndicesForGlobal_)
+        impl.targets_[idx].buffer = numGlobal++;
+
+    uint32_t numBuffers = numGlobal;
+    for (size_t region = 0; region < impl.sourceIndicesForRegion_.size(); ++region) {
+        uint32_t next = numGlobal;
+        for (auto idx : impl.sourceIndicesForRegion_[region])
+            impl.sources_[idx].buffer = next++;
+        for (auto idx : impl.targetIndicesForRegion_[region])
+            impl.targets_[idx].buffer = next++;
+
+        numBuffers = std::max(numBuffers, next);
+    }
+
+    impl.buffers_.resize(numBuffers);
+    for (Buffer<float>& buffer : impl.buffers_)
+        buffer.resize(impl.samplesPerBlock_);
 }
 
 void ModMatrix::initVoice(NumericId<Voice> voiceId, NumericId<Region> regionId, unsigned delay)
@@ -468,12 +494,11 @@ void ModMatrix::beginCycle(unsigned numFrames)
 void ModMatrix::endCycle()
 {
     Impl& impl = *impl_;
-    const uint32_t numFrames = impl.numFrames_;
 
     for (auto idx: impl.sourceIndicesForGlobal_) {
         Impl::Source& source = impl.sources_[idx];
         if (!source.bufferReady) {
-            absl::Span<float> buffer(source.buffer.data(), numFrames);
+            absl::Span<float> buffer = impl.getBuffer(source.buffer);
             const ModGenerator::Discarded discarded = source.gen->generateDiscarded(source.key, {}, buffer);
             source.bufferReady = discarded.filled;
             source.constant = discarded.constant;
@@ -509,7 +534,6 @@ void ModMatrix::beginVoice(NumericId<Voice> voiceId, NumericId<Region> regionId,
 void ModMatrix::endVoice()
 {
     Impl& impl = *impl_;
-    const uint32_t numFrames = impl.numFrames_;
     const NumericId<Voice> voiceId = impl.currentVoiceId_;
     const NumericId<Region> regionId = impl.currentRegionId_;
 
@@ -521,7 +545,7 @@ void ModMatrix::endVoice()
     for (auto idx: impl.sourceIndicesForRegion_[idNumber]) {
         Impl::Source& source = impl.sources_[idx];
         if (!source.bufferReady) {
-            absl::Span<float> buffer(source.buffer.data(), numFrames);
+            absl::Span<float> buffer = impl.getBuffer(source.buffer);
             // A discarded source which filled its buffer must not be generated
             // a second time: a discarded LFO further in the loop reads its
             // rate and phase targets, which this source may feed.
@@ -563,7 +587,7 @@ Modulation ModMatrix::getModulation(TargetId targetId)
     const int targetFlags = target.key.flags();
 
     const uint32_t numFrames = impl.numFrames_;
-    absl::Span<float> buffer(target.buffer.data(), numFrames);
+    absl::Span<float> buffer = impl.getBuffer(target.buffer);
 
     // only accept per-voice targets of the same region
     if ((targetFlags & kModIsPerVoice) && regionId != target.key.region())
@@ -618,7 +642,7 @@ Modulation ModMatrix::getModulation(TargetId targetId)
         }
 
         if (useThisSource) {
-            absl::Span<float> sourceBuffer(source.buffer.data(), numFrames);
+            absl::Span<float> sourceBuffer = impl.getBuffer(source.buffer);
 
             // unless source is already done, process it
             if (!source.bufferReady) {

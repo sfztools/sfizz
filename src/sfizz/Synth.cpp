@@ -4,7 +4,7 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
-#include "SynthPrivate.h"
+#include "Synth.h"
 #include "Config.h"
 #include "utility/Debug.h"
 #include "utility/Macros.h"
@@ -29,26 +29,12 @@
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
 #include <algorithm>
-#include <chrono>
-#include <iostream>
 #include <iterator>
-#include <random>
 #include <utility>
 
 namespace sfz {
 
 Synth::Synth()
-: impl_(new Impl) // NOLINT: (paul) I don't get why clang-tidy complains here
-{
-}
-
-// Need to define the dtor after Impl has been defined
-Synth::~Synth()
-{
-
-}
-
-Synth::Impl::Impl()
 {
     initializeSIMDDispatchers();
     initializeInterpolators();
@@ -62,14 +48,14 @@ Synth::Impl::Impl()
     publishLoadSettings();
 }
 
-Synth::Impl::~Impl()
+Synth::~Synth()
 {
     resources_.getLogger().unsubscribeAll();
     dropRetiringInstruments();
     delete instrument_;
 }
 
-InstrumentLoader::Settings Synth::Impl::getLoadSettings()
+InstrumentLoader::Settings Synth::getLoadSettings()
 {
     InstrumentLoader::Settings settings;
     settings.numVoices = numVoices_;
@@ -82,7 +68,7 @@ InstrumentLoader::Settings Synth::Impl::getLoadSettings()
     return settings;
 }
 
-void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
+void Synth::publish(std::unique_ptr<Instrument> instrument)
 {
     // The host can have changed these since getLoadSettings(). It can't do it
     // anymore before the instrument is published, and then it applies them to
@@ -90,7 +76,7 @@ void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
     std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
     if (instrument->settingsPerVoice.sampleRate != sampleRate_) {
         instrument->setSampleRate(sampleRate_);
-        instrument->updateOversampling(resources_.getLogger());
+        instrument->updateOversampling();
     }
 
     if (instrument->settingsPerVoice.samplesPerBlock != samplesPerBlock_)
@@ -102,13 +88,13 @@ void Synth::Impl::publish(std::unique_ptr<Instrument> instrument)
     instrumentHandoff_.publish(std::move(instrument));
 }
 
-void Synth::Impl::freeReplacedInstruments()
+void Synth::freeReplacedInstruments()
 {
     instrumentHandoff_.deleteReturned();
     updateHandoff_.deleteReturned();
 }
 
-std::unique_ptr<Synth::Impl::InstrumentUpdate> Synth::Impl::startUpdate()
+std::unique_ptr<Synth::InstrumentUpdate> Synth::startUpdate()
 {
     // Take back an update that the audio thread did not apply yet, and add to
     // it. An update for a replaced instrument goes.
@@ -122,7 +108,7 @@ std::unique_ptr<Synth::Impl::InstrumentUpdate> Synth::Impl::startUpdate()
     return update;
 }
 
-void Synth::Impl::applyUpdate(InstrumentUpdate& update) noexcept
+void Synth::applyUpdate(InstrumentUpdate& update) noexcept
 {
     // A load can replace the instrument before its update gets here; the new
     // one was built with the new settings
@@ -138,7 +124,7 @@ void Synth::Impl::applyUpdate(InstrumentUpdate& update) noexcept
         sample.first->sampleData = std::move(sample.second);
 }
 
-void Synth::Impl::adoptPendingInstrument() noexcept
+void Synth::adoptPendingInstrument() noexcept
 {
     applyHostSettings();
     resources_.getTuning().adoptPending();
@@ -160,7 +146,7 @@ void Synth::Impl::adoptPendingInstrument() noexcept
     }
 }
 
-void Synth::Impl::resetInstruments() noexcept
+void Synth::resetInstruments() noexcept
 {
     // Another thread can be loading a file, so this only does what the audio
     // thread could: the next load frees the instruments. Free the slots first,
@@ -170,13 +156,13 @@ void Synth::Impl::resetInstruments() noexcept
     stopRetiringInstruments();
 }
 
-void Synth::Impl::publishLoadSettings() noexcept
+void Synth::publishLoadSettings() noexcept
 {
     const SynthConfig& synthConfig = resources_.getSynthConfig();
     legacyLevels_.store(synthConfig.legacyLevels, std::memory_order_relaxed);
 }
 
-void Synth::Impl::applyHostSettings() noexcept
+void Synth::applyHostSettings() noexcept
 {
     // Only the settings that changed, so that a file's hint stays
     if (hostSettingsChanged_.load(std::memory_order_relaxed) == 0)
@@ -191,7 +177,7 @@ void Synth::Impl::applyHostSettings() noexcept
         synthConfig.sustainCancelsRelease = hostSustainCancelsRelease_.load(std::memory_order_relaxed);
 }
 
-void Synth::Impl::playOut(Instrument* previous) noexcept
+void Synth::playOut(Instrument* previous) noexcept
 {
     const auto numSlots = min(static_cast<size_t>(resources_.getSynthConfig().retiringInstruments),
         retiring_.size());
@@ -226,7 +212,7 @@ void Synth::Impl::playOut(Instrument* previous) noexcept
     *slot = previous;
 }
 
-void Synth::Impl::activateInstrument(bool sameFile) noexcept
+void Synth::activateInstrument(bool sameFile) noexcept
 {
     Instrument& instrument = *instrument_;
     MidiState& midiState = resources_.getMidiState();
@@ -256,7 +242,7 @@ void Synth::Impl::activateInstrument(bool sameFile) noexcept
     // current MIDI state
     instrument.modMatrix->resetSmoothers();
     const float tempo = static_cast<float>(resources_.getBeatClock().getBeatsPerSecond());
-    for (const LayerPtr& layer : instrument.layers)
+    for (const Instrument::LayerPtr& layer : instrument.layers)
         layer->syncWithMidiState(tempo);
 
     instrument.syncEffectCCs(midiState, ccChangedByHost_);
@@ -266,7 +252,7 @@ void Synth::Impl::activateInstrument(bool sameFile) noexcept
         hostSustainCancelsRelease_.load(std::memory_order_relaxed));
 }
 
-void Synth::Impl::handBackEndedInstruments() noexcept
+void Synth::handBackEndedInstruments() noexcept
 {
     for (Instrument*& retiring : retiring_) {
         if (retiring != nullptr && !retiring->retirement.playingOut) {
@@ -276,7 +262,7 @@ void Synth::Impl::handBackEndedInstruments() noexcept
     }
 }
 
-void Synth::Impl::dropRetiringInstruments()
+void Synth::dropRetiringInstruments()
 {
     for (Instrument*& retiring : retiring_) {
         delete retiring;
@@ -284,7 +270,7 @@ void Synth::Impl::dropRetiringInstruments()
     }
 }
 
-void Synth::Impl::setCCFromFile(int cc, float value) noexcept
+void Synth::setCCFromFile(int cc, float value) noexcept
 {
     MidiState& midiState = resources_.getMidiState();
     // A CC can be on its way to this value, with a ramp or an event later in
@@ -297,7 +283,7 @@ void Synth::Impl::setCCFromFile(int cc, float value) noexcept
     midiState.resetCC(cc, value);
 }
 
-void Synth::Impl::stopRetiringInstruments() noexcept
+void Synth::stopRetiringInstruments() noexcept
 {
     for (Instrument*& retiring : retiring_) {
         if (retiring == nullptr)
@@ -309,7 +295,7 @@ void Synth::Impl::stopRetiringInstruments() noexcept
     }
 }
 
-bool Synth::Impl::loadSfz(const fs::path& path, std::shared_ptr<const FileSource> source, absl::FunctionRef<void(Parser&)> parse)
+bool Synth::loadSfz(const fs::path& path, std::shared_ptr<const FileSource> source, absl::FunctionRef<void(Parser&)> parse)
 {
     // Runs on the control thread while the audio thread may render: build
     // the instrument aside, then hand it over for the audio thread to switch
@@ -362,9 +348,8 @@ bool Synth::Impl::loadSfz(const fs::path& path, std::shared_ptr<const FileSource
 
 bool Synth::loadSfzFile(const fs::path& file, std::shared_ptr<const FileSource> source)
 {
-    Impl& impl = *impl_;
     const bool nativePaths = source->hasNativePaths();
-    return impl.loadSfz(file, std::move(source), [&file, nativePaths](Parser& parser) {
+    return loadSfz(file, std::move(source), [&file, nativePaths](Parser& parser) {
         if (!nativePaths) {
             parser.parseFile(file);
             return;
@@ -389,67 +374,57 @@ bool Synth::loadSfzFile(const fs::path& file, std::shared_ptr<const FileSource> 
 
 bool Synth::loadSfzString(const fs::path& path, absl::string_view text, std::shared_ptr<const FileSource> source)
 {
-    Impl& impl = *impl_;
-    return impl.loadSfz(path, std::move(source), [&path, text](Parser& parser) {
+    return loadSfz(path, std::move(source), [&path, text](Parser& parser) {
         parser.parseString(path, text);
     });
 }
 
 bool Synth::loadScalaFile(const fs::path& path)
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getTuning().loadScalaFile(path);
+    return resources_.getTuning().loadScalaFile(path);
 }
 
 bool Synth::loadScalaString(const std::string& text)
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getTuning().loadScalaString(text);
+    return resources_.getTuning().loadScalaString(text);
 }
 
 bool Synth::loadKbmFile(const fs::path& path)
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getTuning().loadKbmFile(path);
+    return resources_.getTuning().loadKbmFile(path);
 }
 
 bool Synth::loadKbmString(const std::string& text)
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getTuning().loadKbmString(text);
+    return resources_.getTuning().loadKbmString(text);
 }
 
 void Synth::setScalaRootKey(int rootKey)
 {
-    Impl& impl = *impl_;
-    impl.resources_.getTuning().setScalaRootKey(rootKey);
+    resources_.getTuning().setScalaRootKey(rootKey);
 }
 
 int Synth::getScalaRootKey() const
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getTuning().getScalaRootKey();
+    return resources_.getTuning().getScalaRootKey();
 }
 
 void Synth::setTuningFrequency(float frequency)
 {
-    Impl& impl = *impl_;
-    impl.resources_.getTuning().setTuningFrequency(frequency);
+    resources_.getTuning().setTuningFrequency(frequency);
 }
 
 float Synth::getTuningFrequency() const
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getTuning().getTuningFrequency();
+    return resources_.getTuning().getTuningFrequency();
 }
 
 void Synth::loadStretchTuningByRatio(float ratio)
 {
-    Impl& impl = *impl_;
     SFIZZ_CHECK(ratio >= 0.0f && ratio <= 1.0f);
     ratio = clamp(ratio, 0.0f, 1.0f);
 
-    absl::optional<StretchTuning>& stretch = impl.resources_.getStretch();
+    absl::optional<StretchTuning>& stretch = resources_.getStretch();
     if (ratio > 0.0f)
         stretch = StretchTuning::createRailsbackFromRatio(ratio);
     else
@@ -458,16 +433,17 @@ void Synth::loadStretchTuningByRatio(float ratio)
 
 int Synth::getNumActiveVoices() const noexcept
 {
-    Impl& impl = *impl_;
-
-    return impl.getNumActiveVoices();
+    int activeVoices = 0;
+    forEachInstrument([&](const Instrument& instrument) {
+        activeVoices += instrument.getNumActiveVoices();
+    });
+    return activeVoices;
 }
 
 std::vector<const Voice*> Synth::getActiveVoices() const noexcept
 {
-    Impl& impl = *impl_;
     std::vector<const Voice*> voices;
-    impl.forEachInstrument([&](Instrument& instrument) {
+    forEachInstrument([&](Instrument& instrument) {
         const auto instrumentVoices = instrument.voiceManager.getActiveVoices();
         voices.insert(voices.end(), instrumentVoices.begin(), instrumentVoices.end());
     });
@@ -476,48 +452,42 @@ std::vector<const Voice*> Synth::getActiveVoices() const noexcept
 
 void Synth::setSamplesPerBlock(int samplesPerBlock) noexcept
 {
-    Impl& impl = *impl_;
     ASSERT(samplesPerBlock <= config::maxBlockSize);
 
-    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
-    impl.samplesPerBlock_ = samplesPerBlock;
-    impl.resetInstruments();
+    std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
+    samplesPerBlock_ = samplesPerBlock;
+    resetInstruments();
 
-    impl.resources_.setSamplesPerBlock(samplesPerBlock);
-    impl.instrument_->setSamplesPerBlock(samplesPerBlock);
+    resources_.setSamplesPerBlock(samplesPerBlock);
+    instrument_->setSamplesPerBlock(samplesPerBlock);
 }
 
 int Synth::getSamplesPerBlock() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.samplesPerBlock_;
+    return samplesPerBlock_;
 }
 
 void Synth::setSampleRate(float sampleRate) noexcept
 {
-    Impl& impl = *impl_;
+    std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
+    sampleRate_ = sampleRate;
+    resetInstruments();
 
-    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
-    impl.sampleRate_ = sampleRate;
-    impl.resetInstruments();
-
-    impl.resources_.setSampleRate(sampleRate);
-    impl.instrument_->setSampleRate(sampleRate);
-    impl.instrument_->updateOversampling(impl.resources_.getLogger());
+    resources_.setSampleRate(sampleRate);
+    instrument_->setSampleRate(sampleRate);
+    instrument_->updateOversampling();
 }
 
 void Synth::renderBlock(AudioSpan<float> buffer) noexcept
 {
-    Impl& impl = *impl_;
     ScopedFTZ ftz;
-    impl.adoptPendingInstrument();
-    auto& callbackBreakdown = impl.callbackBreakdown_;
-    impl.resetCallbackBreakdown();
-    callbackBreakdown.dispatch = impl.dispatchDuration_;
-    impl.dispatchDuration_ = 0.0;
+    adoptPendingInstrument();
+    resetCallbackBreakdown();
+    callbackBreakdown_.dispatch = dispatchDuration_;
+    dispatchDuration_ = 0.0;
 
     { // Silence buffer
-        ScopedTiming logger { callbackBreakdown.renderMethod };
+        ScopedTiming logger { callbackBreakdown_.renderMethod };
         buffer.fill(0.0f);
     }
 
@@ -527,9 +497,9 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
         return;
     }
 
-    const SynthConfig& synthConfig = impl.resources_.getSynthConfig();
-    FilePool& filePool = impl.resources_.getFilePool();
-    BufferPool& bufferPool = impl.resources_.getBufferPool();
+    const SynthConfig& synthConfig = resources_.getSynthConfig();
+    FilePool& filePool = resources_.getFilePool();
+    BufferPool& bufferPool = resources_.getBufferPool();
 
     if (synthConfig.freeWheeling) {
         // The files stay loaded until the synth runs live again, then the
@@ -540,38 +510,38 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     auto tempSpan = bufferPool.getStereoBuffer(numFrames);
     auto tempMixSpan = bufferPool.getStereoBuffer(numFrames);
     if (!tempSpan || !tempMixSpan) {
-        impl.resources_.getLogger().log(LogMessage::Warning, "Could not get a temporary buffer; exiting callback");
+        resources_.getLogger().log(LogMessage::Warning, "Could not get a temporary buffer; exiting callback");
         return;
     }
 
-    BeatClock& bc = impl.resources_.getBeatClock();
+    BeatClock& bc = resources_.getBeatClock();
     bc.beginCycle(numFrames);
 
-    MidiState& midiState = impl.resources_.getMidiState();
+    MidiState& midiState = resources_.getMidiState();
 
-    const bool resetSmoothers = impl.playheadMoved_ && bc.isPlaying();
+    const bool resetSmoothers = playheadMoved_ && bc.isPlaying();
     if (resetSmoothers) {
         midiState.flushEvents();
-        impl.forEachRetiringInstrument([](Instrument& retiring) { retiring.finishHeldCCRamps(); });
-        impl.playheadMoved_ = false;
+        forEachRetiringInstrument([](Instrument& retiring) { retiring.finishHeldCCRamps(); });
+        playheadMoved_ = false;
     }
 
-    impl.forEachInstrumentWithCCs([&](Instrument& instrument) {
+    forEachInstrumentWithCCs([&](Instrument& instrument) {
         if (resetSmoothers)
             instrument.modMatrix->resetSmoothers();
 
-        const bool silent = impl.renderInstrument(instrument, buffer, *tempSpan, *tempMixSpan);
+        const bool silent = renderInstrument(instrument, buffer, *tempSpan, *tempMixSpan);
         if (instrument.retirement.playingOut)
             instrument.updateRetirement(silent, static_cast<int>(numFrames), synthConfig);
     });
 
     // Apply the master volume
-    buffer.applyGain(db2mag(impl.volume_));
+    buffer.applyGain(db2mag(volume_));
 
     // Process the metronome (debugging tool for host time info)
     constexpr bool metronomeEnabled = false;
     if (metronomeEnabled) {
-        Metronome& metro = impl.resources_.getMetronome();
+        Metronome& metro = resources_.getMetronome();
         metro.processAdding(
             bc.getRunningBeatNumber().data(), bc.getRunningBeatsPerBar().data(),
             buffer.getChannel(0), buffer.getChannel(1), numFrames);
@@ -581,18 +551,18 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     bc.endCycle();
 
     // Update sets of changed CCs
-    impl.changedCCsLastCycle_ = impl.changedCCsThisCycle_;
-    impl.changedCCsThisCycle_.clear();
+    changedCCsLastCycle_ = changedCCsThisCycle_;
+    changedCCsThisCycle_.clear();
 
     { // Clear events and advance midi time
-        ScopedTiming logger { impl.callbackBreakdown_.dispatch, ScopedTiming::Operation::addToDuration };
+        ScopedTiming logger { callbackBreakdown_.dispatch, ScopedTiming::Operation::addToDuration };
         midiState.advanceTime(buffer.getNumFrames());
-        impl.forEachRetiringInstrument([numFrames](Instrument& retiring) {
+        forEachRetiringInstrument([numFrames](Instrument& retiring) {
             retiring.flushHeldCCs(static_cast<int>(numFrames));
         });
     }
 
-    impl.handBackEndedInstruments();
+    handBackEndedInstruments();
 
     ASSERT(!hasNanInf(buffer.getConstSpan(0)));
     ASSERT(!hasNanInf(buffer.getConstSpan(1)));
@@ -600,7 +570,7 @@ void Synth::renderBlock(AudioSpan<float> buffer) noexcept
     SFIZZ_CHECK(isReasonableAudio(buffer.getConstSpan(1)));
 }
 
-bool Synth::Impl::renderInstrument(Instrument& instrument, AudioSpan<float> buffer,
+bool Synth::renderInstrument(Instrument& instrument, AudioSpan<float> buffer,
     AudioSpan<float> tempSpan, AudioSpan<float> tempMixSpan) noexcept
 {
     const size_t numFrames = buffer.getNumFrames();
@@ -707,14 +677,13 @@ void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexce
 {
     ASSERT(noteNumber < 128);
     ASSERT(noteNumber >= 0);
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    adoptPendingInstrument();
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    if (!impl.instrument_->activations.isLastKeyswitch(noteNumber))
-        impl.resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
+    if (!instrument_->activations.isLastKeyswitch(noteNumber))
+        resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
 
-    impl.noteOnDispatch(delay, noteNumber, normalizedVelocity);
+    instrument_->noteOnDispatch(delay, noteNumber, normalizedVelocity);
 }
 
 void Synth::noteOff(int delay, int noteNumber, int velocity) noexcept
@@ -727,14 +696,13 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
 {
     ASSERT(noteNumber < 128);
     ASSERT(noteNumber >= 0);
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    adoptPendingInstrument();
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
     // FIXME: Some keyboards (e.g. Casio PX5S) can send a real note-off velocity. In this case, do we have a
     // way in sfz to specify that a release trigger should NOT use the note-on velocity?
     // auto replacedVelocity = (velocity == 0 ? getNoteVelocity(noteNumber) : velocity);
-    MidiState& midiState = impl.resources_.getMidiState();
+    MidiState& midiState = resources_.getMidiState();
 
     // A keyswitch note was not recorded as pressed. Check the key state
     // rather than the keyswitches, which may have changed with a load
@@ -745,145 +713,11 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
 
     // The voices of the replaced instruments get their note-offs too
-    impl.forEachActiveVoice([&](Voice& voice) {
+    forEachActiveVoice([&](Voice& voice) {
         voice.registerNoteOff(delay, noteNumber, replacedVelocity);
     });
 
-    impl.noteOffDispatch(delay, noteNumber, replacedVelocity);
-}
-
-void Synth::Impl::startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept
-{
-    const Region& region = layer->getRegion();
-
-    if (!instrument_->voiceManager.checkPolyphony(&region, delay, triggerEvent))
-        return;
-
-    Voice* selectedVoice = instrument_->voiceManager.findFreeVoice();
-    if (selectedVoice == nullptr)
-        return;
-
-    selectedVoice->reset();
-    if (selectedVoice->startVoice(*instrument_, *layer, delay, triggerEvent)) {
-        ring.addVoiceToRing(selectedVoice);
-    } else {
-        // Clean up immediately, so the main render loop doesn't try to process it (and it's also available again)
-        selectedVoice->reset();
-    }
-}
-
-void Synth::Impl::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
-{
-    instrument_->forEachActiveVoice([&](Voice& voice) {
-        if (voice.checkOffGroup(region, delay, number)) {
-            const TriggerEvent& event = voice.getTriggerEvent();
-            if (event.type == TriggerEventType::NoteOn && !chokedByCC)
-                noteOffDispatch(delay, event.number, event.value);
-        }
-    });
-}
-
-void Synth::Impl::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
-{
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
-    SisterVoiceRingBuilder ring;
-    MidiState& midiState = resources_.getMidiState();
-    const TriggerEvent triggerEvent { TriggerEventType::NoteOff, noteNumber, velocity };
-
-    constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
-    for (int cc : noteOffExtendedCCs) {
-        for (Layer* layer : instrument_->activations.forCC(cc)) {
-            layer->updateCCState(cc, midiState.getCCValue(cc));
-        }
-    }
-
-    instrument_->activations.noteOff(noteNumber);
-
-    if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : instrument_->activations.forNote(noteNumber)) {
-            const Region& region = layer->getRegion();
-            if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
-                if (region.trigger == Trigger::release && !region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
-                    continue;
-
-                if (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
-                    continue;
-
-                checkOffGroups(&region, delay, noteNumber);
-                startVoice(layer, delay, triggerEvent, ring);
-            }
-        }
-    }
-}
-
-void Synth::Impl::noteOnDispatch(int delay, int noteNumber, float velocity) noexcept
-{
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
-    SisterVoiceRingBuilder ring;
-    MidiState& midiState = resources_.getMidiState();
-
-    if (instrument_->activations.noteOn(noteNumber))
-        resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
-
-    constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
-    for (int cc : noteOnExtendedCCs) {
-        for (Layer* layer : instrument_->activations.forCC(cc)) {
-            layer->updateCCState(cc, midiState.getCCValue(cc));
-        }
-    }
-
-    if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : instrument_->activations.forNote(noteNumber)) {
-            if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
-                const Region& region = layer->getRegion();
-                if (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
-                    continue;
-
-                checkOffGroups(&region, delay, noteNumber);
-                TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity };
-                startVoice(layer, delay, triggerEvent, ring);
-            }
-        }
-    }
-
-    instrument_->activations.setPreviousNote(noteNumber);
-}
-
-void Synth::Impl::startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept
-{
-    const Region& region = layer->getRegion();
-    const MidiState& midiState = resources_.getMidiState();
-
-    if ((!region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
-        || (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))) {
-        layer->delayedSustainReleases_.clear();
-        return;
-    }
-
-    for (auto& note: layer->delayedSustainReleases_) {
-        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
-        startVoice(layer, delay, noteOffEvent, ring);
-    }
-
-    layer->delayedSustainReleases_.clear();
-}
-
-void Synth::Impl::startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept
-{
-    const Region& region = layer->getRegion();
-    const MidiState& midiState = resources_.getMidiState();
-
-    if ((!region.rtDead && !instrument_->voiceManager.playingAttackVoice(&region))
-        || (region.useTimerRange && !instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))) {
-        layer->delayedSostenutoReleases_.clear();
-        return;
-    }
-
-    for (auto& note: layer->delayedSostenutoReleases_) {
-        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
-        startVoice(layer, delay, noteOffEvent, ring);
-    }
-    layer->delayedSostenutoReleases_.clear();
+    instrument_->noteOffDispatch(delay, noteNumber, replacedVelocity);
 }
 
 void Synth::cc(int delay, int ccNumber, int ccValue) noexcept
@@ -892,54 +726,19 @@ void Synth::cc(int delay, int ccNumber, int ccValue) noexcept
     hdcc(delay, ccNumber, normalizedCC);
 }
 
-void Synth::Impl::ccDispatch(int delay, int ccNumber, float value, int extendedArg) noexcept
-{
-    SisterVoiceRingBuilder ring;
-    TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
-    MidiState& midiState = resources_.getMidiState();
-    for (Layer* layer : instrument_->activations.forCC(ccNumber)) {
-        const Region& region = layer->getRegion();
-
-        if (region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold)
-            startDelayedSustainReleases(layer, delay, ring);
-
-        if (region.checkSostenuto && ccNumber == region.sostenutoCC && value < region.sostenutoThreshold) {
-            if (layer->sustainPressed_) {
-                for (const auto& v: layer->delayedSostenutoReleases_)
-                    layer->delaySustainRelease(v.first, v.second);
-
-                layer->delayedSostenutoReleases_.clear();
-            } else {
-                startDelayedSostenutoReleases(layer, delay, ring);
-            }
-        }
-
-        if (layer->registerCC(ccNumber, value, randValue, extendedArg)) {
-            if (region.useTimerRange && ! instrument_->voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, sampleRate_))
-                continue;
-
-            checkOffGroups(&region, delay, ccNumber, true);
-            startVoice(layer, delay, triggerEvent, ring);
-        }
-    }
-}
-
 void Synth::hdcc(int delay, int ccNumber, float normValue) noexcept
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    impl.performHdcc(delay, ccNumber, normValue, true);
+    adoptPendingInstrument();
+    performHdcc(delay, ccNumber, normValue, true);
 }
 
 void Synth::automateHdcc(int delay, int ccNumber, float normValue) noexcept
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    impl.performHdcc(delay, ccNumber, normValue, false);
+    adoptPendingInstrument();
+    performHdcc(delay, ccNumber, normValue, false);
 }
 
-void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asMidi, int extendedArg) noexcept
+void Synth::performHdcc(int delay, int ccNumber, float normValue, bool asMidi, int extendedArg) noexcept
 {
     ASSERT(ccNumber < config::numCCs);
     ASSERT(ccNumber >= 0);
@@ -977,7 +776,7 @@ void Synth::Impl::performHdcc(int delay, int ccNumber, float normValue, bool asM
         instrument.notifyEffectBusesCC(ccNumber, normValue);
     });
 
-    ccDispatch(delay, ccNumber, normValue, extendedArg);
+    instrument_->ccDispatch(delay, ccNumber, normValue, extendedArg);
 
     midiState.ccEvent(delay, ccNumber, normValue);
     forEachRetiringInstrument([&](Instrument& retiring) {
@@ -989,16 +788,14 @@ float Synth::getHdcc(int ccNumber)
 {
     ASSERT(ccNumber >= 0);
     ASSERT(ccNumber < config::numCCs);
-    Impl& impl = *impl_;
-    return impl.resources_.getMidiState().getCCValue(ccNumber);
+    return resources_.getMidiState().getCCValue(ccNumber);
 }
 
 float Synth::getDefaultHdcc(int ccNumber)
 {
     ASSERT(ccNumber >= 0);
     ASSERT(ccNumber < config::numCCs);
-    Impl& impl = *impl_;
-    return impl.controlInstrument().defaultCCValues[ccNumber];
+    return controlInstrument().defaultCCValues[ccNumber];
 }
 
 void Synth::pitchWheel(int delay, int pitch) noexcept
@@ -1009,29 +806,27 @@ void Synth::pitchWheel(int delay, int pitch) noexcept
 
 void Synth::hdPitchWheel(int delay, float normalizedPitch) noexcept
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
+    adoptPendingInstrument();
 
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
-    impl.resources_.getMidiState().pitchBendEvent(delay, normalizedPitch);
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    resources_.getMidiState().pitchBendEvent(delay, normalizedPitch);
 
-    for (const Impl::LayerPtr& layer : impl.instrument_->layers) {
+    for (const Instrument::LayerPtr& layer : instrument_->layers) {
         layer->registerPitchWheel(normalizedPitch);
     }
 
-    impl.forEachActiveVoice([&](Voice& voice) {
+    forEachActiveVoice([&](Voice& voice) {
         voice.registerPitchWheel(delay, normalizedPitch);
     });
 
-    impl.performHdcc(delay, ExtendedCCs::pitchBend, normalizedPitch, false);
+    performHdcc(delay, ExtendedCCs::pitchBend, normalizedPitch, false);
 }
 
 void Synth::programChange(int delay, int program) noexcept
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    impl.resources_.getMidiState().programChangeEvent(delay, program);
-    for (const Impl::LayerPtr& layer : impl.instrument_->layers)
+    adoptPendingInstrument();
+    resources_.getMidiState().programChangeEvent(delay, program);
+    for (const Instrument::LayerPtr& layer : instrument_->layers)
         layer->registerProgramChange(program);
 }
 
@@ -1044,21 +839,20 @@ void Synth::channelAftertouch(int delay, int aftertouch) noexcept
 
 void Synth::hdChannelAftertouch(int delay, float normAftertouch) noexcept
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    adoptPendingInstrument();
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    impl.resources_.getMidiState().channelAftertouchEvent(delay, normAftertouch);
+    resources_.getMidiState().channelAftertouchEvent(delay, normAftertouch);
 
-    for (const Impl::LayerPtr& layerPtr : impl.instrument_->layers) {
+    for (const Instrument::LayerPtr& layerPtr : instrument_->layers) {
         layerPtr->registerAftertouch(normAftertouch);
     }
 
-    impl.forEachActiveVoice([&](Voice& voice) {
+    forEachActiveVoice([&](Voice& voice) {
         voice.registerAftertouch(delay, normAftertouch);
     });
 
-    impl.performHdcc(delay, ExtendedCCs::channelAftertouch, normAftertouch, false);
+    performHdcc(delay, ExtendedCCs::channelAftertouch, normAftertouch, false);
 }
 
 void Synth::polyAftertouch(int delay, int noteNumber, int aftertouch) noexcept
@@ -1069,26 +863,24 @@ void Synth::polyAftertouch(int delay, int noteNumber, int aftertouch) noexcept
 
 void Synth::hdPolyAftertouch(int delay, int noteNumber, float normAftertouch) noexcept
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    adoptPendingInstrument();
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    impl.resources_.getMidiState().polyAftertouchEvent(delay, noteNumber, normAftertouch);
+    resources_.getMidiState().polyAftertouchEvent(delay, noteNumber, normAftertouch);
 
-    impl.forEachActiveVoice([&](Voice& voice) {
+    forEachActiveVoice([&](Voice& voice) {
         voice.registerPolyAftertouch(delay, noteNumber, normAftertouch);
     });
 
-    impl.performHdcc(delay, ExtendedCCs::polyphonicAftertouch, normAftertouch, false, noteNumber);
+    performHdcc(delay, ExtendedCCs::polyphonicAftertouch, normAftertouch, false, noteNumber);
 }
 
 void Synth::tempo(int delay, float secondsPerBeat) noexcept
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    adoptPendingInstrument();
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    impl.resources_.getBeatClock().setTempo(delay, secondsPerBeat);
+    resources_.getBeatClock().setTempo(delay, secondsPerBeat);
 }
 
 void Synth::bpmTempo(int delay, float beatsPerMinute) noexcept
@@ -1099,20 +891,18 @@ void Synth::bpmTempo(int delay, float beatsPerMinute) noexcept
 
 void Synth::timeSignature(int delay, int beatsPerBar, int beatUnit)
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    adoptPendingInstrument();
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    impl.resources_.getBeatClock().setTimeSignature(delay, TimeSignature(beatsPerBar, beatUnit));
+    resources_.getBeatClock().setTimeSignature(delay, TimeSignature(beatsPerBar, beatUnit));
 }
 
 void Synth::timePosition(int delay, int bar, double barBeat)
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    adoptPendingInstrument();
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    BeatClock& beatClock = impl.resources_.getBeatClock();
+    BeatClock& beatClock = resources_.getBeatClock();
 
     const auto newPosition = BBT(bar, barBeat);
     const auto newBeatPosition = newPosition.toBeats(beatClock.getTimeSignature());
@@ -1121,48 +911,42 @@ void Synth::timePosition(int delay, int bar, double barBeat)
     const auto threshold = config::playheadMovedFrames * beatClock.getBeatsPerFrame();
 
     if (positionDifference > threshold)
-        impl.playheadMoved_ = true;
+        playheadMoved_ = true;
 
     beatClock.setTimePosition(delay, newPosition);
 }
 
 void Synth::playbackState(int delay, int playbackState)
 {
-    Impl& impl = *impl_;
-    impl.adoptPendingInstrument();
-    ScopedTiming logger { impl.dispatchDuration_, ScopedTiming::Operation::addToDuration };
+    adoptPendingInstrument();
+    ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    impl.resources_.getBeatClock().setPlaying(delay, playbackState == 1);
+    resources_.getBeatClock().setPlaying(delay, playbackState == 1);
 }
 
 int Synth::getNumRegions() const noexcept
 {
-    Impl& impl = *impl_;
-    return static_cast<int>(impl.controlInstrument().layers.size());
+    return static_cast<int>(controlInstrument().layers.size());
 }
 
 int Synth::getNumGroups() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().numGroups;
+    return controlInstrument().numGroups;
 }
 
 int Synth::getNumMasters() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().numMasters;
+    return controlInstrument().numMasters;
 }
 
 int Synth::getNumCurves() const noexcept
 {
-    Impl& impl = *impl_;
-    return static_cast<int>(impl.controlInstrument().curves.getNumCurves());
+    return static_cast<int>(controlInstrument().curves.getNumCurves());
 }
 
 const Layer* Synth::getLayerView(int idx) const noexcept
 {
-    Impl& impl = *impl_;
-    const Instrument& instrument = impl.controlInstrument();
+    const Instrument& instrument = controlInstrument();
     return (size_t)idx < instrument.layers.size() ? instrument.layers[idx].get() : nullptr;
 }
 
@@ -1174,28 +958,24 @@ const Region* Synth::getRegionView(int idx) const noexcept
 
 const EffectBus* Synth::getEffectBusView(int idx, int output) const noexcept
 {
-    Impl& impl = *impl_;
-    const Instrument& instrument = impl.controlInstrument();
+    const Instrument& instrument = controlInstrument();
     return (size_t)idx < instrument.effectBuses[output].size() ? instrument.effectBuses[output][idx].get() : nullptr;
 }
 
 const RegionSet* Synth::getRegionSetView(int idx) const noexcept
 {
-    Impl& impl = *impl_;
-    const Instrument& instrument = impl.controlInstrument();
+    const Instrument& instrument = controlInstrument();
     return (size_t)idx < instrument.sets.size() ? instrument.sets[idx].get() : nullptr;
 }
 
 const PolyphonyGroup* Synth::getPolyphonyGroupView(int idx) const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().voiceManager.getPolyphonyGroupView(idx);
+    return controlInstrument().voiceManager.getPolyphonyGroupView(idx);
 }
 
 Layer* Synth::getLayerById(NumericId<Region> id) noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().getLayerById(id);
+    return controlInstrument().getLayerById(id);
 }
 
 const Region* Synth::getRegionById(NumericId<Region> id) const noexcept
@@ -1206,62 +986,53 @@ const Region* Synth::getRegionById(NumericId<Region> id) const noexcept
 
 const Voice* Synth::getVoiceView(int idx) const noexcept
 {
-    Impl& impl = *impl_;
-    const int numVoices = std::min(impl.instrument_->voiceManager.getNumRequiredVoices(), getNumVoiceSlots());
-    return idx < numVoices ? &impl.instrument_->voiceManager[idx] : nullptr;
+    const int numVoices = std::min(instrument_->voiceManager.getNumRequiredVoices(), getNumVoiceSlots());
+    return idx < numVoices ? &instrument_->voiceManager[idx] : nullptr;
 }
 
 bool Synth::getReleaseVoicesYield() const noexcept
 {
-    const Impl& impl = *impl_;
-    return impl.controlInstrument().voiceManager.getReleaseVoicesYield();
+    return controlInstrument().voiceManager.getReleaseVoicesYield();
 }
 
 int Synth::getNumVoiceSlots() const noexcept
 {
-    const Impl& impl = *impl_;
-    return static_cast<int>(impl.instrument_->voiceManager.cend() - impl.instrument_->voiceManager.cbegin());
+    return static_cast<int>(instrument_->voiceManager.cend() - instrument_->voiceManager.cbegin());
 }
 
 const Voice* Synth::getVoiceSlotView(int slot) const noexcept
 {
-    const Impl& impl = *impl_;
-    return slot >= 0 && slot < getNumVoiceSlots() ? &impl.instrument_->voiceManager[static_cast<size_t>(slot)] : nullptr;
+    return slot >= 0 && slot < getNumVoiceSlots() ? &instrument_->voiceManager[static_cast<size_t>(slot)] : nullptr;
 }
 
 int Synth::nextActiveVoiceSlot(int slot) const noexcept
 {
-    return impl_->instrument_->voiceManager.nextActiveSlot(slot);
+    return instrument_->voiceManager.nextActiveSlot(slot);
 }
 
 unsigned Synth::getNumPolyphonyGroups() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().voiceManager.getNumPolyphonyGroups();
+    return controlInstrument().voiceManager.getNumPolyphonyGroups();
 }
 
 const std::vector<std::string>& Synth::getUnknownOpcodes() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().unknownOpcodes;
+    return controlInstrument().unknownOpcodes;
 }
 
 const std::vector<std::string>& Synth::getMissingFiles() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.loader_.getMissingFiles();
+    return loader_.getMissingFiles();
 }
 
 size_t Synth::getNumPreloadedSamples() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().numPreloadedSamples;
+    return controlInstrument().numPreloadedSamples;
 }
 
 int Synth::getSampleQuality(ProcessMode mode)
 {
-    Impl& impl = *impl_;
-    SynthConfig& synthConfig = impl.resources_.getSynthConfig();
+    SynthConfig& synthConfig = resources_.getSynthConfig();
     switch (mode) {
     case ProcessLive:
         return synthConfig.liveSampleQuality;
@@ -1276,9 +1047,8 @@ int Synth::getSampleQuality(ProcessMode mode)
 void Synth::setSampleQuality(ProcessMode mode, int quality)
 {
     SFIZZ_CHECK(quality >= 0 && quality <= 10);
-    Impl& impl = *impl_;
     quality = clamp(quality, 0, 10);
-    SynthConfig& synthConfig = impl.resources_.getSynthConfig();
+    SynthConfig& synthConfig = resources_.getSynthConfig();
 
     switch (mode) {
     case ProcessLive:
@@ -1296,8 +1066,7 @@ void Synth::setSampleQuality(ProcessMode mode, int quality)
 
 int Synth::getOscillatorQuality(ProcessMode mode)
 {
-    Impl& impl = *impl_;
-    SynthConfig& synthConfig = impl.resources_.getSynthConfig();
+    SynthConfig& synthConfig = resources_.getSynthConfig();
     switch (mode) {
     case ProcessLive:
         return synthConfig.liveOscillatorQuality;
@@ -1312,9 +1081,8 @@ int Synth::getOscillatorQuality(ProcessMode mode)
 void Synth::setOscillatorQuality(ProcessMode mode, int quality)
 {
     SFIZZ_CHECK(quality >= 0 && quality <= 3);
-    Impl& impl = *impl_;
     quality = clamp(quality, 0, 3);
-    SynthConfig& synthConfig = impl.resources_.getSynthConfig();
+    SynthConfig& synthConfig = resources_.getSynthConfig();
 
     switch (mode) {
     case ProcessLive:
@@ -1332,119 +1100,111 @@ void Synth::setOscillatorQuality(ProcessMode mode, int quality)
 
 void Synth::setSustainCancelsRelease(bool value)
 {
-    Impl& impl = *impl_;
     // The audio thread applies it at its next call
-    impl.hostSustainCancelsRelease_.store(value, std::memory_order_relaxed);
-    impl.hostSettingsChanged_.fetch_or(Impl::kSustainCancelsReleaseChanged, std::memory_order_release);
+    hostSustainCancelsRelease_.store(value, std::memory_order_relaxed);
+    hostSettingsChanged_.fetch_or(kSustainCancelsReleaseChanged, std::memory_order_release);
 }
 
 void Synth::setLegacyLevels(bool value)
 {
     // The audio thread applies it at its next call, and the next load
     // reads it
-    Impl& impl = *impl_;
-    impl.legacyLevels_.store(value, std::memory_order_relaxed);
-    impl.hostSettingsChanged_.fetch_or(Impl::kLegacyLevelsChanged, std::memory_order_release);
+    legacyLevels_.store(value, std::memory_order_relaxed);
+    hostSettingsChanged_.fetch_or(kLegacyLevelsChanged, std::memory_order_release);
 }
 
 bool Synth::getLegacyLevels() const noexcept
 {
-    return impl_->legacyLevels_.load(std::memory_order_relaxed);
+    return legacyLevels_.load(std::memory_order_relaxed);
 }
 
 void Synth::setMinimumNoteDuration(float duration) noexcept
 {
-    impl_->resources_.getSynthConfig().minimumNoteDuration =
+    resources_.getSynthConfig().minimumNoteDuration =
         Default::minimumNoteDuration.bounds.clamp(duration);
 }
 
 float Synth::getMinimumNoteDuration() const noexcept
 {
-    return impl_->resources_.getSynthConfig().minimumNoteDuration;
+    return resources_.getSynthConfig().minimumNoteDuration;
 }
 
 float Synth::getVolume() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.volume_;
+    return volume_;
 }
 void Synth::setVolume(float volume) noexcept
 {
-    Impl& impl = *impl_;
-    impl.volume_ = Default::volume.bounds.clamp(volume);
+    volume_ = Default::volume.bounds.clamp(volume);
 }
 
 int Synth::getNumVoices() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.numVoices_;
+    return numVoices_;
 }
 
 void Synth::setNumVoices(int numVoices) noexcept
 {
     ASSERT(numVoices > 0);
-    Impl& impl = *impl_;
 
     // fast path
-    if (numVoices == impl.numVoices_)
+    if (numVoices == numVoices_)
         return;
 
     // Runs on the control thread while the audio thread may render: the new
     // voices are made here, and the audio thread adds them to the instrument
     // it plays. The voices that play stay as they are.
-    impl.freeReplacedInstruments();
-    impl.numVoices_ = numVoices;
+    freeReplacedInstruments();
+    numVoices_ = numVoices;
 
     // The host must not change the sample rate or the block size after the new
     // voices get them from the instrument and before they are published, or
     // these voices would keep the previous values
-    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
-    std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
+    std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
+    std::unique_ptr<InstrumentUpdate> update = startUpdate();
     update->numVoices = numVoices;
 
     // After a lower polyphony, the instrument still has all its voices
     const int numSlots = VoiceManager::getNumSlots(numVoices);
-    if (numSlots > impl.controlVoiceSlots_) {
-        std::vector<Voice> voices = impl.controlInstrument().makeVoices(
-            impl.resources_, impl.controlVoiceSlots_, numSlots);
+    if (numSlots > controlVoiceSlots_) {
+        std::vector<Voice> voices = controlInstrument().makeVoices(controlVoiceSlots_, numSlots);
         update->voices.insert(update->voices.end(),
             std::make_move_iterator(voices.begin()), std::make_move_iterator(voices.end()));
-        impl.controlVoiceSlots_ = numSlots;
+        controlVoiceSlots_ = numSlots;
     }
 
-    impl.updateHandoff_.publish(std::move(update));
+    updateHandoff_.publish(std::move(update));
 }
 
-void Synth::Impl::resetCallbackBreakdown()
+void Synth::resetCallbackBreakdown()
 {
     callbackBreakdown_ = CallbackBreakdown();
 }
 
 void Synth::setPreloadSize(uint32_t preloadSize) noexcept
 {
-    Impl& impl = *impl_;
-    if (preloadSize == impl.preloadSize_)
+    if (preloadSize == preloadSize_)
         return;
 
     // Runs on the control thread while the audio thread may render: the
     // samples are loaded here, and the audio thread hands them to the regions
     // of the instrument it plays. The voices that play keep the data they have.
-    impl.freeReplacedInstruments();
-    const bool shrinking = preloadSize < impl.preloadSize_;
-    impl.preloadSize_ = preloadSize;
+    freeReplacedInstruments();
+    const bool shrinking = preloadSize < preloadSize_;
+    preloadSize_ = preloadSize;
 
-    Instrument& instrument = impl.controlInstrument();
+    Instrument& instrument = controlInstrument();
     if (instrument.ramBased || instrument.preloads.empty())
         return;
 
-    FilePool& filePool = impl.resources_.getFilePool();
+    FilePool& filePool = resources_.getFilePool();
     FileLoader loader {
         filePool,
         instrument.rootDirectory,
         preloadSize,
         instrument.ramBased,
         {},
-        &impl.resources_.getLogger(),
+        &resources_.getLogger(),
         instrument.fileSource
     };
 
@@ -1464,8 +1224,8 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
     // The audio thread may not have applied the previous change: give it the
     // data of every region again, and not only what changed now. It can have
     // voices to add too, see setNumVoices().
-    std::lock_guard<std::mutex> lock { impl.audioSettingsMutex_ };
-    std::unique_ptr<Impl::InstrumentUpdate> update = impl.startUpdate();
+    std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
+    std::unique_ptr<InstrumentUpdate> update = startUpdate();
     update->samples.clear();
     for (const Instrument::Preload& preload : instrument.preloads) {
         for (Region* region : preload.regions)
@@ -1477,29 +1237,26 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
     for (FileDataPtr& data : replaced)
         filePool.releaseWhenUnused(std::move(data));
 
-    impl.updateHandoff_.publish(std::move(update));
+    updateHandoff_.publish(std::move(update));
 }
 
 uint32_t Synth::getPreloadSize() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.preloadSize_;
+    return preloadSize_;
 }
 
 void Synth::enableFreeWheeling() noexcept
 {
-    Impl& impl = *impl_;
-    if (impl.resources_.setFreeWheeling(true))
-        impl.resources_.getLogger().log(LogMessage::Debug, "Enabling freewheeling");
+    if (resources_.setFreeWheeling(true))
+        resources_.getLogger().log(LogMessage::Debug, "Enabling freewheeling");
 }
 void Synth::disableFreeWheeling() noexcept
 {
-    Impl& impl = *impl_;
-    if (impl.resources_.setFreeWheeling(false))
-        impl.resources_.getLogger().log(LogMessage::Debug, "Disabling freewheeling");
+    if (resources_.setFreeWheeling(false))
+        resources_.getLogger().log(LogMessage::Debug, "Disabling freewheeling");
 }
 
-void Synth::Impl::resetAllControllers(int delay) noexcept
+void Synth::resetAllControllers(int delay) noexcept
 {
     MidiState& midiState = resources_.getMidiState();
     const auto& defaultCCValues = instrument_->defaultCCValues;
@@ -1530,7 +1287,7 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
         }
     });
 
-    for (const LayerPtr& layerPtr : instrument_->layers) {
+    for (const Instrument::LayerPtr& layerPtr : instrument_->layers) {
         Layer& layer = *layerPtr;
         for (int cc = 0; cc < config::numCCs; ++cc)
             layer.updateCCState(cc, defaultCCValues[cc]);
@@ -1539,141 +1296,119 @@ void Synth::Impl::resetAllControllers(int delay) noexcept
 
 bool Synth::shouldReloadFile()
 {
-    Impl& impl = *impl_;
-    return impl.sfzWatch_.hasChanged();
+    return sfzWatch_.hasChanged();
 }
 
 bool Synth::shouldReloadScala()
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getTuning().shouldReloadScala();
+    return resources_.getTuning().shouldReloadScala();
 }
 
 bool Synth::shouldReloadKbm()
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getTuning().shouldReloadKbm();
+    return resources_.getTuning().shouldReloadKbm();
 }
 
 const Synth::CallbackBreakdown& Synth::getCallbackBreakdown() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.callbackBreakdown_;
+    return callbackBreakdown_;
 }
 
 
 void Synth::allSoundOff() noexcept
 {
-    Impl& impl = *impl_;
     // Silence first, so that an instrument switch now has nothing to play out
-    for (auto& voice : impl.instrument_->voiceManager)
+    for (auto& voice : instrument_->voiceManager)
         voice.reset();
 
-    impl.instrument_->clearEffectBuses();
-    impl.stopRetiringInstruments();
-    impl.adoptPendingInstrument();
+    instrument_->clearEffectBuses();
+    stopRetiringInstruments();
+    adoptPendingInstrument();
 }
 
 void Synth::addExternalDefinition(const std::string& id, const std::string& value)
 {
-    Impl& impl = *impl_;
-    impl.loader_.getParser().addExternalDefinition(id, value);
+    loader_.getParser().addExternalDefinition(id, value);
 }
 
 void Synth::clearExternalDefinitions()
 {
-    Impl& impl = *impl_;
-    impl.loader_.getParser().clearExternalDefinitions();
+    loader_.getParser().clearExternalDefinitions();
 }
 
 const BitArray<config::numCCs>& Synth::getUsedCCs() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().usedCCs;
+    return controlInstrument().usedCCs;
 }
 
 void sfz::Synth::subscribe(absl::string_view path, Client& client)
 {
-    Impl& impl = *impl_;
-    impl.resources_.getLogger().subscribe(path, client);
+    resources_.getLogger().subscribe(path, client);
 }
 
 void sfz::Synth::unsubscribe(absl::string_view path)
 {
-    Impl& impl = *impl_;
-    impl.resources_.getLogger().unsubscribe(path);
+    resources_.getLogger().unsubscribe(path);
 }
 
 void sfz::Synth::setLogBufferingEnabled(bool enabled)
 {
-    Impl& impl = *impl_;
-    impl.resources_.getLogger().setBufferingEnabled(enabled);
+    resources_.getLogger().setBufferingEnabled(enabled);
 }
 
 int sfz::Synth::pumpLog(sfizz_log_sink_t* sink, void* data)
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getLogger().pump(sink, data);
+    return resources_.getLogger().pump(sink, data);
 }
 
 uint64_t sfz::Synth::droppedLogCount() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.resources_.getLogger().droppedCount();
+    return resources_.getLogger().droppedCount();
 }
 
 Parser& Synth::getParser() noexcept
 {
-    Impl& impl = *impl_;
-    return impl.loader_.getParser();
+    return loader_.getParser();
 }
 
 const Parser& Synth::getParser() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.loader_.getParser();
+    return loader_.getParser();
 }
 
 const std::vector<NoteNamePair>& Synth::getKeyLabels() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().keyLabels.entries();
+    return controlInstrument().keyLabels.entries();
 }
 
 const std::vector<CCNamePair>& Synth::getCCLabels() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument().ccLabels.entries();
+    return controlInstrument().ccLabels.entries();
 }
 
 Resources& Synth::getResources() noexcept
 {
-    Impl& impl = *impl_;
-    return impl.resources_;
+    return resources_;
 }
 
 const Resources& Synth::getResources() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.resources_;
+    return resources_;
 }
 
 Instrument& Synth::getInstrument() noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument();
+    return controlInstrument();
 }
 
 const Instrument& Synth::getInstrument() const noexcept
 {
-    Impl& impl = *impl_;
-    return impl.controlInstrument();
+    return controlInstrument();
 }
 
 int Synth::getNumRetiringInstruments() const noexcept
 {
-    Impl& impl = *impl_;
-    return static_cast<int>(std::count_if(impl.retiring_.begin(), impl.retiring_.end(),
+    return static_cast<int>(std::count_if(retiring_.begin(), retiring_.end(),
         [](const Instrument* instrument) { return instrument != nullptr; }));
 }
 

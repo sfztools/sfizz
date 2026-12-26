@@ -775,7 +775,6 @@ void InstrumentLoader::finalize(const Settings& settings)
     for (size_t i = 0; i < building_->layers.size(); ++i) {
         Layer& layer = *building_->layers[i];
         layer.setIndex(static_cast<int>(i));
-        layer.modMatrix = building_->modMatrix;
         building_->activations.update(layer);
     }
 
@@ -822,7 +821,7 @@ void InstrumentLoader::finalize(const Settings& settings)
     building_->settingsPerVoice.havePitchLFO = havePitchLFO;
     building_->settingsPerVoice.haveFilterLFO = haveFilterLFO;
 
-    building_->updateOversampling(resources_.getLogger());
+    building_->updateOversampling();
     building_->applySettingsPerVoice();
     building_->addEffectBusesIfNecessary(building_->numOutputs,
         building_->settingsPerVoice.sampleRate, building_->settingsPerVoice.samplesPerBlock);

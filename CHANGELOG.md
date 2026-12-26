@@ -61,6 +61,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Changed
 
+- The modulations need less memory, especially with large blocks: the regions
+  now share their buffers.
 - Loading a file, or reloading the current one, no longer cuts the notes that
   play: they finish on the previous instrument, which also lets its effects
   ring out, while new notes play on the new one. Note-offs, pedals and CCs

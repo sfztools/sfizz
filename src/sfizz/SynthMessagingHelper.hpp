@@ -14,13 +14,12 @@
 #include "Range.h"
 #include "SfzFilter.h"
 #include "SfzHelpers.h"
-#include "SynthPrivate.h"
+#include "Synth.h"
 #include "FilePool.h"
 #include "Curve.h"
 #include "MidiState.h"
 #include "SynthConfig.h"
 #include "TriggerEvent.h"
-#include "SynthPrivate.h"
 #include "utility/Size.h"
 #include <functional>
 #include <type_traits>
@@ -55,9 +54,9 @@ static constexpr unsigned maxIndices = 8;
 
 class MessagingHelper {
 public:
-    MessagingHelper(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args, Synth::Impl& impl)
+    MessagingHelper(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args, Synth& synth)
         : client(client)
-        , impl(impl)
+        , synth(synth)
         , delay(delay)
         , path(path)
         , sig(sig)
@@ -386,10 +385,8 @@ public:
     // Change what decides the events that reach the region
     void changeActivation(absl::FunctionRef<void(Region&)> change)
     {
-        if (Layer* layer = getLayer()) {
-            const float tempo = static_cast<float>(impl.resources_.getBeatClock().getBeatsPerSecond());
-            impl.instrument_->changeActivation(*layer, tempo, change);
-        }
+        if (Layer* layer = getLayer())
+            synth.instrument_->changeActivation(*layer, change);
     }
 
     // Set a member with changeActivation()
@@ -427,7 +424,7 @@ public:
     template <class T, class F, class... Args>
     void dispatch(F&& f, T SynthConfig::*member, Args&&... args)
     {
-        std::invoke(std::forward<F>(f), this, (impl.resources_.getSynthConfig()).*member, std::forward<Args>(args)...);
+        std::invoke(std::forward<F>(f), this, (synth.resources_.getSynthConfig()).*member, std::forward<Args>(args)...);
     }
 
     template <class T, class F, class... Args>
@@ -520,10 +517,10 @@ public:
     Layer* getLayer(absl::optional<unsigned> index = {})
     {
         const auto idx = index.value_or(indices[0]);
-        if (idx >= impl.instrument_->layers.size())
+        if (idx >= synth.instrument_->layers.size())
             return {};
 
-        return impl.instrument_->layers[idx].get();
+        return synth.instrument_->layers[idx].get();
     }
 
     Region* getRegion(absl::optional<unsigned> index = {})
@@ -605,7 +602,7 @@ public:
     Voice* getVoice(absl::optional<unsigned> index = {})
     {
         const auto idx = index.value_or(indices[0]);
-        VoiceManager& voiceManager = impl.instrument_->voiceManager;
+        VoiceManager& voiceManager = synth.instrument_->voiceManager;
         const auto numSlots = voiceManager.end() - voiceManager.begin();
         if (static_cast<int>(idx) >= voiceManager.getNumRequiredVoices() || static_cast<int>(idx) >= numSlots)
             return {};
@@ -644,7 +641,7 @@ public:
 private:
     Client& client;
     std::vector<unsigned> indices;
-    Synth::Impl& impl;
+    Synth& synth;
     int delay;
     const char* path;
     const char* sig;
