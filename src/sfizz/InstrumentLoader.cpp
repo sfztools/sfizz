@@ -762,7 +762,7 @@ void InstrumentLoader::finalize(const Settings& settings)
             numMissingSamples, building_->layers.size());
     }
     for (const Instrument::LayerPtr& layer : building_->layers)
-        building_->activations.update(*layer);
+        building_->activations.add(*layer);
 
     building_->collectPreloads();
 

@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include "BitArray.h"
 #include "Config.h"
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
@@ -18,32 +17,10 @@ namespace sfz {
 
 class MidiState;
 struct Layer;
-struct Region;
-
-/**
- * @brief The events that a layer has to look at
- */
-struct LayerEvents {
-    LayerEvents() = default;
-    // None for a region without its sample, which never plays
-    explicit LayerEvents(const Region& region) noexcept;
-
-    BitArray<128> notes;
-    BitArray<128> lastKeyswitches;
-    // Even if the range of the keyswitches is empty
-    bool usesLastKeyswitch { false };
-    absl::optional<uint8_t> upKeyswitch;
-    absl::optional<uint8_t> downKeyswitch;
-    absl::optional<uint8_t> previousKeyswitch;
-    BitArray<config::numCCs> ccs;
-};
 
 /**
  * @brief The layers to look at for each kind of event, in the order of their
  * indices, and the keyswitches of the layers.
- *
- * Each layer keeps the events it is listed for, so its region can change before
- * the lists do.
  */
 class Activations {
 public:
@@ -82,16 +59,14 @@ public:
     void setCurrentSwitch(uint8_t note) noexcept { currentSwitch_ = note; }
 
     /**
-     * @brief List a layer for the events of its region, after any change to the
-     * region or for a new layer. This only touches the lists which differ. It can
-     * allocate.
+     * @brief List a layer for the events of its region, and switch it according
+     * to the current sw_last keyswitch. Add the layers once each, in the order of
+     * their indices. The keys, the keyswitches, the trigger and the CCs of their
+     * regions must not change after that. This allocates.
      *
-     * If the keyswitches changed, the layer starts from the current ones.
-     *
-     * @param pressedKeys where to find the keys which are down, for sw_down and
-     *                    sw_up, on the audio thread; null when loading a file
+     * A region without its sample is not listed, as it never plays.
      */
-    void update(Layer& layer, const MidiState* pressedKeys = nullptr);
+    void add(Layer& layer);
 
     /**
      * @brief Take over the keyswitches that the player used in the previous
