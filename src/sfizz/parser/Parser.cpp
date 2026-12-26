@@ -64,10 +64,10 @@ void Parser::parse(const fs::path& path, absl::optional<absl::string_view> text)
 {
     clear();
 
-    // A relative path starts from the current directory, not from the one of
-    // the previous file
+    // A relative path starts from the current directory, unless the paths are
+    // only names for the source. Not from the directory of the previous file.
     std::error_code ec;
-    _originalDirectory = fs::current_path(ec);
+    _originalDirectory = _fileSource->hasNativePaths() ? fs::current_path(ec) : fs::path {};
 
     if (_listener)
         _listener->onParseBegin();

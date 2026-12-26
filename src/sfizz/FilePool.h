@@ -79,19 +79,21 @@ struct FileCacheKey {
     uint64_t fileSize { 0 };
     int64_t version { 0 };
 
+    const void* sourceIdentity() const noexcept { return source ? source->identity() : nullptr; }
+
     bool operator==(const FileCacheKey& other) const noexcept
     {
         return reverse == other.reverse
             && fileSize == other.fileSize
             && version == other.version
-            && source == other.source
+            && sourceIdentity() == other.sourceIdentity()
             && path == other.path;
     }
 
     template <typename H>
     friend H AbslHashValue(H h, const FileCacheKey& key)
     {
-        return H::combine(std::move(h), key.source.get(), key.path.native(), key.reverse, key.fileSize, key.version);
+        return H::combine(std::move(h), key.sourceIdentity(), key.path.native(), key.reverse, key.fileSize, key.version);
     }
 };
 

@@ -9,6 +9,7 @@
 #include "Config.h"
 #include "Effects.h"
 #include "FileId.h"
+#include "FileSource.h"
 #include "Instrument.h"
 #include "Opcode.h"
 #include "parser/Parser.h"
@@ -50,10 +51,12 @@ public:
      * @brief Parse a document with `parse`, load its samples and build its
      * instrument, ready to play.
      *
+     * @param source where the document, the files it includes and its samples
+     *               are read from
      * @param parse calls the parser on the document
      * @return null if the load failed
      */
-    std::unique_ptr<Instrument> load(const Settings& settings, absl::FunctionRef<void(Parser&)> parse);
+    std::unique_ptr<Instrument> load(const Settings& settings, std::shared_ptr<const FileSource> source, absl::FunctionRef<void(Parser&)> parse);
 
     Parser& getParser() noexcept { return parser_; }
     const Parser& getParser() const noexcept { return parser_; }

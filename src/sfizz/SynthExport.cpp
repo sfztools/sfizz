@@ -156,9 +156,13 @@ std::vector<Opcode> readBack(const Region& loaded, const std::vector<Opcode>& op
 
 // The absolute path of a directory with its symbolic links resolved, as far
 // as it exists, so that relative paths go through the real directories (on
-// macOS for instance, /var is a link to /private/var)
-fs::path resolvedPath(const fs::path& path)
+// macOS for instance, /var is a link to /private/var). The paths of a source
+// which is not the file system have nothing to resolve.
+fs::path resolvedPath(const fs::path& path, const FileSource& source)
 {
+    if (!source.hasNativePaths())
+        return path.lexically_normal();
+
     std::error_code ec;
     const fs::path absolute = fs::absolute(path, ec);
     if (ec)
@@ -176,8 +180,8 @@ std::string Synth::exportSfz(const fs::path& directory, SfzExportMode mode) cons
     std::string text;
 
     // Paths are written relative to the saved file when possible
-    const fs::path outputDirectory = resolvedPath(directory);
-    const fs::path rootDirectory = resolvedPath(instrument.rootDirectory);
+    const fs::path outputDirectory = resolvedPath(directory, *instrument.fileSource);
+    const fs::path rootDirectory = resolvedPath(instrument.rootDirectory, *instrument.fileSource);
     const auto exportPath = [&](absl::string_view path) {
         // Only the directories are resolved, as resolving the file would
         // also change the case of its name on case-insensitive systems

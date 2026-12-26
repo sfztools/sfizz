@@ -322,9 +322,9 @@ jobs:
           "${{ github.workspace }}/simple"
 
   build_for_android:
-    name: Android (arm64-v8a)
+    name: Android (arm64-v8a & emulator)
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -348,6 +348,21 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="${NDK_PATH}/build/cmake/android.toolchain.cmake"
       - name: Build Android libraries
         run: cmake --build --preset android-arm64-release --parallel 2
+      - name: Allow the emulator to use KVM
+        run: sudo chmod a+rw /dev/kvm
+      - name: Run the file tests on an emulator
+        working-directory: tests/android
+        run: ./gradlew emulatorDebugAndroidTest
+      - name: List the tests that ran
+        run: grep -rhE '<testsuite |<testcase ' --include='TEST-*.xml' tests/android/build/outputs/androidTest-results
+      - name: Upload the test report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Android test report
+          path: |
+            tests/android/build/reports/androidTests
+            tests/android/build/outputs/androidTest-results
 
   build_for_wasm:
     name: WebAssembly (${{ matrix.name }})
