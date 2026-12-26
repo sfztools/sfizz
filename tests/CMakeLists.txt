@@ -48,7 +48,6 @@ set(SFIZZ_TEST_SOURCES
     MidiStateT.cpp
     InterpolatorsT.cpp
     LoopSeamT.cpp
-    VoiceStartT.cpp
     SmoothersT.cpp
     PolyphonyT.cpp
     ActivationsT.cpp
@@ -138,6 +137,7 @@ add_executable(sfizz_api_tests
     api/FlexEGT.cpp
     api/InstrumentSwitchT.cpp
     api/LoggingT.cpp
+    api/LoopSeamT.cpp
     api/MinSampleRateT.cpp
     api/ModConstantT.cpp
     api/ModulationsT.cpp
@@ -152,6 +152,7 @@ add_executable(sfizz_api_tests
     api/SynthT.cpp
     api/VoiceGainStageT.cpp
     api/VoiceMessagesT.cpp
+    api/VoiceStartT.cpp
     Catch.h
 )
 target_link_libraries(sfizz_api_tests PRIVATE
