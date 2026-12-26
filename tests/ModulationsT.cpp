@@ -716,3 +716,48 @@ TEST_CASE("[Modulations] Synths sum the sources of a target in the same order")
     for (const auto& output : outputs)
         REQUIRE(output == outputs[0]);
 }
+
+TEST_CASE("[Modulations] Regions with different modulations do not mix them up")
+{
+    // The regions share the buffers of the modulations: together, they have to
+    // sound like the sum of each one by itself
+    const std::string sfz = R"(
+        <region> key=60 sample=*sine lfo1_freq=5 lfo1_pitch=50 amplitude_oncc20=50
+        <region> key=62 sample=*saw pitcheg_decay=0.1 pitcheg_depth=600
+            cutoff=800 cutoff_oncc21=1200 lfo1_freq=3 lfo1_cutoff=600 lfo1_freq_oncc22=2
+            eg1_time1=0.05 eg1_level1=1 eg1_sustain=1 eg1_volume=-6 pan_oncc23=40
+        <region> key=64 sample=*sine
+    )";
+
+    auto render = [&sfz](const std::vector<int>& notes) {
+        sfz::Synth synth;
+        synth.loadSfzString(fs::current_path() / "tests/TestFiles/shared_buffers.sfz", sfz);
+        synth.setSamplesPerBlock(512);
+        for (int cc : { 20, 21, 22, 23 })
+            synth.cc(0, cc, 90);
+
+        for (int note : notes)
+            synth.noteOn(0, note, 100);
+
+        REQUIRE(numPlayingVoices(synth) == notes.size());
+        std::vector<float> output;
+        for (int block = 0; block < 20; ++block) {
+            sfz::AudioBuffer<float> buffer { 2, 512 };
+            synth.renderBlock(buffer);
+            for (int channel : { 0, 1 }) {
+                const auto samples = buffer.getConstSpan(channel);
+                output.insert(output.end(), samples.begin(), samples.end());
+            }
+        }
+        return output;
+    };
+
+    std::vector<float> sum = render({ 60 });
+    for (int note : { 62, 64 }) {
+        const std::vector<float> single = render({ note });
+        for (size_t i = 0; i < sum.size(); ++i)
+            sum[i] += single[i];
+    }
+
+    REQUIRE(approxEqual<float>(render({ 60, 62, 64 }), sum, 1e-5f));
+}

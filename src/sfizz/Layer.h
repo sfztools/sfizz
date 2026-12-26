@@ -20,7 +20,6 @@
 namespace sfz {
 struct Region;
 class MidiState;
-class ModMatrix;
 
 struct Layer {
 public:
@@ -171,9 +170,6 @@ public:
     bool bpmSwitched_ {};
     bool aftertouchSwitched_ {};
     std::bitset<config::numCCs> ccSwitched_;
-
-    // The modulations of the region, which can be shared with others
-    std::shared_ptr<ModMatrix> modMatrix;
 
     // The events that the layer is listed for, which only Activations changes
     LayerEvents events_;
