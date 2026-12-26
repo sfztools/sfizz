@@ -131,6 +131,7 @@ catch_discover_tests(sfizz_tests)
 add_executable(sfizz_api_tests
     api/ApiHelpers.h
     api/ApiHelpers.cpp
+    api/EffectsT.cpp
     api/FilterEqT.cpp
     api/InstrumentSwitchT.cpp
     api/LoggingT.cpp
