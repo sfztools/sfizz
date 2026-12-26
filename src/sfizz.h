@@ -139,9 +139,11 @@ SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
  * instrument at the next @b RT call, and the getters show it at once. The MIDI
  * state the instrument sets (set_ccN) and its hints take effect at the switch.
  *
- * Loading the path of the previous load again keeps the CCs that the host sent.
- * Replacing it by another path sets all the CCs to the defaults of the new
- * file, so send the ones to restore after the load.
+ * Loading the path of the previous load again keeps the CCs that the host sent,
+ * the keyswitch that the player chose if the file still has it, and the round
+ * robin positions. Replacing it by another path sets all the CCs to the defaults
+ * of the new file, so send the ones to restore after the load, and starts from
+ * its sw_default.
  * @since 0.2.0
  *
  * @param synth  The synth.

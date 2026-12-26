@@ -60,6 +60,14 @@ bool Layer::isSwitchedOn() const noexcept
         && programSwitched_ && bpmSwitched_ && aftertouchSwitched_ && ccSwitched_.all();
 }
 
+void Layer::setSequenceCounter(int numNotes) noexcept
+{
+    sequenceCounter_ = numNotes;
+    // The switch is the one of the last note
+    if (numNotes > 0)
+        sequenceSwitched_ = ((numNotes - 1) % region_.sequenceLength) == region_.sequencePosition - 1;
+}
+
 bool Layer::registerNoteOn(int noteNumber, float velocity, float randValue) noexcept
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);

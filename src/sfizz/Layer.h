@@ -72,6 +72,12 @@ public:
      */
     bool isSwitchedOn() const noexcept;
     /**
+     * @brief Set the round robin position of the layer
+     *
+     * @param numNotes the number of notes that the layer saw in its key range
+     */
+    void setSequenceCounter(int numNotes) noexcept;
+    /**
      * @brief Register a new note on event. The region may be switched on or off using keys so
      * this function updates the keyswitches state.
      *
