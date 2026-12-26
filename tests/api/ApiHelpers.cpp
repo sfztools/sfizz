@@ -87,9 +87,9 @@ void Synth::addFile(const std::string& path, const std::string& contents)
     REQUIRE( sfizz_add_memory_file(files_.get(), path.c_str(), contents.data(), contents.size()) );
 }
 
-void Synth::load(const std::string& sfz, unsigned numMissingFiles)
+void Synth::loadAs(const std::string& path, const std::string& sfz, unsigned numMissingFiles)
 {
-    REQUIRE( sfizz_load_string_from_source(get(), "test.sfz", sfz.c_str(), files_.get()) );
+    REQUIRE( sfizz_load_string_from_source(get(), path.c_str(), sfz.c_str(), files_.get()) );
     REQUIRE( sfizz_get_num_missing_files(get()) == numMissingFiles );
 }
 
@@ -122,19 +122,31 @@ void Synth::renderSeconds(float seconds)
     render(static_cast<int>(std::ceil(seconds * static_cast<float>(sampleRate_) / static_cast<float>(blockSize_))));
 }
 
-std::vector<int> Synth::voiceSlots()
+std::vector<int> Synth::slots(const std::string& path)
 {
     std::vector<int> slots;
-    const std::vector<uint8_t> bits = read<std::vector<uint8_t>>("/voice/slots");
+    const auto bits = read<std::vector<uint8_t>>(path);
     for (size_t i = 0; i < 8 * bits.size(); ++i) {
         if ((bits[i / 8] >> (i % 8)) & 1)
             slots.push_back(static_cast<int>(i));
     }
 
+    return slots;
+}
+
+bool Synth::usesCC(int number)
+{
+    const std::vector<int> used = slots("/cc/slots");
+    return std::find(used.begin(), used.end(), number) != used.end();
+}
+
+std::vector<int> Synth::voiceSlots()
+{
+    const std::vector<int> voices = slots("/voice/slots");
     // The messages only reach the voices of the current instrument, while the
     // number of voices counts those of the replaced ones too
-    REQUIRE( std::min(static_cast<int>(slots.size()), read<int32_t>("/num_voices")) == numVoices() );
-    return slots;
+    REQUIRE( std::min(static_cast<int>(voices.size()), read<int32_t>("/num_voices")) == numVoices() );
+    return voices;
 }
 
 std::vector<Voice> Synth::voices()
@@ -184,6 +196,7 @@ std::vector<std::string> Synth::playingSamples()
             samples.push_back(read<std::string>("/region" + std::to_string(read<int32_t>(prefix + "/region")) + "/sample"));
     }
 
+    std::sort(samples.begin(), samples.end());
     return samples;
 }
 

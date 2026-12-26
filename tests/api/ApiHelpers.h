@@ -63,16 +63,34 @@ public:
     void addConstantSample(const std::string& path, float seconds, float level = 0.5f);
     /// Adds a file of tests/TestFiles
     void addTestFile(const std::string& path);
-    void load(const std::string& sfz, unsigned numMissingFiles = 0);
+    void load(const std::string& sfz, unsigned numMissingFiles = 0) { loadAs("test.sfz", sfz, numMissingFiles); }
+    /// The controllers keep the values from the host in a load of the same path
+    void loadAs(const std::string& path, const std::string& sfz, unsigned numMissingFiles = 0);
 
     // The velocities and the values are the MIDI ones, from 0 to 127
     void noteOn(int delay, int key, int velocity) { sfizz_send_note_on(get(), delay, key, velocity); }
     void noteOff(int delay, int key, int velocity = 0) { sfizz_send_note_off(get(), delay, key, velocity); }
     void cc(int delay, int number, int value) { sfizz_send_cc(get(), delay, number, value); }
+    void programChange(int delay, int program) { sfizz_send_program_change(get(), delay, program); }
+    void pitchWheel(int delay, int value) { sfizz_send_pitch_wheel(get(), delay, value); }
+    void channelAftertouch(int delay, int value) { sfizz_send_channel_aftertouch(get(), delay, value); }
     void polyAftertouch(int delay, int key, int value) { sfizz_send_poly_aftertouch(get(), delay, key, value); }
+
+    // The normalized values
+    void hdcc(int delay, int number, float value) { sfizz_send_hdcc(get(), delay, number, value); }
+    void automateHdcc(int delay, int number, float value) { sfizz_automate_hdcc(get(), delay, number, value); }
+    void hdPitchWheel(int delay, float value) { sfizz_send_hd_pitch_wheel(get(), delay, value); }
+    void hdChannelAftertouch(int delay, float value) { sfizz_send_hd_channel_aftertouch(get(), delay, value); }
+    void hdPolyAftertouch(int delay, int key, float value) { sfizz_send_hd_poly_aftertouch(get(), delay, key, value); }
+
+    void allSoundOff() { sfizz_all_sound_off(get()); }
+    void setNumVoices(int num) { sfizz_set_num_voices(get(), num); }
+    int numRegions() { return sfizz_get_num_regions(get()); }
 
     void setSampleRate(int rate);
     void setSamplesPerBlock(int size);
+
+    int samplesPerBlock() const { return blockSize_; }
 
     /// Renders whole blocks, and returns the left output
     std::vector<float> render(int numBlocks = 1) { return renderStereo(numBlocks).left; }
@@ -94,8 +112,11 @@ public:
     int numVoices();
     /// The slots of these voices, for the messages such as /voice0/state
     std::vector<int> voiceSlots();
+    /// The indices of the bits set in the answer to a message such as /key/slots
+    std::vector<int> slots(const std::string& path);
+    bool usesCC(int number);
 
-    /// The samples of the voices which are neither released nor choked, by slot
+    /// The samples of the voices which are neither released nor choked, by name
     std::vector<std::string> playingSamples();
     int numPlayingVoices();
 

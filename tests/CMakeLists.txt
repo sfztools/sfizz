@@ -47,9 +47,6 @@ set(SFIZZ_TEST_SOURCES
     FileSourceT.cpp
     HostFileSourceT.cpp
     MidiStateT.cpp
-    ModConstantT.cpp
-    SegmentWalkerT.cpp
-    VoiceGainStageT.cpp
     InterpolatorsT.cpp
     LoopSeamT.cpp
     VoiceStartT.cpp
@@ -137,9 +134,12 @@ add_executable(sfizz_api_tests
     api/ApiHelpers.h
     api/ApiHelpers.cpp
     api/FilterEqT.cpp
+    api/ModConstantT.cpp
     api/PolyphonyT.cpp
-    api/RegionValuesT.cpp
     api/RegionValuesSetT.cpp
+    api/RegionValuesT.cpp
+    api/SegmentWalkerT.cpp
+    api/VoiceGainStageT.cpp
     api/VoiceMessagesT.cpp
     Catch.h
 )
