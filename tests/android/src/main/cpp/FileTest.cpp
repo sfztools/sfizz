@@ -160,12 +160,7 @@ public:
         jstring javaPath = env->NewStringUTF(path.c_str());
         auto uri = static_cast<jstring>(env->CallObjectMethod(folder_, find_, javaPath));
         env->DeleteLocalRef(javaPath);
-        if (env->ExceptionCheck()) {
-            env->ExceptionDescribe();
-            env->ExceptionClear();
-            return false;
-        }
-        if (!uri)
+        if (clearException(env) || !uri)
             return false;
 
         id = toString(env, uri);
@@ -179,13 +174,24 @@ public:
         jstring uri = env->NewStringUTF(id.c_str());
         const int descriptor = env->CallIntMethod(folder_, open_, uri);
         env->DeleteLocalRef(uri);
-        if (descriptor < 0)
+        if (clearException(env) || descriptor < 0)
             return {};
 
         return std::make_unique<DescriptorFile>(descriptor);
     }
 
 private:
+    // The functions of a source must not throw. Returns whether Java did.
+    static bool clearException(JNIEnv* env)
+    {
+        if (!env->ExceptionCheck())
+            return false;
+
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        return true;
+    }
+
     jobject folder_;
     jmethodID find_;
     jmethodID open_;
