@@ -817,6 +817,7 @@ void InstrumentLoader::finalize(const Settings& settings)
 
     building_->updateOversampling();
     building_->applySettingsPerVoice();
+    building_->reserveAdditions();
     building_->addEffectBusesIfNecessary(building_->numOutputs,
         building_->settingsPerVoice.sampleRate, building_->settingsPerVoice.samplesPerBlock);
     for (const auto& outputBuses : building_->effectBuses) {

@@ -428,6 +428,10 @@ struct Voice::Impl
 
     std::vector<FilterHolder> filters_;
     std::vector<EQHolder> equalizers_;
+    // How many of them the current note uses. The region can get more while it
+    // plays, which are not set up in this voice.
+    size_t numFilters_ { 0 };
+    size_t numEQs_ { 0 };
     std::vector<std::unique_ptr<LFO>> lfos_;
     std::vector<std::unique_ptr<FlexEnvelope>> flexEGs_;
 
@@ -693,11 +697,13 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.gainSmoother_.reset();
     impl.resetCrossfades();
 
-    for (unsigned i = 0; i < region.filters.size(); ++i) {
+    impl.numFilters_ = region.filters.size();
+    for (unsigned i = 0; i < impl.numFilters_; ++i) {
         impl.filters_[i].setup(*instrument.modMatrix, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
-    for (unsigned i = 0; i < region.equalizers.size(); ++i) {
+    impl.numEQs_ = region.equalizers.size();
+    for (unsigned i = 0; i < impl.numEQs_; ++i) {
         impl.equalizers_[i].setup(*instrument.modMatrix, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
@@ -1310,11 +1316,11 @@ void Voice::Impl::filterStageMono(AudioSpan<float> buffer) noexcept
     const auto leftBuffer = buffer.getSpan(0);
     const float* inputChannel[1] { leftBuffer.data() };
     float* outputChannel[1] { leftBuffer.data() };
-    for (unsigned i = 0; i < region_->filters.size(); ++i) {
+    for (unsigned i = 0; i < numFilters_; ++i) {
         filters_[i].process(inputChannel, outputChannel, numSamples);
     }
 
-    for (unsigned i = 0; i < region_->equalizers.size(); ++i) {
+    for (unsigned i = 0; i < numEQs_; ++i) {
         equalizers_[i].process(inputChannel, outputChannel, numSamples);
     }
 }
@@ -1329,11 +1335,11 @@ void Voice::Impl::filterStageStereo(AudioSpan<float> buffer) noexcept
     const float* inputChannels[2] { leftBuffer.data(), rightBuffer.data() };
     float* outputChannels[2] { leftBuffer.data(), rightBuffer.data() };
 
-    for (unsigned i = 0; i < region_->filters.size(); ++i) {
+    for (unsigned i = 0; i < numFilters_; ++i) {
         filters_[i].process(inputChannels, outputChannels, numSamples);
     }
 
-    for (unsigned i = 0; i < region_->equalizers.size(); ++i) {
+    for (unsigned i = 0; i < numEQs_; ++i) {
         equalizers_[i].process(inputChannels, outputChannels, numSamples);
     }
 }
@@ -2365,11 +2371,11 @@ bool Voice::offedOrFree() const noexcept
 void Voice::setMaxFiltersPerVoice(size_t numFilters)
 {
     Impl& impl = *impl_;
-    if (numFilters == impl.filters_.size())
-        return;
+    while (impl.filters_.size() > numFilters)
+        impl.filters_.pop_back();
 
-    impl.filters_.clear();
-    for (unsigned i = 0; i < numFilters; ++i) {
+    impl.filters_.reserve(numFilters);
+    while (impl.filters_.size() < numFilters) {
         impl.filters_.emplace_back(impl.resources_);
         impl.filters_.back().setSampleRate(impl.sampleRate_);
     }
@@ -2378,11 +2384,11 @@ void Voice::setMaxFiltersPerVoice(size_t numFilters)
 void Voice::setMaxEQsPerVoice(size_t numFilters)
 {
     Impl& impl = *impl_;
-    if (numFilters == impl.equalizers_.size())
-        return;
+    while (impl.equalizers_.size() > numFilters)
+        impl.equalizers_.pop_back();
 
-    impl.equalizers_.clear();
-    for (unsigned i = 0; i < numFilters; ++i) {
+    impl.equalizers_.reserve(numFilters);
+    while (impl.equalizers_.size() < numFilters) {
         impl.equalizers_.emplace_back(impl.resources_);
         impl.equalizers_.back().setSampleRate(impl.sampleRate_);
     }
@@ -2678,6 +2684,15 @@ FlexEnvelope* Voice::getFlexEG(size_t index)
 {
     Impl& impl = *impl_;
     return impl.flexEGs_[index].get();
+}
+
+void Voice::updateFlexEGDescriptions() noexcept
+{
+    Impl& impl = *impl_;
+    const auto& descriptions = impl.region_->flexEGs;
+    const size_t numEGs = min(impl.flexEGs_.size(), descriptions.size());
+    for (size_t i = 0; i < numEGs; ++i)
+        impl.flexEGs_[i]->updateDescription(&descriptions[i]);
 }
 
 int Voice::getAge() const noexcept

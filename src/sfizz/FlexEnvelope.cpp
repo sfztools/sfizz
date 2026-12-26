@@ -95,6 +95,13 @@ void FlexEnvelope::configure(const FlexEGDescription* desc, const CurveSet& curv
     impl.currentTime_ = 0.0;
 }
 
+void FlexEnvelope::updateDescription(const FlexEGDescription* desc) noexcept
+{
+    Impl& impl = *impl_;
+    if (impl.desc_ != nullptr)
+        impl.desc_ = desc;
+}
+
 void FlexEnvelope::clear() noexcept
 {
     Impl& impl = *impl_;

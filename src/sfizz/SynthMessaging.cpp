@@ -542,13 +542,8 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
                         m.set(region->gainToEffect[*effectIdx], Default::effect);
         } break;
         MATCH("/region&/add_filter", "") {
-            if (auto region = m.getRegion()) {
-                region->filters.emplace_back();
-                int32_t index = region->filters.size() - 1;
-                instrument.settingsPerVoice.maxFilters = max(instrument.settingsPerVoice.maxFilters, region->filters.size());
-                instrument.applySettingsPerVoice();
-                m.reply(index);
-            }
+            if (auto region = m.getRegion())
+                m.reply(static_cast<int32_t>(instrument.addFilter(*region)));
         } break;
         MATCH("/region&/filter&/cutoff", "") { m.reply(&FilterDescription::cutoff); } break;
         MATCH("/region&/filter&/cutoff", "f") { m.set(&FilterDescription::cutoff, Default::filterCutoff); } break;
@@ -574,13 +569,8 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/filter&/type", "s") { m.set(&FilterDescription::type, Default::filter); } break;
         //----------------------------------------------------------------------
         MATCH("/region&/add_eq", "") {
-            if (auto region = m.getRegion()) {
-                region->equalizers.emplace_back();
-                int32_t index = region->equalizers.size() - 1;
-                instrument.settingsPerVoice.maxEQs = max(instrument.settingsPerVoice.maxEQs, region->equalizers.size());
-                instrument.applySettingsPerVoice();
-                m.reply(index);
-            }
+            if (auto region = m.getRegion())
+                m.reply(static_cast<int32_t>(instrument.addEQ(*region)));
         } break;
         MATCH("/region&/eq&/gain", "") { m.reply(&EQDescription::gain); } break;
         MATCH("/region&/eq&/gain", "f") { m.set(&EQDescription::gain, Default::eqGain); } break;
@@ -605,23 +595,13 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/lfo&/wave&", "i") { m.set(&LFODescription::Sub::wave, Default::lfoWave); } break;
         //----------------------------------------------------------------------
         MATCH("/region&/add_eg", "") {
-            if (auto region = m.getRegion()) {
-                region->flexEGs.emplace_back();
-                region->flexEGs.back().points.emplace_back();
-                int32_t index = region->flexEGs.size() - 1;
-                instrument.settingsPerVoice.maxFlexEGs = max(instrument.settingsPerVoice.maxFlexEGs, region->flexEGs.size());
-                instrument.applySettingsPerVoice();
-                m.reply(index);
-            }
+            if (auto region = m.getRegion())
+                m.reply(static_cast<int32_t>(instrument.addFlexEG(*region)));
         } break;
         MATCH("/region&/eg&/add_point", "") {
-            if (auto region = m.getRegion()) {
-                if (auto eg = m.getEG(*region)) {
-                    eg->points.emplace_back();
-                    int32_t index = eg->points.size() - 2;
-                    m.reply(index);
-                }
-            }
+            if (auto region = m.getRegion())
+                if (auto eg = m.getEG(*region))
+                    m.reply(static_cast<int32_t>(instrument.addFlexEGPoint(*eg)));
         } break;
         MATCH("/region&/eg&/point&/time", "") { m.reply(&FlexEGPoint::time); } break;
         MATCH("/region&/eg&/point&/time", "f") { m.set(&FlexEGPoint::time, Default::flexEGPointTime); } break;

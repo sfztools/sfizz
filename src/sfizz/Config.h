@@ -91,8 +91,18 @@ namespace config {
      *        In percentage of the sum of all powers.
      */
     constexpr float stealingPowerCoeff { 0.5f };
+    // The filters and EQs that each voice has beyond the ones that the file
+    // needs, for the ones that messages add
     constexpr int filtersPerVoice { 2 };
     constexpr int eqsPerVoice { 3 };
+    // The room made when loading a file for what messages add to its regions:
+    // how many regions, or envelopes, can grow, and up to how many elements.
+    // Beyond that, the messages allocate on the audio thread.
+    constexpr int spareRegions { 256 };
+    constexpr int spareRegionCapacity { 8 };
+    constexpr int spareEnvelopes { 128 };
+    constexpr int spareEnvelopesPerRegion { 4 };
+    constexpr int spareEnvelopeCapacity { 16 };
     constexpr int oscillatorsPerVoice { 9 };
     constexpr float uniformNoiseBounds { 1.0f };
     constexpr float noiseVariance { 0.25f };

@@ -200,6 +200,13 @@ This project tries to adhere to [Semantic Versioning][2].
   taken for chunks
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
+- Every OSC message allocated memory on the audio thread. The messages
+  `add_filter`, `add_eq`, `add_eg` and `add_point` now use memory set aside when
+  the file loads, and only allocate once it runs out. Adding a filter, an EQ or
+  an envelope also reset the filters and envelopes of the notes that play, and
+  crashed if they used a flex EG: these notes now go on unchanged. The messages
+  which add a CC to a region, change its keys, CCs or group, or set the shape of
+  an envelope point can still allocate.
 
 ## [1.2.3] - 2024-01-15
 

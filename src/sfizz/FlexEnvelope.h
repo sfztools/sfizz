@@ -34,6 +34,12 @@ public:
     void configure(const FlexEGDescription* desc, const CurveSet& curves);
 
     /**
+     * @brief Point to the same control parameters at a new address, without
+     * changing the state of the EG. Does nothing if the EG is idle.
+     */
+    void updateDescription(const FlexEGDescription* desc) noexcept;
+
+    /**
      * @brief Reset the EG to idle and release references to the instrument.
      */
     void clear() noexcept;

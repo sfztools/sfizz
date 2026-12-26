@@ -120,6 +120,7 @@ set(SFIZZ_HEADERS
     sfizz/SynthConfig.h
     sfizz/Activations.h
     sfizz/Instrument.h
+    sfizz/SpareVectors.h
     sfizz/InstrumentLoader.h
     sfizz/LabelTable.h
     sfizz/Tuning.h

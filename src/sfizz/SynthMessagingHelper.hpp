@@ -21,6 +21,7 @@
 #include "SynthConfig.h"
 #include "TriggerEvent.h"
 #include "utility/Size.h"
+#include <array>
 #include <functional>
 #include <type_traits>
 
@@ -62,18 +63,17 @@ public:
         , sig(sig)
         , request_args(args)
     {
-        indices.reserve(maxIndices);
     }
 
     enum class ModParam { Depth, Curve, Smooth, Step };
 
     bool match(const char* pattern, const char* sig)
     {
-        indices.clear();
+        numIndices = 0;
         const char* path_ = this->path;
 
         while (const char* endp = strchr(pattern, '&')) {
-            if (indices.size() == maxIndices)
+            if (numIndices == maxIndices)
                 return false;
 
             size_t length = endp - pattern;
@@ -86,8 +86,8 @@ public:
             while (absl::ascii_isdigit(path_[length]))
                 ++length;
 
-            indices.push_back(0);
-            if (!absl::SimpleAtoi(absl::string_view(path_, length), &indices.back()))
+            unsigned& index = indices[numIndices++];
+            if (!absl::SimpleAtoi(absl::string_view(path_, length), &index))
                 return false;
 
             pattern += 1;
@@ -334,15 +334,15 @@ public:
     void reply(const CCMap<T>& map, bool&& useDefault, Args... args)
     {
         if (useDefault)
-            reply(map.getWithDefault(indices.back()), args...);
+            reply(map.getWithDefault(lastIndex()), args...);
         else
-            reply(map.get(indices.back()), args...);
+            reply(map.get(lastIndex()), args...);
     }
 
     template <class T, class... Args>
     void set(const CCMap<T>& map, Args... args)
     {
-        set(map[indices.back()], args...);
+        set(map[lastIndex()], args...);
     }
 
     template <class T, class... Args>
@@ -358,7 +358,7 @@ public:
     }
 
     template <class T, class... Args>
-    void set(CCMap<T>& map, Args&&... args) { set(map[indices.back()], std::forward<Args>(args)...); }
+    void set(CCMap<T>& map, Args&&... args) { set(map[lastIndex()], std::forward<Args>(args)...); }
 
     // Below are all methods that will fetch various data structure elements (regions,
     // egs, ...), check that they exist, and call an actual "concrete" reply
@@ -487,7 +487,7 @@ public:
     void reply(ModId id, ModParam param, Args&&... args)
     {
         if (auto region = getRegion()) {
-            int cc = static_cast<int>(indices.back());
+            int cc = static_cast<int>(lastIndex());
             switch (id) {
             case ModId::FilCutoff:
             case ModId::FilGain:
@@ -558,7 +558,7 @@ public:
 
     LFODescription::Sub* getLFOSub(LFODescription& lfo, absl::optional<unsigned> index = {})
     {
-        if (indices.size() == 2) {
+        if (numIndices == 2) {
             if (lfo.sub.empty())
                 return {};
             else
@@ -615,10 +615,12 @@ public:
     }
 
     // Helpers to get and check the values of the indices
+    unsigned lastIndex() const noexcept { return numIndices > 0 ? indices[numIndices - 1] : 0; }
+
     template <class T = unsigned>
     absl::optional<T> index(int i)
     {
-        if (i <= ssize(indices))
+        if (i < static_cast<int>(numIndices))
             return static_cast<T>(indices[i]);
 
         return absl::nullopt;
@@ -640,7 +642,9 @@ public:
 
 private:
     Client& client;
-    std::vector<unsigned> indices;
+    // An array, since a message must not allocate
+    std::array<unsigned, maxIndices> indices {};
+    unsigned numIndices { 0 };
     Synth& synth;
     int delay;
     const char* path;

@@ -320,13 +320,19 @@ public:
      */
     FlexEnvelope* getFlexEG(size_t index);
     /**
-     * @brief Set the max number of filters per voice
+     * @brief Follow the flex EG descriptions of the region which plays, after
+     * they moved in memory. The envelopes go on.
+     */
+    void updateFlexEGDescriptions() noexcept;
+    /**
+     * @brief Set the max number of filters per voice. The filters that the
+     * voice already has go on, but it must not play with more than numFilters.
      *
      * @param numFilters
      */
     void setMaxFiltersPerVoice(size_t numFilters);
     /**
-     * @brief Set the max number of EQs per voice
+     * @brief Set the max number of EQs per voice, like the filters
      *
      * @param numEQs
      */

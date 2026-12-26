@@ -204,3 +204,101 @@ TEST_CASE("[Region update] A keyswitch range set by a message stays within the k
     synth.noteOn(0, 20, 100);
     CHECK(voicesOn(synth, 60) == 1);
 }
+
+namespace {
+
+const char* const flexEGRegion = R"(
+    <region> sample=*saw key=60 cutoff=500 resonance=6 eq1_gain=6 eq1_freq=900
+        eg1_time1=0.02 eg1_level1=1 eg1_time2=0.05 eg1_level2=0.3 eg1_sustain=2 eg1_cutoff=2400
+        lfo1_freq=8 lfo1_pitch=100
+)";
+
+// The left channel of the next blocks
+std::vector<float> renderLeft(sfz::Synth& synth, int numBlocks)
+{
+    std::vector<float> output;
+    sfz::AudioBuffer<float> buffer { 2, 256 };
+    for (int i = 0; i < numBlocks; ++i) {
+        synth.renderBlock(buffer);
+        const auto left = buffer.getConstSpan(0);
+        output.insert(output.end(), left.begin(), left.end());
+    }
+
+    return output;
+}
+
+} // namespace
+
+TEST_CASE("[Region update] Adding filters, EQs and EGs by messages leaves the playing notes as they are")
+{
+    sfz::Synth reference;
+    sfz::Synth synth;
+    for (sfz::Synth* s : { &reference, &synth }) {
+        s->loadSfzString("/region_update.sfz", flexEGRegion);
+        render(*s);
+        s->noteOn(0, 60, 100);
+    }
+
+    REQUIRE(renderLeft(synth, 4) == renderLeft(reference, 4));
+
+    // More than the room made in advance
+    int count = 1;
+    SECTION("One of each") { count = 1; }
+    SECTION("Many") { count = 40; }
+
+    for (int i = 0; i < count; ++i) {
+        send(synth, "/region0/add_filter", "", {});
+        send(synth, "/region0/add_eq", "", {});
+        send(synth, "/region0/add_eg", "", {});
+        send(synth, "/region0/eg0/add_point", "", {});
+    }
+
+    REQUIRE(synth.getRegionView(0)->filters.size() == static_cast<size_t>(count) + 1);
+    REQUIRE(synth.getRegionView(0)->equalizers.size() == static_cast<size_t>(count) + 1);
+    REQUIRE(synth.getRegionView(0)->flexEGs.size() == static_cast<size_t>(count) + 1);
+    CHECK(renderLeft(synth, 60) == renderLeft(reference, 60));
+}
+
+TEST_CASE("[Region update] A filter and an EQ added by messages apply to the next notes")
+{
+    // Adding them in the file sounds the same
+    sfz::Synth reference;
+    reference.loadSfzString("/region_update.sfz",
+        "<region> sample=*saw key=60 cutoff=300 fil_type=lpf_2p resonance=0 eq1_freq=500 eq1_gain=6 eq1_bw=1");
+    sfz::Synth synth;
+    synth.loadSfzString("/region_update.sfz", "<region> sample=*saw key=60");
+    render(reference);
+    render(synth);
+
+    send(synth, "/region0/add_filter", "", {});
+    send(synth, "/region0/filter0/cutoff", "f", { floatArg(300.0f) });
+    send(synth, "/region0/filter0/resonance", "f", { floatArg(0.0f) });
+    send(synth, "/region0/add_eq", "", {});
+    send(synth, "/region0/eq0/frequency", "f", { floatArg(500.0f) });
+    send(synth, "/region0/eq0/gain", "f", { floatArg(6.0f) });
+    send(synth, "/region0/eq0/bandwidth", "f", { floatArg(1.0f) });
+
+    reference.noteOn(0, 60, 100);
+    synth.noteOn(0, 60, 100);
+    CHECK(renderLeft(synth, 20) == renderLeft(reference, 20));
+}
+
+TEST_CASE("[Region update] Voices made after adding filters and EQs by messages play them")
+{
+    sfz::Synth synth;
+    synth.setNumVoices(2);
+    synth.loadSfzString("/region_update.sfz", "<region> sample=*saw");
+    render(synth);
+    for (int i = 0; i < 10; ++i) {
+        send(synth, "/region0/add_filter", "", {});
+        send(synth, "/region0/add_eq", "", {});
+    }
+
+    synth.setNumVoices(60);
+    render(synth);
+    for (int key = 30; key < 90; ++key)
+        synth.noteOn(0, key, 100);
+
+    render(synth);
+    CHECK(synth.getNumActiveVoices() == 60);
+}
