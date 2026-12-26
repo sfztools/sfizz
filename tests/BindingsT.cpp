@@ -6,34 +6,11 @@
 
 #include "TestHelpers.h"
 #include "sfizz.h"
-#include "sfizz.hpp"
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
 #include <absl/strings/match.h>
 
-TEST_CASE("[Bindings] Save C++")
-{
-    sfz::Sfizz synth;
-    synth.loadSfzFile(testFile("labels.sfz").string());
-    const fs::path saved = fs::temp_directory_path() / "sfizz_bindings_save_cpp.sfz";
-    REQUIRE(synth.saveSfzFile(saved.string(), sfz::Sfizz::ExportMode::OriginalStructure));
-
-    sfz::Sfizz reloaded;
-    REQUIRE(reloaded.loadSfzFile(saved.string()));
-    REQUIRE(reloaded.getNumRegions() == synth.getNumRegions());
-    REQUIRE(reloaded.getKeyLabels() == synth.getKeyLabels());
-    REQUIRE(reloaded.getCCLabels() == synth.getCCLabels());
-    fs::remove(saved);
-
-    const std::string text = synth.exportSfzString(saved.string(), sfz::Sfizz::ExportMode::OriginalStructure);
-    sfz::Sfizz fromString;
-    REQUIRE(fromString.loadSfzString(saved.string(), text));
-    REQUIRE(fromString.getNumRegions() == synth.getNumRegions());
-    REQUIRE(fromString.getKeyLabels() == synth.getKeyLabels());
-    REQUIRE(fromString.getCCLabels() == synth.getCCLabels());
-}
-
-TEST_CASE("[Bindings] Save C")
+TEST_CASE("[Bindings] Save")
 {
     sfizz_synth_t* synth = sfizz_create_synth();
     const auto strPath = testFile("labels.sfz").string();

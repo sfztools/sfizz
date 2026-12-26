@@ -303,11 +303,13 @@ jobs:
       - name: Compile and run a simple program
         run: |
           cat <<EOF > "${{ github.workspace }}/simple.cpp"
-          #include <sfizz.hpp>
+          #include <sfizz.h>
           int main() {
-              sfz::Sfizz synth;
-              synth.loadSfzString("", "<region> sample=*sine");
-              return synth.getNumRegions() == 1 ? 0 : 1;
+              sfizz_synth_t* synth = sfizz_create_synth();
+              sfizz_load_string(synth, "", "<region> sample=*sine");
+              const int numRegions = sfizz_get_num_regions(synth);
+              sfizz_free(synth);
+              return numRegions == 1 ? 0 : 1;
           }
           EOF
           cat <<EOF > "${{ github.workspace }}/simple.mk"

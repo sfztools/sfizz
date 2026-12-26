@@ -55,7 +55,7 @@ typedef struct sfizz_synth_t sfizz_synth_t;
 
 /**
  * @brief How sfizz_save_file() lays out the headers of the saved file.
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef enum {
     //! Only <region> headers, each with all of its opcodes. The polyphony
@@ -145,14 +145,14 @@ SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path
 /**
  * @brief Files that the host gives to the synth, where the synth cannot open
  *        them by path.
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef struct sfizz_file_source_t sfizz_file_source_t;
 
 /**
  * @brief How the synth reads the files of the host: the SFZ file, the files
  *        that it includes and its samples.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * The paths that the synth asks for start from the path given to
  * sfizz_load_file_from_source() or sfizz_load_string_from_source(). When loading
@@ -209,7 +209,7 @@ typedef struct {
 
 /**
  * @brief Creates a source which reads the files through functions of the host.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param callbacks  The functions, which are copied.
  * @param data       The opaque data pointer which is passed to the functions.
@@ -221,7 +221,7 @@ SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_file_source(const sfizz_fil
 
 /**
  * @brief Creates a source which reads files from memory.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * The files are found with another casing if the exact path does not exist, as
  * they are in the file system.
@@ -233,7 +233,7 @@ SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_memory_file_source(void);
 /**
  * @brief Adds a file to a source in memory, or replaces the one with the same
  *        path.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * Load the instrument again after replacing one of its files: until then, its
  * samples can stream from the new file.
@@ -253,7 +253,7 @@ SFIZZ_EXPORTED_API bool sfizz_add_memory_file(sfizz_file_source_t* source, const
 /**
  * @brief Removes a file from a source in memory. The samples that stream from it
  *        then only play what is already loaded.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * This can be called from any thread, including while an instrument plays from
  * the source.
@@ -267,7 +267,7 @@ SFIZZ_EXPORTED_API bool sfizz_remove_memory_file(sfizz_file_source_t* source, co
 
 /**
  * @brief Frees the handle of a source.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * This can be done right after a load. The synth keeps what it needs of the
  * source as long as it uses it.
@@ -278,7 +278,7 @@ SFIZZ_EXPORTED_API void sfizz_free_file_source(sfizz_file_source_t* source);
 
 /**
  * @brief Loads an SFZ file from the files of the host.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * This is similar to sfizz_load_file(), but the SFZ file, the files that it
  * includes and its samples all come from the source. Two loads from the same
@@ -300,7 +300,7 @@ SFIZZ_EXPORTED_API bool sfizz_load_file_from_source(sfizz_synth_t* synth, const 
 /**
  * @brief Loads an SFZ file from textual data, whose included files and samples
  *        come from the files of the host.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth   The synth.
  * @param path    The virtual path of the SFZ file in the source, where it is not
@@ -324,7 +324,7 @@ SFIZZ_EXPORTED_API bool sfizz_load_string_from_source(sfizz_synth_t* synth, cons
  * opcodes left at their default value are not written. Sample and image
  * paths are written relative to the saved file. Loading the saved file gives
  * back the same instrument.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth  The synth.
  * @param path   A null-terminated string representing the path of the file to write.
@@ -343,7 +343,7 @@ SFIZZ_EXPORTED_API bool sfizz_save_file(sfizz_synth_t* synth, const char* path, 
 /**
  * @brief Writes the loaded instrument as SFZ text, like sfizz_save_file(),
  *        for callers that store the text themselves.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth  The synth.
  * @param path   A null-terminated string representing the path the text will
@@ -1012,7 +1012,7 @@ SFIZZ_EXPORTED_API char* sfizz_get_unknown_opcodes(sfizz_synth_t* synth);
  * change once a missing included file is there, since it can define their folder
  * or more regions. After a load from a source, the paths are those that the
  * source is asked for.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth  The synth.
  *
@@ -1023,7 +1023,7 @@ SFIZZ_EXPORTED_API unsigned int sfizz_get_num_missing_files(sfizz_synth_t* synth
 
 /**
  * @brief Get the path of a file that the last load did not find.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * The text belongs to the synth, and is valid until the next call that loads an
  * SFZ file or string, even if that load fails, or until the synth is freed.
@@ -1209,7 +1209,7 @@ SFIZZ_EXPORTED_API bool sfizz_query_instrument(sfizz_synth_t* synth, sfizz_clien
 
 /// @brief Subscribe a client to a log, trace or event path (see SFIZZ_PATH_LOG_*,
 /// SFIZZ_PATH_TRACE_* and SFIZZ_PATH_EVENT_*).
-/// @since 1.3.0
+/// @since 2.0.0
 ///
 /// The client's receive callback is invoked synchronously from whichever thread
 /// emits the message, and must therefore be real-time safe (no allocation, no
@@ -1275,7 +1275,7 @@ SFIZZ_EXPORTED_API void sfizz_subscribe(sfizz_synth_t* synth, const char* path, 
 
 /**
  * @brief Unsubscribe a client from a log, trace or event path.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth        The synth.
  * @param path         The log/trace/event path to unsubscribe from.
@@ -1287,7 +1287,7 @@ SFIZZ_EXPORTED_API void sfizz_unsubscribe(sfizz_synth_t* synth, const char* path
 
 /**
  * @brief Enable or disable buffering of text log messages (/log/debug, /log/info, ...).
- * @since 1.3.0
+ * @since 2.0.0
  *
  * When enabled and no client is subscribed to a text path, the messages are
  * buffered in a lock-free queue instead of being delivered live, and can be
@@ -1304,7 +1304,7 @@ SFIZZ_EXPORTED_API void sfizz_set_log_buffering_enabled(sfizz_synth_t* synth, bo
 
 /**
  * @brief Pump the buffered text log messages to a sink.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * Pops all currently buffered log records and passes them to the sink. The
  * record text is only valid during the sink call.
@@ -1321,7 +1321,7 @@ SFIZZ_EXPORTED_API int sfizz_pump_log(sfizz_synth_t* synth, sfizz_log_sink_t* si
 
 /**
  * @brief Get the number of log records dropped because the buffer was full.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth        The synth.
  * @return             The number of dropped log records since the synth was created.

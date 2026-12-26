@@ -130,8 +130,7 @@ set(SFIZZ_HEADERS
     sfizz/Wavetables.h
     sfizz/WindowedSinc.h
     sfizz/WindowedSinc.hpp
-    sfizz.h
-    sfizz.hpp)
+    sfizz.h)
 
 set(SFIZZ_SOURCES
     sfizz/HostOptions.cpp
@@ -467,7 +466,6 @@ endif()
 
 add_library(sfizz_static STATIC ${_sfizz_static_exclude}
     sfizz/sfizz_wrapper.cpp
-    sfizz/sfizz.cpp
     sfizz/HostFileSource.cpp
     sfizz/HostFileSource.h
     sfizz/sfizz_private.hpp
@@ -505,7 +503,7 @@ endif()
 
 set_target_properties(sfizz_static PROPERTIES
     EXPORT_NAME static
-    PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h"
+    PUBLIC_HEADER "sfizz.h;sfizz_message.h"
 )
 if(MSVC)
     set_target_properties(sfizz_static PROPERTIES OUTPUT_NAME "sfizz_static")
@@ -569,7 +567,6 @@ target_link_libraries(sfizz_import
 if(SFIZZ_SHARED)
     add_library(sfizz_shared SHARED
         sfizz/sfizz_wrapper.cpp
-        sfizz/sfizz.cpp
         sfizz/HostFileSource.cpp
         sfizz/HostFileSource.h
         ${_sfizz_all_object_exprs}
@@ -590,7 +587,7 @@ if(SFIZZ_SHARED)
     set_target_properties(sfizz_shared PROPERTIES
         EXPORT_NAME shared
         OUTPUT_NAME "sfizz"
-        PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h"
+        PUBLIC_HEADER "sfizz.h;sfizz_message.h"
     )
     if(NOT ANDROID)
         set_target_properties(sfizz_shared PROPERTIES

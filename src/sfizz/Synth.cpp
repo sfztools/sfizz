@@ -1245,16 +1245,6 @@ void Synth::allSoundOff() noexcept
     adoptPendingInstrument();
 }
 
-void Synth::addExternalDefinition(const std::string& id, const std::string& value)
-{
-    loader_.getParser().addExternalDefinition(id, value);
-}
-
-void Synth::clearExternalDefinitions()
-{
-    loader_.getParser().clearExternalDefinitions();
-}
-
 const BitArray<config::numCCs>& Synth::getUsedCCs() const noexcept
 {
     return controlInstrument().usedCCs;

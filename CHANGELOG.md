@@ -20,8 +20,7 @@ This project tries to adhere to [Semantic Versioning][2].
   Text log messages are tagged with the component that emitted them when it is
   known (`"ss"`: text, source, the source being empty if untagged; and
   `sfizz_log_record_t::source`, NULL if untagged), e.g. `filepool`.
-  See the `SFIZZ_PATH_LOG_*`/`SFIZZ_PATH_TRACE_*` macros and
-  `sfz::unpackMessageArgs`.
+  See the `SFIZZ_PATH_LOG_*`/`SFIZZ_PATH_TRACE_*` macros.
 - Engine events for subscribed clients: `/event/loaded` after an SFZ file or
   string is loaded, and `/event/keyswitch` when a note changes the current
   `sw_last` keyswitch (`SFIZZ_PATH_EVENT_*` macros). These cover the broadcast
@@ -30,10 +29,8 @@ This project tries to adhere to [Semantic Versioning][2].
   cannot open them by path, such as Android assets and documents, or a web page:
   `sfizz_load_file_from_source` and `sfizz_load_string_from_source`, with a source
   made of functions of the host (`sfizz_create_file_source`) or of files in memory
-  (`sfizz_create_memory_file_source`). In C++, `sfz::HostFileSource` and
-  `sfz::MemoryFileSource`. Each load has its own source.
-- `sfizz_get_num_missing_files` and `sfizz_get_missing_file` (`getMissingFiles` in
-  C++), for the paths of the included files and samples that a load did not find.
+  (`sfizz_create_memory_file_source`). Each load has its own source.
+- `sfizz_get_num_missing_files` and `sfizz_get_missing_file`, for the paths of the included files and samples that a load did not find.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,
@@ -51,11 +48,10 @@ This project tries to adhere to [Semantic Versioning][2].
   playback is oversampled by the next power of 2 (at most 8x) and decimated, so
   pitching samples up no longer aliases. Nothing changes for files without it
   (#1013, based on #566 by @PythonBlue).
-- Save the loaded instrument to an SFZ file (`sfizz_save_file`,
-  `sfz::Sfizz::saveSfzFile`), with the regions as they are now. Three layouts:
+- Save the loaded instrument to an SFZ file (`sfizz_save_file`), with the regions as they are now. Three layouts:
   flat regions, one `<group>` per loaded group (the default), or the loaded
   `<global>`/`<master>`/`<group>` headers. The text is also available as a
-  string (`sfizz_export_string`, `sfz::Sfizz::exportSfzString`) for hosts that
+  string (`sfizz_export_string`) for hosts that
   store it themselves. Based on work by Jesse Chappell.
 - `hint_release_voices_yield` (`<control>`): at the engine polyphony, the voices
   started by a note-off make room first, then the released notes, before any
@@ -154,7 +150,10 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Removed
 
-- The deprecated functions of the C API, and the matching `Sfizz` methods:
+- The C++ API, `sfizz.hpp`. Use the C API, `sfizz.h`, in C++ too: it has the
+  same features, and does not depend on the compiler and the standard library
+  that built sfizz.
+- The deprecated functions of the C API:
   - `sfizz_send_aftertouch`: use `sfizz_send_channel_aftertouch`.
   - `sfizz_send_tempo`: use `sfizz_send_bpm_tempo`, which takes beats per
     minute instead of seconds per beat (`60 / seconds_per_beat`).

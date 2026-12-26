@@ -57,7 +57,7 @@ typedef union {
 typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
 /// @brief Well-known paths for the log/trace/event messages emitted by the synth engine.
-/// @since 1.3.0
+/// @since 2.0.0
 ///
 /// The messages are split in three namespaces, by audience:
 /// - /log: human-readable text, for consoles and log files.
@@ -121,7 +121,7 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 
 /**
  * @brief Severity level of a text log record
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef enum sfizz_log_level {
     SFIZZ_LOG_DEBUG = 0, /**< Debug message */
@@ -132,7 +132,7 @@ typedef enum sfizz_log_level {
 
 /**
  * @brief A buffered text log record, as pumped by sfizz_pump_log()
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef struct sfizz_log_record {
     int delay;                  /**< The delay of the message in the block, in samples */
@@ -144,7 +144,7 @@ typedef struct sfizz_log_record {
 
 /**
  * @brief Function receiving buffered log records from sfizz_pump_log()
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef void (sfizz_log_sink_t)(void* data, const sfizz_log_record_t* record);
 

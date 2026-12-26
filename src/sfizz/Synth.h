@@ -659,20 +659,6 @@ public:
     uint32_t getPreloadSize() const noexcept;
 
     /**
-     * @brief Gets the number of allocated buffers.
-     *
-     * @return  The allocated buffers.
-     */
-    int getAllocatedBuffers() const noexcept { return Buffer<float>::counter().getNumBuffers(); }
-
-    /**
-     * @brief Gets the number of bytes allocated through the buffers
-     *
-     * @return  The allocated bytes.
-     */
-    int getAllocatedBytes() const noexcept { return Buffer<float>::counter().getTotalBytes(); }
-
-    /**
      * @brief Enable freewheeling on the synth. This will wait for background
      * loaded files to finish loading before each render callback to ensure that
      * there will be no dropouts.
@@ -758,18 +744,6 @@ public:
     void allSoundOff() noexcept;
 
     /**
-     * @brief Add external definitions prior to loading.
-     *
-     */
-    void addExternalDefinition(const std::string& id, const std::string& value);
-
-    /**
-     * @brief Clears external definitions for the next file loading.
-     *
-     */
-    void clearExternalDefinitions();
-
-    /**
      * @brief Get the parser.
      *
      * @return    A reference to the parser.
@@ -828,7 +802,7 @@ public:
     /// The client's receive callback is invoked from the thread that emits the
     /// message (the real-time thread for traces and keyswitch events) and must
     /// be real-time safe. Subscribing enables the corresponding messages.
-    /// @since 1.3.0
+    /// @since 2.0.0
     ///
     /// @param path         The log/trace/event path.
     /// @param client       The client receiving the messages.
@@ -836,7 +810,7 @@ public:
 
     /**
      * @brief Unsubscribe from a log, trace or event path.
-     * @since 1.3.0
+     * @since 2.0.0
      *
      * @param path         The log/trace/event path.
      */
@@ -844,7 +818,7 @@ public:
 
     /**
      * @brief Enable or disable buffering of text log messages for pumpLog().
-     * @since 1.3.0
+     * @since 2.0.0
      *
      * @param enabled      Whether to buffer text log messages.
      */
@@ -852,7 +826,7 @@ public:
 
     /**
      * @brief Pump the buffered text log records to a sink. Control thread only.
-     * @since 1.3.0
+     * @since 2.0.0
      *
      * @param sink         The function receiving the log records.
      * @param data         The opaque data pointer passed to the sink.
@@ -862,7 +836,7 @@ public:
 
     /**
      * @brief Number of log records dropped because the buffer was full.
-     * @since 1.3.0
+     * @since 2.0.0
      */
     uint64_t droppedLogCount() const noexcept;
 

@@ -10,7 +10,6 @@
 #include "sfizz/Synth.h"
 #include "sfizz/AudioBuffer.h"
 #include "sfizz.h"
-#include "sfizz.hpp"
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <catch2/generators/catch_generators.hpp>
@@ -231,14 +230,12 @@ TEST_CASE("[Logging] Text messages carry their optional source")
     logger.log(0, sfz::LogMessage::Info, "untagged");
     logger.log(0, sfz::LogMessage::Error, sfz::LogSource { "filepool" }, "tagged %s", "live");
     REQUIRE(receiver.messages.size() == 2);
-    const char* text = nullptr;
-    const char* source = nullptr;
-    REQUIRE(sfz::unpackMessageArgs(receiver.messages[0].sig.c_str(), receiver.messages[0].args.data(), text, source));
-    REQUIRE(std::string(text) == "untagged");
-    REQUIRE(std::string(source).empty());
-    REQUIRE(sfz::unpackMessageArgs(receiver.messages[1].sig.c_str(), receiver.messages[1].args.data(), text, source));
-    REQUIRE(std::string(text) == "tagged live");
-    REQUIRE(std::string(source) == "filepool");
+    REQUIRE(receiver.messages[0].sig == "ss");
+    REQUIRE(std::string(receiver.messages[0].args[0].s) == "untagged");
+    REQUIRE(std::string(receiver.messages[0].args[1].s).empty());
+    REQUIRE(receiver.messages[1].sig == "ss");
+    REQUIRE(std::string(receiver.messages[1].args[0].s) == "tagged live");
+    REQUIRE(std::string(receiver.messages[1].args[1].s) == "filepool");
 }
 
 TEST_CASE("[Logging] File pool messages are tagged with their source")
@@ -298,25 +295,6 @@ TEST_CASE("[Logging] Dropped records are counted when the buffer is full")
 
     REQUIRE(logger.pump(&LogSink::trampoline, &sink) == sfz::config::loggerQueueSize);
     REQUIRE(logger.droppedCount() == 10);
-}
-
-TEST_CASE("[Logging] unpackMessageArgs unpacks typed arguments")
-{
-    sfizz_arg_t args[3];
-    args[0].i = 7;
-    args[1].i = 60;
-    args[2].f = 0.5f;
-
-    int32_t voiceId = 0, note = 0;
-    float velocity = 0.0f;
-    REQUIRE(sfz::unpackMessageArgs("iif", args, voiceId, note, velocity));
-    REQUIRE(voiceId == 7);
-    REQUIRE(note == 60);
-    REQUIRE(velocity == 0.5f);
-
-    REQUIRE_FALSE(sfz::unpackMessageArgs("iif", args, voiceId, note)); // sig not fully consumed
-    REQUIRE_FALSE(sfz::unpackMessageArgs("fif", args, voiceId, note, velocity)); // tag mismatch
-    REQUIRE_FALSE(sfz::unpackMessageArgs(nullptr, args, voiceId));
 }
 
 TEST_CASE("[Logging] Voice events are emitted by the synth")
@@ -487,11 +465,10 @@ TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after inva
 
     const auto* started = findMessage(receiver, SFIZZ_PATH_TRACE_VOICE_STARTED);
     REQUIRE(started != nullptr);
-    int32_t voiceId = -1, regionIndex = -1, note = -1, trigger = -1;
-    float velocity = 0.0f;
-    REQUIRE(sfz::unpackMessageArgs(started->sig.c_str(), started->args.data(), voiceId, regionIndex, note, velocity, trigger));
+    REQUIRE(started->sig == "iiifi"); // voice id, region index, note, velocity, trigger
+    const int32_t regionIndex = started->args[1].i;
     REQUIRE(regionIndex == 1);
-    REQUIRE(note == 62);
+    REQUIRE(started->args[2].i == 62);
 
     // Query /region<regionIndex>/sample via OSC and verify it resolves to *saw
     Receiver oscReply;

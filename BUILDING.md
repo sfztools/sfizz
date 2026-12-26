@@ -90,7 +90,7 @@ Downstream CMake projects (such as `sfizz-ui`, LV2/VST3/CLAP plugins like `prelu
 
 ### Choosing a Link Target (`sfizz::static` vs `sfizz::shared` vs `sfizz::sfizz`)
 
-Public headers (`sfizz.h`, `sfizz.hpp`, `sfizz_message.h`) have **zero** third-party header dependencies, and all CMake integration paths expose consistent `sfizz::` targets:
+Public headers (`sfizz.h`, `sfizz_message.h`) have **zero** third-party header dependencies, and all CMake integration paths expose consistent `sfizz::` targets:
 
 | Target | Linkage | When Available |
 | :--- | :--- | :--- |
@@ -283,7 +283,7 @@ cmake --build build/sndfile -j
 cmake --install build/linux-test --config Release --prefix /tmp/sfizz-sdk
 ```
 
-Installed layout exports (note: installed public headers `sfizz.h`, `sfizz.hpp`, and `sfizz_message.h` have zero third-party header dependencies):
+Installed layout exports (note: installed public headers `sfizz.h` and `sfizz_message.h` have zero third-party header dependencies):
 - **CMake Config Package (`lib/cmake/sfizz/sfizzConfig.cmake`):**
   ```cmake
   project(my_app LANGUAGES C CXX) # Enable CXX even for C-only consumers when linking sfizz::static

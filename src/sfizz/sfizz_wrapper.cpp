@@ -5,14 +5,13 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "Config.h"
-#include "HostOptions.h"
 #include "HostFileSource.h"
+#include "HostOptions.h"
 #include "Synth.h"
 #include "Messaging.h"
 #include "utility/Macros.h"
 #include "utility/U8Strings.h"
 #include "sfizz.h"
-#include "sfizz.hpp"
 #include "sfizz_private.hpp"
 #include <absl/memory/memory.h>
 #include <absl/types/optional.h>
@@ -240,7 +239,7 @@ bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text)
 
 void sfizz_free(sfizz_synth_t* synth)
 {
-    synth->forget();
+    delete synth;
 }
 
 int sfizz_get_num_regions(sfizz_synth_t* synth)
