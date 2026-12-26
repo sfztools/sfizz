@@ -109,9 +109,9 @@ public:
      * @brief Bring the switches of the layer in line with the current MIDI
      * state, when the instrument starts playing. Real-time safe.
      *
-     * @param tempo the value given to registerTempo()
+     * @param beatsPerMinute the current tempo
      */
-    void syncWithMidiState(float tempo) noexcept;
+    void syncWithMidiState(float beatsPerMinute) noexcept;
     /**
      * @brief Register a new CC event,. This method updates the internal CC state with respect
      * to CC events (sustain, CC switch, etc) and checks if the region should trigger on this
@@ -140,9 +140,9 @@ public:
     /**
      * @brief Register tempo
      *
-     * @param secondsPerQuarter
+     * @param beatsPerMinute
      */
-    void registerTempo(float secondsPerQuarter) noexcept;
+    void registerTempo(float beatsPerMinute) noexcept;
     /**
      * @brief Register program change
      *

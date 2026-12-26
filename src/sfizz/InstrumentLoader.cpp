@@ -602,6 +602,12 @@ void InstrumentLoader::finalize(const Settings& settings)
     for (const Instrument::LayerPtr& layer : building_->layers) {
         Region& region = layer->getRegion();
         if (!region.isGenerator()) {
+            // Nothing is missing if the file gives no sample
+            if (region.sampleId.filename().empty()) {
+                disableRegion(region);
+                continue;
+            }
+
             if (!loader.checkSampleId(region.sampleId)) {
                 const std::string path = building_->fileSource->publicPath(rootDirectory / u8Path(region.sampleId.filename()));
                 if (missingSamples.insert(path).second)

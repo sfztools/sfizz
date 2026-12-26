@@ -48,8 +48,13 @@ void Layer::reserveDelayedReleases()
     if (region_.trigger != Trigger::release)
         return;
 
-    const auto keyLength = static_cast<unsigned>(region_.keyRange.length());
-    const auto size = std::max(config::delayedReleaseVoices, keyLength);
+    // No note triggers the region, and the length would wrap around
+    if (!region_.keyRange.isValid())
+        return;
+
+    // The range includes its end
+    const auto numKeys = static_cast<unsigned>(region_.keyRange.length()) + 1;
+    const auto size = std::max(config::delayedReleaseVoices, numKeys);
     delayedSustainReleases_.reserve(size);
     delayedSostenutoReleases_.reserve(size);
 }
@@ -177,7 +182,7 @@ void Layer::updateCCState(int ccNumber, float ccValue) noexcept
     ccSwitched_.set(ccNumber, conditions->containsWithEnd(ccValue));
 }
 
-void Layer::syncWithMidiState(float tempo) noexcept
+void Layer::syncWithMidiState(float beatsPerMinute) noexcept
 {
     // Only these CCs change the state of the layer
     const Region& region = region_;
@@ -192,7 +197,7 @@ void Layer::syncWithMidiState(float tempo) noexcept
 
     registerPitchWheel(midiState_.getPitchBend());
     registerAftertouch(midiState_.getChannelAftertouch());
-    registerTempo(tempo);
+    registerTempo(beatsPerMinute);
     registerProgramChange(midiState_.getProgram());
 }
 
@@ -245,10 +250,9 @@ void Layer::registerAftertouch(float aftertouch) noexcept
     aftertouchSwitched_ = region_.aftertouchRange.containsWithEnd(aftertouch);
 }
 
-void Layer::registerTempo(float secondsPerQuarter) noexcept
+void Layer::registerTempo(float beatsPerMinute) noexcept
 {
-    const float bpm = 60.0f / secondsPerQuarter;
-    bpmSwitched_ = region_.bpmRange.containsWithEnd(bpm);
+    bpmSwitched_ = region_.bpmRange.containsWithEnd(beatsPerMinute);
 }
 
 void Layer::delaySustainRelease(int noteNumber, float velocity) noexcept
