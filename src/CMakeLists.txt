@@ -510,7 +510,7 @@ else()
     set_target_properties(sfizz_static PROPERTIES OUTPUT_NAME "sfizz")
 endif()
 
-# Sfizz internals interface target (for tests, benchmarks, demos, sfizz_render, sfizz_import)
+# Sfizz internals interface target (for tests, benchmarks, demos, sfizz_import)
 add_library(sfizz_internal INTERFACE)
 add_library(sfizz::internal ALIAS sfizz_internal)
 target_include_directories(sfizz_internal INTERFACE

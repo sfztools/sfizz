@@ -1,9 +1,5 @@
 
-#include "sfizz/Synth.h"
-#include "sfizz/MathHelpers.h"
-#include "sfizz/SfzHelpers.h"
-#include "sfizz/SIMDHelpers.h"
-#include "sfizz/utility/U8Strings.h"
+#include "SynthHandles.h"
 #include "MidiHelpers.h"
 #include <st_audiofile_libs.h>
 #define CXXOPTS_NO_REGEX
@@ -13,11 +9,14 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
-#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
+
+namespace fs = std::filesystem;
 
 #define LOG_ERROR(ostream) std::cerr  << ostream << '\n'
 #define LOG_INFO(ostream) if (verbose) { std::cout << ostream << '\n'; }
@@ -26,7 +25,7 @@
 constexpr unsigned numMidiChannels { 16 };
 
 struct CallbackData {
-    const std::array<sfz::Synth*, numMidiChannels>* synths;
+    const std::array<sfizz_synth_t*, numMidiChannels>* synths;
     unsigned delay;
     bool finished;
 };
@@ -38,30 +37,30 @@ void midiCallback(const fmidi_event_t * event, void * cbdata)
     if (event->type != fmidi_event_type::fmidi_event_message)
         return;
 
-    auto& synth = *data->synths->at(midi::channel(event->data[0]));
+    auto* synth = data->synths->at(midi::channel(event->data[0]));
 
     switch (midi::status(event->data[0])) {
         case midi::noteOff:
-            synth.noteOff(data->delay, event->data[1], event->data[2]);
+            sfizz_send_note_off(synth, data->delay, event->data[1], event->data[2]);
             break;
         case midi::noteOn:
             if (event->data[2] == 0)
-                synth.noteOff(data->delay, event->data[1], event->data[2]);
+                sfizz_send_note_off(synth, data->delay, event->data[1], event->data[2]);
             else
-                synth.noteOn(data->delay, event->data[1], event->data[2]);
+                sfizz_send_note_on(synth, data->delay, event->data[1], event->data[2]);
             break;
         case midi::polyphonicPressure:
             break;
         case midi::controlChange:
-            synth.cc(data->delay, event->data[1], event->data[2]);
+            sfizz_send_cc(synth, data->delay, event->data[1], event->data[2]);
             break;
         case midi::programChange:
-            synth.programChange(data->delay, event->data[1]);
+            sfizz_send_program_change(synth, data->delay, event->data[1]);
             break;
         case midi::channelPressure:
             break;
         case midi::pitchBend:
-            synth.pitchWheel(data->delay, midi::buildAndCenterPitch(event->data[1], event->data[2]));
+            sfizz_send_pitch_wheel(synth, data->delay, midi::buildAndCenterPitch(event->data[1], event->data[2]));
             break;
         case midi::systemMessage:
             break;
@@ -80,6 +79,30 @@ void floatToS16(int16_t* output, const float* input, size_t count)
         const float clamped = std::clamp(input[i], -1.0f, 1.0f);
         output[i] = static_cast<int16_t>(std::clamp(lrintf(clamped * 32768.0f), -32768L, 32767L));
     }
+}
+
+//! The C API takes its paths in UTF-8
+std::string utf8String(const fs::path& path)
+{
+    // A std::u8string from C++20
+    const auto text = path.u8string();
+    return { text.begin(), text.end() };
+}
+
+void writeInterleaved(float* const* input, std::vector<float>& output)
+{
+    for (size_t i = 0; i < output.size() / 2; ++i) {
+        output[2 * i] = input[0][i];
+        output[2 * i + 1] = input[1][i];
+    }
+}
+
+float meanSquared(const std::vector<float>& samples)
+{
+    float sum = 0.0f;
+    for (float x : samples)
+        sum += x * x;
+    return sum / samples.size();
 }
 
 int main(int argc, char** argv)
@@ -188,22 +211,22 @@ int main(int argc, char** argv)
     LOG_INFO("Sample rate: " << sampleRate);
     LOG_INFO("Polyphony Max: " << polyphony);
 
-    auto setupSynth = [&](sfz::Synth& synth) {
-        synth.setSamplesPerBlock(blockSize);
-        synth.setSampleRate(sampleRate);
-        synth.setSampleQuality(sfz::Synth::ProcessMode::ProcessFreewheeling, quality);
-        synth.setNumVoices(polyphony);
-        synth.enableFreeWheeling();
+    auto setupSynth = [&](sfizz_synth_t* synth) {
+        sfizz_set_samples_per_block(synth, blockSize);
+        sfizz_set_sample_rate(synth, sampleRate);
+        sfizz_set_option(synth, "/freewheeling_sample_quality", quality);
+        sfizz_set_num_voices(synth, polyphony);
+        sfizz_enable_freewheeling(synth);
         // Opt-in text logging: buffer the synth's log messages and pump them
         // to stderr once rendering is done (see the end of main).
-        synth.setLogBufferingEnabled(true);
+        sfizz_set_log_buffering_enabled(synth, true);
     };
 
-    sfz::Synth defaultSynth;
-    setupSynth(defaultSynth);
+    const SynthPtr defaultSynth { sfizz_create_synth() };
+    setupSynth(defaultSynth.get());
 
-    auto pumpSynthLogs = [](sfz::Synth& synth) {
-        synth.pumpLog([](void*, const sfizz_log_record_t* record) {
+    auto pumpSynthLogs = [](sfizz_synth_t* synth) {
+        sfizz_pump_log(synth, [](void*, const sfizz_log_record_t* record) {
             static const char* levelNames[] = { "DEBUG", "INFO", "WARN", "ERROR" };
             const char* level = (record->level >= SFIZZ_LOG_DEBUG && record->level <= SFIZZ_LOG_ERROR)
                 ? levelNames[record->level] : "?";
@@ -211,30 +234,30 @@ int main(int argc, char** argv)
         }, nullptr);
     };
 
-    const bool defaultLoaded = defaultSynth.loadSfzFile(sfzPath);
-    pumpSynthLogs(defaultSynth);
+    const bool defaultLoaded = sfizz_load_file(defaultSynth.get(), utf8String(sfzPath).c_str());
+    pumpSynthLogs(defaultSynth.get());
     ERROR_IF(!defaultLoaded, "There was an error loading the SFZ file " << sfzPath.string());
-    LOG_INFO(defaultSynth.getNumRegions() << " regions in the default SFZ.");
+    LOG_INFO(sfizz_get_num_regions(defaultSynth.get()) << " regions in the default SFZ.");
 
-    std::array<std::unique_ptr<sfz::Synth>, numMidiChannels> channelSynths;
-    std::array<sfz::Synth*, numMidiChannels> synthTable;
-    synthTable.fill(&defaultSynth);
+    std::array<SynthPtr, numMidiChannels> channelSynths;
+    std::array<sfizz_synth_t*, numMidiChannels> synthTable;
+    synthTable.fill(defaultSynth.get());
 
-    std::vector<sfz::Synth*> activeSynths;
+    std::vector<sfizz_synth_t*> activeSynths;
     size_t mappedChannels = 0;
     for (unsigned channel = 0; channel < numMidiChannels; ++channel) {
         if (!channelSfzPaths[channel])
             continue;
 
         const fs::path& channelPath = *channelSfzPaths[channel];
-        auto synth = std::make_unique<sfz::Synth>();
-        setupSynth(*synth);
-        const bool channelLoaded = synth->loadSfzFile(channelPath);
-        pumpSynthLogs(*synth);
+        SynthPtr synth { sfizz_create_synth() };
+        setupSynth(synth.get());
+        const bool channelLoaded = sfizz_load_file(synth.get(), utf8String(channelPath).c_str());
+        pumpSynthLogs(synth.get());
         ERROR_IF(!channelLoaded,
             "There was an error loading the SFZ file " << channelPath.string()
             << " for MIDI channel " << (channel + 1));
-        LOG_INFO(synth->getNumRegions() << " regions in the SFZ for MIDI channel " << (channel + 1)
+        LOG_INFO(sfizz_get_num_regions(synth.get()) << " regions in the SFZ for MIDI channel " << (channel + 1)
                 << " (" << channelPath.string() << ")");
         synthTable[channel] = synth.get();
         activeSynths.push_back(synth.get());
@@ -243,9 +266,9 @@ int main(int argc, char** argv)
     }
 
     if (mappedChannels < numMidiChannels)
-        activeSynths.push_back(&defaultSynth);
+        activeSynths.push_back(defaultSynth.get());
 
-    fmidi_smf_u midiFile { fmidi_smf_file_read(u8EncodedString(midiPath).c_str()) };
+    fmidi_smf_u midiFile { fmidi_smf_file_read(utf8String(midiPath).c_str()) };
     ERROR_IF(!midiFile, "Can't read " << midiPath);
 
     const auto* midiInfo = fmidi_smf_get_info(midiFile.get());
@@ -275,21 +298,23 @@ int main(int argc, char** argv)
     auto sampleRateDouble = static_cast<double>(sampleRate);
     const double increment { 1.0 / sampleRateDouble };
     uint64_t numFramesWritten { 0 };
-    sfz::AudioBuffer<float> audioBuffer { 2, blockSize };
-    sfz::Buffer<float> interleavedBuffer { 2 * blockSize };
-    sfz::Buffer<int16_t> interleavedPcm { 2 * blockSize };
+    std::vector<float> audioBuffer(2 * blockSize);
+    float* audio[] { audioBuffer.data(), audioBuffer.data() + blockSize };
+    std::vector<float> interleavedBuffer(2 * blockSize);
+    std::vector<int16_t> interleavedPcm(2 * blockSize);
 
-    sfz::AudioBuffer<float> scratchBuffer { 2, blockSize };
+    std::vector<float> scratchBuffer(2 * blockSize);
+    float* scratch[] { scratchBuffer.data(), scratchBuffer.data() + blockSize };
     auto renderMixedBlock = [&] {
         bool first = true;
         for (auto* synth : activeSynths) {
             if (first) {
-                synth->renderBlock(audioBuffer);
+                sfizz_render_block(synth, audio, 2, blockSize);
                 first = false;
             } else {
-                synth->renderBlock(scratchBuffer);
-                for (size_t channel = 0; channel < 2; ++channel)
-                    sfz::add<float>(scratchBuffer.getConstSpan(channel), audioBuffer.getSpan(channel));
+                sfizz_render_block(synth, scratch, 2, blockSize);
+                for (size_t i = 0; i < audioBuffer.size(); ++i)
+                    audioBuffer[i] += scratchBuffer[i];
             }
         }
     };
@@ -304,7 +329,7 @@ int main(int argc, char** argv)
         for (callbackData.delay = 0; callbackData.delay < blockSize && !callbackData.finished; callbackData.delay++)
             fmidi_player_tick(midiPlayer.get(), increment);
         renderMixedBlock();
-        sfz::writeInterleaved(audioBuffer.getConstSpan(0), audioBuffer.getConstSpan(1), absl::MakeSpan(interleavedBuffer));
+        writeInterleaved(audio, interleavedBuffer);
         const void* outputSamples = interleavedBuffer.data();
         if (!useFloat) {
             floatToS16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
@@ -315,10 +340,10 @@ int main(int argc, char** argv)
     }
 
     if (!useEOT) {
-        auto averagePower = sfz::meanSquared<float>(interleavedBuffer);
+        auto averagePower = meanSquared(interleavedBuffer);
         while (averagePower > 1e-12f) {
             renderMixedBlock();
-            sfz::writeInterleaved(audioBuffer.getConstSpan(0), audioBuffer.getConstSpan(1), absl::MakeSpan(interleavedBuffer));
+            writeInterleaved(audio, interleavedBuffer);
             const void* outputSamples = interleavedBuffer.data();
             if (!useFloat) {
                 floatToS16(interleavedPcm.data(), interleavedBuffer.data(), 2 * blockSize);
@@ -326,7 +351,7 @@ int main(int argc, char** argv)
             }
 
             numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, outputSamples);
-            averagePower = sfz::meanSquared<float>(interleavedBuffer);
+            averagePower = meanSquared(interleavedBuffer);
         }
     }
 
@@ -336,7 +361,7 @@ int main(int argc, char** argv)
     // Pump the buffered text log messages of all synths (offline render: this
     // thread is the control thread here, so writing to stderr is safe).
     for (auto* synth : activeSynths)
-        pumpSynthLogs(*synth);
+        pumpSynthLogs(synth);
 
     return 0;
 }
