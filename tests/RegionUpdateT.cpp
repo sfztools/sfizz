@@ -64,30 +64,18 @@ int voicesOn(sfz::Synth& synth, int key, int velocity = 100)
 
 } // namespace
 
-TEST_CASE("[Region update] A key range changed by a message plays the new keys")
-{
-    sfz::Synth synth;
-    synth.loadSfzString("/region_update.sfz", "<region> sample=*sine key=60");
-    render(synth);
-    CHECK(voicesOn(synth, 60) == 1);
-    CHECK(voicesOn(synth, 64) == 0);
-
-    send(synth, "/region0/key_range", "ii", { intArg(62), intArg(66) });
-    CHECK(voicesOn(synth, 60) == 0);
-    CHECK(voicesOn(synth, 64) == 1);
-}
-
 TEST_CASE("[Region update] CC triggers and conditions changed by a message apply")
 {
     sfz::Synth synth;
     synth.loadSfzString("/region_update.sfz", R"(
-        <region> sample=*sine key=60
+        <region> sample=*sine key=60 locc30=0 hicc30=64
         <region> sample=*saw key=-1 on_locc20=64 on_hicc20=127
     )");
     render(synth);
 
     SECTION("Condition")
     {
+        CHECK(voicesOn(synth, 60) == 1);
         send(synth, "/region0/cc_range30", "ff", { floatArg(0.5f), floatArg(1.0f) });
         CHECK(voicesOn(synth, 60) == 0);
         synth.hdcc(0, 30, 0.8f);
@@ -98,207 +86,98 @@ TEST_CASE("[Region update] CC triggers and conditions changed by a message apply
 
     SECTION("Trigger")
     {
-        send(synth, "/region1/start_cc_range21", "ff", { floatArg(0.5f), floatArg(1.0f) });
-        synth.hdcc(0, 21, 0.8f);
+        send(synth, "/region1/start_cc_range20", "ff", { floatArg(0.2f), floatArg(0.4f) });
+        synth.hdcc(0, 20, 0.8f);
+        CHECK(synth.getNumActiveVoices() == 0);
+        synth.hdcc(0, 20, 0.3f);
         CHECK(synth.getNumActiveVoices() == 1);
     }
 }
 
-TEST_CASE("[Region update] Keyswitches changed by a message apply")
-{
-    sfz::Synth synth;
-    synth.loadSfzString("/region_update.sfz", R"(
-        <region> sample=*sine key=60 sw_last=24 sw_default=24
-        <region> sample=*saw key=62
-    )");
-    render(synth);
-    CHECK(voicesOn(synth, 60) == 1);
-
-    // The current keyswitch is still 24
-    send(synth, "/region0/sw_last", "i", { intArg(26) });
-    CHECK(voicesOn(synth, 60) == 0);
-    synth.noteOn(0, 26, 100);
-    synth.noteOff(0, 26, 0);
-    CHECK(voicesOn(synth, 60) == 1);
-
-    // A region without a keyswitch gets one
-    send(synth, "/region1/sw_last", "ii", { intArg(28), intArg(30) });
-    CHECK(voicesOn(synth, 62) == 0);
-    synth.noteOn(0, 29, 100);
-    synth.noteOff(0, 29, 0);
-    CHECK(voicesOn(synth, 62) == 1);
-    CHECK(voicesOn(synth, 60) == 0);
-}
-
-TEST_CASE("[Region update] A trigger changed by a message to a release listens to the pedal")
-{
-    sfz::Synth synth;
-    synth.loadSfzString("/region_update.sfz", "<region> sample=*sine key=60 rt_dead=on");
-    render(synth);
-    send(synth, "/region0/trigger", "s", { stringArg("release") });
-    synth.cc(0, 64, 127);
-    synth.noteOn(0, 60, 100);
-    synth.noteOff(0, 60, 0);
-    CHECK(synth.getNumActiveVoices() == 0);
-    synth.cc(0, 64, 0);
-    CHECK(synth.getNumActiveVoices() == 1);
-}
-
-TEST_CASE("[Region update] Changing the group of a region while it plays")
-{
-    sfz::Synth synth;
-    synth.loadSfzString("/region_update.sfz", R"(
-        <region> sample=*sine key=60 off_by=5
-        <region> sample=*saw key=62 group=7
-    )");
-    render(synth);
-    synth.noteOn(0, 60, 100);
-    render(synth);
-    sfizz_arg_t group;
-    group.h = 9;
-    send(synth, "/region0/group", "h", { group });
-    render(synth);
-    synth.allSoundOff();
-    CHECK(synth.getNumActiveVoices() == 0);
-    // The groups hold no voice that ended
-    synth.noteOn(0, 60, 100);
-    CHECK(synth.getNumActiveVoices() == 1);
-    group.h = 5;
-    send(synth, "/region1/group", "h", { group });
-    synth.noteOn(0, 62, 100);
-    CHECK(numPlayingVoices(synth) == 1);
-}
-
-TEST_CASE("[Region update] The other regions keep their order and their keys")
-{
-    sfz::Synth synth;
-    synth.loadSfzString("/region_update.sfz", R"(
-        <region> sample=*sine key=60
-        <region> sample=*saw key=60
-        <region> sample=*triangle lokey=60 hikey=62
-    )");
-    render(synth);
-    send(synth, "/region1/key_range", "ii", { intArg(62), intArg(70) });
-    send(synth, "/region1/key_range", "ii", { intArg(60), intArg(60) });
-    synth.noteOn(0, 60, 100);
-    CHECK(playingSamples(synth) == std::vector<std::string> { "*sine", "*saw", "*triangle" });
-    CHECK(voicesOn(synth, 62) == 1);
-    CHECK(voicesOn(synth, 70) == 0);
-}
-
-TEST_CASE("[Region update] A keyswitch range set by a message stays within the keys")
+TEST_CASE("[Region update] Conditions changed by a message follow the current state")
 {
     sfz::Synth synth;
     synth.loadSfzString("/region_update.sfz", "<region> sample=*sine key=60");
     render(synth);
 
-    // As for the other keys, a value which is not a key gives the default
-    send(synth, "/region0/sw_last", "ii", { intArg(20), intArg(200) });
-    std::vector<std::string> messages;
-    sfz::Client client(&messages);
+    SECTION("Pitch bend")
+    {
+        send(synth, "/region0/bend_range", "ff", { floatArg(0.5f), floatArg(1.0f) });
+        CHECK(voicesOn(synth, 60) == 0);
+        synth.hdPitchWheel(0, 0.8f);
+        CHECK(voicesOn(synth, 60) == 1);
+    }
+
+    SECTION("Channel aftertouch")
+    {
+        send(synth, "/region0/chanaft_range", "ff", { floatArg(0.5f), floatArg(1.0f) });
+        CHECK(voicesOn(synth, 60) == 0);
+        synth.hdChannelAftertouch(0, 0.8f);
+        CHECK(voicesOn(synth, 60) == 1);
+    }
+}
+
+TEST_CASE("[Region update] A message ignores what the region doesn't have, with a warning")
+{
+    sfz::Synth synth;
+    synth.loadSfzString("/region_update.sfz", "<region> sample=*sine key=60 ampeg_attack_oncc20=1");
+    render(synth);
+
+    std::vector<std::string> warnings;
+    sfz::Client client(&warnings);
     client.setReceiveCallback(&simpleMessageReceiver);
-    synth.dispatchMessage(client, 0, "/region0/sw_last", "", nullptr);
-    CHECK(messages == std::vector<std::string> { "/region0/sw_last,ii : { 20, 60 }" });
+    synth.getResources().getLogger().subscribe(SFIZZ_PATH_LOG_WARNING, client);
 
-    synth.dispatchMessage(client, 0, "/sw/last/slots", "", nullptr);
-    synth.noteOn(0, 20, 100);
-    CHECK(voicesOn(synth, 60) == 1);
+    const std::string before = synth.exportSfzString("/region_update.sfz");
+    const auto isIgnored = [&](const char* path, const char* sig, std::initializer_list<sfizz_arg_t> args) {
+        warnings.clear();
+        send(synth, path, sig, args);
+        return warnings.size() == 1
+            && warnings[0].find(path) != std::string::npos
+            && synth.exportSfzString("/region_update.sfz") == before;
+    };
+
+    CHECK(isIgnored("/region0/ampeg_attack_cc21", "f", { floatArg(1.0f) }));
+    CHECK(isIgnored("/region0/ampeg_attack_curvecc21", "i", { intArg(2) }));
+    CHECK(isIgnored("/region0/cc_range30", "ff", { floatArg(0.5f), floatArg(1.0f) }));
+    CHECK(isIgnored("/region0/start_cc_range30", "ff", { floatArg(0.5f), floatArg(1.0f) }));
+    CHECK(isIgnored("/region0/fileg_attack", "f", { floatArg(1.0f) }));
+    CHECK(isIgnored("/region0/pitcheg_attack", "f", { floatArg(1.0f) }));
+
+    warnings.clear();
+    send(synth, "/region0/ampeg_attack_cc20", "f", { floatArg(2.0f) });
+    CHECK(warnings.empty());
+    CHECK(synth.exportSfzString("/region_update.sfz") != before);
+    synth.getResources().getLogger().unsubscribeAll();
 }
 
-namespace {
-
-const char* const flexEGRegion = R"(
-    <region> sample=*saw key=60 cutoff=500 resonance=6 eq1_gain=6 eq1_freq=900
-        eg1_time1=0.02 eg1_level1=1 eg1_time2=0.05 eg1_level2=0.3 eg1_sustain=2 eg1_cutoff=2400
-        lfo1_freq=8 lfo1_pitch=100
-)";
-
-// The left channel of the next blocks
-std::vector<float> renderLeft(sfz::Synth& synth, int numBlocks)
+TEST_CASE("[Region update] Messages don't change the structure of a region")
 {
-    std::vector<float> output;
-    sfz::AudioBuffer<float> buffer { 2, 256 };
-    for (int i = 0; i < numBlocks; ++i) {
-        synth.renderBlock(buffer);
-        const auto left = buffer.getConstSpan(0);
-        output.insert(output.end(), left.begin(), left.end());
-    }
-
-    return output;
-}
-
-} // namespace
-
-TEST_CASE("[Region update] Adding filters, EQs and EGs by messages leaves the playing notes as they are")
-{
-    sfz::Synth reference;
     sfz::Synth synth;
-    for (sfz::Synth* s : { &reference, &synth }) {
-        s->loadSfzString("/region_update.sfz", flexEGRegion);
-        render(*s);
-        s->noteOn(0, 60, 100);
-    }
-
-    REQUIRE(renderLeft(synth, 4) == renderLeft(reference, 4));
-
-    // More than the room made in advance
-    int count = 1;
-    SECTION("One of each") { count = 1; }
-    SECTION("Many") { count = 40; }
-
-    for (int i = 0; i < count; ++i) {
-        send(synth, "/region0/add_filter", "", {});
-        send(synth, "/region0/add_eq", "", {});
-        send(synth, "/region0/add_eg", "", {});
-        send(synth, "/region0/eg0/add_point", "", {});
-    }
-
-    REQUIRE(synth.getRegionView(0)->filters.size() == static_cast<size_t>(count) + 1);
-    REQUIRE(synth.getRegionView(0)->equalizers.size() == static_cast<size_t>(count) + 1);
-    REQUIRE(synth.getRegionView(0)->flexEGs.size() == static_cast<size_t>(count) + 1);
-    CHECK(renderLeft(synth, 60) == renderLeft(reference, 60));
-}
-
-TEST_CASE("[Region update] A filter and an EQ added by messages apply to the next notes")
-{
-    // Adding them in the file sounds the same
-    sfz::Synth reference;
-    reference.loadSfzString("/region_update.sfz",
-        "<region> sample=*saw key=60 cutoff=300 fil_type=lpf_2p resonance=0 eq1_freq=500 eq1_gain=6 eq1_bw=1");
-    sfz::Synth synth;
-    synth.loadSfzString("/region_update.sfz", "<region> sample=*saw key=60");
-    render(reference);
+    synth.loadSfzString("/region_update.sfz", R"(
+        <region> sample=*sine key=60 sw_last=24 sw_label=low cutoff=500 eg1_time1=1 eg1_level1=1
+    )");
     render(synth);
 
+    const std::string before = synth.exportSfzString("/region_update.sfz");
+    sfizz_arg_t group;
+    group.h = 2;
+    send(synth, "/region0/key_range", "ii", { intArg(62), intArg(66) });
+    send(synth, "/region0/group", "h", { group });
+    send(synth, "/region0/trigger", "s", { stringArg("release") });
+    send(synth, "/region0/sw_last", "i", { intArg(26) });
+    send(synth, "/region0/sw_last", "ii", { intArg(26), intArg(28) });
+    send(synth, "/region0/sw_label", "s", { stringArg("high") });
+    for (const char* path : { "/region0/sw_up", "/region0/sw_down", "/region0/sw_previous" }) {
+        send(synth, path, "i", { intArg(26) });
+        send(synth, path, "s", { stringArg("c4") });
+    }
+    send(synth, "/region0/sustain_cc", "i", { intArg(20) });
+    send(synth, "/region0/sostenuto_cc", "i", { intArg(20) });
     send(synth, "/region0/add_filter", "", {});
-    send(synth, "/region0/filter0/cutoff", "f", { floatArg(300.0f) });
-    send(synth, "/region0/filter0/resonance", "f", { floatArg(0.0f) });
     send(synth, "/region0/add_eq", "", {});
-    send(synth, "/region0/eq0/frequency", "f", { floatArg(500.0f) });
-    send(synth, "/region0/eq0/gain", "f", { floatArg(6.0f) });
-    send(synth, "/region0/eq0/bandwidth", "f", { floatArg(1.0f) });
-
-    reference.noteOn(0, 60, 100);
-    synth.noteOn(0, 60, 100);
-    CHECK(renderLeft(synth, 20) == renderLeft(reference, 20));
-}
-
-TEST_CASE("[Region update] Voices made after adding filters and EQs by messages play them")
-{
-    sfz::Synth synth;
-    synth.setNumVoices(2);
-    synth.loadSfzString("/region_update.sfz", "<region> sample=*saw");
-    render(synth);
-    for (int i = 0; i < 10; ++i) {
-        send(synth, "/region0/add_filter", "", {});
-        send(synth, "/region0/add_eq", "", {});
-    }
-
-    synth.setNumVoices(60);
-    render(synth);
-    for (int key = 30; key < 90; ++key)
-        synth.noteOn(0, key, 100);
-
-    render(synth);
-    CHECK(synth.getNumActiveVoices() == 60);
+    send(synth, "/region0/add_eg", "", {});
+    send(synth, "/region0/eg0/add_point", "", {});
+    send(synth, "/region0/eg0/point0/shape", "f", { floatArg(2.0f) });
+    CHECK(synth.exportSfzString("/region_update.sfz") == before);
 }

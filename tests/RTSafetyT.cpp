@@ -757,9 +757,8 @@ TEST_CASE("[RTSafety] Messages that read and change the regions are RT-safe")
     sfz::Synth synth;
     synth.setLogBufferingEnabled(true);
     REQUIRE(synth.loadSfzString("messages.sfz", R"(
-        <region> sample=*saw key=60 cutoff=500 eq1_gain=3 cutoff_oncc20=1200
+        <region> sample=*saw key=60 locc20=0 hicc20=127 cutoff=500 cutoff_oncc20=1200 ampeg_attack_oncc20=1
             eg1_time1=0.1 eg1_level1=1 eg1_time2=1 eg1_level2=0.5 eg1_sustain=2 eg1_cutoff=1200
-        <region> sample=*sine key=62
     )"));
 
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
@@ -767,43 +766,30 @@ TEST_CASE("[RTSafety] Messages that read and change the regions are RT-safe")
     synth.renderBlock(buffer);
 
     sfz::Client client { nullptr };
-    sfizz_arg_t frequency;
-    frequency.f = 300.0f;
+    sfizz_arg_t args[2];
+    args[0].f = 0.2f;
+    args[1].f = 0.8f;
 
     const auto countViolations = [&](const char* path, const char* sig) {
         ScopedRTGuard guard;
-        synth.dispatchMessage(client, 0, path, sig, &frequency);
+        synth.dispatchMessage(client, 0, path, sig, args);
         return ScopedRTGuard::violations();
     };
 
     CHECK(countViolations("/num_regions", "") == 0);
     CHECK(countViolations("/region0/filter0/cutoff_cc20", "") == 0);
     CHECK(countViolations("/region0/filter0/cutoff", "f") == 0);
+    CHECK(countViolations("/region0/eg0/point0/time", "f") == 0);
+    CHECK(countViolations("/region0/ampeg_attack_cc20", "f") == 0);
+    CHECK(countViolations("/region0/cc_range20", "ff") == 0);
+    CHECK(countViolations("/region0/bend_range", "ff") == 0);
 
-    // Up to the filters and EQs that the voices have in advance
-    for (int i = 0; i < 2; ++i) {
-        CHECK(countViolations("/region0/add_filter", "") == 0);
-        CHECK(countViolations("/region1/add_filter", "") == 0);
-    }
-
-    for (int i = 0; i < 3; ++i) {
-        CHECK(countViolations("/region0/add_eq", "") == 0);
-        CHECK(countViolations("/region1/add_eq", "") == 0);
-    }
-
-    CHECK(countViolations("/region0/add_eg", "") == 0);
-    CHECK(countViolations("/region1/add_eg", "") == 0);
-    for (int i = 0; i < 10; ++i) {
-        CHECK(countViolations("/region0/eg0/add_point", "") == 0);
-        CHECK(countViolations("/region1/eg0/add_point", "") == 0);
-    }
-
-    CHECK(countViolations("/region0/filter2/cutoff", "f") == 0);
-    CHECK(countViolations("/region0/eq3/frequency", "f") == 0);
+    // What the region doesn't have is ignored, with a warning
+    CHECK(countViolations("/region0/ampeg_attack_cc21", "f") == 0);
+    CHECK(countViolations("/region0/cc_range21", "ff") == 0);
+    CHECK(countViolations("/region0/fileg_attack", "f") == 0);
 
     ScopedRTGuard guard;
-    synth.noteOn(0, 60, 100);
-    synth.noteOn(0, 62, 100);
     synth.renderBlock(buffer);
     CHECK(ScopedRTGuard::violations() == 0);
 }

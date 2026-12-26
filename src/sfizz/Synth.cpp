@@ -115,10 +115,8 @@ void Synth::applyUpdate(InstrumentUpdate& update) noexcept
     if (update.instrumentNumber != instrument_->number)
         return;
 
-    if (update.numVoices) {
+    if (update.numVoices)
         instrument_->voiceManager.changeNumVoices(*update.numVoices, absl::MakeSpan(update.voices));
-        instrument_->equipVoicesForAdditions();
-    }
 
     // This drops the references of the regions on their previous data,
     // while the file pool still has one

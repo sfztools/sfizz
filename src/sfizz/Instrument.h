@@ -20,7 +20,6 @@
 #include "Opcode.h"
 #include "RegionSet.h"
 #include "SisterVoiceRing.h"
-#include "SpareVectors.h"
 #include "SynthConfig.h"
 #include "TriggerEvent.h"
 #include "Voice.h"
@@ -28,7 +27,6 @@
 #include "VoiceStealing.h"
 #include "modulations/ModMatrix.h"
 #include "utility/NumericId.h"
-#include <absl/functional/function_ref.h>
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
 #include <algorithm>
@@ -138,8 +136,7 @@ struct Instrument {
     };
     std::vector<Preload> preloads;
 
-    // What the voices need to play the regions of the file. The control thread
-    // reads this to make voices, so what messages add is not counted here.
+    // What the voices need to play the regions
     struct {
         float sampleRate { config::defaultSampleRate };
         int samplesPerBlock { config::defaultSamplesPerBlock };
@@ -299,62 +296,6 @@ struct Instrument {
     void addPolyphonyGroup(int group, absl::optional<unsigned> polyphony = absl::nullopt);
 
     /**
-     * @brief Change the polyphony group of a region, along with its voices
-     */
-    void changeGroup(Region& region, int64_t group);
-
-    /**
-     * @brief Change what decides which events reach the region of a layer: its
-     * keys, CCs, keyswitches, trigger or conditions. The layer then listens to
-     * the new events, and its switches follow the current MIDI state.
-     *
-     * The audio thread calls it. This can allocate, like the messages which
-     * use it.
-     *
-     * @param change changes the region of the layer
-     */
-    void changeActivation(Layer& layer, absl::FunctionRef<void(Region&)> change);
-
-    /**
-     * @brief Add a filter to a region, for the notes that start from now on:
-     * the voices that play go on as they are. The audio thread calls this and
-     * the functions below. They use the room made by reserveAdditions(), and
-     * only allocate once it runs out.
-     *
-     * @return the index of the filter in the region
-     */
-    size_t addFilter(Region& region);
-    /**
-     * @brief Add an EQ to a region, for the notes that start from now on
-     *
-     * @return the index of the EQ in the region
-     */
-    size_t addEQ(Region& region);
-    /**
-     * @brief Add a flex EG to a region, with its initial point
-     *
-     * @return the index of the EG in the region
-     */
-    size_t addFlexEG(Region& region);
-    /**
-     * @brief Add a point to a flex EG of a region
-     *
-     * @return the index of the point in the EG, without the initial one
-     */
-    size_t addFlexEGPoint(FlexEGDescription& eg);
-    /**
-     * @brief Make room for what the functions above add, once the regions are
-     * loaded, on the control thread
-     */
-    void reserveAdditions();
-    /**
-     * @brief Give each voice enough filters and EQs for what was added to the
-     * regions, on the audio thread. New voices need it too, since the control
-     * thread makes them for the file as it was loaded.
-     */
-    void equipVoicesForAdditions();
-
-    /**
      * @brief Start from the keys, before the first event: the layers follow
      * the keys which are down. Real-time safe.
      *
@@ -512,14 +453,6 @@ private:
 
     Resources& resources_;
 
-    // The most filters and EQs in a region to which messages added some
-    size_t maxFiltersAfterAdditions_ { 0 };
-    size_t maxEQsAfterAdditions_ { 0 };
-    // Room for what messages add to the regions
-    SpareVectors<FilterDescription> spareFilters_;
-    SpareVectors<EQDescription> spareEQs_;
-    SpareVectors<FlexEGDescription> spareFlexEGs_;
-    SpareVectors<FlexEGPoint> spareFlexEGPoints_;
     // How many times each note played since the file was first loaded. The
     // layers count the notes of their key range for their round robin, so this
     // gives their positions in a new version of the file, whatever its regions.

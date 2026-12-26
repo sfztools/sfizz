@@ -57,94 +57,6 @@ void Instrument::addPolyphonyGroup(int group, absl::optional<unsigned> polyphony
         voiceManager.ensureNumPolyphonyGroups(group);
 }
 
-void Instrument::changeGroup(Region& region, int64_t group)
-{
-    if (region.group == group)
-        return;
-
-    addPolyphonyGroup(static_cast<int>(group));
-    PolyphonyGroup& previous = voiceManager.getPolyphonyGroup(static_cast<int>(region.group));
-    PolyphonyGroup& next = voiceManager.getPolyphonyGroup(static_cast<int>(group));
-    region.group = group;
-    forEachActiveVoice([&](Voice& voice) {
-        if (voice.getRegion() == &region) {
-            previous.removeVoice(&voice);
-            next.registerVoice(&voice);
-        }
-    });
-}
-
-void Instrument::changeActivation(Layer& layer, absl::FunctionRef<void(Region&)> change)
-{
-    change(layer.getRegion());
-    activations.update(layer, &layer.midiState_);
-    layer.reserveDelayedReleases();
-    layer.syncWithMidiState(static_cast<float>(resources_.getBeatClock().getBeatsPerSecond()));
-}
-
-size_t Instrument::addFilter(Region& region)
-{
-    spareFilters_.makeRoom(region.filters);
-    region.filters.emplace_back();
-    maxFiltersAfterAdditions_ = max(maxFiltersAfterAdditions_, region.filters.size());
-    equipVoicesForAdditions();
-    return region.filters.size() - 1;
-}
-
-size_t Instrument::addEQ(Region& region)
-{
-    spareEQs_.makeRoom(region.equalizers);
-    region.equalizers.emplace_back();
-    maxEQsAfterAdditions_ = max(maxEQsAfterAdditions_, region.equalizers.size());
-    equipVoicesForAdditions();
-    return region.equalizers.size() - 1;
-}
-
-size_t Instrument::addFlexEG(Region& region)
-{
-    // The voices need no envelope for it: they only run the ones that the
-    // modulation matrix knows, and messages can't connect the new one
-    spareFlexEGs_.makeRoom(region.flexEGs);
-    region.flexEGs.emplace_back();
-    addFlexEGPoint(region.flexEGs.back());
-    forEachActiveVoice([&](Voice& voice) {
-        if (voice.getRegion() == &region)
-            voice.updateFlexEGDescriptions();
-    });
-    return region.flexEGs.size() - 1;
-}
-
-size_t Instrument::addFlexEGPoint(FlexEGDescription& eg)
-{
-    spareFlexEGPoints_.makeRoom(eg.points);
-    eg.points.emplace_back();
-    return eg.points.size() - 2;
-}
-
-void Instrument::reserveAdditions()
-{
-    const size_t numRegions = min(layers.size(), size_t { config::spareRegions });
-    spareFilters_.reset(numRegions, config::spareRegionCapacity);
-    spareEQs_.reset(numRegions, config::spareRegionCapacity);
-    spareFlexEGs_.reset(numRegions, config::spareRegionCapacity);
-    spareFlexEGPoints_.reset(
-        min(layers.size() * config::spareEnvelopesPerRegion, size_t { config::spareEnvelopes }),
-        config::spareEnvelopeCapacity);
-}
-
-void Instrument::equipVoicesForAdditions()
-{
-    if (maxFiltersAfterAdditions_ > settingsPerVoice.maxFilters + config::filtersPerVoice) {
-        for (Voice& voice : voiceManager)
-            voice.setMaxFiltersPerVoice(maxFiltersAfterAdditions_);
-    }
-
-    if (maxEQsAfterAdditions_ > settingsPerVoice.maxEQs + config::eqsPerVoice) {
-        for (Voice& voice : voiceManager)
-            voice.setMaxEQsPerVoice(maxEQsAfterAdditions_);
-    }
-}
-
 void Instrument::startFromKeys(const Instrument* previousVersion) noexcept
 {
     const MidiState& midiState = resources_.getMidiState();
@@ -351,8 +263,8 @@ void Instrument::applySettingsPerVoice(Voice& voice) const
     // Before the LFOs and envelopes, which take the voice's sample rate
     voice.setSampleRate(settingsPerVoice.sampleRate);
     voice.setSamplesPerBlock(settingsPerVoice.samplesPerBlock);
-    voice.setMaxFiltersPerVoice(settingsPerVoice.maxFilters + config::filtersPerVoice);
-    voice.setMaxEQsPerVoice(settingsPerVoice.maxEQs + config::eqsPerVoice);
+    voice.setMaxFiltersPerVoice(settingsPerVoice.maxFilters);
+    voice.setMaxEQsPerVoice(settingsPerVoice.maxEQs);
     voice.setMaxLFOsPerVoice(settingsPerVoice.maxLFOs);
     voice.setMaxFlexEGsPerVoice(settingsPerVoice.maxFlexEGs);
     voice.setPitchEGEnabledPerVoice(settingsPerVoice.havePitchEG);

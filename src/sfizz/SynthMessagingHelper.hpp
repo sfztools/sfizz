@@ -293,6 +293,9 @@ public:
             member.reset();
         } else if (member.has_value()) {
             set(*member, std::forward<Args>(args)...);
+        } else if constexpr (std::is_same<T, EGDescription>::value) {
+            // The voices only have the envelopes that the file uses
+            warnIgnored("the region has no such envelope");
         } else {
             set(member.emplace(), std::forward<Args>(args)...);
         }
@@ -340,12 +343,6 @@ public:
     }
 
     template <class T, class... Args>
-    void set(const CCMap<T>& map, Args... args)
-    {
-        set(map[lastIndex()], args...);
-    }
-
-    template <class T, class... Args>
     void reply(const EGDescription& eg, T EGDescription::*&& member, Args&&... args)
     {
         reply(eg.*member, std::forward<Args>(args)...);
@@ -357,8 +354,15 @@ public:
         set(eg.*member, std::forward<Args>(args)...);
     }
 
+    // The messages don't add a CC, which would allocate memory
     template <class T, class... Args>
-    void set(CCMap<T>& map, Args&&... args) { set(map[lastIndex()], std::forward<Args>(args)...); }
+    void set(CCMap<T>& map, Args&&... args)
+    {
+        if (T* value = map.find(static_cast<int>(lastIndex())))
+            set(*value, std::forward<Args>(args)...);
+        else
+            warnIgnored("the region has no such CC there");
+    }
 
     // Below are all methods that will fetch various data structure elements (regions,
     // egs, ...), check that they exist, and call an actual "concrete" reply
@@ -382,18 +386,15 @@ public:
             std::forward<Args>(args)...);
     }
 
-    // Change what decides the events that reach the region
-    void changeActivation(absl::FunctionRef<void(Region&)> change)
-    {
-        if (Layer* layer = getLayer())
-            synth.instrument_->changeActivation(*layer, change);
-    }
-
-    // Set a member with changeActivation()
+    // Set a condition for the region to play, and check it with the current MIDI
+    // state. The events which reach the region stay the same.
     template <class... Args>
-    void setActivation(Args&&... args)
+    void setCondition(Args&&... args)
     {
-        changeActivation([&](Region&) { set(std::forward<Args>(args)...); });
+        if (Layer* layer = getLayer()) {
+            set(std::forward<Args>(args)...);
+            layer->syncWithMidiState(static_cast<float>(synth.resources_.getBeatClock().getBeatsPerSecond()));
+        }
     }
 
     // MSVC require this because it finds T M::* and T Voice::* ambiguous in the overload
@@ -641,6 +642,11 @@ public:
     }
 
 private:
+    void warnIgnored(const char* reason) noexcept
+    {
+        synth.resources_.getLogger().log(delay, LogMessage::Warning, "Ignored %s: %s", path, reason);
+    }
+
     Client& client;
     // An array, since a message must not allocate
     std::array<unsigned, maxIndices> indices {};

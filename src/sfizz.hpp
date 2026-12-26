@@ -1382,6 +1382,12 @@ public:
     /**
      * @brief Send a message to the synth engine
      *
+     * The messages under /regionN change the values which the region already has.
+     * They can't add a CC, a filter, an EQ or an envelope to it, nor change its
+     * keys, keyswitches, trigger, pedal CCs or group: change the SFZ text and load
+     * it again for that. A value for a CC or an envelope that the region doesn't
+     * have is ignored, with a warning in the log.
+     *
      * @since 1.0.0
      *
      * @param client       The client sending the message.
