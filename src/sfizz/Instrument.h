@@ -49,8 +49,8 @@ struct Region;
  *
  * The synth holds the instrument it plays; loading a file builds a new one.
  * Each instrument has its own voices, sized for its regions. What does not
- * depend on the file (MIDI state, sample pool, the parser's working state)
- * stays in the synth.
+ * depend on the file (MIDI state, sample pool) stays in the synth, and the
+ * parser's working state in the InstrumentLoader.
  */
 struct Instrument {
     using LayerPtr = std::unique_ptr<Layer>;
@@ -311,6 +311,12 @@ struct Instrument {
     void applyVoiceHints();
 
     void setSampleRate(double sampleRate);
+    /**
+     * @brief Set the oversampling factor of the voices from the sample rate
+     * and `hint_min_samplerate`. Voices only oversample if the file asks for
+     * a minimum sample rate above the current one.
+     */
+    void updateOversampling(Logger& logger);
     void setSamplesPerBlock(int samplesPerBlock) noexcept;
 
     void addEffectBusesIfNecessary(uint16_t output, double sampleRate, int samplesPerBlock);
