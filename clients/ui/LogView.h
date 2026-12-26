@@ -49,7 +49,7 @@ public:
     //! provides the surrounding child window). Call once per frame.
     void drawContents();
 
-    //! sfizz_log_sink_t-compatible trampoline for Sfizz::pumpLog.
+    //! sfizz_log_sink_t-compatible trampoline for sfizz_pump_log().
     //! UI/control thread only.
     static void logSinkTrampoline(void* data, const sfizz_log_record_t* record);
 

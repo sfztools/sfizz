@@ -129,11 +129,6 @@ void sfizz_load_stretch_tuning_by_ratio(sfizz_synth_t* synth, float ratio)
     synth->synth.loadStretchTuningByRatio(ratio);
 }
 
-void sfizz_add_ref(sfizz_synth_t* synth)
-{
-    synth->remember();
-}
-
 void sfizz_free(sfizz_synth_t* synth)
 {
     synth->forget();
@@ -327,16 +322,6 @@ int sfizz_get_num_voices(sfizz_synth_t* synth)
     return synth->synth.getNumVoices();
 }
 
-int sfizz_get_num_buffers(sfizz_synth_t* synth)
-{
-    return synth->synth.getAllocatedBuffers();
-}
-
-int sfizz_get_num_bytes(sfizz_synth_t* synth)
-{
-    return synth->synth.getAllocatedBytes();
-}
-
 void sfizz_enable_freewheeling(sfizz_synth_t* synth)
 {
     synth->synth.enableFreeWheeling();
@@ -383,31 +368,9 @@ bool sfizz_should_reload_kbm(sfizz_synth_t* synth)
     return synth->synth.shouldReloadKbm();
 }
 
-void sfizz_get_callback_breakdown(sfizz_synth_t* synth, sfizz_callback_breakdown_t* breakdown)
-{
-    const auto& bd = synth->synth.getCallbackBreakdown();
-    breakdown->amplitude = bd.amplitude;
-    breakdown->panning = bd.panning;
-    breakdown->renderMethod = bd.renderMethod;
-    breakdown->data = bd.data;
-    breakdown->dispatch = bd.dispatch;
-    breakdown->filters = bd.filters;
-    breakdown->effects = bd.effects;
-}
-
 void sfizz_all_sound_off(sfizz_synth_t* synth)
 {
     return synth->synth.allSoundOff();
-}
-
-void sfizz_add_external_definitions(sfizz_synth_t* synth, const char* id, const char* value)
-{
-    synth->synth.addExternalDefinition(id, value);
-}
-
-void sfizz_clear_external_definitions(sfizz_synth_t* synth)
-{
-    synth->synth.clearExternalDefinitions();
 }
 
 unsigned int sfizz_get_num_key_labels(sfizz_synth_t* synth)
@@ -508,11 +471,6 @@ sfizz_client_t* sfizz_create_client(void* data)
 void sfizz_delete_client(sfizz_client_t* client)
 {
     delete reinterpret_cast<sfz::Client*>(client);
-}
-
-void* sfizz_get_client_data(sfizz_client_t* client)
-{
-    return reinterpret_cast<sfz::Client*>(client)->getClientData();
 }
 
 void sfizz_set_receive_callback(sfizz_client_t* client, sfizz_receive_t* receive)

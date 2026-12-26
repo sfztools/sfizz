@@ -98,14 +98,6 @@ SFIZZ_EXPORTED_API sfizz_synth_t* sfizz_create_synth();
 SFIZZ_EXPORTED_API void sfizz_free(sfizz_synth_t* synth);
 
 /**
- * @brief Adds a reference to an existing sfizz synth.
- * @since 1.0.0
- *
- * @param synth  The synth to reference.
- */
-SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
-
-/**
  * @brief Loads an SFZ file.
  *
  * The file path can be absolute or relative. All file operations for this SFZ
@@ -978,25 +970,6 @@ SFIZZ_EXPORTED_API void sfizz_set_num_voices(sfizz_synth_t* synth, int num_voice
 SFIZZ_EXPORTED_API int sfizz_get_num_voices(sfizz_synth_t* synth);
 
 /**
- * @brief Return the number of allocated buffers from the synth.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_buffers(sfizz_synth_t* synth);
-
-/**
- * @brief Get the number of bytes allocated from the synth.
- *
- * Note that this value can be less than the actual memory usage since it only
- * counts the buffer objects managed by sfizz.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_bytes(sfizz_synth_t* synth);
-
-/**
  * @brief Enable freewheeling on the synth.
  * @since 0.2.0
  *
@@ -1108,36 +1081,6 @@ SFIZZ_EXPORTED_API bool sfizz_should_reload_scala(sfizz_synth_t* synth);
 SFIZZ_EXPORTED_API bool sfizz_should_reload_kbm(sfizz_synth_t* synth);
 
 /**
- * @brief The callback breakdown structure.
- * @note Times are in seconds.
- */
-typedef struct
-{
-    double dispatch;
-    double renderMethod;
-    double data;
-    double amplitude;
-    double filters;
-    double panning; /**< Always 0: the panning is timed with the amplitude. */
-    double effects;
-} sfizz_callback_breakdown_t;
-
-/**
- * @brief Get the last callback breakdown. Call after a render method.
- *
- * @since 1.2.0
- *
- * @param synth
- * @param breakdown
- *
- * @return CallbackBreakdown
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_get_callback_breakdown(sfizz_synth_t* synth, sfizz_callback_breakdown_t* breakdown);
-
-/**
  * @brief Shuts down the current processing, clear buffers and reset the voices.
  * @since 0.3.2
  *
@@ -1147,33 +1090,6 @@ SFIZZ_EXPORTED_API void sfizz_get_callback_breakdown(sfizz_synth_t* synth, sfizz
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_all_sound_off(sfizz_synth_t* synth);
-
-/**
- * @brief Add external definitions prior to loading.
- * @since 0.4.0
- *
- * @note  These do not get reset by loading or resetting the synth.
- *        You need to call sfizz_clear_external_definitions() to erase them.
- *
- * @param synth  The synth.
- * @param id     The definition variable name.
- * @param value  The definition value.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API void sfizz_add_external_definitions(sfizz_synth_t* synth, const char* id, const char* value);
-
-/**
- * @brief Clears external definitions for the next file loading.
- * @since 0.4.0
- *
- * @param synth  The synth.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API void sfizz_clear_external_definitions(sfizz_synth_t* synth);
 
 /**
  * @brief Index out of bound error for the requested CC/key label.
@@ -1282,15 +1198,6 @@ SFIZZ_EXPORTED_API sfizz_client_t* sfizz_create_client(void* data);
  * @param client       The client.
  */
 SFIZZ_EXPORTED_API void sfizz_delete_client(sfizz_client_t* client);
-
-/**
- * @brief Get the client data
- * @since 1.0.0
- *
- * @param client       The client.
- * @return             The client data.
- */
-SFIZZ_EXPORTED_API void* sfizz_get_client_data(sfizz_client_t* client);
 
 /**
  * @brief Set the function which receives reply messages from the synth engine.

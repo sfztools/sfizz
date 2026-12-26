@@ -143,6 +143,16 @@ This project tries to adhere to [Semantic Versioning][2].
     `/log/*` paths with `sfizz_subscribe` instead.
   - `sfizz_set_broadcast_callback`: the engine never sent broadcast messages.
     Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
+- These functions of the C API, which had few or no known callers:
+  - `sfizz_get_num_bytes`: send the message `/mem/buffers` instead.
+  - `sfizz_add_external_definitions` and `sfizz_clear_external_definitions`:
+    write `#define` lines before the text given to `sfizz_load_string`.
+  - `sfizz_get_num_buffers`, a debugging count.
+  - `sfizz_get_callback_breakdown` and the type `sfizz_callback_breakdown_t`:
+    time the calls to `sfizz_render_block` instead.
+  - `sfizz_get_client_data`: the host gave this pointer to
+    `sfizz_create_client`.
+  - `sfizz_add_ref`: a synth has one owner, which calls `sfizz_free`.
 - The unused file `Oversampler` class and the JACK client's `--oversampling`
   flag and `set_oversampling` command.
 
