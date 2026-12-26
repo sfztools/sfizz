@@ -21,7 +21,7 @@
 namespace sfz {
 
 Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBlock, int numVoices)
-    : modMatrix(std::make_shared<ModMatrix>(resources, voiceManager, curves))
+    : modMatrix(new ModMatrix(resources, voiceManager, curves))
     , resources_(resources)
 {
     voiceManager.setLogger(&resources.getLogger());

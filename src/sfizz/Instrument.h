@@ -76,7 +76,7 @@ struct Instrument {
     // The voices and the polyphony groups
     VoiceManager voiceManager;
     // The modulations of the regions
-    std::shared_ptr<ModMatrix> modMatrix;
+    std::unique_ptr<ModMatrix> modMatrix;
 
     // Regions and their hierarchy
     std::vector<LayerPtr> layers;

@@ -694,11 +694,11 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.resetCrossfades();
 
     for (unsigned i = 0; i < region.filters.size(); ++i) {
-        impl.filters_[i].setup(*layer.modMatrix, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.filters_[i].setup(*instrument.modMatrix, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     for (unsigned i = 0; i < region.equalizers.size(); ++i) {
-        impl.equalizers_[i].setup(*layer.modMatrix, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.equalizers_[i].setup(*instrument.modMatrix, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
     }
 
     impl.baseFrequency_ = tuning.getFrequencyOfKey(impl.triggerEvent_.number);
@@ -707,7 +707,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.bendSmoother_.setSmoothing(region.bendSmooth, impl.sampleRate_);
     impl.bendSmoother_.reset(region.getBendInCents(midiState.getPitchBend()));
 
-    layer.modMatrix->initVoice(impl.id_, region.getId(), impl.initialDelay_);
+    instrument.modMatrix->initVoice(impl.id_, region.getId(), impl.initialDelay_);
     impl.saveModulationTargets(&region);
 
     if (region.checkSustain) {
@@ -783,7 +783,7 @@ void Voice::Impl::release(int delay) noexcept
             switchState(State::cleanMeUp);
     }
 
-    ModMatrix& modMatrix = *layer_->modMatrix;
+    ModMatrix& modMatrix = *instrument_->modMatrix;
     modMatrix.releaseVoice(id_, region_->getId(), delay);
 
     // A released voice can be released again, e.g. when it is stolen
@@ -897,7 +897,7 @@ void Voice::registerCC(int delay, int ccNumber, float ccValue) noexcept
     if (region.checkSustain && (impl.sustainState_ == Impl::SustainState::Sustaining)
         && impl.resources_.getSynthConfig().sustainCancelsRelease
         && impl.released() && (region.trigger != Trigger::release && region.trigger != Trigger::release_key) ) {
-        ModMatrix& modMatrix = *impl.layer_->modMatrix;
+        ModMatrix& modMatrix = *impl.instrument_->modMatrix;
         modMatrix.cancelRelease(impl.id_, impl.region_->getId(), delay);
         if (impl.releaseSent_) {
             impl.releaseSent_ = false;
@@ -1110,7 +1110,7 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 {
     const auto numSamples = modulationSpan.size();
 
-    ModMatrix& mm = *layer_->modMatrix;
+    ModMatrix& mm = *instrument_->modMatrix;
 
     // Amplitude EG
     const Modulation ampeg = mm.getModulation(masterAmplitudeTarget_);
@@ -1145,7 +1145,7 @@ bool Voice::Impl::amplitudeEnvelope(absl::Span<float> modulationSpan) noexcept
 
 bool Voice::Impl::panEnvelopes(absl::Span<float> pan, absl::Span<float> width, absl::Span<float> position, bool stereo) noexcept
 {
-    ModMatrix& mm = *layer_->modMatrix;
+    ModMatrix& mm = *instrument_->modMatrix;
     const auto envelope = [&mm](absl::Span<float> output, float base, NumericId<ModMatrix::TargetIdTag> target) -> bool {
         fill(output, base);
         if (output.empty())
@@ -2030,7 +2030,7 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
         const size_t numFrames = buffer.getNumFrames();
 
         BufferPool& bufferPool = resources_.getBufferPool();
-        ModMatrix& modMatrix = *layer_->modMatrix;
+        ModMatrix& modMatrix = *instrument_->modMatrix;
 
         auto frequencies = bufferPool.getBuffer(numFrames);
         if (!frequencies)
@@ -2277,12 +2277,6 @@ void Voice::reset() noexcept
     }
 
     removeVoiceFromRing();
-}
-
-const Layer* Voice::getLayer() const noexcept
-{
-    Impl& impl = *impl_;
-    return impl.layer_;
 }
 
 void Voice::Impl::resetLoopInformation() noexcept
@@ -2560,7 +2554,7 @@ bool Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
     const bool constantBend = events.size() == 1;
     const bool copied = bendSmoother_.process(pitchSpan, pitchSpan, constantBend);
 
-    ModMatrix& mm = *layer_->modMatrix;
+    ModMatrix& mm = *instrument_->modMatrix;
 
     const Modulation mod = mm.getModulation(pitchTarget_);
     if (mod)
@@ -2577,7 +2571,7 @@ void Voice::Impl::resetSmoothers() noexcept
 
 void Voice::Impl::saveModulationTargets(const Region* region) noexcept
 {
-    ModMatrix& mm = *layer_->modMatrix;
+    ModMatrix& mm = *instrument_->modMatrix;
     masterAmplitudeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::MasterAmplitude, region->getId()));
     amplitudeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Amplitude, region->getId()));
     volumeTarget_ = mm.findTarget(ModKey::createNXYZ(ModId::Volume, region->getId()));

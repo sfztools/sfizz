@@ -303,11 +303,6 @@ public:
      */
     const Region* getRegion() const noexcept;
     /**
-     * @brief The layer of the region being played, or nullptr if the voice is
-     * idle.
-     */
-    const Layer* getLayer() const noexcept;
-    /**
      * @brief The instrument of the region being played, or nullptr if the
      * voice is idle.
      */
