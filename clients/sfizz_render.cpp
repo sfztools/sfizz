@@ -14,7 +14,6 @@
 #include <cctype>
 #include <cmath>
 #include <iostream>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -107,7 +106,6 @@ int main(int argc, char** argv)
         ("q,quality", "Resampling quality", cxxopts::value(quality))
         ("p,polyphony", "Polyphony max", cxxopts::value(polyphony))
         ("v,verbose", "Verbose output", cxxopts::value(verbose))
-        ("log", "Produce logs", cxxopts::value<std::string>())
         ("use-eot", "End the rendering at the last End of Track Midi message", cxxopts::value(useEOT))
         ("float", "Write 32-bit float WAV instead of 16-bit PCM", cxxopts::value(useFloat))
         ("h,help", "Show help", cxxopts::value(help))
@@ -204,22 +202,6 @@ int main(int argc, char** argv)
     sfz::Synth defaultSynth;
     setupSynth(defaultSynth);
 
-    bool logging = params.count("log") > 0;
-    std::string logFilename {};
-    std::ofstream callbackLogFile {};
-    if (logging) {
-        logFilename = params["log"].as<std::string>();
-        fs::path logPath{ fs::current_path() / logFilename };
-        callbackLogFile.open(logPath.string());
-
-        if (callbackLogFile.is_open()) {
-            callbackLogFile << "Dispatch,RenderMethod,Data,Amplitude,Filters,Panning,Effects,NumVoices,NumSamples" << '\n';
-        } else {
-            logging = false;
-            LOG_INFO("Error opening log file " << logPath.string() << "; logging will be disabled");
-        }
-    }
-
     auto pumpSynthLogs = [](sfz::Synth& synth) {
         synth.pumpLog([](void*, const sfizz_log_record_t* record) {
             static const char* levelNames[] = { "DEBUG", "INFO", "WARN", "ERROR" };
@@ -262,34 +244,6 @@ int main(int argc, char** argv)
 
     if (mappedChannels < numMidiChannels)
         activeSynths.push_back(&defaultSynth);
-
-    auto writeLogLine = [&] {
-        if (!logging)
-            return;
-
-        sfz::Synth::CallbackBreakdown breakdown {};
-        int numVoices = 0;
-        for (auto* synth : activeSynths) {
-            const auto& part = synth->getCallbackBreakdown();
-            breakdown.dispatch += part.dispatch;
-            breakdown.renderMethod += part.renderMethod;
-            breakdown.data += part.data;
-            breakdown.amplitude += part.amplitude;
-            breakdown.filters += part.filters;
-            breakdown.panning += part.panning;
-            breakdown.effects += part.effects;
-            numVoices += synth->getNumActiveVoices();
-        }
-        callbackLogFile << breakdown.dispatch << ','
-                        << breakdown.renderMethod << ','
-                        << breakdown.data << ','
-                        << breakdown.amplitude << ','
-                        << breakdown.filters << ','
-                        << breakdown.panning << ','
-                        << breakdown.effects << ','
-                        << numVoices << ','
-                        << blockSize << '\n';
-    };
 
     fmidi_smf_u midiFile { fmidi_smf_file_read(u8EncodedString(midiPath).c_str()) };
     ERROR_IF(!midiFile, "Can't read " << midiPath);
@@ -358,7 +312,6 @@ int main(int argc, char** argv)
         }
 
         numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, outputSamples);
-        writeLogLine();
     }
 
     if (!useEOT) {
@@ -373,7 +326,6 @@ int main(int argc, char** argv)
             }
 
             numFramesWritten += drwav_write_pcm_frames(&outputFile, blockSize, outputSamples);
-            writeLogLine();
             averagePower = sfz::meanSquared<float>(interleavedBuffer);
         }
     }

@@ -210,6 +210,9 @@ This project tries to adhere to [Semantic Versioning][2].
   `sfizz_get_cc_label_text` (`/cc&/label`).
 - The unused file `Oversampler` class and the JACK client's `--oversampling`
   flag and `set_oversampling` command.
+- The timings of the engine: the `--log` option of `sfizz_render`, which wrote
+  them to a CSV file, and `scripts/performance_report.py`, which plotted them.
+  Use a profiler instead.
 
 ### Fixed
 
