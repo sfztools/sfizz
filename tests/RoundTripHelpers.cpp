@@ -132,15 +132,17 @@ std::vector<std::string> collectTestSnippets(bool withEmbeddedSamples)
     std::vector<std::string> snippets;
     const std::regex rawString(R"re(R"\(([\s\S]*?)\)")re");
 
-    for (const auto& entry : fs::directory_iterator(testDir())) {
-        if (entry.path().extension() != ".cpp")
-            continue;
+    for (const fs::path& directory : { testDir(), testDir("api") }) {
+        for (const auto& entry : fs::directory_iterator(directory)) {
+            if (entry.path().extension() != ".cpp")
+                continue;
 
-        const std::string text = readTextFile(entry.path());
-        for (std::sregex_iterator it(text.begin(), text.end(), rawString), end; it != end; ++it) {
-            std::string snippet = (*it)[1];
-            if (absl::StrContains(snippet, "<region>") && (withEmbeddedSamples || !hasEmbeddedSample(snippet)))
-                snippets.push_back(std::move(snippet));
+            const std::string text = readTextFile(entry.path());
+            for (std::sregex_iterator it(text.begin(), text.end(), rawString), end; it != end; ++it) {
+                std::string snippet = (*it)[1];
+                if (absl::StrContains(snippet, "<region>") && (withEmbeddedSamples || !hasEmbeddedSample(snippet)))
+                    snippets.push_back(std::move(snippet));
+            }
         }
     }
 

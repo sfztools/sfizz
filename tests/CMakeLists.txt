@@ -48,7 +48,6 @@ set(SFIZZ_TEST_SOURCES
     FilesT.cpp
     FileSourceT.cpp
     HostFileSourceT.cpp
-    FilterEqT.cpp
     MidiStateT.cpp
     ModConstantT.cpp
     SegmentWalkerT.cpp
@@ -134,6 +133,22 @@ target_link_libraries(sfizz_tests PRIVATE
 sfizz_enable_lto_if_needed(sfizz_tests)
 sfizz_enable_fast_math(sfizz_tests)
 catch_discover_tests(sfizz_tests)
+
+# The tests which only use the public API, without the internal headers
+add_executable(sfizz_api_tests
+    api/ApiHelpers.h
+    api/ApiHelpers.cpp
+    api/FilterEqT.cpp
+    Catch.h
+)
+target_link_libraries(sfizz_api_tests PRIVATE
+    Catch2::Catch2WithMain
+    sfizz::static
+    sfizz_compile_options
+)
+sfizz_enable_lto_if_needed(sfizz_api_tests)
+add_dependencies(sfizz_tests sfizz_api_tests)
+catch_discover_tests(sfizz_api_tests)
 
 if(NOT SFIZZ_ASAN AND NOT SFIZZ_TSAN)
     add_executable(sfizz_rt_tests

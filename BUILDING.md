@@ -355,7 +355,7 @@ cmake --build build/bench -j --target sfizz_benchmarks
 | `SFIZZ_RENDER` | `ON` on top-level desktop OSes | Build `sfizz_render` SMF-to-WAV CLI renderer. |
 | `SFIZZ_DEBUG_UI` | `OFF` | Build `sfizz_ui`, a standalone ImGui/GLFW/miniaudio debug UI (fetches `imgui`, `glfw`, `miniaudio` via CPM). |
 | `SFIZZ_DEVTOOLS` | `OFF` | Build the developer tools, such as `sfizz_importer` and `sfizz_preprocessor`. |
-| `SFIZZ_TESTS` | `OFF` | Build Catch2 v3 unit test suite (`sfizz_tests`, or only the smoke tests `sfizz_wasm_tests` on WebAssembly). |
+| `SFIZZ_TESTS` | `OFF` | Build Catch2 v3 unit test suite (`sfizz_tests`, which also builds `sfizz_api_tests` for the tests of the public API, or only the smoke tests `sfizz_wasm_tests` on WebAssembly). |
 | `SFIZZ_TEST_SFZ_SUITE` | `OFF` | Download [sfz/tests](https://github.com/sfz/tests) via CPM and run parse/load smoke tests over all 529 `.sfz` files (requires `SFIZZ_TESTS`). |
 | `SFIZZ_BENCHMARKS` | `OFF` | Build Google Benchmark suite (`sfizz_benchmarks`). |
 | `SFIZZ_DEMOS` | `OFF` | Build feature demos (CLI demos always; GUI demos when `Qt5`/`JACK` are available). |
