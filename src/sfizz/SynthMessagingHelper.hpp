@@ -484,6 +484,23 @@ public:
         }
     }
 
+    // The voices which are not free, with those above the polyphony which fade out
+    void replyVoiceSlots()
+    {
+        const VoiceManager& voiceManager = synth.instrument_->voiceManager;
+        BitArray<config::maxVoices> slots {};
+        for (int k = voiceManager.nextActiveSlot(-1); k >= 0; k = voiceManager.nextActiveSlot(k))
+            slots.set(static_cast<size_t>(k));
+
+        reply(slots);
+    }
+
+    void replyVoiceState()
+    {
+        if (auto voice = getVoice())
+            reply(voice->offedOrFree() ? "choked" : voice->released() ? "released" : "playing");
+    }
+
     template <class... Args>
     void reply(ModId id, ModParam param, Args&&... args)
     {
@@ -605,7 +622,7 @@ public:
         const auto idx = index.value_or(indices[0]);
         VoiceManager& voiceManager = synth.instrument_->voiceManager;
         const auto numSlots = voiceManager.end() - voiceManager.begin();
-        if (static_cast<int>(idx) >= voiceManager.getNumRequiredVoices() || static_cast<int>(idx) >= numSlots)
+        if (static_cast<int>(idx) >= numSlots)
             return {};
 
         auto& voice = voiceManager[idx];

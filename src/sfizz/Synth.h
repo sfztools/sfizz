@@ -231,11 +231,7 @@ public:
     void setTuningFrequency(float frequency) noexcept { setOption(HostOption::TuningFrequency, frequency); }
     float getTuningFrequency() const noexcept { return getOption(HostOption::TuningFrequency); }
     void loadStretchTuningByRatio(float ratio) noexcept { setOption(HostOption::StretchTuning, ratio); }
-    void setSustainCancelsRelease(bool value) noexcept { setOption(HostOption::SustainCancelsRelease, value); }
-    void setLegacyLevels(bool value) noexcept { setOption(HostOption::LegacyLevels, value); }
     bool getLegacyLevels() const noexcept { return getOption(HostOption::LegacyLevels) != 0.0f; }
-    void setMinimumNoteDuration(float duration) noexcept { setOption(HostOption::MinimumNoteDuration, duration); }
-    float getMinimumNoteDuration() const noexcept { return getOption(HostOption::MinimumNoteDuration); }
     void setVolume(float volume) noexcept { setOption(HostOption::Volume, volume); }
     float getVolume() const noexcept { return getOption(HostOption::Volume); }
     void setSampleQuality(ProcessMode mode, int quality) noexcept { setOption(sampleQualityOption(mode), static_cast<float>(quality)); }
@@ -248,24 +244,6 @@ public:
      * @return int
      */
     int getNumRegions() const noexcept;
-    /**
-     * @brief Get the current number of groups loaded
-     *
-     * @return int
-     */
-    int getNumGroups() const noexcept;
-    /**
-     * @brief Get the current number of masters loaded
-     *
-     * @return int
-     */
-    int getNumMasters() const noexcept;
-    /**
-     * @brief Get the current number of curves loaded
-     *
-     * @return int
-     */
-    int getNumCurves() const noexcept;
     /**
      * @brief Find the layer which is associated with the given identifier.
      *
@@ -307,11 +285,6 @@ public:
      */
     const Voice* getVoiceView(int idx) const noexcept;
     /**
-     * @brief Whether the voices started by a note-off, then the released
-     * notes, give way first at the polyphony (hint_release_voices_yield).
-     */
-    bool getReleaseVoicesYield() const noexcept;
-    /**
      * @brief Get the number of voice slots, which includes the overflow
      * voices fading out past the polyphony. This is mostly used for testing.
      * Call it on the audio thread, or while it does not run.
@@ -340,15 +313,6 @@ public:
      */
     const EffectBus* getEffectBusView(int idx, int output = 0) const noexcept;
     /**
-     * @brief Get a raw view into a specific set of regions. This is mostly used
-     * for testing.
-     * You'll need to include "RegionSet.h" to resolve the forward declaration.
-     *
-     * @param idx
-     * @return const RegionSet*
-     */
-    const RegionSet* getRegionSetView(int idx) const noexcept;
-    /**
      * @brief Get a raw view into a specific polyphony group. This is mostly used
      * for testing.
      * You'll need to include "PolyphonyGroup.h" to resolve the forward declaration.
@@ -357,12 +321,6 @@ public:
      * @return const PolyphonyGroup*
      */
     const PolyphonyGroup* getPolyphonyGroupView(int idx) const noexcept;
-    /**
-     * @brief Get the number of polyphony groups
-     *
-     * @return unsigned
-     */
-    unsigned getNumPolyphonyGroups() const noexcept;
     /**
      * @brief Get a list of unknown opcodes. The lifetime of the
      * string views in the code are linked to the currently loaded
@@ -483,13 +441,6 @@ public:
      * @param normValue the normalized cc value, in domain 0 to 1.
      */
     void automateHdcc(int delay, int ccNumber, float normValue) noexcept;
-    /**
-     * @brief Get the current value of a controller under the current instrument
-     *
-     * @param ccNumber the cc number
-     * @return the current value
-     */
-    float getHdcc(int ccNumber);
     /**
      * @brief Get the default value of a controller under the current instrument
      *
@@ -768,13 +719,6 @@ public:
      * @return const std::vector<NoteNamePair>&
      */
     const std::vector<CCNamePair>& getCCLabels() const noexcept;
-
-    /**
-     * @brief Get the used CCs
-     *
-     * @return const std::bitset<config::numCCs>&
-     */
-    const BitArray<config::numCCs>& getUsedCCs() const noexcept;
 
     /**
      * @brief Dispatch the incoming message to the synth engine

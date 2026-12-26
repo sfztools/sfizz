@@ -100,12 +100,6 @@ public:
      * @return float
      */
     float getSampleRate() const noexcept;
-    /**
-     * @brief Get the expected block size.
-     *
-     * @return int
-     */
-    int getSamplesPerBlock() const noexcept;
 
     /**
      * @brief Start playing a region after a short delay for different triggers (note on, off, cc)
@@ -118,13 +112,6 @@ public:
      * @return bool
      */
     bool startVoice(Instrument& instrument, Layer& layer, int delay, const TriggerEvent& event) noexcept;
-
-    /**
-     * @brief Get the sample quality determined by the active region.
-     *
-     * @return int
-     */
-    int getCurrentSampleQuality() const noexcept;
 
     /**
      * @brief Get the oscillator quality determined by the active region.

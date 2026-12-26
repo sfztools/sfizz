@@ -784,6 +784,11 @@ TEST_CASE("[RTSafety] Messages that read and change the regions are RT-safe")
     CHECK(countViolations("/region0/cc_range20", "ff") == 0);
     CHECK(countViolations("/region0/bend_range", "ff") == 0);
 
+    CHECK(countViolations("/voice/slots", "") == 0);
+    CHECK(countViolations("/voice0/region", "") == 0);
+    CHECK(countViolations("/voice0/state", "") == 0);
+    CHECK(countViolations("/retiring/count", "") == 0);
+
     // What the region doesn't have is ignored, with a warning
     CHECK(countViolations("/region0/ampeg_attack_cc21", "f") == 0);
     CHECK(countViolations("/region0/cc_range21", "ff") == 0);

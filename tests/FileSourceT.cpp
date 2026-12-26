@@ -8,6 +8,7 @@
 #include "sfizz/FileMetadata.h"
 #include "sfizz/FilePool.h"
 #include "sfizz/FileSource.h"
+#include "sfizz/HostFileSource.h"
 #include "sfizz/Region.h"
 #include "sfizz/Synth.h"
 #include "sfizz/parser/Parser.h"
@@ -444,4 +445,27 @@ TEST_CASE("[FileSource] File system reader")
     REQUIRE( file->read(expected.size() - 2, bytes, 4) == 2 );
     REQUIRE( file->read(expected.size(), bytes, 4) == 0 );
     REQUIRE( file->read(expected.size() + 100, bytes, 4) == 0 );
+}
+
+TEST_CASE("[FileSource] Files in memory which only differ by their casing")
+{
+    MemoryFileSource source;
+    for (const char* path : { "Kit/B.wav", "Kit/a.wav", "Kit/A.wav", "Kit/ab.wav" })
+        source.addFile(path, path, std::strlen(path));
+
+    const auto resolve = [&source](const std::string& path) {
+        std::string id;
+        int64_t version = 0;
+        return source.resolve(path, id, version) ? id : std::string {};
+    };
+    REQUIRE( resolve("Kit/a.wav") == "Kit/a.wav" );
+    REQUIRE( resolve("Kit/A.wav") == "Kit/A.wav" );
+    REQUIRE( resolve("kit/b.WAV") == "Kit/B.wav" );
+    REQUIRE( resolve("KIT/AB.wav") == "Kit/ab.wav" );
+    REQUIRE( resolve("Kit/c.wav").empty() );
+    REQUIRE( resolve("Kit/a.wa").empty() );
+
+    REQUIRE( source.removeFile("Kit/A.wav") );
+    REQUIRE( resolve("Kit/A.wav") == "Kit/a.wav" );
+    REQUIRE_FALSE( source.removeFile("Kit/A.wav") );
 }
