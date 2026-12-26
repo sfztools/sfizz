@@ -45,7 +45,7 @@ InstrumentLoader::InstrumentLoader(Resources& resources)
     effectFactory_.setLogger(&resources_.getLogger());
 }
 
-std::unique_ptr<Instrument> InstrumentLoader::load(const Settings& settings, absl::FunctionRef<void(Parser&)> parse)
+std::unique_ptr<Instrument> InstrumentLoader::load(const Settings& settings, std::shared_ptr<const FileSource> source, absl::FunctionRef<void(Parser&)> parse)
 {
     building_ = absl::make_unique<Instrument>(resources_, settings.sampleRate, settings.samplesPerBlock, settings.numVoices);
     currentSet_ = nullptr;
@@ -58,11 +58,16 @@ std::unique_ptr<Instrument> InstrumentLoader::load(const Settings& settings, abs
     defaultPath_.clear();
     embeddedSamples_.clear();
 
+    building_->fileSource = source;
+    parser_.setFileSource(std::move(source));
     parse(parser_);
 
     missingFiles_.clear();
-    for (const fs::path& file : parser_.getMissingFiles())
-        missingFiles_.push_back(u8EncodedString(file));
+    for (const fs::path& file : parser_.getMissingFiles()) {
+        std::string path = building_->fileSource->publicPath(file);
+        if (!absl::c_linear_search(missingFiles_, path))
+            missingFiles_.push_back(std::move(path));
+    }
 
     // permissive parsing for compatibility
     const bool success = loaderParsesPermissively || parser_.getErrorCount() == 0;
@@ -542,7 +547,8 @@ void InstrumentLoader::finalize(const Settings& settings)
         settings.preloadSize,
         building_->ramBased,
         std::move(embeddedSamples_),
-        &resources_.getLogger()
+        &resources_.getLogger(),
+        building_->fileSource
     };
 
     building_->rootDirectory = rootDirectory;
@@ -603,9 +609,9 @@ void InstrumentLoader::finalize(const Settings& settings)
         Region& region = building_->layers[currentRegionIndex]->getRegion();
         if (!region.isGenerator()) {
             if (!loader.checkSampleId(region.sampleId)) {
-                const std::string& name = region.sampleId.filename();
-                if (missingSamples.insert(name).second)
-                    missingFiles_.push_back(u8EncodedString(rootDirectory / u8Path(name)));
+                const std::string path = building_->fileSource->publicPath(rootDirectory / u8Path(region.sampleId.filename()));
+                if (missingSamples.insert(path).second)
+                    missingFiles_.push_back(path);
 
                 removeCurrentRegion();
                 continue;

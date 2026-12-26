@@ -4,6 +4,7 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
+#include "HostFileSource.h"
 #include "Synth.h"
 #include "Messaging.h"
 #include "sfizz.hpp"
@@ -54,6 +55,22 @@ bool sfz::Sfizz::loadSfzFile(const std::string& path)
 bool sfz::Sfizz::loadSfzString(const std::string& path, const std::string& text)
 {
     return synth->synth.loadSfzString(u8Path(path), text);
+}
+
+bool sfz::Sfizz::loadSfzFile(const std::string& path, std::shared_ptr<HostFileSource> source)
+{
+    if (!source)
+        return false;
+
+    return synth->synth.loadSfzFile(u8Path(path), makeFileSource(std::move(source)));
+}
+
+bool sfz::Sfizz::loadSfzString(const std::string& path, const std::string& text, std::shared_ptr<HostFileSource> source)
+{
+    if (!source)
+        return false;
+
+    return synth->synth.loadSfzString(u8Path(path), text, makeFileSource(std::move(source)));
 }
 
 static sfz::SfzExportMode synthExportMode(sfz::Sfizz::ExportMode mode)

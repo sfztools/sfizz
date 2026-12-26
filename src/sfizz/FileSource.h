@@ -76,14 +76,30 @@ public:
     /**
      * @brief Open a file, or return null if it cannot be read.
      *
-     * @param path a path given by resolve(), or that of an SFZ file or of a
-     *             file that it includes, which are not resolved first
+     * @param path a path given by resolve()
      */
     virtual std::unique_ptr<OpenFile> open(const fs::path& path) const = 0;
 
     /**
+     * @brief Open an SFZ file or a file that it includes, by a path which was
+     * not resolved.
+     */
+    virtual std::unique_ptr<OpenFile> openDocument(const fs::path& path) const { return open(path); }
+
+    /**
+     * @brief The path that the host sees for a file which was not resolved.
+     */
+    virtual std::string publicPath(const fs::path& path) const;
+
+    /**
+     * @brief What tells the sources apart. Two objects which read the same
+     * files can have the same identity, and then share the loaded samples.
+     */
+    virtual const void* identity() const { return this; }
+
+    /**
      * @brief Whether the paths are those of ordinary files, that a library can
-     * open by itself.
+     * open by itself. The other paths are only names for the source.
      */
     virtual bool hasNativePaths() const { return false; }
 

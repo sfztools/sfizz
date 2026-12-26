@@ -466,6 +466,8 @@ endif()
 add_library(sfizz_static STATIC ${_sfizz_static_exclude}
     sfizz/sfizz_wrapper.cpp
     sfizz/sfizz.cpp
+    sfizz/HostFileSource.cpp
+    sfizz/HostFileSource.h
     sfizz/sfizz_private.hpp
     ${_sfizz_all_object_exprs}
 )
@@ -566,6 +568,8 @@ if(SFIZZ_SHARED)
     add_library(sfizz_shared SHARED
         sfizz/sfizz_wrapper.cpp
         sfizz/sfizz.cpp
+        sfizz/HostFileSource.cpp
+        sfizz/HostFileSource.h
         ${_sfizz_all_object_exprs}
     )
     add_library(sfizz::shared ALIAS sfizz_shared)
