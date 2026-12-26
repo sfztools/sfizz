@@ -109,6 +109,7 @@ endif()
 target_compile_definitions(sfizz_tests PRIVATE
     "SFIZZ_TEST_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
     "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
+    $<$<BOOL:${SFIZZ_USE_SNDFILE}>:SFIZZ_USE_SNDFILE=1>
 )
 target_link_libraries(sfizz_tests PRIVATE
     Catch2::Catch2
@@ -129,6 +130,7 @@ catch_discover_tests(sfizz_tests)
 add_executable(sfizz_api_tests
     api/ApiHelpers.h
     api/ApiHelpers.cpp
+    api/AudioFilesT.cpp
     api/EffectsT.cpp
     api/ExtendedCCsT.cpp
     api/FilesT.cpp
