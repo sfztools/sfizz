@@ -206,3 +206,21 @@ TEST_CASE("[Effects] An effect with a param_offset out of range follows no CC") 
             CHECK(api::maxDifference(render(limiter + offset, cc, 1.0f), plain) == 0.0f);
     }
 }
+
+TEST_CASE("[Effects] The used CCs include the ones that the effects follow")
+{
+    api::Synth synth { R"(
+        <region> sample=*sine cutoff=500 cutoff_oncc20=100
+        <effect> type=com.mda.Overdrive param_offset=300
+        <effect> bus=fx1 type=com.mda.Limiter param_offset=508
+    )" };
+    // The Overdrive has 3 parameters, and the last ones of the Limiter are out of range
+    REQUIRE( synth.slots("/cc/slots") == std::vector<int> { 7, 10, 20, 300, 301, 302, 508, 509, 510, 511 } );
+
+    // Without an effect which follows CCs
+    synth.load(R"(
+        <region> sample=*sine cutoff=500 cutoff_oncc20=100
+        <effect> type=lofi bitred=90
+    )");
+    REQUIRE( synth.slots("/cc/slots") == std::vector<int> { 7, 10, 20 } );
+}

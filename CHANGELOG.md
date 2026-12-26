@@ -276,6 +276,7 @@ This project tries to adhere to [Semantic Versioning][2].
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
 - Every OSC message allocated memory on the audio thread
+- `/cc/slots` did not have the CCs that the effects follow through `param_offset`
 
 ## [1.2.3] - 2024-01-15
 

@@ -155,8 +155,8 @@ struct Instrument {
         bool haveFilterLFO { false };
     } settingsPerVoice;
 
-    // CCs: the set_cc values, the ones the regions use, and the ones the
-    // file sets (so that omitted effect CCs keep the processor defaults)
+    // CCs: the set_cc values, the ones the regions and effects use, and the
+    // ones the file sets (so that omitted effect CCs keep the processor defaults)
     std::array<float, config::numCCs> defaultCCValues {};
     BitArray<config::numCCs> usedCCs;
     BitArray<128> sustainOrSostenuto;
