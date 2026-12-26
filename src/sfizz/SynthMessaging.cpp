@@ -618,7 +618,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             if (auto point = m.getEGPoint()) {
                 float shape;
                 m.set(shape, Default::flexEGPointShape);
-                point->setShape(shape);
+                instrument.changeFlexEGShape(*point, shape);
             }
         } break;
         //----------------------------------------------------------------------

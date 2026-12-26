@@ -770,6 +770,9 @@ TEST_CASE("[RTSafety] Messages that read and change the regions are RT-safe")
         CHECK(countViolations("/region1/eg0/add_point", "") == 0);
     }
 
+    CHECK(countViolations("/region0/eg0/point0/shape", "f") == 0);
+    CHECK(countViolations("/region0/eg0/point0/shape", "f") == 0);
+    CHECK(countViolations("/region1/eg0/point0/shape", "f") == 0);
     CHECK(countViolations("/region0/filter2/cutoff", "f") == 0);
     CHECK(countViolations("/region0/eq3/frequency", "f") == 0);
 

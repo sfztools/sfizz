@@ -45,6 +45,8 @@ struct FlexEnvelope::Impl {
     float stageTime_ { 0.0 };
     bool stageSustained_ { false };
     const Curve* stageCurve_ { nullptr };
+    // A copy, since a message can change the shape of the point meanwhile
+    Curve stageShapeCurve_;
 
     //
     unsigned currentStageNumber_ { 0 };
@@ -386,7 +388,12 @@ bool FlexEnvelope::Impl::advanceToStage(unsigned stageNumber)
     currentTime_ = 0.0f;
     updateCurrentTimeAndLevel();
     stageSustained_ = int(stageNumber) == desc.sustain;
-    stageCurve_ = &point.curve(*curves_);
+    if (const Curve* shapeCurve = point.shapeCurve()) {
+        stageShapeCurve_ = *shapeCurve;
+        stageCurve_ = &stageShapeCurve_;
+    } else {
+        stageCurve_ = &curves_->getCurve(point.curveIndex);
+    }
 
     return true;
 };

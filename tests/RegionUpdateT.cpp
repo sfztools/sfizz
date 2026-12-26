@@ -302,3 +302,40 @@ TEST_CASE("[Region update] Voices made after adding filters and EQs by messages 
     render(synth);
     CHECK(synth.getNumActiveVoices() == 60);
 }
+
+TEST_CASE("[Region update] A shape set by a message applies to the next envelope stages")
+{
+    const auto sfz = [](const char* shape) {
+        return std::string("<region> sample=*saw key=60 cutoff=500 eg1_sustain=2 eg1_cutoff=2400"
+            " eg1_time1=0.2 eg1_level1=1 eg1_time2=0.1 eg1_level2=0.2 eg1_shape1=") + shape;
+    };
+
+    sfz::Synth before;
+    sfz::Synth after;
+    sfz::Synth synth;
+    before.loadSfzString("/region_update.sfz", sfz("3.3"));
+    after.loadSfzString("/region_update.sfz", sfz("-2"));
+    synth.loadSfzString("/region_update.sfz", sfz("3.3"));
+    for (sfz::Synth* s : { &before, &after, &synth }) {
+        render(*s);
+        s->noteOn(0, 60, 100);
+    }
+
+    REQUIRE(renderLeft(synth, 4) == renderLeft(before, 4));
+    renderLeft(after, 4);
+
+    // The note goes on, even if the shape changes several times
+    send(synth, "/region0/eg0/point0/shape", "f", { floatArg(5.0f) });
+    send(synth, "/region0/eg0/point0/shape", "f", { floatArg(-2.0f) });
+    CHECK(synth.getRegionView(0)->flexEGs[0].points[1].shape() == -2.0f);
+    CHECK(renderLeft(synth, 60) == renderLeft(before, 60));
+
+    for (sfz::Synth* s : { &before, &after, &synth }) {
+        s->allSoundOff();
+        s->noteOn(0, 60, 100);
+    }
+
+    const std::vector<float> output = renderLeft(synth, 60);
+    CHECK(output == renderLeft(after, 60));
+    CHECK(output != renderLeft(before, 60));
+}

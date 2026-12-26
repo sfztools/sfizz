@@ -121,6 +121,19 @@ size_t Instrument::addFlexEGPoint(FlexEGDescription& eg)
     return eg.points.size() - 2;
 }
 
+void Instrument::changeFlexEGShape(FlexEGPoint& point, float shape)
+{
+    std::shared_ptr<Curve> added;
+    if (!point.needsSpareCurve()) {
+        point.changeShape(shape, added);
+    } else if (numSpareShapeCurves_ > 0) {
+        point.changeShape(shape, spareShapeCurves_[--numSpareShapeCurves_]);
+    } else {
+        added = std::make_shared<Curve>();
+        point.changeShape(shape, added);
+    }
+}
+
 void Instrument::reserveAdditions()
 {
     const size_t numRegions = min(layers.size(), size_t { config::spareRegions });
@@ -130,6 +143,11 @@ void Instrument::reserveAdditions()
     spareFlexEGPoints_.reset(
         min(layers.size() * config::spareEnvelopesPerRegion, size_t { config::spareEnvelopes }),
         config::spareEnvelopeCapacity);
+
+    spareShapeCurves_.clear();
+    numSpareShapeCurves_ = min(layers.size() * config::spareEnvelopeCapacity, size_t { config::spareShapes });
+    for (size_t i = 0; i < numSpareShapeCurves_; ++i)
+        spareShapeCurves_.push_back(std::make_shared<Curve>());
 }
 
 void Instrument::equipVoicesForAdditions()

@@ -343,6 +343,11 @@ struct Instrument {
      */
     size_t addFlexEGPoint(FlexEGDescription& eg);
     /**
+     * @brief Change the shape of a point of a flex EG. The notes which are on
+     * the way to this point keep the previous shape until they reach it.
+     */
+    void changeFlexEGShape(FlexEGPoint& point, float shape);
+    /**
      * @brief Make room for what the functions above add, once the regions are
      * loaded, on the control thread
      */
@@ -510,6 +515,9 @@ private:
     SpareVectors<EQDescription> spareEQs_;
     SpareVectors<FlexEGDescription> spareFlexEGs_;
     SpareVectors<FlexEGPoint> spareFlexEGPoints_;
+    // Curves for the shapes that messages set, then the ones they replaced
+    std::vector<std::shared_ptr<Curve>> spareShapeCurves_;
+    size_t numSpareShapeCurves_ { 0 };
 
     // Distribution used to generate random value for the *rand opcodes
     std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };

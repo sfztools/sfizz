@@ -103,6 +103,8 @@ namespace config {
     constexpr int spareEnvelopes { 128 };
     constexpr int spareEnvelopesPerRegion { 4 };
     constexpr int spareEnvelopeCapacity { 16 };
+    // Envelope points whose shape messages can change
+    constexpr int spareShapes { 128 };
     constexpr int oscillatorsPerVoice { 9 };
     constexpr float uniformNoiseBounds { 1.0f };
     constexpr float noiseVariance { 0.25f };

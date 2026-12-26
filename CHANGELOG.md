@@ -205,8 +205,10 @@ This project tries to adhere to [Semantic Versioning][2].
   the file loads, and only allocate once it runs out. Adding a filter, an EQ or
   an envelope also reset the filters and envelopes of the notes that play, and
   crashed if they used a flex EG: these notes now go on unchanged. The messages
-  which add a CC to a region, change its keys, CCs or group, or set the shape of
-  an envelope point can still allocate.
+  which add a CC to a region, or change its keys, CCs or group can still allocate.
+- Setting the shape of an envelope point with an OSC message locked a mutex and
+  allocated on the audio thread, and a note on the way to this point read freed
+  memory.
 
 ## [1.2.3] - 2024-01-15
 

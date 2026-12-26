@@ -7,24 +7,45 @@
 #include "FlexEGDescription.h"
 #include "Curve.h"
 #include "MidiState.h"
+#include "utility/Debug.h"
 #include <absl/container/flat_hash_map.h>
 #include <cmath>
 #include <mutex>
 
 namespace sfz {
 
+static Curve buildShapeCurve(float shape) noexcept
+{
+    if (shape == 0)
+        return Curve::getDefault();
+
+    constexpr unsigned numPoints = Curve::NumValues;
+    float points[numPoints];
+    for (unsigned i = 0; i < numPoints; ++i) {
+        const float x = float(i) / (numPoints - 1);
+        points[i] = shape > 0 ? std::pow(x, 1 + shape) : 1 - std::pow(1 - x, 1 - shape);
+    }
+
+    return Curve::buildFromPoints(points);
+}
+
 void FlexEGPoint::setShape(float shape)
 {
     shape_ = shape;
     shapeCurve_ = FlexEGs::getShapeCurve(shape);
+    ownsShapeCurve_ = false;
 }
 
-const Curve& FlexEGPoint::curve(const CurveSet& curveSet) const
+void FlexEGPoint::changeShape(float shape, std::shared_ptr<Curve>& spare) noexcept
 {
-    if (shapeCurve_)
-        return *shapeCurve_;
-    else
-        return curveSet.getCurve(curveIndex);
+    if (!ownsShapeCurve_) {
+        ASSERT(spare);
+        shapeCurve_.swap(spare);
+        ownsShapeCurve_ = true;
+    }
+
+    shape_ = shape;
+    *shapeCurve_ = buildShapeCurve(shape);
 }
 
 ///
@@ -54,30 +75,7 @@ std::shared_ptr<Curve> FlexEGs::getShapeCurve(float shape)
     if (curve)
         return curve;
 
-    curve.reset(new Curve);
-
-    ///
-    constexpr unsigned numPoints = Curve::NumValues;
-    float points[numPoints];
-
-    if (shape == 0)
-        *curve = Curve::getDefault();
-    else if (shape > 0) {
-        for (unsigned i = 0; i < numPoints; ++i) {
-            float x = float(i) / (numPoints - 1);
-            points[i] = std::pow(x, 1 + shape);
-        }
-        *curve = Curve::buildFromPoints(points);
-    }
-    else if (shape < 0) {
-        for (unsigned i = 0; i < numPoints; ++i) {
-            float x = float(i) / (numPoints - 1);
-            points[i] = 1 - std::pow(1 - x, 1 - shape);
-        }
-        *curve = Curve::buildFromPoints(points);
-    }
-
-    ///
+    curve = std::make_shared<Curve>(buildShapeCurve(shape));
     slot = curve;
     return curve;
 }

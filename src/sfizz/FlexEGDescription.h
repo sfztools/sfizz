@@ -32,12 +32,26 @@ struct FlexEGPoint {
     float getLevel(const MidiState& state, int delay = 0) const noexcept;
 
     void setShape(float shape);
+    /**
+     * @brief Set the shape on the audio thread, without allocating. The first
+     * time, this takes the spare curve, and leaves the previous one there.
+     *
+     * @param spare must hold a curve if needsSpareCurve()
+     */
+    void changeShape(float shape, std::shared_ptr<Curve>& spare) noexcept;
+    bool needsSpareCurve() const noexcept { return !ownsShapeCurve_; }
     float shape() const noexcept { return shape_; }
-    const Curve& curve(const CurveSet& curveSet) const;
+    /**
+     * @brief The curve for the shape, or null if none is set. It goes away or
+     * changes along with the shape.
+     */
+    const Curve* shapeCurve() const noexcept { return shapeCurve_.get(); }
 
 private:
     float shape_ { Default::flexEGPointShape }; // 0: linear, positive: exp, negative: log
+    // Shared by the points with the same shape, until changeShape()
     std::shared_ptr<Curve> shapeCurve_;
+    bool ownsShapeCurve_ { false };
 };
 
 struct FlexEGDescription {
