@@ -139,6 +139,7 @@ add_executable(sfizz_api_tests
     api/ApiHelpers.h
     api/ApiHelpers.cpp
     api/FilterEqT.cpp
+    api/PolyphonyT.cpp
     Catch.h
 )
 target_link_libraries(sfizz_api_tests PRIVATE
