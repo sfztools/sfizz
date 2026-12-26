@@ -54,7 +54,6 @@ set(SFIZZ_TEST_SOURCES
     PolyphonyT.cpp
     ActivationsT.cpp
     RegionActivationT.cpp
-    RegionValueComputationsT.cpp
     SfzHelpersT.cpp
     FlexEGT.cpp
     EventEnvelopesT.cpp
@@ -142,6 +141,7 @@ add_executable(sfizz_api_tests
     api/ModulationsT.cpp
     api/PolyphonyT.cpp
     api/RegionActivationT.cpp
+    api/RegionGainsT.cpp
     api/RegionTriggersT.cpp
     api/RegionUpdateT.cpp
     api/RegionValuesSetT.cpp
