@@ -130,3 +130,56 @@ TEST_CASE("[CC] Extended CCs on offset and delay") // #854
         REQUIRE( starts(synth) == Starts { { 96000, 200 }, { 144000, 300 }, { 192000, 400 } } );
     }
 }
+
+TEST_CASE("[CC] The bipolar random CC136 modulates both ways")
+{
+    // Whether the notes went below and above what they are without the CC
+    struct Sides {
+        bool below;
+        bool above;
+    };
+    const auto sides = [](const std::string& opcodes, const std::string& fixed, auto measure) {
+        const auto play = [&measure](api::Synth& synth) {
+            synth.allSoundOff();
+            synth.noteOn(0, 60, 64);
+            return measure(synth.renderStereo(4));
+        };
+        const std::string region = "<region> sample=*saw key=60 ";
+        api::Synth reference { region + fixed };
+        const float center = play(reference);
+        api::Synth synth { region + fixed + " " + opcodes };
+        Sides sides {};
+        for (int i = 0; i < 30; ++i) {
+            const float value = play(synth);
+            sides.below = sides.below || value < 0.98f * center;
+            sides.above = sides.above || value > 1.02f * center;
+        }
+        return sides;
+    };
+    const auto leftPeak = [](const api::Synth::Stereo& output) { return api::peak(output.left); };
+    const auto requireBothSides = [](Sides sides) {
+        CHECK( sides.below );
+        CHECK( sides.above );
+    };
+
+    SECTION("Modulation")
+    {
+        requireBothSides(sides("pan_oncc136=100", "", leftPeak));
+    }
+
+    SECTION("Smoothed, from the start of the note")
+    {
+        requireBothSides(sides("pan_oncc136=100 pan_smoothcc136=10000", "", leftPeak));
+    }
+
+    SECTION("Envelope")
+    {
+        requireBothSides(sides("ampeg_sustain_oncc136=50", "ampeg_sustain=50", leftPeak));
+    }
+
+    SECTION("Velocity tracking")
+    {
+        requireBothSides(sides("amp_veltrack_oncc136=50", "amp_veltrack=50", leftPeak));
+        requireBothSides(sides("fil_veltrack_oncc136=9600", "cutoff=1000", leftPeak));
+    }
+}

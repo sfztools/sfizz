@@ -273,6 +273,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - WAV and AIFF files with a wrong chunk size could be read in an endless loop
   where `long` has 32 bits (Windows, WebAssembly), or have their audio data
   taken for chunks
+- The modulations by CC136 (bipolar random) lost their negative half. Its value no
+  longer goes through a curve, like the one of the pitch bend.
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
 - Every OSC message allocated memory on the audio thread

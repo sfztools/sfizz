@@ -96,7 +96,7 @@ struct EGDescription {
         float returnedValue { attack + velocity * vel2attack };
         for (auto& mod: ccAttack) {
             const auto& curve = curveSet.getCurve(mod.data.curve);
-            returnedValue += curve.evalNormalized(state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
+            returnedValue += curve.evalCC(mod.cc, state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
         }
         return returnedValue;
     }
@@ -113,7 +113,7 @@ struct EGDescription {
         float returnedValue { decay + velocity * vel2decay };
         for (auto& mod: ccDecay) {
             const auto& curve = curveSet.getCurve(mod.data.curve);
-            returnedValue += curve.evalNormalized(state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
+            returnedValue += curve.evalCC(mod.cc, state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
         }
         return returnedValue;
     }
@@ -130,7 +130,7 @@ struct EGDescription {
         float returnedValue { this->delay + velocity * vel2delay };
         for (auto& mod: ccDelay) {
             const auto& curve = curveSet.getCurve(mod.data.curve);
-            returnedValue += curve.evalNormalized(state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
+            returnedValue += curve.evalCC(mod.cc, state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
         }
         return returnedValue;
     }
@@ -147,7 +147,7 @@ struct EGDescription {
         float returnedValue { hold + velocity * vel2hold };
         for (auto& mod: ccHold) {
             const auto& curve = curveSet.getCurve(mod.data.curve);
-            returnedValue += curve.evalNormalized(state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
+            returnedValue += curve.evalCC(mod.cc, state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
         }
         return returnedValue;
     }
@@ -164,7 +164,7 @@ struct EGDescription {
         float returnedValue { release + velocity * vel2release };
         for (auto& mod: ccRelease) {
             const auto& curve = curveSet.getCurve(mod.data.curve);
-            returnedValue += curve.evalNormalized(state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
+            returnedValue += curve.evalCC(mod.cc, state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
         }
         return returnedValue;
     }
@@ -181,7 +181,7 @@ struct EGDescription {
         float returnedValue { start };
         for (auto& mod: ccStart) {
             const auto& curve = curveSet.getCurve(mod.data.curve);
-            returnedValue += curve.evalNormalized(state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
+            returnedValue += curve.evalCC(mod.cc, state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
         }
         return returnedValue;
     }
@@ -198,7 +198,7 @@ struct EGDescription {
         float returnedValue { sustain + velocity * vel2sustain };
         for (auto& mod: ccSustain) {
             const auto& curve = curveSet.getCurve(mod.data.curve);
-            returnedValue += curve.evalNormalized(state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
+            returnedValue += curve.evalCC(mod.cc, state.getCCValueAt(mod.cc, delay)) * mod.data.modifier;
         }
         return returnedValue;
     }
