@@ -35,10 +35,10 @@ Synth::Synth()
     sfizz_set_receive_callback(client_.get(), &Synth::receive);
 }
 
-Synth::Synth(const std::string& sfz)
+Synth::Synth(const std::string& sfz, unsigned numMissingFiles)
     : Synth()
 {
-    load(sfz);
+    load(sfz, numMissingFiles);
 }
 
 void Synth::addConstantSample(const std::string& path, float seconds, float level)
@@ -69,10 +69,10 @@ void Synth::addConstantSample(const std::string& path, float seconds, float leve
     REQUIRE( sfizz_add_memory_file(files_.get(), path.c_str(), wav.data(), wav.size()) );
 }
 
-void Synth::load(const std::string& sfz)
+void Synth::load(const std::string& sfz, unsigned numMissingFiles)
 {
     REQUIRE( sfizz_load_string_from_source(get(), "test.sfz", sfz.c_str(), files_.get()) );
-    REQUIRE( sfizz_get_num_missing_files(get()) == 0 );
+    REQUIRE( sfizz_get_num_missing_files(get()) == numMissingFiles );
 }
 
 std::vector<float> Synth::render(int numBlocks)
@@ -92,25 +92,30 @@ void Synth::renderSeconds(float seconds)
     render(static_cast<int>(std::ceil(seconds * sampleRate / blockSize)));
 }
 
-std::vector<Voice> Synth::voices()
+std::vector<int> Synth::voiceSlots()
 {
-    const int numSlots = sfizz_get_num_active_voices(get()) > 0 ? ask("/num_voices").arg.i : 0;
-    std::vector<Voice> voices;
-    for (int i = 0; i < numSlots; ++i) {
-        const std::string prefix = "/voice" + std::to_string(i);
-        if (ask(prefix + "/trigger_type").signature != "s")
-            continue; // This voice is free
-
-        Voice voice;
-        voice.trigger = answer_.text;
-        voice.number = ask(prefix + "/trigger_number").arg.i;
-        voice.velocity = static_cast<int>(std::lround(127.0f * ask(prefix + "/trigger_value").arg.f));
-        voices.push_back(voice);
+    std::vector<int> slots;
+    const std::vector<uint8_t> bits = ask("/voice/slots", "b").blob;
+    for (size_t i = 0; i < 8 * bits.size(); ++i) {
+        if ((bits[i / 8] >> (i % 8)) & 1)
+            slots.push_back(static_cast<int>(i));
     }
 
-    // The messages only reach as many voices as the polyphony, and only those of
-    // the current instrument
-    REQUIRE( static_cast<int>(voices.size()) == numVoices() );
+    // The messages only reach the voices of the current instrument, while the
+    // number of voices counts those of the replaced ones too
+    REQUIRE( std::min(static_cast<int>(slots.size()), readInt("/num_voices")) == numVoices() );
+    return slots;
+}
+
+std::vector<Voice> Synth::voices()
+{
+    std::vector<Voice> voices;
+    for (int slot : voiceSlots()) {
+        const std::string prefix = "/voice" + std::to_string(slot);
+        voices.push_back({ readText(prefix + "/trigger_type"), readInt(prefix + "/trigger_number"),
+            static_cast<int>(std::lround(127.0f * readFloat(prefix + "/trigger_value"))) });
+    }
+
     std::sort(voices.begin(), voices.end(), [](const Voice& a, const Voice& b) {
         return std::tie(a.number, a.velocity, a.trigger) < std::tie(b.number, b.velocity, b.trigger);
     });
@@ -146,16 +151,24 @@ void Synth::receive(void* data, int, const char*, const char* sig, const sfizz_a
     answer.signature = sig;
     if (answer.signature == "s")
         answer.text = args[0].s;
+    else if (answer.signature == "b")
+        answer.blob.assign(args[0].b->data, args[0].b->data + args[0].b->size);
     else if (!answer.signature.empty())
         answer.arg = args[0];
 }
 
-const Synth::Answer& Synth::ask(const std::string& path)
+const Synth::Answer& Synth::ask(const std::string& path, const std::string& signature)
 {
+    INFO( path );
     answer_ = {};
     sfizz_send_message(get(), client_.get(), 0, path.c_str(), "", nullptr);
+    REQUIRE( answer_.signature == signature );
     return answer_;
 }
+
+int Synth::readInt(const std::string& path) { return ask(path, "i").arg.i; }
+float Synth::readFloat(const std::string& path) { return ask(path, "f").arg.f; }
+std::string Synth::readText(const std::string& path) { return ask(path, "s").text; }
 
 bool allFinite(const std::vector<float>& signal)
 {

@@ -12,8 +12,8 @@
 
 #include "../Catch.h"
 #include <sfizz.h>
+#include <cstdint>
 #include <iosfwd>
-#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -44,11 +44,11 @@ public:
     static constexpr int blockSize { 1024 };
 
     Synth();
-    explicit Synth(const std::string& sfz);
+    explicit Synth(const std::string& sfz, unsigned numMissingFiles = 0);
 
     /// Adds a mono WAV file with a constant level
     void addConstantSample(const std::string& path, float seconds, float level = 0.5f);
-    void load(const std::string& sfz);
+    void load(const std::string& sfz, unsigned numMissingFiles = 0);
 
     // The velocities and the values are the MIDI ones, from 0 to 127
     void noteOn(int delay, int key, int velocity) { sfizz_send_note_on(get(), delay, key, velocity); }
@@ -68,20 +68,30 @@ public:
     std::vector<Voice> voices();
     std::vector<int> keys();
     std::vector<int> velocities();
+    /// Not more than the polyphony, even if other voices fade out above it
     int numVoices();
+    /// The slots of these voices, for the messages such as /voice0/state
+    std::vector<int> voiceSlots();
+
+    // The answers to messages. A test fails when there is none, or when it has
+    // another type.
+    int readInt(const std::string& path);
+    float readFloat(const std::string& path);
+    std::string readText(const std::string& path);
 
     /// For the functions which are not above
     sfizz_synth_t* get() const { return synth_.get(); }
 
 private:
-    // The answer to the last message, which has at most one argument here
+    // The answer to the last message, which has one argument here
     struct Answer {
         std::string signature;
         std::string text;
+        std::vector<uint8_t> blob;
         sfizz_arg_t arg;
     };
     static void receive(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
-    const Answer& ask(const std::string& path);
+    const Answer& ask(const std::string& path, const std::string& signature);
 
     Answer answer_ {};
     std::unique_ptr<sfizz_file_source_t, Deleter> files_;
