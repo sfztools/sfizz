@@ -126,6 +126,17 @@ void Activations::update(Layer& layer, const MidiState* pressedKeys)
         resetKeyswitches(layer, pressedKeys);
 }
 
+void Activations::reserveAdditions(size_t numLayers)
+{
+    const auto reserve = [numLayers](LayerViewVector& list) { list.reserve(list.size() + numLayers); };
+    absl::c_for_each(notes_, reserve);
+    absl::c_for_each(lastKeyswitch_, reserve);
+    absl::c_for_each(upKeyswitch_, reserve);
+    absl::c_for_each(downKeyswitch_, reserve);
+    reserve(previousKeyswitch_);
+    absl::c_for_each(ccs_, reserve);
+}
+
 void Activations::resetKeyswitches(Layer& layer, const MidiState* pressedKeys) noexcept
 {
     const LayerEvents& events = layer.events_;

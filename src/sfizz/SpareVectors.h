@@ -40,13 +40,18 @@ public:
      * If no spare is left, or if it is too small, this does nothing: adding the
      * element then allocates.
      */
-    void makeRoom(std::vector<T>& vector)
+    void makeRoom(std::vector<T>& vector) { makeRoomFor(vector, vector.size() + 1); }
+
+    /**
+     * @brief Make room for some number of elements in total, like makeRoom()
+     */
+    void makeRoomFor(std::vector<T>& vector, size_t size)
     {
-        if (vector.size() < vector.capacity() || numLeft_ == 0)
+        if (size <= vector.capacity() || numLeft_ == 0)
             return;
 
         std::vector<T>& spare = vectors_[numLeft_ - 1];
-        if (spare.capacity() <= vector.size())
+        if (spare.capacity() < size)
             return;
 
         --numLeft_;

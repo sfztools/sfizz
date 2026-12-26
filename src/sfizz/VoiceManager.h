@@ -65,6 +65,12 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     void ensureNumPolyphonyGroups(int groupIdx) noexcept;
 
     /**
+     * @brief Make some groups in advance, so that adding them with
+     * ensureNumPolyphonyGroups() does not allocate on the audio thread
+     */
+    void reservePolyphonyGroups(size_t numGroups);
+
+    /**
      * @brief Set the polyphony for a given group
      * If the number of polyphony groups is too small, it will
      * be increased.
@@ -227,6 +233,7 @@ private:
     std::vector<Voice*> temp_;
     // These are the `group=` groups where you can off voices
     absl::flat_hash_map<int, PolyphonyGroup> polyphonyGroups_;
+    std::vector<PolyphonyGroup> sparePolyphonyGroups_;
     std::unique_ptr<VoiceStealer> stealer_ { absl::make_unique<OldestStealer>() };
     StealingAlgorithm stealingAlgorithm_ { StealingAlgorithm::Oldest };
 

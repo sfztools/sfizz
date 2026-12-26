@@ -29,6 +29,7 @@
 #include "modulations/ModMatrix.h"
 #include "utility/NumericId.h"
 #include <absl/functional/function_ref.h>
+#include <absl/strings/string_view.h>
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
 #include <algorithm>
@@ -309,8 +310,8 @@ struct Instrument {
      * keys, CCs, keyswitches, trigger or conditions. The layer then listens to
      * the new events, and its switches follow the current MIDI state.
      *
-     * The audio thread calls it. This can allocate, like the messages which
-     * use it.
+     * The audio thread calls it. This uses the room made by
+     * reserveAdditions(), and only allocates once it runs out.
      *
      * @param change changes the region of the layer
      */
@@ -356,6 +357,10 @@ struct Instrument {
     {
         return map.getOrEmplace(cc, std::get<SpareVectors<CCData<T>>>(spareCCs_));
     }
+    /**
+     * @brief Change the sw_label of a region
+     */
+    void changeKeyswitchLabel(Region& region, absl::string_view label);
     /**
      * @brief Make room for what the functions above add, once the regions are
      * loaded, on the control thread
@@ -531,6 +536,10 @@ private:
         SpareVectors<CCData<UncheckedRange<float>>>,
         SpareVectors<CCData<ModifierCurvePair<float>>>>
         spareCCs_;
+    SpareVectors<std::pair<int, float>> spareDelayedReleases_;
+    // Strings for the labels that messages set, then the ones they replaced
+    std::vector<std::string> spareLabels_;
+    size_t numSpareLabels_ { 0 };
     // Curves for the shapes that messages set, then the ones they replaced
     std::vector<std::shared_ptr<Curve>> spareShapeCurves_;
     size_t numSpareShapeCurves_ { 0 };

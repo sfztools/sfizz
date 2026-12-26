@@ -82,8 +82,8 @@ public:
 
     /**
      * @brief List a layer for the events of its region, after any change to the
-     * region or for a new layer. This only touches the lists which differ. It can
-     * allocate.
+     * region or for a new layer. This only touches the lists which differ. It
+     * allocates if they are full, see reserveAdditions().
      *
      * If the keyswitches changed, the layer starts from the current ones.
      *
@@ -91,6 +91,12 @@ public:
      *                    sw_up, on the audio thread; null when loading a file
      */
     void update(Layer& layer, const MidiState* pressedKeys = nullptr);
+
+    /**
+     * @brief Make room for more layers in each list, so that update() does not
+     * allocate on the audio thread
+     */
+    void reserveAdditions(size_t numLayers);
 
 private:
     void resetKeyswitches(Layer& layer, const MidiState* pressedKeys) noexcept;

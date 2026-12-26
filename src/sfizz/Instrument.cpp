@@ -78,6 +78,9 @@ void Instrument::changeActivation(Layer& layer, absl::FunctionRef<void(Region&)>
 {
     change(layer.getRegion());
     activations.update(layer, &layer.midiState_);
+    const size_t maxDelayedReleases = layer.maxDelayedReleases();
+    spareDelayedReleases_.makeRoomFor(layer.delayedSustainReleases_, maxDelayedReleases);
+    spareDelayedReleases_.makeRoomFor(layer.delayedSostenutoReleases_, maxDelayedReleases);
     layer.reserveDelayedReleases();
     layer.syncWithMidiState(static_cast<float>(resources_.getBeatClock().getBeatsPerSecond()));
 }
@@ -134,8 +137,34 @@ void Instrument::changeFlexEGShape(FlexEGPoint& point, float shape)
     }
 }
 
+void Instrument::changeKeyswitchLabel(Region& region, absl::string_view label)
+{
+    if (!region.keyswitchLabel)
+        region.keyswitchLabel.emplace();
+
+    std::string& current = *region.keyswitchLabel;
+    if (current.capacity() < label.size() && numSpareLabels_ > 0
+        && spareLabels_[numSpareLabels_ - 1].capacity() >= label.size())
+        current.swap(spareLabels_[--numSpareLabels_]);
+
+    current.assign(label.data(), label.size());
+}
+
 void Instrument::reserveAdditions()
 {
+    activations.reserveAdditions(min(layers.size(), size_t { config::spareActivations }));
+    voiceManager.reservePolyphonyGroups(config::sparePolyphonyGroups);
+    // For the sustain and the sostenuto pedal, over any key range
+    spareDelayedReleases_.reset(2 * min(layers.size(), size_t { config::spareReleaseRegions }),
+        max(size_t { config::delayedReleaseVoices }, size_t { 128 }));
+
+    spareLabels_.clear();
+    spareLabels_.resize(min(layers.size(), size_t { config::spareLabels }));
+    for (std::string& label : spareLabels_)
+        label.reserve(config::spareLabelLength);
+
+    numSpareLabels_ = spareLabels_.size();
+
     const size_t numRegions = min(layers.size(), size_t { config::spareRegions });
     spareFilters_.reset(numRegions, config::spareRegionCapacity);
     spareEQs_.reset(numRegions, config::spareRegionCapacity);

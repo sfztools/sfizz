@@ -93,8 +93,21 @@ bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
 
 void VoiceManager::ensureNumPolyphonyGroups(int groupIdx) noexcept
 {
-    if (!polyphonyGroups_.contains(groupIdx))
+    if (polyphonyGroups_.contains(groupIdx))
+        return;
+
+    if (sparePolyphonyGroups_.empty()) {
         polyphonyGroups_.emplace(groupIdx, PolyphonyGroup{});
+    } else {
+        polyphonyGroups_.emplace(groupIdx, std::move(sparePolyphonyGroups_.back()));
+        sparePolyphonyGroups_.pop_back();
+    }
+}
+
+void VoiceManager::reservePolyphonyGroups(size_t numGroups)
+{
+    polyphonyGroups_.reserve(polyphonyGroups_.size() + numGroups);
+    sparePolyphonyGroups_.resize(numGroups);
 }
 
 void VoiceManager::setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept

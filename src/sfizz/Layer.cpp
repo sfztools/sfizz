@@ -43,13 +43,18 @@ void Layer::initializeActivations()
     ccSwitched_.set();
 }
 
-void Layer::reserveDelayedReleases()
+size_t Layer::maxDelayedReleases() const noexcept
 {
     if (region_.trigger != Trigger::release)
-        return;
+        return 0;
 
     const auto keyLength = static_cast<unsigned>(region_.keyRange.length());
-    const auto size = std::max(config::delayedReleaseVoices, keyLength);
+    return std::max(config::delayedReleaseVoices, keyLength);
+}
+
+void Layer::reserveDelayedReleases()
+{
+    const size_t size = maxDelayedReleases();
     delayedSustainReleases_.reserve(size);
     delayedSostenutoReleases_.reserve(size);
 }

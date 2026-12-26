@@ -190,7 +190,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
             });
         } break;
         MATCH("/region&/sw_label", "") { m.reply(&Region::keyswitchLabel); } break;
-        MATCH("/region&/sw_label", "s") { m.set(&Region::keyswitchLabel); } break;
+        MATCH("/region&/sw_label", "s") { if (auto region = m.getRegion()) instrument.changeKeyswitchLabel(*region, args[0].s); } break;
         MATCH("/region&/sw_up", "") { m.reply(&Region::upKeyswitch); } break;
         MATCH("/region&/sw_up", "i") { m.setActivation(&Region::upKeyswitch, Default::key); } break;
         MATCH("/region&/sw_up", "s") { m.setActivation(&Region::upKeyswitch, Default::key); } break;

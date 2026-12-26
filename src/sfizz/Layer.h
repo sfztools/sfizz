@@ -63,6 +63,10 @@ public:
      * notes do not allocate.
      */
     void reserveDelayedReleases();
+    /**
+     * @brief The delayed releases to have room for, or 0 if the region has none
+     */
+    size_t maxDelayedReleases() const noexcept;
 
     /**
      * @brief Given the current midi state, is the region switched on?

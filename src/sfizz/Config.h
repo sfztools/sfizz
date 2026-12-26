@@ -105,6 +105,13 @@ namespace config {
     constexpr int spareEnvelopeCapacity { 16 };
     // The settings of the regions which can get more CCs, for each type of value
     constexpr int spareCCMaps { 256 };
+    // How many regions can be added to each key, keyswitch and CC
+    constexpr int spareActivations { 16 };
+    constexpr int sparePolyphonyGroups { 16 };
+    // The regions which can become release regions
+    constexpr int spareReleaseRegions { 64 };
+    constexpr int spareLabels { 32 };
+    constexpr int spareLabelLength { 63 };
     // Envelope points whose shape messages can change
     constexpr int spareShapes { 128 };
     constexpr int oscillatorsPerVoice { 9 };

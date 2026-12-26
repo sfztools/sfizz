@@ -808,3 +808,56 @@ TEST_CASE("[RTSafety] Messages that read and change the regions are RT-safe")
     synth.renderBlock(buffer);
     CHECK(ScopedRTGuard::violations() == 0);
 }
+
+TEST_CASE("[RTSafety] Messages that change what plays the regions are RT-safe")
+{
+    sfz::Synth synth;
+    synth.setLogBufferingEnabled(true);
+    REQUIRE(synth.loadSfzString("messages.sfz", R"(
+        <region> sample=*saw key=60
+        <region> sample=*sine key=62 sw_last=24
+    )"));
+
+    sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
+    synth.noteOn(0, 60, 100);
+    synth.renderBlock(buffer);
+    sfz::Client client { nullptr };
+
+    const auto countViolations = [&](const char* path, const char* sig, sfizz_arg_t first, sfizz_arg_t second) {
+        const sfizz_arg_t args[2] { first, second };
+        ScopedRTGuard guard;
+        synth.dispatchMessage(client, 0, path, sig, args);
+        return ScopedRTGuard::violations();
+    };
+
+    const auto integer = [](int value) { sfizz_arg_t arg; arg.i = value; return arg; };
+    const auto wide = [](int64_t value) { sfizz_arg_t arg; arg.h = value; return arg; };
+    const auto real = [](float value) { sfizz_arg_t arg; arg.f = value; return arg; };
+    const auto text = [](const char* value) { sfizz_arg_t arg; arg.s = value; return arg; };
+
+    CHECK(countViolations("/region0/key_range", "ii", integer(0), integer(127)) == 0);
+    CHECK(countViolations("/region1/key_range", "ii", integer(0), integer(127)) == 0);
+    CHECK(countViolations("/region0/sw_last", "ii", integer(20), integer(30)) == 0);
+    CHECK(countViolations("/region1/sw_last", "i", integer(26), {}) == 0);
+    CHECK(countViolations("/region0/sw_down", "i", integer(40), {}) == 0);
+    CHECK(countViolations("/region0/sw_up", "i", integer(41), {}) == 0);
+    CHECK(countViolations("/region0/sw_previous", "i", integer(42), {}) == 0);
+    CHECK(countViolations("/region0/cc_range30", "ff", real(0.0f), real(0.5f)) == 0);
+    CHECK(countViolations("/region1/start_cc_range31", "ff", real(0.5f), real(1.0f)) == 0);
+    CHECK(countViolations("/region0/trigger", "s", text("release"), {}) == 0);
+    CHECK(countViolations("/region1/sw_label", "s", text("A label too long for the small string optimization"), {}) == 0);
+    for (int group = 1; group <= 16; ++group)
+        CHECK(countViolations("/region0/group", "h", wide(group * 100), {}) == 0);
+
+    CHECK(synth.getRegionView(1)->keyswitchLabel == std::string("A label too long for the small string optimization"));
+    CHECK(synth.getRegionView(0)->trigger == sfz::Trigger::release);
+
+    ScopedRTGuard guard;
+    synth.noteOn(0, 26, 100);
+    synth.cc(0, 64, 127);
+    synth.noteOn(0, 42, 100);
+    synth.noteOff(0, 42, 100);
+    synth.cc(0, 64, 0);
+    synth.renderBlock(buffer);
+    CHECK(ScopedRTGuard::violations() == 0);
+}
