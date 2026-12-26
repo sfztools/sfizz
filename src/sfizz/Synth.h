@@ -216,14 +216,16 @@ public:
     /**
      * @brief Set an engine option, moved into its range, on any thread. The
      * audio thread applies it at its next call.
+     *
+     * @return @false if the value is not a number, in which case nothing changes.
      */
-    void setOption(HostOption option, float value) noexcept { options_.set(option, value); }
+    bool setOption(HostOption option, float value) noexcept;
     /**
      * @brief Get the last value that the host gave to an option, or its
      * default, on any thread. A keyboard mapping also changes the root key and
      * the tuning frequency.
      */
-    float getOption(HostOption option) const noexcept { return options_.get(option); }
+    float getOption(HostOption option) const noexcept;
 
     // Shorter names for some options
     void setScalaRootKey(int rootKey) noexcept { setOption(HostOption::ScalaRootKey, static_cast<float>(rootKey)); }
@@ -231,8 +233,8 @@ public:
     void setTuningFrequency(float frequency) noexcept { setOption(HostOption::TuningFrequency, frequency); }
     float getTuningFrequency() const noexcept { return getOption(HostOption::TuningFrequency); }
     void loadStretchTuningByRatio(float ratio) noexcept { setOption(HostOption::StretchTuning, ratio); }
-    void setSustainCancelsRelease(bool value) noexcept { setOption(HostOption::SustainCancelsRelease, value); }
-    void setLegacyLevels(bool value) noexcept { setOption(HostOption::LegacyLevels, value); }
+    void setSustainCancelsRelease(bool value) noexcept { setOption(HostOption::SustainCancelsRelease, value ? 1.0f : 0.0f); }
+    void setLegacyLevels(bool value) noexcept { setOption(HostOption::LegacyLevels, value ? 1.0f : 0.0f); }
     bool getLegacyLevels() const noexcept { return getOption(HostOption::LegacyLevels) != 0.0f; }
     void setMinimumNoteDuration(float duration) noexcept { setOption(HostOption::MinimumNoteDuration, duration); }
     float getMinimumNoteDuration() const noexcept { return getOption(HostOption::MinimumNoteDuration); }
@@ -918,7 +920,6 @@ private:
      */
     void resetInstruments() noexcept;
 
-
     /**
      * @brief Apply the options that the host changed, on the audio thread.
      */
@@ -933,12 +934,6 @@ private:
     {
         return mode == ProcessFreewheeling ? HostOption::FreewheelingOscillatorQuality : HostOption::OscillatorQuality;
     }
-
-    /**
-     * @brief Load a keyboard mapping, which replaces the root key and the
-     * tuning frequency of the host.
-     */
-    bool loadMapping(absl::FunctionRef<bool(Tuning&)> load);
 
     /**
      * @brief Reply to a message about what a load fixes: it reads nothing that

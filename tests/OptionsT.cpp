@@ -185,6 +185,60 @@ TEST_CASE("[Options] Messages and functions change the same value")
     REQUIRE(option(synth, "/volume") == -12.0f);
 }
 
+TEST_CASE("[Options] A message only sets a value that the option can have")
+{
+    const SynthPtr synth = makeSynth();
+    Receiver receiver;
+    const auto send = [&](const char* path, const char* sig) {
+        const sfizz_arg_t args[2] {};
+        sfizz_send_message(synth.get(), receiver.client.get(), 0, path, sig, args);
+    };
+    const auto sendValue = [&](const char* path, const char* sig, sfizz_arg_t arg) {
+        sfizz_send_message(synth.get(), receiver.client.get(), 0, path, sig, &arg);
+    };
+    const auto number = [](float value) { sfizz_arg_t arg {}; arg.f = value; return arg; };
+    const auto integer = [](int value) { sfizz_arg_t arg {}; arg.i = value; return arg; };
+    const auto text = [](const char* value) { sfizz_arg_t arg {}; arg.s = value; return arg; };
+
+    // Any option takes both types of numbers
+    sendValue("/volume", "i", integer(-6));
+    REQUIRE(option(synth, "/volume") == -6.0f);
+    sendValue("/sample_quality", "f", number(4.0f));
+    REQUIRE(option(synth, "/sample_quality") == 4.0f);
+    sendValue("/legacy_levels", "f", number(1.0f));
+    REQUIRE(option(synth, "/legacy_levels") == 1.0f);
+
+    // Only a switch can be on or off
+    for (const char* sig : { "T", "F", "N", "ff" }) {
+        INFO(sig);
+        send("/volume", sig);
+        REQUIRE(option(synth, "/volume") == -6.0f);
+        send("/tuning_frequency", sig);
+        REQUIRE(option(synth, "/tuning_frequency") == 440.0f);
+        send("/sample_quality", sig);
+        REQUIRE(option(synth, "/sample_quality") == 4.0f);
+    }
+    sendValue("/volume", "s", text("on"));
+    REQUIRE(option(synth, "/volume") == -6.0f);
+    sendValue("/sustain_cancels_release", "s", text("on"));
+    REQUIRE(option(synth, "/sustain_cancels_release") == 1.0f);
+    sendValue("/sustain_cancels_release", "s", text("bogus"));
+    REQUIRE(option(synth, "/sustain_cancels_release") == 1.0f);
+    sendValue("/sustain_cancels_release", "s", text("off"));
+    REQUIRE(option(synth, "/sustain_cancels_release") == 0.0f);
+
+    // Not a number
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    sfizz_set_volume(synth.get(), nan);
+    REQUIRE(option(synth, "/volume") == -6.0f);
+    sendValue("/volume", "f", number(nan));
+    REQUIRE(option(synth, "/volume") == -6.0f);
+    sendValue("/tuning_frequency", "f", number(nan));
+    REQUIRE(option(synth, "/tuning_frequency") == 440.0f);
+    sendValue("/sustain_cancels_release", "f", number(nan));
+    REQUIRE(option(synth, "/sustain_cancels_release") == 0.0f);
+}
+
 TEST_CASE("[Options] The volume applies to the next block")
 {
     const SynthPtr synth = makeSynth("<region> sample=*sine");
@@ -229,6 +283,76 @@ TEST_CASE("[Options] A keyboard mapping and the tuning options replace each othe
     REQUIRE_FALSE(sfizz_load_kbm_string(synth.get(), "not a mapping"));
     render(synth.get());
     REQUIRE(option(synth, "/scala_root_key") == 64.0f);
+}
+
+namespace {
+
+// Maps the 12 notes of an octave, with A4 at 432 Hz
+const char* const twelveNoteMapping = "12\n0\n127\n60\n69\n432.0\n12\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n";
+const char* const twelveNotes = "Twelve\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n";
+const char* const fiveNotes = "Five\n5\n240.0\n480.0\n720.0\n960.0\n2/1\n";
+
+// The mapping needs more notes than this scale has, so the scale only loads if
+// something replaced the mapping
+bool usesTwelveNoteMapping(const SynthPtr& synth)
+{
+    const bool fails = !sfizz_load_scala_string(synth.get(), fiveNotes);
+    sfizz_load_scala_string(synth.get(), twelveNotes);
+    return fails;
+}
+
+} // namespace
+
+TEST_CASE("[Options] A tuning option replaces the mapping before the audio thread runs")
+{
+    const SynthPtr synth = makeSynth();
+    for (const char* path : { "/tuning_frequency", "/scala_root_key" }) {
+        INFO(path);
+        REQUIRE(sfizz_load_kbm_string(synth.get(), twelveNoteMapping));
+        render(synth.get());
+        REQUIRE(usesTwelveNoteMapping(synth));
+        REQUIRE(sfizz_set_option(synth.get(), path, 64.0f));
+        REQUIRE_FALSE(usesTwelveNoteMapping(synth));
+        REQUIRE(option(synth, path) == 64.0f);
+        render(synth.get());
+        REQUIRE_FALSE(usesTwelveNoteMapping(synth));
+        REQUIRE(option(synth, path) == 64.0f);
+    }
+}
+
+TEST_CASE("[Options] The last of a mapping and a tuning option wins, from any thread")
+{
+    const SynthPtr synth = makeSynth();
+    constexpr int numRounds = 2000;
+    std::atomic<int> started { 0 }, ended { 0 };
+    std::thread host([&] {
+        for (int round = 1; round <= numRounds; ++round) {
+            while (started < round)
+                std::this_thread::yield();
+
+            // At various times of the load
+            for (int i = 0; i < round % 50; ++i)
+                sfizz_set_option(synth.get(), "/volume", static_cast<float>(-i));
+
+            sfizz_set_option(synth.get(), "/tuning_frequency", 450.0f);
+            ended = round;
+        }
+    });
+
+    int numErrors = 0;
+    for (int round = 1; round <= numRounds; ++round) {
+        started = round;
+        numErrors += !sfizz_load_kbm_string(synth.get(), twelveNoteMapping);
+        while (ended < round)
+            std::this_thread::yield();
+
+        // Either the mapping with its frequency, or the option without the mapping
+        render(synth.get());
+        const float expected = usesTwelveNoteMapping(synth) ? 432.0f : 450.0f;
+        numErrors += option(synth, "/tuning_frequency") != expected;
+    }
+    host.join();
+    REQUIRE(numErrors == 0);
 }
 
 TEST_CASE("[Options] Any thread sets and reads options while the audio thread renders")
@@ -345,13 +469,16 @@ TEST_CASE("[Query] The control thread queries while the audio thread edits the r
 {
     const SynthPtr synth = makeSynth(infoFile);
     std::atomic<bool> stop { false };
+    int numEdits = 0;
     std::thread audio([&] {
         Receiver receiver;
-        for (int i = 0; !stop; ++i) {
-            sfizz_arg_t keys[2] {};
-            keys[0].i = 30 + i % 10;
-            keys[1].i = 60;
-            sfizz_send_message(synth.get(), receiver.client.get(), 0, "/region0/key_range", "ii", keys);
+        for (int i = 0; i < 50 || !stop; ++i) {
+            sfizz_arg_t volume {};
+            volume.f = static_cast<float>(-1 - i % 10);
+            sfizz_send_message(synth.get(), receiver.client.get(), 0, "/region0/volume", "f", &volume);
+            sfizz_send_message(synth.get(), receiver.client.get(), 0, "/region0/volume", "", nullptr);
+            // A load can replace the region in between
+            numEdits += receiver.sig == "f" && receiver.arg.f == volume.f;
             sfizz_send_note_on(synth.get(), 0, 41, 100);
             render(synth.get());
         }
@@ -368,4 +495,5 @@ TEST_CASE("[Query] The control thread queries while the audio thread edits the r
     stop = true;
     audio.join();
     REQUIRE(answered);
+    REQUIRE(numEdits > 0);
 }

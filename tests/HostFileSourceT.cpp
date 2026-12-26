@@ -490,7 +490,7 @@ TEST_CASE("[HostFileSource] Files in memory which only differ by their casing")
     const auto resolve = [&source](const std::string& path) {
         std::string id;
         int64_t version = 0;
-        return source.resolve(path, id, version) ? id : std::string {};
+        return source.resolvePath(path, id, version) ? id : std::string {};
     };
     REQUIRE( resolve("Kit/a.wav") == "Kit/a.wav" );
     REQUIRE( resolve("Kit/A.wav") == "Kit/A.wav" );

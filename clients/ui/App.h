@@ -39,8 +39,9 @@ struct GLFWwindow;
  * the CT thread load files and change settings while the RT thread renders,
  * so there is no lock between them.
  *
- * Engine introspection (used CCs, keyswitches, ...) goes through the
- * synth messaging client: the UI enqueues query paths, the RT thread sends
+ * What a load fixes (used keys and CCs, labels, counts) is read on the CT
+ * thread after each load. The rest (CC values, sample names, ...) goes through
+ * the synth messaging client: the UI enqueues query paths, the RT thread sends
  * them, and the replies are ferried back through a lock-free ring.
  */
 class App {
@@ -74,15 +75,13 @@ private:
         char sig[9];
         double nums[4];
         char str[256];
-        uint8_t blob[64];
-        uint32_t blobSize;
         int nargs;
     };
 
     static void audioTrampoline(void* userData, float* out, uint32_t frameCount);
     static void receiveTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
-    //! Engine events (/event/loaded on the control thread, /event/keyswitch on
-    //! the real-time thread): only sets atomics, picked up in scheduleQueries().
+    //! Engine events (/event/keyswitch on the real-time thread): only sets an
+    //! atomic, picked up in scheduleQueries().
     static void eventTrampoline(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
     void buildUI();
@@ -102,7 +101,7 @@ private:
     static void dropTrampoline(GLFWwindow* window, int count, const char** paths);
     void loadDefaultInstrument();
     void readUnknownOpcodes();
-    void resetInstrumentState();
+    void readInstrumentInfo();
     void querySampleNames();
     void syncVoiceSubscription(bool visible);
     void addRecent(const std::string& path);
@@ -110,7 +109,7 @@ private:
 
     const SynthPtr synth_ { sfizz_create_synth() };
     ClientPtr client_;
-    ClientPtr eventClient_; // receives /event/loaded and /event/keyswitch
+    ClientPtr eventClient_; // receives /event/keyswitch
     ClientPtr waterfallClient_; // receives the voice lifecycle for the voices pane
     std::vector<std::string> unknownOpcodes_; // of the last loaded file
     static constexpr const char* voiceTracePath = "/trace/voice/*";
@@ -127,24 +126,22 @@ private:
     std::vector<float> scratchL_;
     std::vector<float> scratchR_;
 
-    // RT-applied control state (setVolume/allSoundOff are RT-only in the API)
-    std::atomic<float> pendingVolume_ { 0.0f };
-    std::atomic<bool> volumeDirty_ { false };
+    // RT-applied control state (allSoundOff is RT-only in the API)
     std::atomic<bool> allSoundOffRequested_ { false };
     std::atomic<int> activeVoices_ { 0 }; // from the RT thread, for display
     static constexpr int noKeyswitchEvent = -2; // -1 is a valid "no current switch"
-    std::atomic<bool> slotsDirty_ { false }; // a file was loaded: query the slots again
     std::atomic<int> keyswitchEvent_ { noKeyswitchEvent }; // latest /event/keyswitch value
 
     // Engine introspection state, UI thread only.
+    int numGroups_ = 0;
+    int numMasters_ = 0;
+    int numCurves_ = 0;
     std::array<bool, numCCs> usedCCs_ {};
     std::array<float, numCCs> ccValues_ {};
-    std::array<bool, numCCs> ccLabelKnown_ {};
     std::array<bool, numNotes> playableNotes_ {}; // keys mapped by a region (/key/slots)
     std::vector<std::string> regionSamples_; // /region<N>/sample, for the voices pane
     size_t nextSampleQuery_ = 0; // next region to query, batched over frames
     std::array<bool, numNotes> keySwitchNotes_ {};
-    std::array<bool, numNotes> swLabelKnown_ {};
     std::unordered_map<int, std::string> ccLabels_;
     std::unordered_map<int, std::string> swLabels_;
     int currentSwitch_ = -1;
@@ -162,5 +159,6 @@ private:
     float rightWidth_ = 260.0f;
     float pianoHeight_ = 160.0f;
     int numVoices_ = 64;
+    float volume_ = 0.0f;
     int pitchBend_ = 0;
 };

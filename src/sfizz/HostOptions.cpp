@@ -7,9 +7,9 @@
 #include "HostOptions.h"
 #include "Defaults.h"
 #include "Tuning.h"
-#include "utility/Debug.h"
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 
 namespace sfz {
 
@@ -75,22 +75,8 @@ HostOptions::HostOptions() noexcept
 
 void HostOptions::set(HostOption option, float value) noexcept
 {
-    follow(option, hostOptionSpec(option).adjust(value));
-    changed_.fetch_or(bit(option), std::memory_order_release);
-}
-
-void HostOptions::follow(HostOption option, float value) noexcept
-{
     values_[static_cast<size_t>(option)].store(value, std::memory_order_relaxed);
-}
-
-unsigned HostOptions::withdrawChanges(std::initializer_list<HostOption> options) noexcept
-{
-    unsigned bits = 0;
-    for (HostOption option : options)
-        bits |= bit(option);
-
-    return changed_.fetch_and(~bits, std::memory_order_acq_rel) & bits;
+    changed_.fetch_or(bit(option), std::memory_order_release);
 }
 
 } // namespace sfz
