@@ -164,6 +164,8 @@ This project tries to adhere to [Semantic Versioning][2].
     `/log/*` paths with `sfizz_subscribe` instead.
   - `sfizz_set_broadcast_callback`: the engine never sent broadcast messages.
     Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
+- `sfizz_export_midnam` (#1417): build the document from the labels, which
+  `sfizz_query_instrument` gives. The LV2 plugin of sfizz-ui has an example.
 - These functions of the C API, which had few or no known callers:
   - `sfizz_get_num_bytes`: send the message `/mem/buffers` instead.
   - `sfizz_add_external_definitions` and `sfizz_clear_external_definitions`:
