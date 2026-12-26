@@ -9,8 +9,8 @@
 #include "Catch.h"
 #include "TestHelpers.h"
 #include "sfizz.h"
-#include "sfizz.hpp"
 #include "sfizz/Config.h"
+#include "sfizz/HostFileSource.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -194,7 +194,9 @@ constexpr int steadyBlocks { static_cast<int>(sampleFrames) / blockSize - 2 * fi
 
 void requireWholeSample(sfizz_synth_t* synth)
 {
-    REQUIRE( sfizz_get_preload_size(synth) < sampleFrames / 2 );
+    float preloadSize = 0.0f;
+    REQUIRE( sfizz_get_option(synth, "/preload_size", &preloadSize) );
+    REQUIRE( preloadSize < static_cast<float>(sampleFrames / 2) );
     sfizz_enable_freewheeling(synth);
     sfizz_send_note_on(synth, 0, 60, 127);
     render(synth, firstBlocks);
@@ -305,8 +307,8 @@ TEST_CASE("[HostFileSource] The same path in another source is another file")
     const SourcePtr source = host.makeSource();
     const SourcePtr otherSource = other.makeSource();
 
-    sfz::Sfizz synth;
-    sfizz_synth_t* handle = synth.handle();
+    const SynthPtr synth = makeSynth();
+    sfizz_synth_t* handle = synth.get();
     const auto getCC20 = [handle] {
         render(handle, 1);
         float value = -1.0f;
@@ -513,31 +515,36 @@ TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8")
     REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
 }
 
-TEST_CASE("[HostFileSource] The C++ API")
+TEST_CASE("[HostFileSource] Text and exports use the paths of the source")
 {
-    auto source = std::make_shared<sfz::MemoryFileSource>();
-    const std::string wav = makeConstantWav(16384);
+    const SourcePtr source { sfizz_create_memory_file_source() };
     const std::string sfz = region + "../Samples/long.wav";
-    source->addFile("Piano/main.sfz", sfz.data(), sfz.size());
-    source->addFile("Samples/long.wav", wav.data(), wav.size());
+    add(source.get(), "Piano/main.sfz", sfz);
+    add(source.get(), "Samples/long.wav", makeConstantWav(16384));
 
-    sfz::Sfizz synth;
-    REQUIRE( synth.loadSfzFile("Piano/main.sfz", source) );
-    REQUIRE( synth.getNumRegions() == 1 );
-    REQUIRE( synth.loadSfzString("Piano/other.sfz", sfz + "\n" + sfz, source) );
-    REQUIRE( synth.getNumRegions() == 2 );
-    REQUIRE_FALSE( synth.loadSfzFile("Piano/main.sfz", nullptr) );
-    REQUIRE_FALSE( synth.loadSfzString("Piano/main.sfz", sfz, nullptr) );
+    const SynthPtr synth = makeSynth();
+    const auto exportText = [&synth](const char* path) {
+        char* text = sfizz_export_string(synth.get(), path, SFIZZ_EXPORT_GROUPS_ONLY);
+        const std::string copy = text ? text : "";
+        sfizz_free_memory(text);
+        return copy;
+    };
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get()) );
+    REQUIRE( sfizz_get_num_regions(synth.get()) == 1 );
+    REQUIRE( sfizz_load_string_from_source(synth.get(), "Piano/other.sfz", (sfz + "\n" + sfz).c_str(), source.get()) );
+    REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
+    REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", nullptr) );
+    REQUIRE_FALSE( sfizz_load_string_from_source(synth.get(), "Piano/main.sfz", sfz.c_str(), nullptr) );
 
     // The paths of the exported text are those of the source too
-    const std::string moved = synth.exportSfzString("main.sfz");
+    const std::string moved = exportText("main.sfz");
     REQUIRE( moved.find("sample=Samples/long.wav") != std::string::npos );
-    REQUIRE( synth.loadSfzString("main.sfz", moved, source) );
-    REQUIRE( synth.getNumRegions() == 2 );
-    REQUIRE( synth.exportSfzString("Other/main.sfz").find("sample=../Samples/long.wav") != std::string::npos );
+    REQUIRE( sfizz_load_string_from_source(synth.get(), "main.sfz", moved.c_str(), source.get()) );
+    REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
+    REQUIRE( exportText("Other/main.sfz").find("sample=../Samples/long.wav") != std::string::npos );
 
     // The files of the system are still there
-    REQUIRE( synth.loadSfzFile(testFile("labels.sfz").string()) );
+    REQUIRE( sfizz_load_file(synth.get(), testFile("labels.sfz").string().c_str()) );
 }
 
 TEST_CASE("[HostFileSource] A relative path does not depend on the previous load")

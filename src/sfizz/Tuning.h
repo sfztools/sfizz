@@ -22,6 +22,9 @@ class Logger;
  */
 class Tuning {
 public:
+    static constexpr int defaultRootKey = 60;
+    static constexpr float defaultTuningFrequency = 440.0f;
+
     Tuning();
     ~Tuning();
 

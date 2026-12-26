@@ -8,7 +8,7 @@
 // the application and for the documents of a folder, and the rendering of a note.
 // It only uses the public API of sfizz.
 
-#include <sfizz.hpp>
+#include <sfizz.h>
 #include <android/asset_manager.h>
 #include <android/asset_manager_jni.h>
 #include <jni.h>
@@ -59,9 +59,55 @@ std::string toString(JNIEnv* env, jstring string)
 }
 
 ///
+// The files of the application, given to sfizz through its C functions
+
+class File {
+public:
+    virtual ~File() = default;
+    virtual int64_t read(uint64_t offset, void* buffer, size_t count) = 0;
+    virtual int64_t size() = 0;
+};
+
+class Source {
+public:
+    virtual ~Source() = default;
+    // Changes the id if it is not the path
+    virtual bool resolve(const std::string& path, std::string& id) = 0;
+    virtual std::unique_ptr<File> open(const std::string& id) = 0;
+
+    // sfizz deletes the source when nothing uses it anymore
+    static sfizz_file_source_t* create(std::unique_ptr<Source> source)
+    {
+        sfizz_file_callbacks_t callbacks {};
+        callbacks.resolve = [](void* data, const char* path, const char** id, int64_t*) {
+            auto& self = *static_cast<Source*>(data);
+            self.lastId_ = path;
+            if (!self.resolve(path, self.lastId_))
+                return false;
+
+            *id = self.lastId_.c_str();
+            return true;
+        };
+        callbacks.open = [](void* data, const char* id) -> void* {
+            return static_cast<Source*>(data)->open(id).release();
+        };
+        callbacks.read = [](void*, void* file, uint64_t offset, void* buffer, size_t count) {
+            return static_cast<File*>(file)->read(offset, buffer, count);
+        };
+        callbacks.size = [](void*, void* file) { return static_cast<File*>(file)->size(); };
+        callbacks.close = [](void*, void* file) { delete static_cast<File*>(file); };
+        callbacks.release = [](void* data) { delete static_cast<Source*>(data); };
+        return sfizz_create_file_source(&callbacks, source.release());
+    }
+
+private:
+    std::string lastId_; // sfizz copies it as soon as resolve returns
+};
+
+///
 // Assets
 
-class AssetFile : public sfz::HostFile {
+class AssetFile : public File {
 public:
     explicit AssetFile(AAsset* asset)
         : asset_(asset)
@@ -88,7 +134,7 @@ private:
     AAsset* asset_;
 };
 
-class AssetSource : public sfz::HostFileSource {
+class AssetSource : public Source {
 public:
     AssetSource(JNIEnv* env, jobject manager)
         : javaManager_(env->NewGlobalRef(manager))
@@ -98,9 +144,9 @@ public:
 
     ~AssetSource() override { javaEnv()->DeleteGlobalRef(javaManager_); }
 
-    bool resolve(const std::string& path, std::string&, int64_t&) override { return open(path) != nullptr; }
+    bool resolve(const std::string& path, std::string&) override { return open(path) != nullptr; }
 
-    std::unique_ptr<sfz::HostFile> open(const std::string& id) override
+    std::unique_ptr<File> open(const std::string& id) override
     {
         AAsset* asset = AAssetManager_open(manager_, id.c_str(), AASSET_MODE_RANDOM);
         if (!asset)
@@ -117,7 +163,7 @@ private:
 ///
 // Documents
 
-class DescriptorFile : public sfz::HostFile {
+class DescriptorFile : public File {
 public:
     explicit DescriptorFile(int descriptor)
         : descriptor_(descriptor)
@@ -141,7 +187,7 @@ private:
     int descriptor_;
 };
 
-class DocumentSource : public sfz::HostFileSource {
+class DocumentSource : public Source {
 public:
     DocumentSource(JNIEnv* env, jobject folder)
         : folder_(env->NewGlobalRef(folder))
@@ -154,7 +200,7 @@ public:
 
     ~DocumentSource() override { javaEnv()->DeleteGlobalRef(folder_); }
 
-    bool resolve(const std::string& path, std::string& id, int64_t&) override
+    bool resolve(const std::string& path, std::string& id) override
     {
         JNIEnv* env = javaEnv();
         jstring javaPath = env->NewStringUTF(path.c_str());
@@ -173,7 +219,7 @@ public:
         return true;
     }
 
-    std::unique_ptr<sfz::HostFile> open(const std::string& id) override
+    std::unique_ptr<File> open(const std::string& id) override
     {
         JNIEnv* env = javaEnv();
         jstring uri = env->NewStringUTF(id.c_str());
@@ -194,34 +240,48 @@ private:
 ///
 // Rendering
 
+struct SynthDeleter {
+    void operator()(sfizz_synth_t* synth) const { sfizz_free(synth); }
+};
+
 // Renders a note, whose sample is streamed by the background threads. Without a
 // source, sfizz opens the files itself.
-jfloatArray render(JNIEnv* env, const std::string& path, std::shared_ptr<sfz::HostFileSource> source, int note)
+jfloatArray render(JNIEnv* env, const std::string& path, std::unique_ptr<Source> source, int note)
 {
-    sfz::Sfizz synth;
-    synth.setSampleRate(sampleRate);
-    synth.setSamplesPerBlock(blockSize);
-    synth.setPreloadSize(preloadSize);
+    const std::unique_ptr<sfizz_synth_t, SynthDeleter> owner { sfizz_create_synth() };
+    sfizz_synth_t* synth = owner.get();
+    sfizz_set_sample_rate(synth, sampleRate);
+    sfizz_set_samples_per_block(synth, blockSize);
+    sfizz_set_preload_size(synth, preloadSize);
 
-    const bool loaded = source ? synth.loadSfzFile(path, std::move(source)) : synth.loadSfzFile(path);
-    if (!loaded || !synth.getMissingFiles().empty()) {
+    bool loaded = false;
+    if (source) {
+        sfizz_file_source_t* files = Source::create(std::move(source));
+        loaded = sfizz_load_file_from_source(synth, path.c_str(), files);
+        sfizz_free_file_source(files); // The synth keeps what it needs
+    } else {
+        loaded = sfizz_load_file(synth, path.c_str());
+    }
+
+    const int numMissingFiles = static_cast<int>(sfizz_get_num_missing_files(synth));
+    if (!loaded || numMissingFiles > 0) {
         std::string message = "Could not load " + path + ", missing files:";
-        for (const std::string& file : synth.getMissingFiles())
-            message += " " + file;
+        for (int i = 0; i < numMissingFiles; ++i)
+            message += std::string(" ") + sfizz_get_missing_file(synth, i);
 
         env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message.c_str());
         return nullptr;
     }
 
     // Each block waits for the background threads, so the output is always the same
-    synth.enableFreeWheeling();
-    synth.noteOn(0, note, 127);
+    sfizz_enable_freewheeling(synth);
+    sfizz_send_note_on(synth, 0, note, 127);
 
     std::vector<float> left(numBlocks * blockSize);
     std::vector<float> right(left.size());
     for (size_t start = 0; start < left.size(); start += blockSize) {
         float* channels[] = { &left[start], &right[start] };
-        synth.renderBlock(channels, blockSize);
+        sfizz_render_block(synth, channels, 2, blockSize);
     }
 
     left.insert(left.end(), right.begin(), right.end());
@@ -252,13 +312,13 @@ JNIEXPORT jfloatArray JNICALL Java_org_sfztools_sfizz_filetest_Renderer_renderFi
 JNIEXPORT jfloatArray JNICALL Java_org_sfztools_sfizz_filetest_Renderer_renderAsset(
     JNIEnv* env, jobject, jobject assets, jstring path, jint note)
 {
-    return render(env, toString(env, path), std::make_shared<AssetSource>(env, assets), note);
+    return render(env, toString(env, path), std::make_unique<AssetSource>(env, assets), note);
 }
 
 JNIEXPORT jfloatArray JNICALL Java_org_sfztools_sfizz_filetest_Renderer_renderDocument(
     JNIEnv* env, jobject, jobject folder, jstring path, jint note)
 {
-    return render(env, toString(env, path), std::make_shared<DocumentSource>(env, folder), note);
+    return render(env, toString(env, path), std::make_unique<DocumentSource>(env, folder), note);
 }
 
 }

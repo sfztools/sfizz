@@ -632,7 +632,7 @@ public:
     absl::optional<int> checkCC(int i = 0)
     {
         auto cc = index(i);
-        return cc <= config::numCCs ? cc : absl::nullopt;
+        return cc < config::numCCs ? cc : absl::nullopt;
     }
 
     absl::optional<int> checkNote(int i = 0)

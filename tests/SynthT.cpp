@@ -575,8 +575,12 @@ TEST_CASE("[Synth] Regions without their sample keep their number and never play
         <region> key=60
         <region> key=60 sample=doesNotExist.wav oscillator=on
         <region> key=62 sample=*saw eq1_gain=3
+        <region> key=64 sample=doesNotExist.wav sw_last=24
     )"));
-    REQUIRE(synth.getNumRegions() == 5);
+    REQUIRE(synth.getNumRegions() == 6);
+    REQUIRE(synth.getInstrument().usedKeys.test(62));
+    REQUIRE_FALSE(synth.getInstrument().usedKeys.test(64));
+    REQUIRE_FALSE(synth.getInstrument().lastKeyswitches.test(24));
     REQUIRE(synth.getInstrument().numOutputs == 1);
     REQUIRE_FALSE(synth.getInstrument().usedCCs.test(20));
     REQUIRE_FALSE(synth.getInstrument().usedCCs.test(21));
@@ -608,7 +612,7 @@ TEST_CASE("[Synth] Regions without their sample keep their number and never play
         "/region4/enabled,T : {  }",
         "/region1/eq0/gain,f : { 6 }",
         "/region1/eq0/frequency,f : { 50 }",
-        "/region1/key_range,ii : { 62, 62 }",
+        "/region1/key_range,ii : { 60, 60 }",
         "/region1/enabled,F : {  }",
     });
 

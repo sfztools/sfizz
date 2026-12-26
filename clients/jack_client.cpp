@@ -21,7 +21,7 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 // SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-#include "sfizz.hpp"
+#include "SynthHandles.h"
 #include "sfizz/Config.h"
 #include "sfizz/import/sfizz_import.h"
 #include "MidiHelpers.h"
@@ -56,7 +56,7 @@
 static constexpr uint32_t maxChannels = static_cast<uint32_t>(sfz::config::maxChannels);
 static constexpr uint32_t maxStereoOutputs = maxChannels / 2;
 
-sfz::Sfizz synth;
+static const SynthPtr synth { sfizz_create_synth() };
 
 static jack_port_t* midiInputPort;
 static std::array<jack_port_t*, maxChannels> outputPort {};
@@ -77,13 +77,10 @@ static std::atomic<int> lastNote { -1 };
 
 static void onSynthMessage(void* /*data*/, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
 {
-    if (std::string_view(path) == SFIZZ_PATH_TRACE_VOICE_STARTED) { // sig "iiifi"
-        int32_t voiceId = 0, regionIndex = 0, note = 0, trigger = 0;
-        float velocity = 0.0f;
-        if (sfz::unpackMessageArgs(sig, args, voiceId, regionIndex, note, velocity, trigger)) {
-            lastVoiceId.store(voiceId, std::memory_order_relaxed);
-            lastNote.store(note, std::memory_order_relaxed);
-        }
+    // The arguments are the voice, the region, the note, the velocity and the trigger
+    if (std::string_view(path) == SFIZZ_PATH_TRACE_VOICE_STARTED && std::string_view(sig) == "iiifi") {
+        lastVoiceId.store(args[0].i, std::memory_order_relaxed);
+        lastNote.store(args[2].i, std::memory_order_relaxed);
     }
     numVoiceEvents.fetch_add(1, std::memory_order_relaxed);
 }
@@ -98,7 +95,7 @@ static void printLogRecord(void* /*data*/, const sfizz_log_record_t* record)
 
 int process(jack_nframes_t numFrames, void* arg)
 {
-    auto* synth = reinterpret_cast<sfz::Sfizz*>(arg);
+    auto* synth = static_cast<sfizz_synth_t*>(arg);
 
     auto* buffer = jack_port_get_buffer(midiInputPort, numFrames);
     assert(buffer);
@@ -129,27 +126,27 @@ int process(jack_nframes_t numFrames, void* arg)
 
         switch (midi::status(event.buffer[0])) {
         case midi::noteOff: noteoff:
-            synth->noteOff(event.time, event.buffer[1], event.buffer[2]);
+            sfizz_send_note_off(synth, event.time, event.buffer[1], event.buffer[2]);
             break;
         case midi::noteOn:
             if (event.buffer[2] == 0)
                 goto noteoff;
-            synth->noteOn(event.time, event.buffer[1], event.buffer[2]);
+            sfizz_send_note_on(synth, event.time, event.buffer[1], event.buffer[2]);
             break;
         case midi::polyphonicPressure:
-            synth->polyAftertouch(event.time, event.buffer[1], event.buffer[2]);
+            sfizz_send_poly_aftertouch(synth, event.time, event.buffer[1], event.buffer[2]);
             break;
         case midi::controlChange:
-            synth->cc(event.time, event.buffer[1], event.buffer[2]);
+            sfizz_send_cc(synth, event.time, event.buffer[1], event.buffer[2]);
             break;
         case midi::programChange:
             // Not implemented
             break;
         case midi::channelPressure:
-            synth->channelAftertouch(event.time, event.buffer[1]);
+            sfizz_send_channel_aftertouch(synth, event.time, event.buffer[1]);
             break;
         case midi::pitchBend:
-            synth->pitchWheel(event.time, midi::buildAndCenterPitch(event.buffer[1], event.buffer[2]));
+            sfizz_send_pitch_wheel(synth, event.time, midi::buildAndCenterPitch(event.buffer[1], event.buffer[2]));
             break;
         case midi::systemMessage:
             // Not implemented
@@ -157,7 +154,7 @@ int process(jack_nframes_t numFrames, void* arg)
         }
     }
 
-    synth->renderBlock(output.data(), numFrames, static_cast<int>(numOutputs / 2));
+    sfizz_render_block(synth, output.data(), static_cast<int>(numOutputs), static_cast<int>(numFrames));
 
     return 0;
 }
@@ -167,11 +164,11 @@ int sampleBlockChanged(jack_nframes_t nframes, void* arg)
     if (arg == nullptr)
         return 0;
 
-    auto* synth = reinterpret_cast<sfz::Sfizz*>(arg);
+    auto* synth = static_cast<sfizz_synth_t*>(arg);
     // DBG("Sample per block changed to " << nframes);
     std::lock_guard<std::mutex> controlLock { controlMutex };
     std::lock_guard<SpinMutex> lock { processMutex };
-    synth->setSamplesPerBlock(nframes);
+    sfizz_set_samples_per_block(synth, static_cast<int>(nframes));
     return 0;
 }
 
@@ -180,11 +177,11 @@ int sampleRateChanged(jack_nframes_t nframes, void* arg)
     if (arg == nullptr)
         return 0;
 
-    auto* synth = reinterpret_cast<sfz::Sfizz*>(arg);
+    auto* synth = static_cast<sfizz_synth_t*>(arg);
     // DBG("Sample rate changed to " << nframes);
     std::lock_guard<std::mutex> controlLock { controlMutex };
     std::lock_guard<SpinMutex> lock { processMutex };
-    synth->setSampleRate(nframes);
+    sfizz_set_sample_rate(synth, static_cast<float>(nframes));
     return 0;
 }
 
@@ -203,7 +200,7 @@ static void done(int sig)
 bool loadInstrument(const char* fpath)
 {
     const char* importFormat = nullptr;
-    if (!sfizz_load_or_import_file(synth.handle(), fpath, &importFormat)) {
+    if (!sfizz_load_or_import_file(synth.get(), fpath, &importFormat)) {
         std::cout << "Could not load the instrument file: " << fpath << '\n';
         return false;
     }
@@ -211,26 +208,14 @@ bool loadInstrument(const char* fpath)
     std::cout << "Instrument loaded: " << fpath << '\n';
     std::cout << "===========================" << '\n';
     std::cout << "Total:" << '\n';
-    std::cout << "\tMasters: " << synth.getNumMasters() << '\n';
-    std::cout << "\tGroups: " << synth.getNumGroups() << '\n';
-    std::cout << "\tRegions: " << synth.getNumRegions() << '\n';
-    std::cout << "\tCurves: " << synth.getNumCurves() << '\n';
-    std::cout << "\tPreloadedSamples: " << synth.getNumPreloadedSamples() << '\n';
-#if 0 // not currently in public API
+    std::cout << "\tMasters: " << queryInstrumentCount(synth.get(), "/num_masters") << '\n';
+    std::cout << "\tGroups: " << queryInstrumentCount(synth.get(), "/num_groups") << '\n';
+    std::cout << "\tRegions: " << sfizz_get_num_regions(synth.get()) << '\n';
+    std::cout << "\tCurves: " << queryInstrumentCount(synth.get(), "/num_curves") << '\n';
+    std::cout << "\tPreloadedSamples: " << sfizz_get_num_preloaded_samples(synth.get()) << '\n';
     std::cout << "===========================" << '\n';
-    std::cout << "Included files:" << '\n';
-    for (auto& file : synth.getParser().getIncludedFiles())
-        std::cout << '\t' << file << '\n';
-    std::cout << "===========================" << '\n';
-    std::cout << "Defines:" << '\n';
-    for (auto& define : synth.getParser().getDefines())
-        std::cout << '\t' << define.first << '=' << define.second << '\n';
-#endif
-    std::cout << "===========================" << '\n';
-    std::cout << "Unknown opcodes:";
-    for (auto& opcode : synth.getUnknownOpcodes())
-        std::cout << opcode << ',';
-    std::cout << '\n';
+    const SynthTextPtr unknownOpcodes { sfizz_get_unknown_opcodes(synth.get()) };
+    std::cout << "Unknown opcodes:" << (unknownOpcodes ? unknownOpcodes.get() : "") << '\n';
     if (importFormat) {
         std::cout << "===========================" << '\n';
         std::cout << "Import format: " << importFormat << '\n';
@@ -306,14 +291,14 @@ void cliThreadProc()
         } else if (kw == "set_preload_size") {
             try {
                 std::lock_guard<std::mutex> lock { controlMutex };
-                synth.setPreloadSize(stoi(args));
+                sfizz_set_preload_size(synth.get(), stoi(args));
             } catch (...) {
                 std::cout << "ERROR: Can't set preload size!\n";
             }
         } else if (kw == "set_voices") {
             try {
                 std::lock_guard<std::mutex> lock { controlMutex };
-                synth.setNumVoices(stoi(args));
+                sfizz_set_num_voices(synth.get(), stoi(args));
             } catch (...) {
                 std::cout << "ERROR: Can't set num of voices!\n";
             }
@@ -364,25 +349,25 @@ int main(int argc, char** argv)
     std::cout << '\n';
 
 
-    synth.setPreloadSize(preload_size);
-    synth.setNumVoices(num_voices);
+    sfizz_set_preload_size(synth.get(), preload_size);
+    sfizz_set_num_voices(synth.get(), static_cast<int>(num_voices));
 
     // Opt-in logging: subscribe to voice trace events only when verbose state
     // output is requested, and buffer text log messages for the main loop.
     struct VoiceTraceSubscription {
-        sfz::Sfizz::ClientPtr client;
+        ClientPtr client;
         ~VoiceTraceSubscription()
         {
             if (client)
-                synth.unsubscribe("/trace/voice/*");
+                sfizz_unsubscribe(synth.get(), "/trace/voice/*");
         }
     } voiceTrace;
     if (verboseState) {
-        voiceTrace.client = sfz::Sfizz::createClient(nullptr);
-        sfz::Sfizz::setReceiveCallback(*voiceTrace.client, &onSynthMessage);
-        synth.subscribe("/trace/voice/*", *voiceTrace.client);
+        voiceTrace.client.reset(sfizz_create_client(nullptr));
+        sfizz_set_receive_callback(voiceTrace.client.get(), &onSynthMessage);
+        sfizz_subscribe(synth.get(), "/trace/voice/*", voiceTrace.client.get());
     }
-    synth.setLogBufferingEnabled(true);
+    sfizz_set_log_buffering_enabled(synth.get(), true);
 
     numOutputs = num_outputs * 2;
 
@@ -402,12 +387,12 @@ int main(int argc, char** argv)
         std::cout << "Connected to JACK" << '\n';
     }
 
-    synth.setSamplesPerBlock(jack_get_buffer_size(client));
-    synth.setSampleRate(jack_get_sample_rate(client));
+    sfizz_set_samples_per_block(synth.get(), static_cast<int>(jack_get_buffer_size(client)));
+    sfizz_set_sample_rate(synth.get(), static_cast<float>(jack_get_sample_rate(client)));
 
-    jack_set_sample_rate_callback(client, sampleRateChanged, &synth);
-    jack_set_buffer_size_callback(client, sampleBlockChanged, &synth);
-    jack_set_process_callback(client, process, &synth);
+    jack_set_sample_rate_callback(client, sampleRateChanged, synth.get());
+    jack_set_buffer_size_callback(client, sampleBlockChanged, synth.get());
+    jack_set_process_callback(client, process, synth.get());
 
     midiInputPort = jack_port_register(client, "input", JACK_DEFAULT_MIDI_TYPE, JackPortIsInput, 0);
     if (midiInputPort == nullptr) {
@@ -457,15 +442,11 @@ int main(int argc, char** argv)
     signal(SIGQUIT, done);
 
     while (!shouldClose) {
-        synth.pumpLog(&printLogRecord, nullptr);
+        sfizz_pump_log(synth.get(), &printLogRecord, nullptr);
         if (verboseState) {
-            std::cout << "Active voices: " << synth.getNumActiveVoices() << '\n';
+            std::cout << "Active voices: " << sfizz_get_num_active_voices(synth.get()) << '\n';
             std::cout << "Voice events: " << numVoiceEvents.load()
                       << " (last: voice " << lastVoiceId.load() << ", note " << lastNote.load() << ")\n";
-#ifndef NDEBUG
-            std::cout << "Allocated buffers: " << synth.getAllocatedBuffers() << '\n';
-            std::cout << "Total size: " << synth.getAllocatedBytes() << '\n';
-#endif
         }
         std::this_thread::sleep_for(std::chrono::seconds(1));
     }

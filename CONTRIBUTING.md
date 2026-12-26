@@ -25,10 +25,10 @@ Note that we aim at implementing the sfz spec as a whole, and possibly some exte
 
 UI and plugin-related issues should rather go in https://github.com/sfztools/sfizz-ui.
 
-### Using the C or C++ library
+### Using the library
 
 Sfizz is liberally licensed and you can freely use it in any project under the term of its license and its dependencies.
-We provide a somewhat simple C and C++ API that covers our use cases within plugins mostly, and should be useful.
+We provide a somewhat simple C API that covers our use cases within plugins mostly, and should be useful.
 The API is documented over at the [api] page.
 The project [sfizz-render] illustrates how one might use sfizz as a shared library through a `make`- and `pkg-config`-based process.
 Other projects that bundle or use sfizz are:
