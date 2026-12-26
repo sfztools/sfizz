@@ -244,19 +244,19 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*)
 }
 
 JNIEXPORT jfloatArray JNICALL Java_org_sfztools_sfizz_filetest_Renderer_renderFile(
-    JNIEnv* env, jclass, jstring path, jint note)
+    JNIEnv* env, jobject, jstring path, jint note)
 {
     return render(env, toString(env, path), nullptr, note);
 }
 
 JNIEXPORT jfloatArray JNICALL Java_org_sfztools_sfizz_filetest_Renderer_renderAsset(
-    JNIEnv* env, jclass, jobject assets, jstring path, jint note)
+    JNIEnv* env, jobject, jobject assets, jstring path, jint note)
 {
     return render(env, toString(env, path), std::make_shared<AssetSource>(env, assets), note);
 }
 
 JNIEXPORT jfloatArray JNICALL Java_org_sfztools_sfizz_filetest_Renderer_renderDocument(
-    JNIEnv* env, jclass, jobject folder, jstring path, jint note)
+    JNIEnv* env, jobject, jobject folder, jstring path, jint note)
 {
     return render(env, toString(env, path), std::make_shared<DocumentSource>(env, folder), note);
 }

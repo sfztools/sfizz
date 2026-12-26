@@ -4,11 +4,11 @@
 //   ./gradlew emulatorDebugAndroidTest
 
 plugins {
-    id "com.android.application" version "9.5.0"
+    id("com.android.application") version "9.5.0"
 }
 
 // The emulator has the architecture of this computer
-def emulatorAbi = System.getProperty("os.arch") == "aarch64" ? "arm64-v8a" : "x86_64"
+val emulatorAbi = if (System.getProperty("os.arch") == "aarch64") "arm64-v8a" else "x86_64"
 
 android {
     namespace = "org.sfztools.sfizz.filetest"
@@ -19,7 +19,7 @@ android {
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters emulatorAbi
+            abiFilters += emulatorAbi
         }
     }
 
@@ -30,16 +30,16 @@ android {
     }
 
     sourceSets {
-        main {
+        getByName("main") {
             // The samples are those of the other tests
-            assets.srcDirs += "../TestFiles"
+            assets.srcDir("../TestFiles")
         }
     }
 
     testOptions {
         managedDevices {
             localDevices {
-                emulator {
+                create("emulator") {
                     device = "Pixel 2"
                     apiLevel = 34
                     systemImageSource = "aosp-atd"
@@ -51,6 +51,6 @@ android {
 }
 
 dependencies {
-    androidTestImplementation "androidx.test:runner:1.7.0"
-    androidTestImplementation "androidx.test.ext:junit:1.3.0"
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
