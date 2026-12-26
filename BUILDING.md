@@ -187,6 +187,13 @@ cmake --preset android-arm64 \
 cmake --build --preset android-arm64-release -j
 ```
 
+[`tests/android`](tests/android) is a small application which loads an instrument from its assets and from a documents provider. Its tests run on an emulator, that Gradle downloads the first time (API 30). They need the Android SDK, and hardware virtualization (KVM on Linux):
+
+```bash
+cd tests/android
+./gradlew emulatorDebugAndroidTest
+```
+
 ### iOS (`arm64` Device / Simulator)
 - Uses `CMAKE_SYSTEM_NAME=iOS`, `CMAKE_OSX_DEPLOYMENT_TARGET=13.0`, and `CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY` (avoiding code-signing errors during CMake `try_compile` checks).
 - Builds a self-contained bundled static archive (`libsfizz.a`) without macOS host `/usr/local` library leakage or `.app` bundle executables.
