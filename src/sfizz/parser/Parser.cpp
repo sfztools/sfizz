@@ -10,6 +10,7 @@
 #include "utility/U8Strings.h"
 #include "absl/memory/memory.h"
 #include <algorithm>
+#include <system_error>
 
 namespace sfz {
 
@@ -62,6 +63,11 @@ void Parser::parseString(const fs::path& path, absl::string_view sfzView)
 void Parser::parse(const fs::path& path, absl::optional<absl::string_view> text)
 {
     clear();
+
+    // A relative path starts from the current directory, not from the one of
+    // the previous file
+    std::error_code ec;
+    _originalDirectory = fs::current_path(ec);
 
     if (_listener)
         _listener->onParseBegin();

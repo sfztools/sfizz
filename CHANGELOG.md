@@ -140,6 +140,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- Loading a file or string again with a relative path looked for its samples and
+  includes from the directory of the previous one, and dropped the regions
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
   header (sfztools/sfizz-ui#160)
 - Filters and EQs ran at 48 kHz in files loaded after setting another sample rate,
