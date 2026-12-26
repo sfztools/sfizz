@@ -174,7 +174,8 @@ struct Region {
     float getGainToEffectBus(unsigned number) const noexcept;
 
     /**
-     * @brief Check if a region is disabled, if its sample end is weakly negative for example.
+     * @brief Check if a region is disabled: its sample is missing, or its
+     *        sample end is weakly negative for example.
      */
     bool disabled() const noexcept;
 
@@ -204,6 +205,7 @@ struct Region {
     // Sound source: sample playback
     FileId sampleId; // Sample
     std::shared_ptr<FileData> sampleData; // Preloaded/streamable sample data
+    bool sampleMissing { false }; // the sample file is missing or unreadable, set on load
     absl::optional<int> sampleQuality {};
     float delay { Default::delay }; // delay
     float delayRandom { Default::delayRandom }; // delay_random

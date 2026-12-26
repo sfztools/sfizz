@@ -1,5 +1,4 @@
 #include "RegionSet.h"
-#include <algorithm>
 
 sfz::RegionSet::RegionSet(RegionSet* parentSet, OpcodeScope level)
     : parent(parentSet), level(level)
@@ -18,11 +17,6 @@ void sfz::RegionSet::addRegion(Region* region) noexcept
 {
     if (absl::c_find(regions, region) == regions.end())
         regions.push_back(region);
-}
-
-void sfz::RegionSet::removeRegion(const Region* region) noexcept
-{
-    regions.erase(std::remove(regions.begin(), regions.end(), region), regions.end());
 }
 
 void sfz::RegionSet::addSubset(RegionSet* group) noexcept

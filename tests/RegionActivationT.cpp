@@ -213,7 +213,7 @@ TEST_CASE("[Keyswitches] Normal lastKeyswitch range")
     REQUIRE(synth.getNumActiveVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] Regions dropped for a missing sample leave no keyswitch behind")
+TEST_CASE("[Keyswitches] Regions without their sample leave no keyswitch behind")
 {
     sfz::Synth synth;
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };
@@ -227,12 +227,7 @@ TEST_CASE("[Keyswitches] Regions dropped for a missing sample leave no keyswitch
         <group> sw_lolast=45 sw_hilast=46
         <region> key=60 sample=does_not_exist.wav
     )");
-    REQUIRE(synth.getNumRegions() == 1);
-    // The region sets only hold the region that was kept
-    for (int i = 0; const sfz::RegionSet* set = synth.getRegionSetView(i); ++i) {
-        for (const sfz::Region* region : set->getRegions())
-            REQUIRE(region == synth.getRegionView(0));
-    }
+    REQUIRE(synth.getNumRegions() == 6);
 
     // None of these notes switch anything anymore
     for (int note : { 41, 42, 43, 44, 45, 46 }) {

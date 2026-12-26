@@ -225,7 +225,7 @@ TEST_CASE("[HostFileSource] Loads and plays an instrument through the functions 
         REQUIRE( source );
         REQUIRE( sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get()) );
     }
-    REQUIRE( sfizz_get_num_regions(synth.get()) == 1 );
+    REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
     REQUIRE( sfizz_get_num_preloaded_samples(synth.get()) == 1 );
     REQUIRE( host.found == std::set<std::string> { "Piano/main.sfz", "Piano/parts/region.sfzh", "Samples/long.wav" } );
     REQUIRE( host.missing == std::set<std::string> { "Piano/missing.wav" } );
@@ -436,7 +436,7 @@ TEST_CASE("[HostFileSource] A host which fails")
         const SourcePtr source { sfizz_create_file_source(&callbacks, &host) };
         REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
         sfizz_load_string_from_source(synth.get(), "main.sfz", host.files["main.sfz"].c_str(), source.get());
-        REQUIRE( sfizz_get_num_regions(synth.get()) == 0 );
+        REQUIRE( sfizz_get_num_preloaded_samples(synth.get()) == 0 );
         REQUIRE( host.openFiles == 0 );
     }
 
@@ -476,7 +476,7 @@ TEST_CASE("[HostFileSource] Files in memory")
     REQUIRE_FALSE( sfizz_remove_memory_file(source.get(), "long.wav") );
     REQUIRE( sfizz_remove_memory_file(source.get(), "Samples/long.wav") );
     sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get());
-    REQUIRE( sfizz_get_num_regions(synth.get()) == 0 );
+    REQUIRE( sfizz_get_num_preloaded_samples(synth.get()) == 0 );
 }
 
 TEST_CASE("[HostFileSource] Files in memory which only differ by their casing")

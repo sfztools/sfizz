@@ -218,6 +218,8 @@ void ModMatrix::connectRegions(absl::Span<const std::unique_ptr<Layer>> layers, 
 {
     for (const std::unique_ptr<Layer>& layer : layers) {
         const Region& region = layer->getRegion();
+        if (region.sampleMissing)
+            continue;
 
         for (const Region::Connection& conn : region.connections) {
             // skip CC connections which only carry smoothcc/stepcc/curvecc

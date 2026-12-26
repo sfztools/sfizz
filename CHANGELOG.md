@@ -66,6 +66,10 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Changed
 
+- A region whose sample is missing or unreadable keeps its number, instead of
+  shifting the ones after it: `/regionN` is now always the Nth `<region>` of the
+  file, starting at 0. It never plays, `/regionN/enabled` replies false for it,
+  `sfizz_get_num_regions()` counts it and `sfizz_save_file()` writes it back.
 - The modulations need less memory, especially with large blocks: the regions
   now share their buffers.
 - Loading a file, or reloading the current one, no longer cuts the notes that

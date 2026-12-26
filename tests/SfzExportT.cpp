@@ -225,6 +225,22 @@ TEST_CASE("[SfzExport] Layout of each mode")
     }
 }
 
+TEST_CASE("[SfzExport] Regions without their sample are written back")
+{
+    const std::string sfz = "<region> sample=*sine key=60\n"
+                            "<region> sample=missing.wav key=61 loop_mode=loop_continuous loop_start=10 loop_end=20\n"
+                            "<region> sample=missing.wav key=62 eq1_gain=3\n"
+                            "<region> sample=*saw key=63\n";
+    Synth synth;
+    REQUIRE(synth.loadSfzString("/missing.sfz", exportString(sfz, SfzExportMode::Flat)));
+    REQUIRE(synth.getNumRegions() == 4);
+    REQUIRE(synth.getRegionView(1)->sampleId.filename() == "missing.wav");
+    REQUIRE(synth.getRegionView(1)->loopRange == sfz::UncheckedRange<int64_t>(10, 20));
+    REQUIRE(synth.getRegionView(2)->sampleId.filename() == "missing.wav");
+    REQUIRE(synth.getRegionView(2)->equalizers.size() == 1);
+    REQUIRE(synth.getRegionView(3)->sampleId.filename() == "*saw");
+}
+
 TEST_CASE("[SfzExport] Control hints")
 {
     const absl::string_view sfz = R"(

@@ -528,6 +528,11 @@ SFIZZ_EXPORTED_API void sfizz_load_stretch_tuning_by_ratio(sfizz_synth_t* synth,
 
 /**
  * @brief Return the number of regions in the currently loaded SFZ file.
+ *
+ * This counts every `<region>` of the file, and the N in the `/regionN/...`
+ * messages is its 0-based position in the file. A region whose sample is
+ * missing or unreadable keeps its number but never plays, and
+ * `/regionN/enabled` replies false for it.
  * @since 0.2.0
  *
  * @param synth  The synth.
