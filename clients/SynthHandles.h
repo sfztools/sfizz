@@ -27,14 +27,5 @@ using ClientPtr = std::unique_ptr<sfizz_client_t, SynthDeleter>;
 inline int queryInstrumentCount(sfizz_synth_t* synth, const char* path)
 {
     sfizz_value_t value {};
-    if (!sfizz_query_instrument(synth, path, &value))
-        return 0;
-
-    if (value.type == 'i')
-        return value.i;
-
-    if (value.type == 'h')
-        return static_cast<int>(value.h);
-
-    return 0;
+    return sfizz_query_instrument(synth, path, &value) && value.type == 'i' ? value.i : 0;
 }

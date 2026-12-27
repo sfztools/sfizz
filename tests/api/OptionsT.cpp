@@ -465,8 +465,8 @@ TEST_CASE("[Query] Instrument information", "[host]")
     Receiver receiver;
 
     const struct { const char* path; char type; } paths[] {
-        { "/num_regions", 'h' }, { "/num_groups", 'i' }, { "/num_masters", 'i' }, { "/num_curves", 'i' },
-        { "/num_samples", 'h' }, { "/num_outputs", 'i' }, { "/key/slots", 'b' }, { "/key36/label", 's' },
+        { "/num_regions", 'i' }, { "/num_groups", 'i' }, { "/num_masters", 'i' }, { "/num_curves", 'i' },
+        { "/num_samples", 'i' }, { "/num_outputs", 'i' }, { "/key/slots", 'b' }, { "/key36/label", 's' },
         { "/key37/label", 'N' }, { "/sw/last/slots", 'b' }, { "/sw/last/20/label", 's' }, { "/octave_offset", 'i' },
         { "/note_offset", 'i' }, { "/cc/slots", 'b' }, { "/cc20/label", 's' }, { "/cc21/label", 'N' },
         { "/cc20/default", 'f' }, { "/sustain_or_sostenuto/slots", 'b' }, { "/root_path", 's' },
@@ -487,7 +487,7 @@ TEST_CASE("[Query] Instrument information", "[host]")
 
     sfizz_value_t v {};
     REQUIRE(sfizz_query_instrument(synth.get(), "/num_regions", &v));
-    REQUIRE(v.h == 2);
+    REQUIRE(v.i == 2);
     REQUIRE(sfizz_query_instrument(synth.get(), "/num_groups", &v));
     REQUIRE(v.i == 2);
     REQUIRE(sfizz_query_instrument(synth.get(), "/key36/label", &v));
@@ -526,7 +526,7 @@ TEST_CASE("[Query] Instrument information", "[host]")
     // The next load shows at once
     REQUIRE(sfizz_load_string(synth.get(), "other.sfz", "<region> sample=*sine key=60"));
     REQUIRE(sfizz_query_instrument(synth.get(), "/num_regions", &v));
-    REQUIRE(v.h == 1);
+    REQUIRE(v.i == 1);
     REQUIRE(sfizz_query_instrument(synth.get(), "/key36/label", &v));
     REQUIRE(v.type == 'N');
     REQUIRE(sfizz_query_instrument(synth.get(), "/key/slots", &v));

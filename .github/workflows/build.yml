@@ -308,7 +308,7 @@ jobs:
               sfizz_synth_t* synth = sfizz_create_synth();
               sfizz_load_string(synth, "", "<region> sample=*sine");
               sfizz_value_t numRegions;
-              const bool ok = sfizz_query_instrument(synth, "/num_regions", &numRegions) && numRegions.h == 1;
+              const bool ok = sfizz_query_instrument(synth, "/num_regions", &numRegions) && numRegions.i == 1;
               sfizz_free(synth);
               return ok ? 0 : 1;
           }

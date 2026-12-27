@@ -80,6 +80,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - An option set by message, such as `/sustain_cancels_release`, now lasts after
   the next load, like the ones set by function. A value out of range moves to the
   closest bound instead of the default.
+- The messages `/num_regions` and `/num_samples` reply with the type `i`, like the
+  other counts, instead of `h`.
 - A region whose sample is missing or unreadable keeps its number, instead of
   shifting the ones after it: `/regionN` is now always the Nth `<region>` of the
   file, starting at 0. It never plays, `/regionN/enabled` replies false for it,
