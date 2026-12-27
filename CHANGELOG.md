@@ -240,6 +240,8 @@ This project tries to adhere to [Semantic Versioning][2].
   the current state of the controllers.
 - `lobpm` and `hibpm` compared their bounds with a wrong tempo (30 instead of
   120), and only when the file was loaded: they now follow the tempo of the host
+- A tempo, time signature, time position or playback state sent with a delay
+  outside of the block crashed
 - A sample file replaced on the disk by one with another number of channels
   crashed when it streamed, until the instrument was loaded again. Only what is
   already loaded plays now.

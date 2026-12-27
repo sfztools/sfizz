@@ -26,6 +26,12 @@
  * - @b RT: the function must be invoked from the Real-time thread
  * - @b CT: the function must be invoked from the Control thread
  * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ *
+ * The functions which send an event, such as a note, a CC or a tempo, take its
+ * delay: its frame in the block of the next call to sfizz_render_block(),
+ * starting from 0. Send the events in the order of their delays. The synth
+ * applies them in the order of the calls, so an event sent after a later one
+ * does not change what that one did, and can replace it.
  */
 
 #pragma once
@@ -492,10 +498,6 @@ SFIZZ_EXPORTED_API void sfizz_set_sample_rate(sfizz_synth_t* synth, float sample
  * @brief Send a note on event to the synth.
  * @since 0.2.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth        The synth.
  * @param delay        The delay of the event in the block, in samples.
  * @param note_number  The MIDI note number, in domain 0 to 127.
@@ -510,10 +512,6 @@ SFIZZ_EXPORTED_API void sfizz_send_note_on(sfizz_synth_t* synth, int delay, int 
  * @brief Send a high-precision on event to the synth.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth        The synth.
  * @param delay        The delay of the event in the block, in samples.
  * @param note_number  The MIDI note number, in domain 0 to 127.
@@ -527,10 +525,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_note_on(sfizz_synth_t* synth, int delay, i
 /**
  * @brief Send a note off event to the synth.
  * @since 0.2.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
  *
  * As per the SFZ spec the velocity of note-off events is usually replaced by
  * the note-on velocity.
@@ -549,10 +543,6 @@ SFIZZ_EXPORTED_API void sfizz_send_note_off(sfizz_synth_t* synth, int delay, int
  * @brief Send a high-precision note off event to the synth.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * As per the SFZ spec the velocity of note-off events is usually replaced by
  * the note-on velocity.
  *
@@ -570,10 +560,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_note_off(sfizz_synth_t* synth, int delay, 
  * @brief Send a CC event to the synth.
  * @since 0.2.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth      The synth.
  * @param delay      The delay of the event in the block, in samples.
  * @param cc_number  The MIDI CC number, in domain 0 to 127.
@@ -588,10 +574,6 @@ SFIZZ_EXPORTED_API void sfizz_send_cc(sfizz_synth_t* synth, int delay, int cc_nu
  * @brief Send a high precision CC event to the synth.
  * @since 0.4.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth       The synth.
  * @param delay       The delay of the event in the block, in samples.
  * @param cc_number   The MIDI CC number, in domain 0 to 127.
@@ -605,10 +587,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hdcc(sfizz_synth_t* synth, int delay, int cc_
 /**
  * @brief Send a program change event to the synth.
  * @since 1.2.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
  *
  * @param synth      The synth.
  * @param delay      The delay of the event in the block, in samples.
@@ -626,10 +604,6 @@ SFIZZ_EXPORTED_API void sfizz_send_program_change(sfizz_synth_t* synth, int dela
  * This updates the CC value known to the synth, but without performing
  * additional MIDI-specific interpretations. (eg. the CC 120 and up)
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth       The synth.
  * @param delay       The delay of the event in the block, in samples.
  * @param cc_number   The MIDI CC number, in domain 0 to 127.
@@ -644,10 +618,6 @@ SFIZZ_EXPORTED_API void sfizz_automate_hdcc(sfizz_synth_t* synth, int delay, int
  * @brief Send a pitch wheel event.
  * @since 0.2.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth  The synth.
  * @param delay  The delay.
  * @param pitch  The pitch.
@@ -661,10 +631,6 @@ SFIZZ_EXPORTED_API void sfizz_send_pitch_wheel(sfizz_synth_t* synth, int delay, 
  * @brief Send a high-precision pitch wheel event.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth  The synth.
  * @param delay  The delay.
  * @param pitch  The normalized pitch, in domain -1 to 1.
@@ -677,10 +643,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_pitch_wheel(sfizz_synth_t* synth, int dela
 /**
  * @brief Send a channel aftertouch (channel pressure) event.
  * @since 1.0.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
  *
  * @param synth      The synth.
  * @param delay      The delay at which the event occurs; this should be lower
@@ -696,10 +658,6 @@ SFIZZ_EXPORTED_API void sfizz_send_channel_aftertouch(sfizz_synth_t* synth, int 
  * @brief Send a high-precision aftertouch event.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth      The synth.
  * @param delay      The delay at which the event occurs; this should be lower
  *                   than the size of the block in the next call to sfizz_render_block().
@@ -714,10 +672,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_channel_aftertouch(sfizz_synth_t* synth, i
  * @brief Send a polyphonic aftertouch event.
  *      This feature is experimental and needs more testing in the internal engine.
  * @since 1.0.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
  *
  * @param synth         The synth.
  * @param delay         The delay at which the event occurs; this should be lower
@@ -735,10 +689,6 @@ SFIZZ_EXPORTED_API void sfizz_send_poly_aftertouch(sfizz_synth_t* synth, int del
  *        This feature is experimental and needs more testing in the internal engine.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth         The synth.
  * @param delay         The delay at which the event occurs; this should be lower
  *                      than the size of the block in the next call to sfizz_render_block().
@@ -753,10 +703,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_poly_aftertouch(sfizz_synth_t* synth, int 
 /**
  * @brief Send a tempo event.
  *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_bpm_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
- *
  * @since 1.0.0
  *
  * @param synth             The synth.
@@ -770,10 +716,6 @@ SFIZZ_EXPORTED_API void sfizz_send_bpm_tempo(sfizz_synth_t* synth, int delay, fl
 
 /**
  * @brief Send the time signature.
- *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_bpm_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
  *
  * @since 0.5.0
  *
@@ -790,10 +732,6 @@ SFIZZ_EXPORTED_API void sfizz_send_time_signature(sfizz_synth_t* synth, int dela
 /**
  * @brief Send the time position.
  *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_bpm_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
- *
  * @since 0.5.0
  *
  * @param synth     The synth.
@@ -808,10 +746,6 @@ SFIZZ_EXPORTED_API void sfizz_send_time_position(sfizz_synth_t* synth, int delay
 
 /**
  * @brief Send the playback state.
- *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_bpm_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
  *
  * @since 0.5.0
  *
@@ -846,23 +780,6 @@ SFIZZ_EXPORTED_API void sfizz_send_playback_state(sfizz_synth_t* synth, int dela
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_render_block(sfizz_synth_t* synth, float** channels, int num_channels, int num_frames);
-
-/**
- * @brief Set the size of the preloaded data in number of floats (not bytes).
- *
- * This reads the start of the samples again, and can take a long time to
- * return, unless the new preload size is the same as the current one. The notes
- * that play go on, and the notes started after the next @b RT call use the
- * new data.
- * @since 0.2.0
- *
- * @param      synth         The synth.
- * @param[in]  preload_size  The preload size.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size);
 
 /**
  * @brief Set an engine option.
@@ -944,6 +861,23 @@ SFIZZ_EXPORTED_API bool sfizz_get_option(sfizz_synth_t* synth, const char* path,
  * - @b CT: the function must be invoked from the Control thread
  */
 SFIZZ_EXPORTED_API void sfizz_set_num_voices(sfizz_synth_t* synth, int num_voices);
+
+/**
+ * @brief Set the size of the preloaded data in number of floats (not bytes).
+ *
+ * This reads the start of the samples again, and can take a long time to
+ * return, unless the new preload size is the same as the current one. The notes
+ * that play go on, and the notes started after the next @b RT call use the
+ * new data.
+ * @since 0.2.0
+ *
+ * @param      synth         The synth.
+ * @param[in]  preload_size  The preload size.
+ *
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
+ */
+SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size);
 
 /**
  * @brief Enable freewheeling on the synth.
