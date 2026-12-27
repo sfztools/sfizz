@@ -178,14 +178,6 @@ sfizz_add_benchmark(bm_wavfile BM_wavfile.cpp)
 to the `benchmarks/CMakeLists.txt` file but you might need to link to other libraries depending on what you are benchmarking.
 The `CMakeLists.txt` file contains example that you can copy and try.
 
-### Running in-use benchmarks
-
-We have logging facilities for the processing inside of sfizz, that we use to track how the additions impact the rendering speed.
-For now the usage is a bit hand-made, as it requires the [sfizz-render] program and manually pre-loading the development `.so` library.
-The logger outputs CSV files for the rendering and file-loading processes.
-The file `scripts/performance_report.py` is made to process and produce a nice interactive report from this data.
-
-
 [build]: https://sfztools.github.io/sfizz/development/build/
 [benchmark]: https://github.com/google/benchmark
 [sfizz-render]: https://github.com/sfztools/sfizz-render

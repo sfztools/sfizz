@@ -32,8 +32,6 @@ A value of 1 will use a linear interpolation of source samples, while higher val
 Maximum polyphony
 .IP "\fB-v\fR, \fB--verbose\fR"
 Verbose output
-.IP "\fB--log\fR \fIPREFIX\fR"
-Produce logs
 .IP "\fB--use-eot\fR"
 End the rendering at the last End of Track MIDI message
 .IP "\fB--float\fR"
