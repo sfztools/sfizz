@@ -100,7 +100,6 @@ private:
     //! Files dropped on the window: loads the first SFZ file among them.
     static void dropTrampoline(GLFWwindow* window, int count, const char** paths);
     void loadDefaultInstrument();
-    void readUnknownOpcodes();
     void readInstrumentInfo();
     void querySampleNames();
     void syncVoiceSubscription(bool visible);
@@ -133,9 +132,11 @@ private:
     std::atomic<int> keyswitchEvent_ { noKeyswitchEvent }; // latest /event/keyswitch value
 
     // Engine introspection state, UI thread only.
+    int numRegions_ = 0;
     int numGroups_ = 0;
     int numMasters_ = 0;
     int numCurves_ = 0;
+    int numSamples_ = 0;
     std::array<bool, numCCs> usedCCs_ {};
     std::array<float, numCCs> ccValues_ {};
     std::array<bool, numNotes> playableNotes_ {}; // keys mapped by a region (/key/slots)

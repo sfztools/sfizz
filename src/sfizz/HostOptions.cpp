@@ -68,6 +68,34 @@ float HostOptionSpec::adjust(float value) const noexcept
     return type == Type::Int ? std::round(value) : value;
 }
 
+sfizz_value_t HostOptionSpec::toValue(float value) const noexcept
+{
+    switch (type) {
+    case Type::Bool:
+        return sfizz_value_bool(value != 0.0f);
+    case Type::Int:
+        return sfizz_value_int(static_cast<int32_t>(value));
+    case Type::Float:
+        return sfizz_value_float(value);
+    }
+
+    return sfizz_value_float(value);
+}
+
+absl::optional<float> HostOptionSpec::fromValue(sfizz_value_t value) const noexcept
+{
+    if (type == Type::Float && value.type == 'f')
+        return value.f;
+
+    if (type == Type::Int && value.type == 'i')
+        return static_cast<float>(value.i);
+
+    if (type == Type::Bool && (value.type == 'T' || value.type == 'F'))
+        return value.type == 'T' ? 1.0f : 0.0f;
+
+    return absl::nullopt;
+}
+
 HostOptions::HostOptions() noexcept
 {
     for (size_t i = 0; i < numHostOptions; ++i)

@@ -17,7 +17,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <sstream>
 
 bool App::init(const std::string& initialFile)
 {
@@ -307,8 +306,6 @@ void App::loadSfzFile(const std::string& path)
     log_.add(LogLevel::Info, "Loading SFZ file: " + path);
     const bool ok = sfizz_load_file(synth_.get(), path.c_str());
     waterfall_.changeInstrument();
-    const int regions = sfizz_get_num_regions(synth_.get());
-    readUnknownOpcodes();
 
     // The engine clears its instrument before loading, even when it fails.
     readInstrumentInfo();
@@ -319,27 +316,14 @@ void App::loadSfzFile(const std::string& path)
         return;
     }
 
-    regionSamples_.assign(static_cast<size_t>(std::max(regions, 0)), std::string());
+    regionSamples_.assign(static_cast<size_t>(std::max(numRegions_, 0)), std::string());
     structure_.loadFile(path);
     loadedSfz_ = path;
     collapseFileNext_ = true; // fold the File section once a file is loaded
     addRecent(path);
-    log_.add(LogLevel::Info, "Loaded " + std::to_string(regions) + " region(s) from " + path);
+    log_.add(LogLevel::Info, "Loaded " + std::to_string(numRegions_) + " region(s) from " + path);
     if (!unknownOpcodes_.empty())
         log_.add(LogLevel::Warning, std::to_string(unknownOpcodes_.size()) + " unknown opcode(s), see Synth section");
-}
-
-// The engine returns a copy of the list, so keep it instead of asking on each frame.
-void App::readUnknownOpcodes()
-{
-    unknownOpcodes_.clear();
-    const SynthTextPtr text { sfizz_get_unknown_opcodes(synth_.get()) };
-    if (!text)
-        return;
-
-    std::istringstream stream { text.get() };
-    for (std::string opcode; std::getline(stream, opcode, ',');)
-        unknownOpcodes_.push_back(opcode);
 }
 
 // Plain sine with a simple envelope, so the keyboard makes sound while no file
@@ -350,8 +334,6 @@ void App::loadDefaultInstrument()
                                     "ampeg_attack=0.01 ampeg_decay=0.3 ampeg_sustain=70 ampeg_release=0.2\n";
     const bool ok = sfizz_load_string(synth_.get(), "default.sfz", text);
     waterfall_.changeInstrument();
-    const int regions = sfizz_get_num_regions(synth_.get());
-    readUnknownOpcodes();
 
     readInstrumentInfo();
     if (!ok) {
@@ -359,7 +341,7 @@ void App::loadDefaultInstrument()
         return;
     }
 
-    regionSamples_.assign(static_cast<size_t>(std::max(regions, 0)), std::string());
+    regionSamples_.assign(static_cast<size_t>(std::max(numRegions_, 0)), std::string());
     structure_.loadString("default.sfz", text);
     log_.add(LogLevel::Info, "No file loaded: using the default sine instrument");
 }
@@ -372,20 +354,30 @@ void App::readInstrumentInfo()
     drainReplies();
 
     sfizz_synth_t* synth = synth_.get();
+    numRegions_ = queryInstrumentCount(synth, "/num_regions");
     numGroups_ = queryInstrumentCount(synth, "/num_groups");
     numMasters_ = queryInstrumentCount(synth, "/num_masters");
     numCurves_ = queryInstrumentCount(synth, "/num_curves");
+    numSamples_ = queryInstrumentCount(synth, "/num_samples");
+
+    unknownOpcodes_.clear();
+    const int numUnknownOpcodes = queryInstrumentCount(synth, "/num_unknown_opcodes");
+    for (int i = 0; i < numUnknownOpcodes; ++i) {
+        char path[64];
+        std::snprintf(path, sizeof(path), "/unknown_opcode%d", i);
+        sfizz_value_t opcode {};
+        if (sfizz_query_instrument(synth, path, &opcode) && opcode.type == 's')
+            unknownOpcodes_.emplace_back(opcode.s);
+    }
 
     const auto readSlots = [synth](const char* path, auto& slots) {
         slots.fill(false);
-        queryInstrument(synth, path, [&slots](const char* sig, const sfizz_arg_t* args) {
-            if (std::strcmp(sig, "b") != 0)
-                return;
+        sfizz_value_t value {};
+        if (!sfizz_query_instrument(synth, path, &value) || value.type != 'b')
+            return;
 
-            const sfizz_blob_t& blob = *args[0].b;
-            for (size_t i = 0; i < slots.size() && i / 8 < blob.size; ++i)
-                slots[i] = (blob.data[i / 8] >> (i % 8)) & 1u;
-        });
+        for (size_t i = 0; i < slots.size() && i / 8 < value.b.size; ++i)
+            slots[i] = (value.b.data[i / 8] >> (i % 8)) & 1u;
     };
     readSlots("/key/slots", playableNotes_);
     readSlots("/cc/slots", usedCCs_);
@@ -399,10 +391,9 @@ void App::readInstrumentInfo()
 
             char path[64];
             std::snprintf(path, sizeof(path), pathFormat, i);
-            queryInstrument(synth, path, [&labels, i](const char* sig, const sfizz_arg_t* args) {
-                if (std::strcmp(sig, "s") == 0 && args[0].s[0] != '\0')
-                    labels[static_cast<int>(i)] = args[0].s;
-            });
+            sfizz_value_t label {};
+            if (sfizz_query_instrument(synth, path, &label) && label.type == 's' && label.s[0] != '\0')
+                labels[static_cast<int>(i)] = label.s;
         }
     };
     readLabels("/cc%zu/label", usedCCs_, ccLabels_);
@@ -655,11 +646,11 @@ void App::drawSynthSection()
         row("Sample rate", "%.0f Hz", sampleRate_);
         row("Block", "%u frames", maxChunkFrames);
         row("Active voices", "%d / %d", activeVoices_.load(std::memory_order_relaxed), numVoices_);
-        row("Regions", "%d", sfizz_get_num_regions(synth_.get()));
+        row("Regions", "%d", numRegions_);
         row("Groups", "%d", numGroups_);
         row("Masters", "%d", numMasters_);
         row("Curves", "%d", numCurves_);
-        row("Preloaded samples", "%zu", sfizz_get_num_preloaded_samples(synth_.get()));
+        row("Preloaded samples", "%d", numSamples_);
         ImGui::EndTable();
     }
 
@@ -671,7 +662,7 @@ void App::drawSynthSection()
     ImGui::Separator();
 
     if (ImGui::SliderFloat("Volume (dB)", &volume_, -96.0f, 24.0f))
-        sfizz_set_volume(synth_.get(), volume_);
+        sfizz_set_option(synth_.get(), "/volume", sfizz_value_float(volume_));
 
     if (ImGui::SliderInt("Max voices", &numVoices_, 1, 256))
         sfizz_set_num_voices(synth_.get(), numVoices_);

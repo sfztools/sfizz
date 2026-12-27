@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
+#include "sfizz_message.h"
 #include <absl/strings/string_view.h>
 #include <absl/types/optional.h>
 #include <array>
@@ -53,6 +54,10 @@ struct HostOptionSpec {
 
     //! The closest value that the option can have.
     float adjust(float value) const noexcept;
+
+    //! Convert between an option's stored float and a typed sfizz_value_t.
+    sfizz_value_t toValue(float value) const noexcept;
+    absl::optional<float> fromValue(sfizz_value_t value) const noexcept;
 };
 
 const HostOptionSpec& hostOptionSpec(HostOption option) noexcept;

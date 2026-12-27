@@ -791,12 +791,12 @@ public:
     void dispatchMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
     /**
-     * @brief Reply to the client about what the last load fixed, on the control
+     * @brief Read what the last load fixed into @p value, on the control
      * thread. The audio thread can render meanwhile.
      *
      * @return false for any other path, or for an index out of range
      */
-    bool queryInstrument(Client& client, const char* path);
+    bool queryInstrument(const char* path, sfizz_value_t& value) const noexcept;
 
     /// @brief Subscribe a client to a log, trace or event path (e.g. "/trace/voice/started",
     /// "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).
@@ -948,12 +948,12 @@ private:
     Tuning& controlTuning();
 
     /**
-     * @brief Reply to a message about what a load fixes: it reads nothing that
-     * the audio thread changes, so that the control thread can call it too.
+     * @brief Read what a load fixes into @p value: it reads nothing that the
+     * audio thread changes, so that the control thread can call it too.
      *
      * @return false if this is another path, or an index out of range
      */
-    static bool replyInstrumentInfo(const Instrument& instrument, MessagingHelper& m);
+    static bool queryInstrumentValue(const Instrument& instrument, absl::string_view path, sfizz_value_t& value) noexcept;
 
     /**
      * @brief Read or set an option by message, on the audio thread.
