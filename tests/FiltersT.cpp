@@ -5,9 +5,15 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/SfzFilter.h"
+#include "sfizz/Synth.h"
+#include "sfizz/AudioBuffer.h"
 #include "Catch.h"
-#include <vector>
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <complex>
+#include <string>
+#include <vector>
 
 using namespace Catch::literals;
 
@@ -15,12 +21,11 @@ namespace {
 
 constexpr double kSampleRate = 48000.0;
 constexpr unsigned kNumSamples = 4096;
-constexpr unsigned kSettleSamples = 2048;
 
-// Measure the gain (in dB) of a filter at a given frequency by processing
-// a sine wave and comparing the RMS of the steady-state output to the input.
-double measureFilterGain(sfz::FilterType type, float cutoff, float resonance,
-    float frequency, double sampleRate = kSampleRate)
+// The gain (in dB) of a filter at some frequencies, from its impulse response.
+template <size_t N>
+std::array<double, N> filterGains(sfz::FilterType type, double sampleRate,
+    float cutoff, float resonance, const std::array<double, N>& frequencies)
 {
     sfz::Filter filter;
     filter.setChannels(1);
@@ -28,95 +33,122 @@ double measureFilterGain(sfz::FilterType type, float cutoff, float resonance,
     filter.init(sampleRate);
     filter.prepare(cutoff, resonance, 0.0f);
 
-    std::vector<float> input(kNumSamples);
-    std::vector<float> output(kNumSamples);
+    constexpr unsigned length = 16384;
+    std::vector<float> input(length, 0.0f);
+    std::vector<float> output(length);
+    input[0] = 1.0f;
 
-    const double phaseIncrement = 2.0 * M_PI * frequency / sampleRate;
-    for (unsigned i = 0; i < kNumSamples; ++i)
-        input[i] = static_cast<float>(std::sin(phaseIncrement * i));
+    const float* inPtr[1] = { input.data() };
+    float* outPtr[1] = { output.data() };
+    filter.process(inPtr, outPtr, cutoff, resonance, 0.0f, length);
 
-    const float *inPtr[1] = { input.data() };
-    float *outPtr[1] = { output.data() };
-    filter.process(inPtr, outPtr, cutoff, resonance, 0.0f, kNumSamples);
-
-    double inputSum = 0.0;
-    double outputSum = 0.0;
-    for (unsigned i = kSettleSamples; i < kNumSamples; ++i) {
-        inputSum += static_cast<double>(input[i]) * input[i];
-        outputSum += static_cast<double>(output[i]) * output[i];
+    std::array<double, N> gains;
+    for (size_t n = 0; n < N; ++n) {
+        const std::complex<double> step = std::polar(1.0, -2.0 * M_PI * frequencies[n] / sampleRate);
+        std::complex<double> sum { 0.0 };
+        std::complex<double> phasor { 1.0 };
+        for (const float sample : output) {
+            sum += phasor * static_cast<double>(sample);
+            phasor *= step;
+        }
+        gains[n] = 20.0 * std::log10(std::abs(sum));
     }
 
-    const double inputRms = std::sqrt(inputSum / (kNumSamples - kSettleSamples));
-    const double outputRms = std::sqrt(outputSum / (kNumSamples - kSettleSamples));
-
-    if (inputRms <= 0.0 || outputRms <= 0.0)
-        return -INFINITY;
-
-    return 20.0 * std::log10(outputRms / inputRms);
+    return gains;
 }
 
 } // namespace
 
-TEST_CASE("[Filters] lpf_2p gain at high cutoffs matches reference engine")
+TEST_CASE("[Filters] 2-pole filters and their cascades match the reference engine")
 {
-    // Reference measurements from the reference engine at 48 kHz, resonance=0.
-    // Each entry is { cutoff, frequency, expected gain in dB }.
-    // The gain is the power in a 1 kHz band around each frequency, relative
-    // to the same render without a filter.
-    struct TestPoint {
+    // Gains in dB of the reference engine, measured with white noise against
+    // the same render without a filter.
+    struct Measurement {
+        sfz::FilterType type;
+        int sampleRate;
         float cutoff;
-        float frequency;
-        float expectedDb;
+        float resonance;
+        std::array<double, 5> gains;
     };
 
-    const TestPoint testPoints[] = {
-        // cutoff = 4000
-        { 4000.0f,  5000.0f,  -2.5f },
-        { 4000.0f, 10000.0f, -17.6f },
-        { 4000.0f, 15000.0f, -29.7f },
-        { 4000.0f, 20000.0f, -45.6f },
-        // cutoff = 10000
-        {10000.0f,  5000.0f,   0.2f },
-        {10000.0f, 10000.0f,  -2.0f },
-        {10000.0f, 15000.0f, -11.4f },
-        {10000.0f, 20000.0f, -27.3f },
-        // cutoff = 16000
-        {16000.0f,  5000.0f,  -0.7f },
-        {16000.0f, 10000.0f,  -2.8f },
-        {16000.0f, 15000.0f,  -6.8f },
-        {16000.0f, 20000.0f, -16.3f },
-        // cutoff = 20000
-        {20000.0f,  5000.0f,  -1.4f },
-        {20000.0f, 10000.0f,  -4.6f },
-        {20000.0f, 15000.0f,  -9.2f },
-        {20000.0f, 20000.0f, -16.9f },
+    const std::array<double, 5> frequencies48k { 2500.0, 5000.0, 10000.0, 15000.0, 20000.0 };
+    const std::array<double, 5> frequencies96k { 5000.0, 10000.0, 20000.0, 30000.0, 40000.0 };
+
+    const Measurement measurements[] = {
+        { sfz::kFilterLpf2p, 48000, 4000.0f, 0.0f, { 1.13, -3.00, -17.79, -29.75, -45.73 } },
+        { sfz::kFilterLpf2p, 48000, 10000.0f, 0.0f, { 0.03, 0.01, -2.53, -11.67, -27.45 } },
+        { sfz::kFilterLpf2p, 48000, 16000.0f, 0.0f, { -0.21, -0.84, -3.25, -7.52, -16.81 } },
+        { sfz::kFilterLpf2p, 48000, 18500.0f, 0.0f, { -0.42, -1.54, -5.02, -9.71, -17.49 } },
+        { sfz::kFilterLpf2p, 48000, 20000.0f, 0.0f, { -0.45, -1.66, -5.29, -10.05, -17.81 } },
+        { sfz::kFilterLpf2p, 48000, 4000.0f, 3.0f, { 2.26, -0.97, -17.51, -29.68, -45.72 } },
+        { sfz::kFilterLpf2p, 48000, 16000.0f, 3.0f, { -0.06, -0.26, -1.28, -4.33, -14.73 } },
+        { sfz::kFilterLpf2p, 48000, 10000.0f, 6.0f, { 0.31, 1.33, 3.37, -9.83, -27.20 } },
+        { sfz::kFilterLpf2p, 48000, 20000.0f, 6.0f, { -0.04, -0.18, -0.85, -2.76, -9.66 } },
+        { sfz::kFilterLpf2p, 48000, 8000.0f, 12.0f, { 0.70, 3.38, 1.28, -15.23, -32.22 } },
+        { sfz::kFilterLpf2p, 48000, 16000.0f, 12.0f, { 0.06, 0.27, 1.44, 4.72, -11.75 } },
+        { sfz::kFilterLpf2p, 48000, 20000.0f, 12.0f, { 0.02, 0.07, 0.33, 1.06, -3.79 } },
+        { sfz::kFilterLpf2p, 48000, 4000.0f, 20.0f, { 4.10, 4.17, -17.16, -29.60, -45.71 } },
+        { sfz::kFilterLpf2p, 48000, 20000.0f, 20.0f, { 0.03, 0.12, 0.63, 2.63, 0.42 } },
+        { sfz::kFilterLpf2p, 48000, 16000.0f, 30.0f, { 0.08, 0.34, 1.89, 11.65, -11.24 } },
+        { sfz::kFilterHpf2p, 48000, 8000.0f, 0.0f, { -21.56, -8.81, 0.11, 0.31, 0.06 } },
+        { sfz::kFilterHpf2p, 48000, 20000.0f, 0.0f, { -49.49, -38.17, -27.64, -20.79, -12.68 } },
+        { sfz::kFilterHpf2p, 48000, 16000.0f, 6.0f, { -40.82, -28.25, -13.95, -3.50, 0.19 } },
+        { sfz::kFilterBpf2p, 48000, 8000.0f, 0.0f, { -9.26, -2.77, -0.93, -6.54, -14.72 } },
+        { sfz::kFilterBpf2p, 48000, 20000.0f, 0.0f, { -9.77, -4.71, -1.26, -0.22, -0.05 } },
+        { sfz::kFilterBpf2p, 48000, 16000.0f, 6.0f, { -18.40, -12.09, -4.88, -0.23, -4.47 } },
+        { sfz::kFilterBrf2p, 48000, 8000.0f, 0.0f, { -0.55, -3.27, -7.14, -1.09, -0.15 } },
+        { sfz::kFilterBrf2p, 48000, 20000.0f, 0.0f, { -0.48, -1.79, -5.98, -13.03, -19.69 } },
+        { sfz::kFilterBrf2p, 48000, 16000.0f, 6.0f, { -0.06, -0.28, -1.71, -12.89, -1.92 } },
+        { sfz::kFilterLpf4p, 48000, 8000.0f, 0.0f, { 0.38, 0.84, -9.66, -32.48, -64.72 } },
+        { sfz::kFilterLpf4p, 48000, 20000.0f, 0.0f, { -0.91, -3.32, -10.58, -20.10, -35.63 } },
+        { sfz::kFilterLpf4p, 48000, 16000.0f, 6.0f, { 0.03, 0.13, 0.38, -1.93, -26.29 } },
+        { sfz::kFilterHpf4p, 48000, 8000.0f, 0.0f, { -43.12, -17.61, 0.22, 0.62, 0.12 } },
+        { sfz::kFilterHpf4p, 48000, 20000.0f, 0.0f, { -98.99, -76.35, -55.28, -41.59, -25.37 } },
+        { sfz::kFilterHpf4p, 48000, 16000.0f, 6.0f, { -81.64, -56.49, -27.91, -7.00, 0.38 } },
+        { sfz::kFilterLpf6p, 48000, 8000.0f, 0.0f, { 0.58, 1.26, -14.49, -48.71, -97.08 } },
+        { sfz::kFilterLpf6p, 48000, 20000.0f, 0.0f, { -1.36, -4.98, -15.87, -30.16, -53.44 } },
+        { sfz::kFilterLpf6p, 48000, 16000.0f, 6.0f, { 0.05, 0.19, 0.57, -2.89, -39.44 } },
+        { sfz::kFilterHpf6p, 48000, 8000.0f, 0.0f, { -64.67, -26.42, 0.34, 0.93, 0.18 } },
+        { sfz::kFilterHpf6p, 48000, 20000.0f, 0.0f, { -148.23, -114.52, -82.91, -62.38, -38.05 } },
+        { sfz::kFilterHpf6p, 48000, 16000.0f, 6.0f, { -122.51, -84.74, -41.86, -10.51, 0.57 } },
+        { sfz::kFilterLpf2p, 96000, 8000.0f, 0.0f, { 1.13, -3.00, -17.79, -29.75, -45.73 } },
+        { sfz::kFilterLpf2p, 96000, 30000.0f, 0.0f, { -0.17, -0.69, -2.86, -7.23, -17.79 } },
+        { sfz::kFilterLpf2p, 96000, 45000.0f, 0.0f, { -0.45, -1.66, -5.29, -10.05, -17.81 } },
+        { sfz::kFilterLpf2p, 48000, 10000.0f, -6.0f, { 0.03, 0.01, -2.53, -11.67, -27.45 } },
     };
 
-    for (const auto& tp : testPoints) {
-        const double gainDb = measureFilterGain(
-            sfz::kFilterLpf2p, tp.cutoff, 0.0f, tp.frequency);
+    for (const auto& m : measurements) {
+        const auto& frequencies = m.sampleRate == 96000 ? frequencies96k : frequencies48k;
+        const auto gains = filterGains(m.type, m.sampleRate, m.cutoff, m.resonance, frequencies);
+        for (size_t i = 0; i < gains.size(); ++i) {
+            // The measurements are not precise this low
+            if (m.gains[i] < -120.0)
+                continue;
 
-        INFO("cutoff=" << tp.cutoff << " freq=" << tp.frequency
-             << " expected=" << tp.expectedDb << " measured=" << gainDb);
-        REQUIRE(std::abs(gainDb - tp.expectedDb) <= 0.5);
+            CAPTURE(m.type, m.sampleRate, m.cutoff, m.resonance, frequencies[i]);
+            CHECK(gains[i] == Approx(m.gains[i]).margin(0.1));
+        }
     }
 }
 
-TEST_CASE("[Filters] lpf_2p cutoff above 20 kHz has an effect at 96 kHz")
+TEST_CASE("[Filters] A cutoff opcode over 20 kHz has an effect at 96 kHz")
 {
-    constexpr double sampleRate = 96000.0;
+    const auto render = [](const std::string& cutoff) {
+        sfz::Synth synth;
+        synth.setSampleRate(96000.0f);
+        synth.setSamplesPerBlock(1024);
+        synth.loadSfzString("/filters.sfz",
+            "<region> sample=*saw key=60 fil_type=lpf_2p cutoff=" + cutoff);
+        sfz::AudioBuffer<float> buffer { 2, 1024 };
+        synth.noteOn(0, 60, 127);
+        synth.renderBlock(buffer);
+        const auto left = buffer.getConstSpan(0);
+        return std::vector<float>(left.begin(), left.end());
+    };
 
-    // At 96 kHz, a cutoff of 30000 Hz must produce a different response
-    // than a cutoff of 20000 Hz. Before the fix, both were clamped to
-    // 20000 Hz and produced identical output.
-    const double gain20k = measureFilterGain(
-        sfz::kFilterLpf2p, 20000.0f, 0.0f, 40000.0f, sampleRate);
-    const double gain30k = measureFilterGain(
-        sfz::kFilterLpf2p, 30000.0f, 0.0f, 40000.0f, sampleRate);
-
-    INFO("gain at cutoff=20000: " << gain20k << " dB");
-    INFO("gain at cutoff=30000: " << gain30k << " dB");
-    REQUIRE(std::abs(gain20k - gain30k) > 1.0);
+    const auto at20k = render("20000");
+    REQUIRE(std::any_of(at20k.begin(), at20k.end(), [](float x) { return x != 0.0f; }));
+    REQUIRE(at20k != render("30000"));
 }
 
 TEST_CASE("[Filters] lpf_2p stays stable when cutoff moves quickly")

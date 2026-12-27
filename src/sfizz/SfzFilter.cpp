@@ -11,41 +11,8 @@
 #include "utility/StringViewHelpers.h"
 #include "utility/Debug.h"
 #include <cstring>
-#include <cmath>
 
 namespace sfz {
-
-namespace {
-
-// The reference engine dampens the resonance of its RBJ filters as the
-// cutoff approaches Nyquist, which increases attenuation below the cutoff.
-// This function computes the adjusted resonance (in dB) to match that
-// behavior. The formula was fitted to measurements of the reference engine
-// at 48 kHz and 96 kHz; it is expressed as a ratio of cutoff to sample rate
-// so that it scales with the sample rate.
-//
-//   ratio = cutoff / sampleRate
-//   if ratio <= threshold: factor = 1 (no change)
-//   else: t = (ratio - threshold) / (knee - threshold), clamped to [0, 1]
-//         factor = max(minFactor, 1 - t^2)
-//   adjustedResonance = resonance + 20 * log10(factor)
-float adjustedResonance(float cutoff, float resonance, double sampleRate)
-{
-    constexpr float threshold = 0.077f;
-    constexpr float knee = 0.402f;
-    constexpr float minFactor = 0.138f;
-
-    const float ratio = cutoff / static_cast<float>(sampleRate);
-    if (ratio <= threshold)
-        return resonance;
-
-    const float t = std::min(1.0f, (ratio - threshold) / (knee - threshold));
-    const float factor = std::max(minFactor, 1.0f - t * t);
-
-    return resonance + 20.0f * std::log10(factor);
-}
-
-} // namespace
 
 //------------------------------------------------------------------------------
 // SFZ v2 multi-mode filter
@@ -124,7 +91,7 @@ void Filter::prepare(float cutoff, float q, float pksh)
         inout[i] = &buffer[i];
 
     dsp->instanceClear();
-    dsp->configureStandard(cutoff, adjustedResonance(cutoff, q, P->fSampleRate), pksh);
+    dsp->configureStandard(cutoff, q, pksh);
     dsp->setSmoothingEnabled(false);
     dsp->compute(1, inout, inout);
     dsp->setSmoothingEnabled(en);
@@ -141,7 +108,7 @@ void Filter::process(const float *const in[], float *const out[], float cutoff, 
         return;
     }
 
-    dsp->configureStandard(cutoff, adjustedResonance(cutoff, q, P->fSampleRate), pksh);
+    dsp->configureStandard(cutoff, q, pksh);
     dsp->compute(nframes, const_cast<float **>(in), const_cast<float **>(out));
 }
 
@@ -177,7 +144,7 @@ void Filter::processModulated(const float *const in[], float *const out[], const
         const float qValue = q[frame];
         const float pkshValue = pksh[frame];
         if (first || cutoffValue != lastCutoff || qValue != lastQ || pkshValue != lastPksh) {
-            dsp->configureStandard(cutoffValue, adjustedResonance(cutoffValue, qValue, P->fSampleRate), pkshValue);
+            dsp->configureStandard(cutoffValue, qValue, pkshValue);
             lastCutoff = cutoffValue;
             lastQ = qValue;
             lastPksh = pkshValue;
