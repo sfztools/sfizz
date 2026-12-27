@@ -18,7 +18,7 @@ static std::string exportString(const std::string& sfz, sfizz_export_mode_t mode
     return synth.exportSfz(mode);
 }
 
-TEST_CASE("[SfzExport] Layout of each mode") // #1383
+TEST_CASE("[SfzExport] Layout of each mode", "[export]") // #1383
 {
     const std::string sfz = R"(
         <control> label_cc20=Brightness set_cc20=64
@@ -65,7 +65,7 @@ TEST_CASE("[SfzExport] Layout of each mode") // #1383
     }
 }
 
-TEST_CASE("[SfzExport] Regions without their sample are written back") // #1487
+TEST_CASE("[SfzExport] Regions without their sample are written back", "[export]") // #1487
 {
     api::Synth original;
     original.load(R"(
@@ -84,7 +84,7 @@ TEST_CASE("[SfzExport] Regions without their sample are written back") // #1487
     REQUIRE( synth.read<std::string>("/region3/sample") == "*saw" );
 }
 
-TEST_CASE("[SfzExport] Control hints") // #1383
+TEST_CASE("[SfzExport] Control hints", "[export]") // #1383
 {
     const std::string sfz = R"(
         <control> hint_min_samplerate=96000 hint_stealing=first hint_sustain_cancels_release=on
@@ -99,7 +99,7 @@ TEST_CASE("[SfzExport] Control hints") // #1383
     }
 }
 
-TEST_CASE("[SfzExport] Sample paths are relative to the saved file") // #1383
+TEST_CASE("[SfzExport] Sample paths are relative to the saved file", "[export]") // #1383
 {
     api::Synth synth;
     synth.addConstantSample("Kit/kick.wav", 0.1f);
@@ -112,7 +112,7 @@ TEST_CASE("[SfzExport] Sample paths are relative to the saved file") // #1383
     REQUIRE( synth.exportSfz(SFIZZ_EXPORT_FLAT, "saved.sfz") == "<region> sample=Kit/kick.wav\n<region> sample=*sine\n" );
 }
 
-TEST_CASE("[SfzExport] The saved modulations and curves sound the same")
+TEST_CASE("[SfzExport] The saved modulations and curves sound the same", "[export]")
 {
     // The internal test on the snippets also reads these instruments, and
     // requires that the first export has all the modulations

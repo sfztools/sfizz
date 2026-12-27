@@ -11,7 +11,7 @@
 
 using Catch::Approx;
 
-TEST_CASE("[Voice] A voice begins on its sample's first frame") // #1387
+TEST_CASE("[Voice] A voice begins on its sample's first frame", "[sample]") // #1387
 {
     // Also when it starts later in the block it was triggered in, or in a later
     // block because of a region delay.

@@ -12,7 +12,7 @@ using namespace api::literals;
 using api::OSC;
 using namespace std::literals;
 
-TEST_CASE("Set values", "[parsing][OSC]")
+TEST_CASE("Set values", "[message]")
 {
     api::Synth d;
     d.addTestFile("kick.wav");

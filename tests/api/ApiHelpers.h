@@ -267,5 +267,26 @@ float maxDifference(const std::vector<float>& a, const std::vector<float>& b);
 bool allFinite(const Synth::Stereo& output);
 float peak(const Synth::Stereo& output);
 float maxDifference(const Synth::Stereo& a, const Synth::Stereo& b);
+/// If two signals are equal. A check with == would print all the samples.
+bool same(const std::vector<float>& a, const std::vector<float>& b);
+
+/// Plays a short note and returns the samples that it started
+std::vector<std::string> samplesOfNote(Synth& synth, int key);
+
+/// Renders 40 blocks, and calls the events function before each one. Returns the
+/// left and the right output of each block.
+template <class F>
+std::vector<float> renderBlocks(Synth& synth, F&& events)
+{
+    std::vector<float> output;
+    for (int block = 0; block < 40; ++block) {
+        events(synth, block);
+        const auto [left, right] = synth.renderStereo();
+        output.insert(output.end(), left.begin(), left.end());
+        output.insert(output.end(), right.begin(), right.end());
+    }
+
+    return output;
+}
 
 } // namespace api

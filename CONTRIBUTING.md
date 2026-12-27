@@ -143,14 +143,14 @@ All these rules are subject to change upon discussion and integration.
 ### Testing your changes
 
 To build and run the tests, you need to have configured sfizz with the `-DSFIZZ_TESTS=ON` flag.
-You can then use the `make sfizz_tests` command from your build directory.
+You can then use the `make sfizz_tests` command from your build directory, which also builds `sfizz_api_tests`.
 The tests are located in `tests/sfizz_tests` from the same build directory.
 
 Note that these tests mostly cover the parsing and observable invariants of sfizz, as well as all helper methods as much as possible.
 The processing and rendering is usually harder to test as it produces alot of data.
 We are in the process of making a testing platform using rendered wave files, but it is not yet here.
 If you write anything testable however, we encourage you to write the tests.
-We use the [Catch] library for testing, and you can check out the files in `tests/` for examples on how to add some.
+We use the [Catch] library for testing, and [`tests/README.md`](tests/README.md) tells where the tests of each subject are, and where to add new ones.
 
 To actually try your changes, you can use the `clients/sfizz_jack` client to instantiate a JACK application, or use `jalv` for a similar purpose by launching from your build directory
 

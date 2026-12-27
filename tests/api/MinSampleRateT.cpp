@@ -65,12 +65,12 @@ int oversampling(int sampleRate, const std::string& control)
 
 } // namespace
 
-TEST_CASE("[Min sample rate] No oversampling unless the file asks for it") // #1368
+TEST_CASE("[Min sample rate] No oversampling unless the file asks for it", "[sample][host][oversampling]") // #1368
 {
     REQUIRE(oversampling(44100, "") == 1);
 }
 
-TEST_CASE("[Min sample rate] The factor is the smallest power of 2 reaching the hint") // #1368
+TEST_CASE("[Min sample rate] The factor is the smallest power of 2 reaching the hint", "[sample][host]") // #1368
 {
     const std::string hint = "<control> hint_min_samplerate=96000\n";
     REQUIRE(oversampling(44100, hint) == 4);
@@ -79,7 +79,7 @@ TEST_CASE("[Min sample rate] The factor is the smallest power of 2 reaching the 
     REQUIRE(oversampling(8000, hint) == 8); // capped
 }
 
-TEST_CASE("[Min sample rate] Loading a file without the hint stops oversampling") // #1368
+TEST_CASE("[Min sample rate] Loading a file without the hint stops oversampling", "[sample][host][oversampling]") // #1368
 {
     const std::string region = regionAt(api::Synth::sampleRate - 3000.0);
     api::Synth synth;
@@ -90,7 +90,7 @@ TEST_CASE("[Min sample rate] Loading a file without the hint stops oversampling"
     REQUIRE(levelOf(synth) > 0.03);
 }
 
-TEST_CASE("[Min sample rate] The buffers follow a block size change after the load") // #1440
+TEST_CASE("[Min sample rate] The buffers follow a block size change after the load", "[sample][host]") // #1440
 {
     api::Synth synth;
     synth.addTestFile("ramp_wave.wav");
@@ -106,7 +106,7 @@ TEST_CASE("[Min sample rate] The buffers follow a block size change after the lo
     REQUIRE(api::rms(synth.render()) > 0.0);
 }
 
-TEST_CASE("[Min sample rate] Oversampling filters out what pitching up folds back") // #1368
+TEST_CASE("[Min sample rate] Oversampling filters out what pitching up folds back", "[sample][host][pitch][oversampling]") // #1368
 {
     const auto level = [](const std::string& control, double frequency) {
         api::Synth synth;

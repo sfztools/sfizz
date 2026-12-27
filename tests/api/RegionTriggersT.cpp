@@ -15,7 +15,7 @@ using namespace api::literals;
 using api::OSC;
 using Voices = std::vector<api::Voice>;
 
-TEST_CASE("[Triggers] sw_vel, basic") // #650
+TEST_CASE("[Triggers] sw_vel, basic", "[trigger][keyswitch]") // #650
 {
     api::Synth synth;
     synth.addTestFile("kick.wav");
@@ -30,7 +30,7 @@ TEST_CASE("[Triggers] sw_vel, basic") // #650
     REQUIRE( synth.voices() == Voices { { "note_on", 60, 127 }, { "note_on", 62, 127 } } );
 }
 
-TEST_CASE("[Triggers] sw_vel, without sw_previous") // #650
+TEST_CASE("[Triggers] sw_vel, without sw_previous", "[trigger][keyswitch]") // #650
 {
     api::Synth synth;
     synth.addTestFile("kick.wav");
@@ -45,7 +45,7 @@ TEST_CASE("[Triggers] sw_vel, without sw_previous") // #650
     REQUIRE( synth.voices() == Voices { { "note_on", 60, 127 }, { "note_on", 62, 127 } } );
 }
 
-TEST_CASE("[Triggers] sw_vel, with a note in between") // #650
+TEST_CASE("[Triggers] sw_vel, with a note in between", "[trigger][keyswitch]") // #650
 {
     api::Synth synth;
     synth.addTestFile("kick.wav");
@@ -63,7 +63,7 @@ TEST_CASE("[Triggers] sw_vel, with a note in between") // #650
     REQUIRE( synth.voices() == Voices { { "note_on", 60, 127 }, { "note_on", 62, 63 }, { "note_on", 64, 63 } } );
 }
 
-TEST_CASE("[Triggers] sw_vel, with a note in between and sw_previous") // #650
+TEST_CASE("[Triggers] sw_vel, with a note in between and sw_previous", "[trigger][keyswitch]") // #650
 {
     api::Synth synth;
     synth.addTestFile("kick.wav");
@@ -81,7 +81,7 @@ TEST_CASE("[Triggers] sw_vel, with a note in between and sw_previous") // #650
     REQUIRE( synth.voices() == Voices { { "note_on", 60, 127 }, { "note_on", 64, 63 } } );
 }
 
-TEST_CASE("[Triggers] sw_vel, consider the previous velocity for triggers") // #650
+TEST_CASE("[Triggers] sw_vel, consider the previous velocity for triggers", "[trigger][keyswitch][velocity]") // #650
 {
     api::Synth synth;
     synth.addTestFile("kick.wav");
@@ -106,7 +106,7 @@ TEST_CASE("[Triggers] sw_vel, consider the previous velocity for triggers") // #
     }
 }
 
-TEST_CASE("[Triggers] Honor lorand/hirand on CC triggers") // #997
+TEST_CASE("[Triggers] Honor lorand/hirand on CC triggers", "[trigger][cc]") // #997
 {
     api::Synth synth;
     synth.load(R"(
@@ -120,7 +120,7 @@ TEST_CASE("[Triggers] Honor lorand/hirand on CC triggers") // #997
     REQUIRE(synth.numPlayingVoices() == 1);
 }
 
-TEST_CASE("[Triggers] Offed voices with CC triggers do not activate release triggers") // #998
+TEST_CASE("[Triggers] Offed voices with CC triggers do not activate release triggers", "[trigger][release][cc]") // #998
 {
     api::Synth synth;
     synth.load(R"(
@@ -135,7 +135,7 @@ TEST_CASE("[Triggers] Offed voices with CC triggers do not activate release trig
     REQUIRE(synth.playingSamples() == std::vector<std::string> { "*saw" });
 }
 
-TEST_CASE("[Triggers] lotimer") // #1186
+TEST_CASE("[Triggers] lotimer", "[trigger]") // #1186
 {
     api::Synth synth;
     synth.addTestFile("kick.wav");
@@ -172,7 +172,7 @@ TEST_CASE("[Triggers] lotimer") // #1186
     REQUIRE(synth.playingSamples() == std::vector<std::string> { "kick.wav", "kick.wav" });
 }
 
-TEST_CASE("[Triggers] lotimer on CC") // #1186
+TEST_CASE("[Triggers] lotimer on CC", "[trigger][cc]") // #1186
 {
     api::Synth synth;
     synth.addTestFile("kick.wav");
@@ -210,7 +210,7 @@ TEST_CASE("[Triggers] lotimer on CC") // #1186
     REQUIRE(synth.playingSamples() == std::vector<std::string> { "kick.wav", "kick.wav" });
 }
 
-TEST_CASE("[Triggers] hitimer (with group)") // #1186
+TEST_CASE("[Triggers] hitimer (with group)", "[trigger]") // #1186
 {
     api::Synth synth;
     synth.addTestFile("snare.wav");
@@ -253,7 +253,7 @@ TEST_CASE("[Triggers] hitimer (with group)") // #1186
     REQUIRE(synth.playingSamples() == std::vector<std::string> { "kick.wav", "kick.wav", "snare.wav" });
 }
 
-TEST_CASE("[Triggers] hitimer on release regions") // #1343
+TEST_CASE("[Triggers] hitimer on release regions", "[trigger]") // #1343
 {
     api::Synth synth;
     synth.setSampleRate(48000);
@@ -278,7 +278,7 @@ TEST_CASE("[Triggers] hitimer on release regions") // #1343
     REQUIRE(synth.playingSamples() == std::vector<std::string> { "*saw" });
 }
 
-TEST_CASE("[Triggers] lotimer on release regions") // #1343
+TEST_CASE("[Triggers] lotimer on release regions", "[trigger]") // #1343
 {
     api::Synth synth;
     synth.setSampleRate(48000);
@@ -303,7 +303,7 @@ TEST_CASE("[Triggers] lotimer on release regions") // #1343
     REQUIRE(synth.playingSamples() == std::vector<std::string> { "*square" });
 }
 
-TEST_CASE("[Triggers] Respect poly-aftertouch note values when triggering on cc130") // #1188
+TEST_CASE("[Triggers] Respect poly-aftertouch note values when triggering on cc130", "[trigger]") // #1188
 {
     api::Synth synth;
     synth.load(R"(
@@ -323,7 +323,7 @@ TEST_CASE("[Triggers] Respect poly-aftertouch note values when triggering on cc1
     REQUIRE(synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" });
 }
 
-TEST_CASE("[Triggers] Velocity crossfades constrain voice triggering") // #1339
+TEST_CASE("[Triggers] Velocity crossfades constrain voice triggering", "[trigger][crossfade][velocity]") // #1339
 {
     api::Synth synth;
     synth.load(R"(
@@ -342,7 +342,7 @@ TEST_CASE("[Triggers] Velocity crossfades constrain voice triggering") // #1339
     REQUIRE(synth.numPlayingVoices() == 2);
 }
 
-TEST_CASE("[Triggers] Velocity crossfades and explicit lovel/hivel") // #1339
+TEST_CASE("[Triggers] Velocity crossfades and explicit lovel/hivel", "[trigger][crossfade][velocity]") // #1339
 {
     api::Synth synth;
     synth.load(R"(
@@ -359,7 +359,7 @@ TEST_CASE("[Triggers] Velocity crossfades and explicit lovel/hivel") // #1339
     REQUIRE(synth.numPlayingVoices() == 2);
 }
 
-TEST_CASE("[Triggers] Degenerate velocity crossfade out does not clamp velocity range") // #1358
+TEST_CASE("[Triggers] Degenerate velocity crossfade out does not clamp velocity range", "[trigger][crossfade][velocity]") // #1358
 {
     SECTION("xfout_lovel >= xfout_hivel")
     {
@@ -382,7 +382,7 @@ TEST_CASE("[Triggers] Degenerate velocity crossfade out does not clamp velocity 
     }
 }
 
-TEST_CASE("[Triggers] lotimer and hitimer apply to delayed sustain and sostenuto releases") // #1358
+TEST_CASE("[Triggers] lotimer and hitimer apply to delayed sustain and sostenuto releases", "[trigger][sostenuto]") // #1358
 {
     SECTION("Sustain pedal delayed release respects lotimer")
     {
@@ -482,7 +482,7 @@ private:
 
 } // namespace
 
-TEST_CASE("[Triggers] Keys and velocities") // 31c8c1b6
+TEST_CASE("[Triggers] Keys and velocities", "[trigger]") // 31c8c1b6
 {
     SECTION("key")
     {
@@ -537,7 +537,7 @@ TEST_CASE("[Triggers] Keys and velocities") // 31c8c1b6
     }
 }
 
-TEST_CASE("[Triggers] Controllers") // 31c8c1b6
+TEST_CASE("[Triggers] Controllers", "[trigger][cc]") // 31c8c1b6
 {
     SECTION("on_loccN, on_hiccN")
     {
@@ -575,7 +575,7 @@ TEST_CASE("[Triggers] Controllers") // 31c8c1b6
     }
 }
 
-TEST_CASE("[Triggers] First and legato notes") // 31c8c1b6
+TEST_CASE("[Triggers] First and legato notes", "[trigger]") // 31c8c1b6
 {
     const auto starts = [](const std::string& opcodes) {
         Trigger region { "lokey=40 hikey=50 " + opcodes };
@@ -589,7 +589,7 @@ TEST_CASE("[Triggers] First and legato notes") // 31c8c1b6
     REQUIRE( starts("trigger=legato") == std::vector<bool> { false, true, false } );
 }
 
-TEST_CASE("[Triggers] Releases with the sustain pedal") // #555
+TEST_CASE("[Triggers] Releases with the sustain pedal", "[trigger][release][sustain]") // #555
 {
     // A silent attack, for the releases to have something to end
     const std::string attack { "<region> sample=*silence " };
@@ -634,7 +634,7 @@ TEST_CASE("[Triggers] Releases with the sustain pedal") // #555
     }
 }
 
-TEST_CASE("[Triggers] Enharmonic note names") // #1437
+TEST_CASE("[Triggers] Enharmonic note names", "[trigger]") // #1437
 {
     const std::vector<std::pair<std::string, int>> names {
         { "b#4", 72 }, { "c5", 72 }, { "e#4", 65 }, { "cb4", 59 }, { "b3", 59 }, { "fb4", 64 }, { "e4", 64 }
@@ -651,7 +651,7 @@ TEST_CASE("[Triggers] Enharmonic note names") // #1437
     }
 }
 
-TEST_CASE("[Triggers] Note name parse failures") // #1437
+TEST_CASE("[Triggers] Note name parse failures", "[trigger]") // #1437
 {
     for (const char* opcode : { "lokey", "hikey", "key", "pitch_keycenter", "amp_keycenter", "sw_down",
              "xfin_lokey", "fil1_keycenter", "eq1_keycenter" }) {

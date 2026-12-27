@@ -76,7 +76,7 @@ const std::string equalizers { "sample=*saw eq1_gain=12 eq1_freq=300 eq1_bw=1 "
 
 } // namespace
 
-TEST_CASE("[Modulations] Controllers") // #335
+TEST_CASE("[Modulations] Controllers", "[modulation][cc]") // #335
 {
     requireSameSounds("sample=stereo_sample.wav", {
         { "amplitude_oncc1=59", "amplitude=59" },
@@ -95,7 +95,7 @@ TEST_CASE("[Modulations] Controllers") // #335
     });
 }
 
-TEST_CASE("[Modulations] smoothcc/stepcc/curvecc without oncc create no modulation") // #1342
+TEST_CASE("[Modulations] smoothcc/stepcc/curvecc without oncc create no modulation", "[modulation]") // #1342
 {
     // As in ARIA/Sforzando and LinuxSampler
     const Prepare nothing = [](api::Synth&) {};
@@ -109,7 +109,7 @@ TEST_CASE("[Modulations] smoothcc/stepcc/curvecc without oncc create no modulati
     }
 }
 
-TEST_CASE("[Modulations] smoothcc, before or after oncc") // #1342
+TEST_CASE("[Modulations] smoothcc, before or after oncc", "[modulation]") // #1342
 {
     const struct {
         const char* region;
@@ -130,7 +130,7 @@ TEST_CASE("[Modulations] smoothcc, before or after oncc") // #1342
     }
 }
 
-TEST_CASE("[Modulations] Controllers of the filters") // #424
+TEST_CASE("[Modulations] Controllers of the filters", "[modulation][cc]") // #424
 {
     requireSameSounds(filters, {
         { "cutoff_oncc1=1200", "cutoff=1000" },
@@ -141,7 +141,7 @@ TEST_CASE("[Modulations] Controllers of the filters") // #424
     });
 }
 
-TEST_CASE("[Modulations] Controllers of the equalizers") // #424
+TEST_CASE("[Modulations] Controllers of the equalizers", "[modulation][cc]") // #424
 {
     requireSameSounds(equalizers, {
         { "eq1_gain_oncc3=12 eq1_gain_stepcc3=6", "eq1_gain=18" },
@@ -164,7 +164,7 @@ static std::vector<Pair> withSource(const char* source, std::vector<Pair> pairs)
     return pairs;
 }
 
-TEST_CASE("[Modulations] LFOs and flexible envelopes") // #424
+TEST_CASE("[Modulations] LFOs and flexible envelopes", "[modulation][lfo]") // #424
 {
     const char* source = GENERATE("lfo", "eg");
     CAPTURE( source );
@@ -208,7 +208,7 @@ TEST_CASE("[Modulations] LFOs and flexible envelopes") // #424
     }
 }
 
-TEST_CASE("[Modulations] Flexible envelopes of the amplitude") // #445
+TEST_CASE("[Modulations] Flexible envelopes of the amplitude", "[modulation]") // #445
 {
     const std::string envelopes { "sample=*saw "
         "eg1_time1=0 eg1_level1=0.25 eg1_sustain=1 "
@@ -220,7 +220,7 @@ TEST_CASE("[Modulations] Flexible envelopes of the amplitude") // #445
     });
 }
 
-TEST_CASE("[Modulations] Aftertouch") // #630
+TEST_CASE("[Modulations] Aftertouch", "[modulation]") // #630
 {
     requireSameSounds(filters, {
         { "cutoff_chanaft=1200", "cutoff=1000" },
@@ -228,7 +228,7 @@ TEST_CASE("[Modulations] Aftertouch") // #630
     }, [](api::Synth& synth) { synth.channelAftertouch(0, 127); });
 }
 
-TEST_CASE("[Modulations] The older LFOs") // #693
+TEST_CASE("[Modulations] The older LFOs", "[modulation][lfo]") // #693
 {
     const std::string region { "sample=*saw cutoff=1000 " };
     // Fast enough for the voice to hear several cycles
@@ -254,7 +254,7 @@ TEST_CASE("[Modulations] The older LFOs") // #693
     requireSameSounds(filter + "fillfo_depth=1200", { { "fillfo_freqcc1=10", "fillfo_freq=30" } });
 }
 
-TEST_CASE("[Modulations] The depth of the older envelopes") // #730
+TEST_CASE("[Modulations] The depth of the older envelopes", "[modulation]") // #730
 {
     requireSameSounds("sample=*saw cutoff=1000 pitcheg_attack=0.1 pitcheg_sustain=50 fileg_attack=0.1 fileg_sustain=50", {
         { "pitcheg_depth_oncc1=1200", "pitcheg_depth=1200" },
@@ -264,7 +264,7 @@ TEST_CASE("[Modulations] The depth of the older envelopes") // #730
     });
 }
 
-TEST_CASE("[Modulations] Controllers of the LFOs") // #747
+TEST_CASE("[Modulations] Controllers of the LFOs", "[modulation][lfo][cc]") // #747
 {
     requireSameSounds("sample=*saw lfo1_volume=6 lfo1_freq=20", {
         { "lfo1_freq_cc1=10", "lfo1_freq=30" },
@@ -275,7 +275,7 @@ TEST_CASE("[Modulations] Controllers of the LFOs") // #747
     });
 }
 
-TEST_CASE("[Modulations] The controllers which follow the notes and the wheels") // #753
+TEST_CASE("[Modulations] The controllers which follow the notes and the wheels", "[modulation][cc]") // #753
 {
     requireSameSounds("sample=*sine", {
         { "pitch_oncc128=1200", "tune=1200" }, // The pitch bend, whose own range is 0 here
@@ -374,7 +374,7 @@ std::string withNumber(std::string mention, int number)
 
 } // namespace
 
-TEST_CASE("[Modulations] CC11 is the expression only with the legacy levels") // #1357
+TEST_CASE("[Modulations] CC11 is the expression only with the legacy levels", "[modulation][cc]") // #1357
 {
     const std::string sfz { "<region> sample=*sine" };
     REQUIRE( implicitControllers(sfz, true) == Implicit { true, true, true } );
@@ -401,7 +401,7 @@ TEST_CASE("[Modulations] CC11 is the expression only with the legacy levels") //
     REQUIRE( api::peak(synth.render()) > 0.01f );
 }
 
-TEST_CASE("[Modulations] CC7 and CC10 have an implicit target unless the file mentions them") // #1438
+TEST_CASE("[Modulations] CC7 and CC10 have an implicit target unless the file mentions them", "[modulation][cc]") // #1438
 {
     for (const std::string sfz : {
              "<region> sample=*sine",
@@ -438,7 +438,7 @@ TEST_CASE("[Modulations] CC7 and CC10 have an implicit target unless the file me
     REQUIRE( implicitControllers("<region> sample=*sine locc7=1 on_locc10=1 on_hicc10=1", true) == Implicit { false, true, false } );
 }
 
-TEST_CASE("[Modulations] Synths sum the sources of a target in the same order") // #1386
+TEST_CASE("[Modulations] Synths sum the sources of a target in the same order", "[modulation]") // #1386
 {
     // (1200 - 1200) + 0.0001 and (1200 + 0.0001) - 1200 differ in float, so the
     // order the sources are summed in shows in the output. Synths alive at the
@@ -461,7 +461,7 @@ TEST_CASE("[Modulations] Synths sum the sources of a target in the same order") 
         REQUIRE( api::maxDifference(output, outputs[0]) == 0.0f );
 }
 
-TEST_CASE("[Modulations] Regions with different modulations do not mix them up") // #1474
+TEST_CASE("[Modulations] Regions with different modulations do not mix them up", "[modulation]") // #1474
 {
     // The regions share the buffers of the modulations: together, they have to
     // sound like the sum of each one by itself

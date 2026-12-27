@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-TEST_CASE("[VoiceMessages] The region and the state of the voices")
+TEST_CASE("[VoiceMessages] The region and the state of the voices", "[message][voice]")
 {
     api::Synth synth { R"(
         <region> key=60 sample=*sine ampeg_release=1
@@ -42,7 +42,7 @@ TEST_CASE("[VoiceMessages] The region and the state of the voices")
     REQUIRE( states() == std::vector<std::string> { "", "", "", "playing" } );
 }
 
-TEST_CASE("[VoiceMessages] The messages reach the voices above the polyphony")
+TEST_CASE("[VoiceMessages] The messages reach the voices above the polyphony", "[message][voice][polyphony]")
 {
     api::Synth synth;
     synth.setNumVoices(2);
@@ -57,7 +57,7 @@ TEST_CASE("[VoiceMessages] The messages reach the voices above the polyphony")
     REQUIRE( synth.keys() == std::vector<int> { 62, 63 } );
 }
 
-TEST_CASE("[VoiceMessages] The voices which are over do not answer")
+TEST_CASE("[VoiceMessages] The voices which are over do not answer", "[message][voice]")
 {
     api::Synth synth { R"(
         <region> key=60 sample=*sine ampeg_delay=1
@@ -76,7 +76,7 @@ TEST_CASE("[VoiceMessages] The voices which are over do not answer")
     REQUIRE( synth.voiceSlots().empty() );
 }
 
-TEST_CASE("[VoiceMessages] The slots out of range do not answer")
+TEST_CASE("[VoiceMessages] The slots out of range do not answer", "[message][voice]")
 {
     api::Synth synth { "<region> sample=*sine" };
     synth.noteOn(0, 60, 64);

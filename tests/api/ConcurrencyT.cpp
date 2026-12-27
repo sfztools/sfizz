@@ -51,7 +51,7 @@ static int numFailures(int numThreads, F&& run)
     return failures;
 }
 
-TEST_CASE("[Concurrency] Multiple synths render concurrently without interference") // #1403
+TEST_CASE("[Concurrency] Multiple synths render concurrently without interference", "[threads]") // #1403
 {
     // What the synths share: the background threads, the random generator, the
     // SIMD dispatch table, the interpolator tables and the silence wavetable.
@@ -70,7 +70,7 @@ TEST_CASE("[Concurrency] Multiple synths render concurrently without interferenc
     }) == 0 );
 }
 
-TEST_CASE("[Concurrency] Synths constructed and destroyed concurrently") // #1403
+TEST_CASE("[Concurrency] Synths constructed and destroyed concurrently", "[threads]") // #1403
 {
     // For the initialization of the SIMD dispatch and interpolator tables
     REQUIRE( numFailures(8, [](int) {

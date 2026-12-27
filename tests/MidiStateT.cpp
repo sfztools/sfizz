@@ -6,8 +6,8 @@
 
 /**
  * @brief This file holds some of the specific MidiState tests. Some tests on the
- * effects of the midi state are also available in e.g. RegionValueComputationT.cpp
- * and SynthT.cpp.
+ * effects of the midi state are also available in api/ControllersT.cpp and
+ * api/RegionGainsT.cpp.
  */
 
 #include "sfizz/MidiState.h"

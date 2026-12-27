@@ -57,7 +57,7 @@ void requireLevels(const std::vector<float>& levels, size_t interval, const std:
 
 } // namespace
 
-TEST_CASE("[FlexEG] Values") // #388
+TEST_CASE("[FlexEG] Values", "[envelope]") // #388
 {
     api::Synth synth { R"(
         <region> sample=*sine
@@ -90,14 +90,14 @@ TEST_CASE("[FlexEG] Values") // #388
     REQUIRE_FALSE( synth.replied("/region1/eg2/point2/time") );
 }
 
-TEST_CASE("[FlexEG] Attack and sustain") // #388
+TEST_CASE("[FlexEG] Attack and sustain", "[envelope]") // #388
 {
     const std::string opcodes { "eg1_time1=.5 eg1_level1=.25 eg1_time2=0.5 eg1_level2=1 eg1_sustain=2" };
     requireLevels(envelope(opcodes, 151, -1), 10,
         { 0.0f, 0.05f, 0.1f, 0.15f, 0.2f, 0.25f, 0.4f, 0.55f, 0.7f, 0.85f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f });
 }
 
-TEST_CASE("[FlexEG] Release") // #388
+TEST_CASE("[FlexEG] Release", "[envelope][release]") // #388
 {
     const std::string opcodes { "eg1_time1=.5 eg1_level1=.25 eg1_time2=0.5 eg1_level2=1 eg1_sustain=2" };
 
@@ -120,7 +120,7 @@ TEST_CASE("[FlexEG] Release") // #388
     }
 }
 
-TEST_CASE("[FlexEG] Shapes") // #388
+TEST_CASE("[FlexEG] Shapes", "[envelope]") // #388
 {
     requireLevels(envelope(R"(
         eg1_time1=.5  eg1_level1=.25 eg1_shape1=2
@@ -136,7 +136,7 @@ TEST_CASE("[FlexEG] Shapes") // #388
     }, 0.02f);
 }
 
-TEST_CASE("[FlexEG] Zero delay transitions") // #458
+TEST_CASE("[FlexEG] Zero delay transitions", "[envelope]") // #458
 {
     requireLevels(envelope(R"(
         eg1_time1=0  eg1_level1=1
@@ -146,7 +146,7 @@ TEST_CASE("[FlexEG] Zero delay transitions") // #458
     )", 251, -1), 50, { 1.0f, 0.5f, 0.0f, 0.25f, 0.5f, 0.5f });
 }
 
-TEST_CASE("[FlexEG] Early release") // #460
+TEST_CASE("[FlexEG] Early release", "[envelope]") // #460
 {
     const std::string opcodes { R"(
         eg1_time1=1.0  eg1_level1=1.0
@@ -161,7 +161,7 @@ TEST_CASE("[FlexEG] Early release") // #460
     requireLevels(envelope(opcodes, 101, 50), 50, { 0.0f, 0.5f, 0.25f });
 }
 
-TEST_CASE("[FlexEG] Free-running flex AmpEG (no sustain)") // #528
+TEST_CASE("[FlexEG] Free-running flex AmpEG (no sustain)", "[envelope]") // #528
 {
     const std::string points { R"(
         eg1_ampeg=1
@@ -189,7 +189,7 @@ TEST_CASE("[FlexEG] Free-running flex AmpEG (no sustain)") // #528
     REQUIRE( synth.numVoices() == 0 );
 }
 
-TEST_CASE("[FlexEG] Modulation of time and level") // #930
+TEST_CASE("[FlexEG] Modulation of time and level", "[envelope]") // #930
 {
     const auto levels = [](int cc1, int cc2) {
         return envelope(R"(
@@ -205,7 +205,7 @@ TEST_CASE("[FlexEG] Modulation of time and level") // #930
     requireLevels(levels(0, 127), 20, { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f });
 }
 
-TEST_CASE("[FlexEG] Segment curves with egN_curveX") // #1376
+TEST_CASE("[FlexEG] Segment curves with egN_curveX", "[envelope]") // #1376
 {
     // The curve 7 stays low for the first half of the segment, and the release
     // is linear

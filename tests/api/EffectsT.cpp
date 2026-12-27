@@ -84,7 +84,7 @@ api::Synth::Stereo render(const std::string& effects, int cc = -1, float value =
 
 } // namespace
 
-TEST_CASE("[Effects] Number of effect buses and resetting behavior") // #84
+TEST_CASE("[Effects] Number of effect buses and resetting behavior", "[effect]") // #84
 {
     Routing routing;
     routing.check("<region>", { 1.0f });
@@ -96,14 +96,14 @@ TEST_CASE("[Effects] Number of effect buses and resetting behavior") // #84
     routing.check("<region> effect1=100 effect2=100 <effect> directtomain=50 fx3tomain=50 bus=fx3" + doubled, { 0.5f });
 }
 
-TEST_CASE("[Effects] Effects in the main bus") // #84
+TEST_CASE("[Effects] Effects in the main bus", "[effect]") // #84
 {
     Routing routing;
     routing.check("<region> <effect>" + doubled, { 2.0f });
     routing.check("<region> <effect>" + doubled + " <effect>" + quadrupled, { 8.0f });
 }
 
-TEST_CASE("[Effects] Effect on another bus") // #84
+TEST_CASE("[Effects] Effect on another bus", "[effect]") // #84
 {
     Routing routing;
     for (const char* number : { "1", "2", "3" }) {
@@ -114,7 +114,7 @@ TEST_CASE("[Effects] Effect on another bus") // #84
     }
 }
 
-TEST_CASE("[Effects] Gain to mix") // #84
+TEST_CASE("[Effects] Gain to mix", "[effect]") // #84
 {
     Routing routing;
     // The mix goes to the main output of the bus, without the effects of the
@@ -124,7 +124,7 @@ TEST_CASE("[Effects] Gain to mix") // #84
     routing.check("<region> effect1=100 <effect> fx1tomain=50 bus=fx1" + doubled + main, { 5.0f });
 }
 
-TEST_CASE("[Effects] Effect with two outputs") // #1002
+TEST_CASE("[Effects] Effect with two outputs", "[effect]") // #1002
 {
     Routing routing;
     const std::string regions = "<region> effect1=100 <region> effect1=100 output=1 ";
@@ -133,7 +133,7 @@ TEST_CASE("[Effects] Effect with two outputs") // #1002
     routing.check(regions + effect + " output=1", { 1.0f, 1.5f });
 }
 
-TEST_CASE("[Effects] All com.mda effect types load and render") // #1419
+TEST_CASE("[Effects] All com.mda effect types load and render", "[effect]") // #1419
 {
     for (const std::string& type : mdaTypes) {
         CAPTURE(type);
@@ -159,13 +159,13 @@ TEST_CASE("[Effects] All com.mda effect types load and render") // #1419
     }
 }
 
-TEST_CASE("[Effects] Unknown ARIA effect type falls back to a dry passthrough") // #1419
+TEST_CASE("[Effects] Unknown ARIA effect type falls back to a dry passthrough", "[effect]") // #1419
 {
     const auto output = render("<effect> type=com.Plogue.Saturation.Basic param_offset=300");
     CHECK(api::maxDifference(output, render("")) == 0.0f);
 }
 
-TEST_CASE("[Effects] The CCs of an ARIA effect change its sound") // #1419
+TEST_CASE("[Effects] The CCs of an ARIA effect change its sound", "[effect][cc]") // #1419
 {
     const std::string limiter = "<effect> type=com.mda.Limiter param_offset=400";
     const auto plain = render(limiter);
@@ -178,7 +178,7 @@ TEST_CASE("[Effects] The CCs of an ARIA effect change its sound") // #1419
     CHECK(api::maxDifference(render("<control> set_hdcc401=0.75 " + limiter, 400, 0.25f), fromFile) == 0.0f);
 }
 
-TEST_CASE("[Effects] Multiple MDA effects on the same bus") // #1419
+TEST_CASE("[Effects] Multiple MDA effects on the same bus", "[effect]") // #1419
 {
     const std::string overdrive = "<control> set_hdcc300=1 <effect> type=com.mda.Overdrive param_offset=300 ";
     const std::string limiter = "<effect> type=com.mda.Limiter param_offset=400 ";
@@ -187,7 +187,7 @@ TEST_CASE("[Effects] Multiple MDA effects on the same bus") // #1419
     CHECK(api::maxDifference(both, render(limiter)) > 0.01f);
 }
 
-TEST_CASE("[Effects] An effect with a param_offset out of range follows no CC") // #1442
+TEST_CASE("[Effects] An effect with a param_offset out of range follows no CC", "[effect][cc]") // #1442
 {
     const std::string limiter = "<effect> type=com.mda.Limiter param_offset=";
     CHECK(api::maxDifference(render(limiter + "511", 511, 0.0f), render(limiter + "511")) > 0.01f);

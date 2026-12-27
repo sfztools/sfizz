@@ -393,4 +393,18 @@ float maxDifference(const Synth::Stereo& a, const Synth::Stereo& b)
     return std::max(maxDifference(a.left, b.left), maxDifference(a.right, b.right));
 }
 
+bool same(const std::vector<float>& a, const std::vector<float>& b)
+{
+    return maxDifference(a, b) == 0.0f;
+}
+
+std::vector<std::string> samplesOfNote(Synth& synth, int key)
+{
+    synth.noteOn(0, key, 100);
+    std::vector<std::string> samples = synth.playingSamples();
+    synth.noteOff(1, key, 0);
+    synth.allSoundOff();
+    return samples;
+}
+
 } // namespace api

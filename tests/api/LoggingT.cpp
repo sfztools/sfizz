@@ -60,7 +60,7 @@ std::vector<Started> startedVoices(const api::Listener& listener)
 
 } // namespace
 
-TEST_CASE("[Logging] File pool messages are tagged with their source") // #1347
+TEST_CASE("[Logging] File pool messages are tagged with their source", "[log]") // #1347
 {
     const auto log = logOf(R"(
         <region> sample=does_not_exist.wav
@@ -74,7 +74,7 @@ TEST_CASE("[Logging] File pool messages are tagged with their source") // #1347
     CHECK(std::any_of(log.begin(), log.end(), [](const api::LogLine& line) { return line.source.empty(); }));
 }
 
-TEST_CASE("[Logging] Voice events are emitted by the synth") // #1348
+TEST_CASE("[Logging] Voice events are emitted by the synth", "[log]") // #1348
 {
     api::Synth synth { "<region> lokey=0 hikey=127 sample=*sine ampeg_release=0.01" };
 
@@ -114,7 +114,7 @@ TEST_CASE("[Logging] Voice events are emitted by the synth") // #1348
     CHECK(ended[0].get<int32_t>(0) == started[0].voice);
 }
 
-TEST_CASE("[Logging] Voice releases are emitted once, and when cancelled by the pedal") // #1347
+TEST_CASE("[Logging] Voice releases are emitted once, and when cancelled by the pedal", "[log]") // #1347
 {
     api::Synth synth;
     api::Listener listener { synth, SFIZZ_PATH_TRACE_VOICE_RELEASED };
@@ -163,7 +163,7 @@ TEST_CASE("[Logging] Voice releases are emitted once, and when cancelled by the 
     }
 }
 
-TEST_CASE("[Logging] VoiceStarted reports what triggered the voice") // #1347
+TEST_CASE("[Logging] VoiceStarted reports what triggered the voice", "[log]") // #1347
 {
     api::Synth synth { R"(
         <region> key=60 sample=*sine
@@ -195,7 +195,7 @@ TEST_CASE("[Logging] VoiceStarted reports what triggered the voice") // #1347
     CHECK(startedVoices(listener)[3].trigger == CC);
 }
 
-TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after a region without its sample") // #1487
+TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after a region without its sample", "[log]") // #1487
 {
     api::Synth synth { R"(
         <region> key=58 sample=does_not_exist.wav
@@ -212,7 +212,7 @@ TEST_CASE("[Logging] VoiceStarted region index matches OSC /region<N> after a re
     CHECK(synth.read<std::string>("/region2/sample") == "*saw");
 }
 
-TEST_CASE("[Logging] Text log from SFZ parsing is buffered") // #1348
+TEST_CASE("[Logging] Text log from SFZ parsing is buffered", "[log]") // #1348
 {
     const auto log = logOf(R"(
         <control> default_path=Some Dir/
@@ -221,7 +221,7 @@ TEST_CASE("[Logging] Text log from SFZ parsing is buffered") // #1348
     CHECK(std::any_of(log.begin(), log.end(), [](const api::LogLine& line) { return line.text.find("Some Dir/") != std::string::npos; }));
 }
 
-TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logged") // #1350
+TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logged", "[log]") // #1350
 {
     const auto log = logOf(R"(
         orphan=1
@@ -243,7 +243,7 @@ TEST_CASE("[Logging] Unknown enum opcode values and engine diagnostics are logge
     CHECK(count(log, SFIZZ_LOG_WARNING, "Unknown value 'not_a_filter' for opcode 'fil_type'") == 1);
 }
 
-TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not warn") // #1350
+TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not warn", "[log]") // #1350
 {
     const auto log = logOf(R"(
         <region> sample=*sine hikey=-1 on_locc64=64 on_hicc64=127
@@ -253,7 +253,7 @@ TEST_CASE("[Logging] Valid numeric sentinels like hikey=-1 and key=-1 do not war
     CHECK(count(log, SFIZZ_LOG_ERROR, "") == 0);
 }
 
-TEST_CASE("[Logging] Unparseable note names warn") // #1437
+TEST_CASE("[Logging] Unparseable note names warn", "[log]") // #1437
 {
     const auto log = logOf(R"(
         <region> sample=*sine lokey=bogus hikey=also_bogus pitch_keycenter=nope
@@ -265,7 +265,7 @@ TEST_CASE("[Logging] Unparseable note names warn") // #1437
     CHECK(count(log, SFIZZ_LOG_WARNING, "") == 3);
 }
 
-TEST_CASE("[Logging] Disabled region does not emit VoiceEnded without VoiceStarted") // #1350
+TEST_CASE("[Logging] Disabled region does not emit VoiceEnded without VoiceStarted", "[log]") // #1350
 {
     api::Synth synth { "<region> sample=*sine end=0" };
     api::Listener listener { synth, "/trace/voice/*" };
@@ -274,7 +274,7 @@ TEST_CASE("[Logging] Disabled region does not emit VoiceEnded without VoiceStart
     REQUIRE(listener.messages.empty());
 }
 
-TEST_CASE("[Logging] C API guards against null pointers") // #1350
+TEST_CASE("[Logging] C API guards against null pointers", "[log]") // #1350
 {
     api::Synth synth;
     sfizz_client_t* client = sfizz_create_client(nullptr);
@@ -291,7 +291,7 @@ TEST_CASE("[Logging] C API guards against null pointers") // #1350
     sfizz_delete_client(client);
 }
 
-TEST_CASE("[Logging] Tuning file and mapping errors are logged via Synth") // #1358
+TEST_CASE("[Logging] Tuning file and mapping errors are logged via Synth", "[log]") // #1358
 {
     api::Synth synth;
     synth.log();
@@ -305,7 +305,7 @@ TEST_CASE("[Logging] Tuning file and mapping errors are logged via Synth") // #1
     CHECK(count(log, SFIZZ_LOG_ERROR, "Tuning:") == 1);
 }
 
-TEST_CASE("[Logging] Unmapped KBM keys emit no voice trace events") // #1358
+TEST_CASE("[Logging] Unmapped KBM keys emit no voice trace events", "[log]") // #1358
 {
     api::Synth synth { "<region> sample=*sine lokey=0 hikey=127" };
     REQUIRE(sfizz_load_kbm_string(synth.get(),
@@ -325,7 +325,7 @@ TEST_CASE("[Logging] Unmapped KBM keys emit no voice trace events") // #1358
     CHECK(!listener.at(SFIZZ_PATH_TRACE_VOICE_PARAMS).empty());
 }
 
-TEST_CASE("[Logging] Offset at or past sampleEnd emits balanced VoiceStarted and VoiceEnded") // #1358
+TEST_CASE("[Logging] Offset at or past sampleEnd emits balanced VoiceStarted and VoiceEnded", "[log]") // #1358
 {
     api::Synth synth;
     synth.addTestFile("looped_flute.wav");
@@ -343,7 +343,7 @@ TEST_CASE("[Logging] Offset at or past sampleEnd emits balanced VoiceStarted and
     CHECK(started[0].voice == ended[0].get<int32_t>(0));
 }
 
-TEST_CASE("[Logging] Synth destruction does not invoke subscriber callbacks") // #1358
+TEST_CASE("[Logging] Synth destruction does not invoke subscriber callbacks", "[log]") // #1358
 {
     api::Listener listener;
     {
@@ -357,7 +357,7 @@ TEST_CASE("[Logging] Synth destruction does not invoke subscriber callbacks") //
     REQUIRE(listener.messages.empty());
 }
 
-TEST_CASE("[Logging] Loaded events are sent to subscribers after a successful load") // #1360
+TEST_CASE("[Logging] Loaded events are sent to subscribers after a successful load", "[log]") // #1360
 {
     api::Synth synth;
     api::Listener listener { synth, "/event/*" };
@@ -382,7 +382,7 @@ TEST_CASE("[Logging] Loaded events are sent to subscribers after a successful lo
     CHECK(listener.messages.empty());
 }
 
-TEST_CASE("[Logging] Keyswitch events are sent when the current keyswitch changes") // #1360
+TEST_CASE("[Logging] Keyswitch events are sent when the current keyswitch changes", "[log][keyswitch]") // #1360
 {
     api::Synth synth { R"(
         <global> sw_lokey=36 sw_hikey=37 sw_default=36
@@ -424,7 +424,7 @@ TEST_CASE("[Logging] Keyswitch events are sent when the current keyswitch change
     REQUIRE(keyswitches() == std::vector<int> { 37, 36 });
 }
 
-TEST_CASE("[Logging] Engine events reach C API clients subscribed to //*") // #1360
+TEST_CASE("[Logging] Engine events reach C API clients subscribed to //*", "[log]") // #1360
 {
     api::Synth synth;
     api::Listener listener { synth, "//*" };

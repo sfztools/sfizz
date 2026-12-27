@@ -27,7 +27,7 @@ api::Synth::Stereo renderNote(const std::string& sfz, int velocity = 100)
 
 } // namespace
 
-TEST_CASE("[VoiceGainStage] The gain applies after the filters")
+TEST_CASE("[VoiceGainStage] The gain applies after the filters", "[gain]")
 {
     const char* sfz = GENERATE(
         R"(<region> sample=*saw key=60 fil_type=lpf_2p cutoff=2000 resonance=10
@@ -41,7 +41,7 @@ TEST_CASE("[VoiceGainStage] The gain applies after the filters")
     REQUIRE( api::rms(renderNote(sfz).right) > 0.0 );
 }
 
-TEST_CASE("[VoiceGainStage] The pan applies with and without filters")
+TEST_CASE("[VoiceGainStage] The pan applies with and without filters", "[gain]")
 {
     const char* filters = GENERATE("", "fil_type=lpf_2p cutoff=2000 resonance=5",
         "fil_type=lpf_2p cutoff=3000 resonance=5 eq1_type=peak eq1_frequency=1000 eq1_bandwidth=2 eq1_gain=6");
@@ -58,7 +58,7 @@ TEST_CASE("[VoiceGainStage] The pan applies with and without filters")
     REQUIRE( api::rms(right.right) > api::rms(right.left) );
 }
 
-TEST_CASE("[VoiceGainStage] A fast attack does not make a resonant filter ring")
+TEST_CASE("[VoiceGainStage] A fast attack does not make a resonant filter ring", "[gain]")
 {
     const std::vector<float> output = renderNote(R"(
         <region> sample=*saw key=60 fil_type=lpf_2p cutoff=500 resonance=20

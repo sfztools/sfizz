@@ -73,7 +73,7 @@ struct Receiver {
 
 } // namespace
 
-TEST_CASE("[Options] Defaults, ranges and values")
+TEST_CASE("[Options] Defaults, ranges and values", "[host]")
 {
     const SynthPtr synth = makeSynth();
     const struct { const char* path; float initial, value, lower, upper; } options[] {
@@ -120,7 +120,7 @@ TEST_CASE("[Options] Defaults, ranges and values")
     }
 }
 
-TEST_CASE("[Options] Unknown and read-only paths")
+TEST_CASE("[Options] Unknown and read-only paths", "[host]")
 {
     const SynthPtr synth = makeSynth();
     float value = 12.0f;
@@ -143,7 +143,7 @@ TEST_CASE("[Options] Unknown and read-only paths")
     REQUIRE_FALSE(sfizz_get_option(synth.get(), "/volume", nullptr));
 }
 
-TEST_CASE("[Options] Messages and functions change the same value")
+TEST_CASE("[Options] Messages and functions change the same value", "[host]")
 {
     const SynthPtr synth = makeSynth();
     Receiver receiver;
@@ -180,7 +180,7 @@ TEST_CASE("[Options] Messages and functions change the same value")
     REQUIRE(option(synth, "/volume") == -12.0f);
 }
 
-TEST_CASE("[Options] The volume applies to the next block")
+TEST_CASE("[Options] The volume applies to the next block", "[host]")
 {
     const SynthPtr synth = makeSynth("<region> sample=*sine");
     std::vector<float> left(blockSize), right(blockSize);
@@ -201,7 +201,7 @@ TEST_CASE("[Options] The volume applies to the next block")
     REQUIRE(peak() == Approx(before * 0.1f).epsilon(0.05));
 }
 
-TEST_CASE("[Options] A keyboard mapping and the tuning options replace each other")
+TEST_CASE("[Options] A keyboard mapping and the tuning options replace each other", "[host]")
 {
     const SynthPtr synth = makeSynth();
     const char* mapping = "0\n0\n127\n60\n69\n432.0\n0\n";
@@ -226,7 +226,7 @@ TEST_CASE("[Options] A keyboard mapping and the tuning options replace each othe
     REQUIRE(option(synth, "/scala_root_key") == 64.0f);
 }
 
-TEST_CASE("[Options] Any thread sets and reads options while the audio thread renders")
+TEST_CASE("[Options] Any thread sets and reads options while the audio thread renders", "[host][threads]")
 {
     const SynthPtr synth = makeSynth();
     std::atomic<bool> stop { false };
@@ -263,7 +263,7 @@ static const char* const infoFile = R"(
     <group> <region> sample=*sine key=50 sw_last=21 cutoff_cc20=100
 )";
 
-TEST_CASE("[Query] Instrument information")
+TEST_CASE("[Query] Instrument information", "[host]")
 {
     // No audio call since the load
     const SynthPtr synth = makeSynth(infoFile);
@@ -322,7 +322,7 @@ TEST_CASE("[Query] Instrument information")
     REQUIRE_FALSE(receiver.hasBit(61));
 }
 
-TEST_CASE("[Query] No answer for the other paths")
+TEST_CASE("[Query] No answer for the other paths", "[host]")
 {
     const SynthPtr synth = makeSynth(infoFile);
     Receiver receiver;
@@ -336,7 +336,7 @@ TEST_CASE("[Query] No answer for the other paths")
     REQUIRE_FALSE(sfizz_query_instrument(synth.get(), receiver.client.get(), nullptr));
 }
 
-TEST_CASE("[Query] The control thread queries while the audio thread edits the regions")
+TEST_CASE("[Query] The control thread queries while the audio thread edits the regions", "[host][threads]")
 {
     const SynthPtr synth = makeSynth(infoFile);
     std::atomic<bool> stop { false };

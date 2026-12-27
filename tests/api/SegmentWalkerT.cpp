@@ -23,7 +23,7 @@ void requireSound(const api::Synth::Stereo& output)
 
 } // namespace
 
-TEST_CASE("[SegmentWalker] A sample plays at any speed")
+TEST_CASE("[SegmentWalker] A sample plays at any speed", "[sample]")
 {
     const char* pitch = GENERATE("transpose=0", "transpose=12", "transpose=-12");
     CAPTURE(pitch);
@@ -36,7 +36,7 @@ TEST_CASE("[SegmentWalker] A sample plays at any speed")
     requireSound(synth.renderStereo(4));
 }
 
-TEST_CASE("[SegmentWalker] A stereo sample plays on both channels")
+TEST_CASE("[SegmentWalker] A stereo sample plays on both channels", "[sample]")
 {
     api::Synth synth;
     synth.addTestFile("stereo_sample.wav");
@@ -45,7 +45,7 @@ TEST_CASE("[SegmentWalker] A stereo sample plays on both channels")
     requireSound(synth.renderStereo(4));
 }
 
-TEST_CASE("[SegmentWalker] A continuous loop plays on, until its loop_count")
+TEST_CASE("[SegmentWalker] A continuous loop plays on, until its loop_count", "[sample][loop]")
 {
     const char* loop = GENERATE("", "loop_crossfade=0.01", "loop_count=3");
     CAPTURE(loop);
@@ -60,7 +60,7 @@ TEST_CASE("[SegmentWalker] A continuous loop plays on, until its loop_count")
     REQUIRE( synth.numVoices() == (std::string(loop) == "loop_count=3" ? 0 : 1) );
 }
 
-TEST_CASE("[SegmentWalker] A one-shot sample stops at its end")
+TEST_CASE("[SegmentWalker] A one-shot sample stops at its end", "[sample]")
 {
     api::Synth synth;
     synth.addTestFile("kick.wav");

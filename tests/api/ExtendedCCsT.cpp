@@ -41,7 +41,7 @@ using Starts = std::vector<Start>;
 
 } // namespace
 
-TEST_CASE("[CC] Extended CCs on offset and delay") // #854
+TEST_CASE("[CC] Extended CCs on offset and delay", "[cc][extended]") // #854
 {
     api::Synth synth;
     synth.addConstantSample("sample.wav", 1.0f);

@@ -183,7 +183,7 @@ const std::string region { "<region> key=60 pitch_keycenter=60 sample=" };
 
 } // namespace
 
-TEST_CASE("[HostFileSource] Loads and plays an instrument through the functions of the host")
+TEST_CASE("[HostFileSource] Loads and plays an instrument through the functions of the host", "[file][host]")
 {
     TestHost host;
     host.files["Piano/main.sfz"] = "#include \"parts/region.sfzh\"\n" + region + "missing.wav\n";
@@ -216,7 +216,7 @@ TEST_CASE("[HostFileSource] Loads and plays an instrument through the functions 
     REQUIRE( host.openFiles == 0 );
 }
 
-TEST_CASE("[HostFileSource] Streams from the host in the background")
+TEST_CASE("[HostFileSource] Streams from the host in the background", "[file][host]")
 {
     if (!useThreads)
         SKIP("Nothing streams without threads");
@@ -236,7 +236,7 @@ TEST_CASE("[HostFileSource] Streams from the host in the background")
     REQUIRE( render(synth.get(), steadyBlocks).minimum > 0.1f );
 }
 
-TEST_CASE("[HostFileSource] A replaced instrument plays out from its own source")
+TEST_CASE("[HostFileSource] A replaced instrument plays out from its own source", "[file][host]")
 {
     // The same paths, with other files
     TestHost loud;
@@ -267,7 +267,7 @@ TEST_CASE("[HostFileSource] A replaced instrument plays out from its own source"
     REQUIRE( negative.numReleased == 1 );
 }
 
-TEST_CASE("[HostFileSource] The same path in another source is another file")
+TEST_CASE("[HostFileSource] The same path in another source is another file", "[file][host]")
 {
     TestHost host;
     host.files["main.sfz"] = "<control> set_cc20=10 <region> sample=*sine locc21=1";
@@ -301,7 +301,7 @@ TEST_CASE("[HostFileSource] The same path in another source is another file")
     REQUIRE( getCC20() < 0.1f );
 }
 
-TEST_CASE("[HostFileSource] Reloading shares the samples which did not change")
+TEST_CASE("[HostFileSource] Reloading shares the samples which did not change", "[file][host]")
 {
     TestHost host;
     host.files["main.sfz"] = region + "a.wav";
@@ -318,7 +318,7 @@ TEST_CASE("[HostFileSource] Reloading shares the samples which did not change")
     REQUIRE( host.getNumOpened("a.wav") == 2 );
 }
 
-TEST_CASE("[HostFileSource] A host downloads what a load did not find")
+TEST_CASE("[HostFileSource] A host downloads what a load did not find", "[file][host]")
 {
     TestHost server;
     server.files["Kit/main.sfz"] = "#include \"regions.sfzh\"";
@@ -347,7 +347,7 @@ TEST_CASE("[HostFileSource] A host downloads what a load did not find")
     REQUIRE( sfizz_get_num_regions(synth.get()) == 3 );
 }
 
-TEST_CASE("[HostFileSource] The missing files have the paths of the source")
+TEST_CASE("[HostFileSource] The missing files have the paths of the source", "[file][host]")
 {
     TestHost host;
     const SourcePtr source = host.makeSource();
@@ -373,7 +373,7 @@ TEST_CASE("[HostFileSource] The missing files have the paths of the source")
     REQUIRE( sfizz_get_num_regions(synth.get()) == 3 );
 }
 
-TEST_CASE("[HostFileSource] A host which fails")
+TEST_CASE("[HostFileSource] A host which fails", "[file][host]")
 {
     TestHost host;
     host.files["main.sfz"] = region + "a.wav";
@@ -423,7 +423,7 @@ TEST_CASE("[HostFileSource] A host which fails")
     }
 }
 
-TEST_CASE("[HostFileSource] Files in memory")
+TEST_CASE("[HostFileSource] Files in memory", "[file][host]")
 {
     const SourcePtr source { sfizz_create_memory_file_source() };
     add(source.get(), "Piano/main.sfz", "#include \"REGION.sfzh\"");
@@ -450,7 +450,7 @@ TEST_CASE("[HostFileSource] Files in memory")
     REQUIRE( sfizz_get_num_preloaded_samples(synth.get()) == 0 );
 }
 
-TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8")
+TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8", "[file][host]")
 {
     const SourcePtr source { sfizz_create_memory_file_source() };
     add(source.get(), "/Kits/\xC3\xA9t\xC3\xA9/main.sfz", region + "\xE9\x9F\xB3.wav\n" + region + "/shared.wav");
@@ -461,7 +461,7 @@ TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8")
     REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
 }
 
-TEST_CASE("[HostFileSource] Text and exports use the paths of the source")
+TEST_CASE("[HostFileSource] Text and exports use the paths of the source", "[file][host]")
 {
     const SourcePtr source { sfizz_create_memory_file_source() };
     const std::string sfz = region + "../Samples/long.wav";
@@ -493,7 +493,7 @@ TEST_CASE("[HostFileSource] Text and exports use the paths of the source")
     REQUIRE( sfizz_load_file(synth.get(), (api::testFilesDirectory() + "/labels.sfz").c_str()) );
 }
 
-TEST_CASE("[HostFileSource] A relative path does not depend on the previous load")
+TEST_CASE("[HostFileSource] A relative path does not depend on the previous load", "[file][host]")
 {
     TestHost host;
     host.files["Kit/a.wav"] = makeConstantWav(0.5f, 1000);

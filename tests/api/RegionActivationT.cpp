@@ -32,7 +32,7 @@ std::vector<int> switchedOnKeys(api::Synth& synth)
 
 } // namespace
 
-TEST_CASE("[Keyswitches] Normal lastKeyswitch range") // #526
+TEST_CASE("[Keyswitches] Normal lastKeyswitch range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -55,7 +55,7 @@ TEST_CASE("[Keyswitches] Normal lastKeyswitch range") // #526
     REQUIRE(synth.numVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] No lastKeyswitch range") // #526
+TEST_CASE("[Keyswitches] No lastKeyswitch range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -84,7 +84,7 @@ TEST_CASE("[Keyswitches] No lastKeyswitch range") // #526
     REQUIRE(synth.numVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] Out of lastKeyswitch range") // #526
+TEST_CASE("[Keyswitches] Out of lastKeyswitch range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -107,7 +107,7 @@ TEST_CASE("[Keyswitches] Out of lastKeyswitch range") // #526
     REQUIRE(synth.numVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] Overlapping key and lastKeyswitch range") // #526
+TEST_CASE("[Keyswitches] Overlapping key and lastKeyswitch range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -137,7 +137,7 @@ TEST_CASE("[Keyswitches] Overlapping key and lastKeyswitch range") // #526
     REQUIRE(synth.numVoices() == 3);
 }
 
-TEST_CASE("[Keyswitches] sw_down, in range") // #526
+TEST_CASE("[Keyswitches] sw_down, in range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -157,7 +157,7 @@ TEST_CASE("[Keyswitches] sw_down, in range") // #526
     REQUIRE(synth.numVoices() == 1);
 }
 
-TEST_CASE("[Keyswitches] sw_down, out of range") // #526
+TEST_CASE("[Keyswitches] sw_down, out of range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -177,7 +177,7 @@ TEST_CASE("[Keyswitches] sw_down, out of range") // #526
     REQUIRE(synth.numVoices() == 1);
 }
 
-TEST_CASE("[Keyswitches] sw_up, in range") // #526
+TEST_CASE("[Keyswitches] sw_up, in range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -197,7 +197,7 @@ TEST_CASE("[Keyswitches] sw_up, in range") // #526
     REQUIRE(synth.numVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] sw_up, out of range") // #526
+TEST_CASE("[Keyswitches] sw_up, out of range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -217,7 +217,7 @@ TEST_CASE("[Keyswitches] sw_up, out of range") // #526
     REQUIRE(synth.numVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] sw_default is not affected by octave_offset") // #1336
+TEST_CASE("[Keyswitches] sw_default is not affected by octave_offset", "[trigger][keyswitch]") // #1336
 {
     api::Synth synth;
 
@@ -280,7 +280,7 @@ TEST_CASE("[Keyswitches] sw_default is not affected by octave_offset") // #1336
     }
 }
 
-TEST_CASE("[Keyswitches] Keyswitches are not affected by octave_offset") // #1336
+TEST_CASE("[Keyswitches] Keyswitches are not affected by octave_offset", "[trigger][keyswitch]") // #1336
 {
     api::Synth synth;
     synth.load(R"(
@@ -314,7 +314,7 @@ TEST_CASE("[Keyswitches] Keyswitches are not affected by octave_offset") // #133
     REQUIRE(synth.numVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] hint_transpose_keyswitches transposes the keyswitches") // #1336
+TEST_CASE("[Keyswitches] hint_transpose_keyswitches transposes the keyswitches", "[trigger][keyswitch]") // #1336
 {
     api::Synth synth;
     synth.load(R"(
@@ -342,7 +342,7 @@ TEST_CASE("[Keyswitches] hint_transpose_keyswitches transposes the keyswitches")
     REQUIRE(synth.numVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] Regions without their sample leave no keyswitch behind") // #1487
+TEST_CASE("[Keyswitches] Regions without their sample leave no keyswitch behind", "[trigger][keyswitch]") // #1487
 {
     api::Synth synth;
     synth.load(R"(
@@ -368,7 +368,7 @@ TEST_CASE("[Keyswitches] Regions without their sample leave no keyswitch behind"
     REQUIRE(synth.playingSamples() == std::vector<std::string> { "*sine" });
 }
 
-TEST_CASE("[Keyswitches] sw_default") // #526
+TEST_CASE("[Keyswitches] sw_default", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -382,7 +382,7 @@ TEST_CASE("[Keyswitches] sw_default") // #526
     REQUIRE( switchedOnKeys(synth) == std::vector<int> { 52, 54 } );
 }
 
-TEST_CASE("[Keyswitches] sw_default and playing with switches") // #526
+TEST_CASE("[Keyswitches] sw_default and playing with switches", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -404,7 +404,7 @@ TEST_CASE("[Keyswitches] sw_default and playing with switches") // #526
     REQUIRE( switchedOnKeys(synth) == std::vector<int> { 52, 54 } );
 }
 
-TEST_CASE("[Keyswitches] sw_lolast and sw_hilast") // #526
+TEST_CASE("[Keyswitches] sw_lolast and sw_hilast", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -435,7 +435,7 @@ TEST_CASE("[Keyswitches] sw_lolast and sw_hilast") // #526
     REQUIRE( switchedOnKeys(synth) == std::vector<int> { 72 } );
 }
 
-TEST_CASE("[Keyswitches] sw_lolast and sw_hilast with sw_last") // #526
+TEST_CASE("[Keyswitches] sw_lolast and sw_hilast with sw_last", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -463,7 +463,7 @@ TEST_CASE("[Keyswitches] sw_lolast and sw_hilast with sw_last") // #526
     REQUIRE( switchedOnKeys(synth) == std::vector<int> { 72 } );
 }
 
-TEST_CASE("[Keyswitches] sw_lolast and sw_hilast with sw_default") // #526
+TEST_CASE("[Keyswitches] sw_lolast and sw_hilast with sw_default", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -474,7 +474,7 @@ TEST_CASE("[Keyswitches] sw_lolast and sw_hilast with sw_default") // #526
     REQUIRE( switchedOnKeys(synth) == std::vector<int> { 70 } );
 }
 
-TEST_CASE("[Keyswitches] Multiple sw_default") // #531
+TEST_CASE("[Keyswitches] Multiple sw_default", "[trigger][keyswitch]") // #531
 {
     api::Synth synth;
     synth.load(R"(
@@ -489,7 +489,7 @@ TEST_CASE("[Keyswitches] Multiple sw_default") // #531
     REQUIRE( switchedOnKeys(synth) == std::vector<int> { 72 } );
 }
 
-TEST_CASE("[Keyswitches] Multiple sw_default, in region") // #531
+TEST_CASE("[Keyswitches] Multiple sw_default, in region", "[trigger][keyswitch]") // #531
 {
     api::Synth synth;
     synth.load(R"(
@@ -500,7 +500,7 @@ TEST_CASE("[Keyswitches] Multiple sw_default, in region") // #531
     REQUIRE( switchedOnKeys(synth) == std::vector<int> { 70 } );
 }
 
-TEST_CASE("[Keyswitches] sw_previous in range") // #526
+TEST_CASE("[Keyswitches] sw_previous in range", "[trigger][keyswitch]") // #526
 {
     api::Synth synth;
     synth.load(R"(
@@ -526,7 +526,7 @@ TEST_CASE("[Keyswitches] sw_previous in range") // #526
     REQUIRE(synth.numVoices() == 2);
 }
 
-TEST_CASE("[Keyswitches] sw_previous out of range") // #526
+TEST_CASE("[Keyswitches] sw_previous out of range", "[trigger][keyswitch]") // #526
 {
     // The behavior is the same in this case, regardless of the keyrange
     api::Synth synth;
@@ -552,7 +552,7 @@ TEST_CASE("[Keyswitches] sw_previous out of range") // #526
     REQUIRE(synth.numVoices() == 1);
 }
 
-TEST_CASE("[Region activation] Polyphonic aftertouch") // #764
+TEST_CASE("[Region activation] Polyphonic aftertouch", "[trigger]") // #764
 {
     api::Synth synth;
     SECTION("Basic sequence, note on")
@@ -596,7 +596,7 @@ TEST_CASE("[Region activation] Polyphonic aftertouch") // #764
     }
 }
 
-TEST_CASE("[Region activation] Program change") // #1058
+TEST_CASE("[Region activation] Program change", "[trigger]") // #1058
 {
     api::Synth synth;
 
@@ -631,4 +631,71 @@ TEST_CASE("[Region activation] Program change") // #1058
         synth.render();
         REQUIRE(synth.playingSamples() == std::vector<std::string> { "*saw", "*sine", "*tri", "*tri", "*tri" });
     }
+}
+
+TEST_CASE("[Keyswitches] sw_default works at a global level", "[trigger][keyswitch]") // #349
+{
+    api::Synth synth;
+    synth.load(R"(
+        <global> sw_default=36 sw_lokey=36 sw_hikey=39
+        <region> sw_last=36 key=62 sample=*sine
+        <region> sw_last=37 key=63 sample=*sine
+    )");
+    synth.noteOn(0, 63, 85);
+    synth.render();
+    REQUIRE( synth.numVoices() == 0 );
+    synth.noteOn(0, 62, 85);
+    synth.render();
+    REQUIRE( synth.numVoices() == 1 );
+}
+
+TEST_CASE("[Keyswitches] sw_default works at a master level", "[trigger][keyswitch]") // #349
+{
+    api::Synth synth;
+    synth.load(R"(
+        <master> sw_default=36 sw_lokey=36 sw_hikey=39
+        <region> sw_last=36 key=62 sample=*sine
+        <region> sw_last=37 key=63 sample=*sine
+    )");
+    synth.noteOn(0, 63, 85);
+    synth.render();
+    REQUIRE( synth.numVoices() == 0 );
+    synth.noteOn(0, 62, 85);
+    synth.render();
+    REQUIRE( synth.numVoices() == 1 );
+}
+
+TEST_CASE("[Keyswitches] sw_default works at a group level", "[trigger][keyswitch]") // #349
+{
+    api::Synth synth;
+    synth.load(R"(
+        <group> sw_default=36 sw_lokey=36 sw_hikey=39
+        <region> sw_last=36 key=62 sample=*sine
+        <region> sw_last=37 key=63 sample=*sine
+    )");
+    synth.noteOn(0, 63, 85);
+    synth.render();
+    REQUIRE( synth.numVoices() == 0 );
+    synth.noteOn(0, 62, 85);
+    synth.render();
+    REQUIRE( synth.numVoices() == 1 );
+}
+
+TEST_CASE("[Keyswitches] Trigger from aftertouch extended CC", "[trigger][keyswitch][cc][extended]") // #630
+{
+    api::Synth synth;
+    synth.load(R"(
+        <region> start_locc129=100 start_hicc129=127 sample=*saw
+    )");
+    synth.render();
+    REQUIRE(synth.numVoices() == 0);
+    synth.channelAftertouch(0, 90);
+    synth.render();
+    REQUIRE(synth.numVoices() == 0);
+    synth.channelAftertouch(0, 110);
+    synth.render();
+    REQUIRE(synth.numVoices() == 1);
+    synth.channelAftertouch(0, 120);
+    synth.render();
+    REQUIRE(synth.numVoices() == 2);
 }

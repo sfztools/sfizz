@@ -15,3 +15,7 @@ Follow the C++17 coding style (`.clang-format`, `.editorconfig`) and real-time a
 
 - Add a blank line after unbraced single-statement `if`, `for`, or `while` statements before any following statement (unless immediately followed by a closing `}`).
 - When adding or changing a region opcode in `Region::parseOpcode()`, also update `Region::generateOpcodes()` so that the region writes it back. The round-trip test in `tests/RegionWriteT.cpp` checks this for every field that has an OSC getter.
+
+## Tests
+
+Read [`tests/README.md`](tests/README.md) before adding or moving a test: it maps each subject to its files. Tests of what sfizz does go through the C API, in `tests/api/`.

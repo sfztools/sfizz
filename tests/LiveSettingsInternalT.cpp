@@ -5,7 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 // What the C API does not show: the size of the preloaded data and the garbage
-// collector. The other tests of the loads are in api/InstrumentSwitchT.cpp.
+// collector. The other tests of the settings are in api/LiveSettingsT.cpp.
 
 #include "sfizz/FilePool.h"
 #include "sfizz/Synth.h"
