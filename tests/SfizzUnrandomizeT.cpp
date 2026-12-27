@@ -90,6 +90,16 @@ fs::path writeFixture(const TempDir& dir)
     return input;
 }
 
+std::string unrandomizeText(const std::string& text, const std::string& extraArgs = "")
+{
+    TempDir dir("sfizz_unrandomize");
+    fs::path input = dir.path / "fixture.sfz";
+    fs::path output = dir.path / "out.sfz";
+    std::ofstream(input) << text;
+    REQUIRE(runUnrandomize(input, output, extraArgs) == 0);
+    return readFile(output);
+}
+
 } // namespace
 
 TEST_CASE("[Unrandomize] default keeps seq opcodes and layers random RRs", "[Unrandomize]")
@@ -199,6 +209,76 @@ TEST_CASE("[Unrandomize] rr-mode=first keeps an explicit zero lorand first regio
     REQUIRE(text.find("sample=first.wav") != std::string::npos);
     REQUIRE(text.find("sample=second.wav") == std::string::npos);
     requireNoRandomOpcodes(text);
+}
+
+TEST_CASE("[Unrandomize] removes the modulations by random CCs", "[Unrandomize]")
+{
+    const std::string text = unrandomizeText(
+        "<control> set_cc135=10 label_cc136=Random\n"
+        "<global> pitch_oncc136=10 pitch_curvecc136=1 pitch_smoothcc136=5 pitch_stepcc136=2\n"
+        "<region> sample=a.wav volume_cc135=3 ampeg_attackcc135=1 eq1_gaincc136=4 lfo01_phase_oncc135=1\n"
+        "<region> sample=b.wav pan_oncc134=11 pan_oncc137=12 pan_oncc13=13 cutoff_oncc1=135\n"
+        "<region> sample=c.wav on_locc135=64 on_hicc135=127\n");
+
+    REQUIRE(text ==
+        "<control> set_cc135=10 label_cc136=Random\n"
+        "<global>\n"
+        "<region> sample=a.wav\n"
+        "<region> sample=b.wav pan_oncc134=11 pan_oncc137=12 pan_oncc13=13 cutoff_oncc1=135\n"
+        "<region> sample=c.wav on_locc135=64 on_hicc135=127\n");
+}
+
+TEST_CASE("[Unrandomize] regions selected by random CCs follow rr-mode", "[Unrandomize]")
+{
+    const std::string input =
+        "<region> sample=a1.wav locc135=0 hicc135=63\n"
+        "<region> sample=a2.wav locc135=64 hicc135=127\n"
+        "<region> sample=b1.wav hihdcc136=0\n"
+        "<region> sample=b2.wav lohdcc136=0\n"
+        "<region> sample=c1.wav lohdcc136=-1 hihdcc136=-0.5\n"
+        "<region> sample=c2.wav lorealcc136=-0.5 hirealcc136=1\n"
+        "<region> sample=d1.wav xfout_locc135=0 xfout_hicc135=127\n"
+        "<region> sample=d2.wav xfin_locc135=0 xfin_hicc135=127\n"
+        "<region> sample=e.wav locc1=64\n";
+
+    REQUIRE(unrandomizeText(input) ==
+        "<region> sample=a1.wav\n<region> sample=a2.wav\n"
+        "<region> sample=b1.wav\n<region> sample=b2.wav\n"
+        "<region> sample=c1.wav\n<region> sample=c2.wav\n"
+        "<region> sample=d1.wav\n<region> sample=d2.wav\n"
+        "<region> sample=e.wav locc1=64\n");
+
+    REQUIRE(unrandomizeText(input, "--rr-mode=first") ==
+        "<region> sample=a1.wav\n<region> sample=b1.wav\n"
+        "<region> sample=c1.wav\n<region> sample=d1.wav\n"
+        "<region> sample=e.wav locc1=64\n");
+}
+
+TEST_CASE("[Unrandomize] first modes follow the inherited opcodes", "[Unrandomize]")
+{
+    const std::string text = unrandomizeText(
+        "<global> locc135=64\n"
+        "<region> sample=no1.wav\n"
+        "<region> sample=yes1.wav locc135=0\n"
+        "<master> lohdcc135=0\n"
+        "<group> lorand=0.5\n"
+        "<region> sample=no2.wav\n"
+        "<region> sample=yes2.wav lorand=0\n"
+        "<group> seq_position=2\n"
+        "<region> sample=no3.wav\n"
+        "<group>\n"
+        "<region> sample=yes3.wav\n"
+        "<master>\n"
+        "<region> sample=no4.wav\n"
+        "<global>\n"
+        "<region> sample=yes4.wav\n",
+        "--rr-mode=first --seq-mode=first");
+
+    REQUIRE(text ==
+        "<global>\n<region> sample=yes1.wav\n"
+        "<master>\n<group>\n<region> sample=yes2.wav\n"
+        "<group>\n<group>\n<region> sample=yes3.wav\n"
+        "<master>\n<global>\n<region> sample=yes4.wav\n");
 }
 
 TEST_CASE("[Unrandomize] rejects invalid modes", "[Unrandomize]")

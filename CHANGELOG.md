@@ -175,6 +175,13 @@ This project tries to adhere to [Semantic Versioning][2].
 - Changing the CC conditions or triggers of a region, or its pedal, pitch bend,
   aftertouch, program or tempo conditions, with an OSC message now applies from
   the current state of the controllers.
+- `lobpm` and `hibpm` compared their bounds with a wrong tempo (30 instead of
+  120), and only when the file was loaded: they now follow the tempo of the host
+- A sample file replaced on the disk by one with another number of channels
+  crashed when it streamed, until the instrument was loaded again. Only what is
+  already loaded plays now.
+- `trigger=release` regions which span 16 keys or more lost a note if the
+  sostenuto pedal held all of their keys
 - Regions dropped at load time for a missing sample were left dangling in the
   keyswitch lists and region sets (use-after-free on the next note)
 - Data races between synth instances running on different threads: the random
@@ -219,6 +226,10 @@ This project tries to adhere to [Semantic Versioning][2].
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
 - Every OSC message allocated memory on the audio thread
+- The loop points and wavetable information after 2 GB in a sample file were
+  lost where `long` has 32 bits (Windows, WebAssembly)
+- On Windows, an SFZ file whose path is not in the system code page could throw
+  when it was loaded
 
 ## [1.2.3] - 2024-01-15
 

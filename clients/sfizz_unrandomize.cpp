@@ -5,8 +5,10 @@
 #include "sfizz/Filesystem.h"
 #define CXXOPTS_NO_REGEX
 #include <cxxopts.hpp>
+#include <cstdlib>
 #include <iostream>
 #include <fstream>
+#include <map>
 #include <regex>
 #include <string>
 #include <vector>
@@ -72,6 +74,53 @@ double parseLorand(const std::string& value)
     }
 }
 
+// CC 135 (0 to 1) and 136 (-1 to 1) take a new random value on each note.
+// Matches everything that depends on them, except:
+// - set_ccN and label_ccN, which have no effect once nothing uses the CC,
+// - on_loccN and its variants: without them, notes would trigger the region.
+bool isRandomCCOpcode(const std::string& name)
+{
+    static const std::regex pattern(
+        R"(^(?!set_|label_|(on|start)_(lo|hi))\w*cc13[56]$)");
+    return std::regex_match(name, pattern);
+}
+
+// The opcodes which exclude a region from the "first" modes. The key is the
+// same for the opcodes that override each other, and the value tells whether
+// the region is not the first one of its set.
+struct Selector {
+    std::string key;
+    bool notFirst;
+};
+
+bool readSelector(const sfz::Opcode& opcode, RRMode rrMode, SeqMode seqMode, Selector& selector)
+{
+    if (seqMode == SeqMode::First && opcode.name == "seq_position") {
+        selector = { opcode.name, parseSeqPosition(opcode.value) >= 2 };
+        return true;
+    }
+
+    if (rrMode != RRMode::First)
+        return false;
+
+    if (opcode.name == "lorand") {
+        selector = { opcode.name, parseLorand(opcode.value) != 0.0 };
+        return true;
+    }
+
+    // A region is the first one if it plays when the random CC is at its lowest.
+    // There, a crossfade in is silent, and a crossfade out is at its full level.
+    static const std::regex pattern(R"(^(?:lo(hd|real)?|(xfin_(?:lo|hi)))cc(13[56])$)");
+    std::smatch match;
+    if (!std::regex_match(opcode.name, match, pattern))
+        return false;
+
+    const bool bipolar = match[1].matched && match[3] == "136";
+    const double lowest = bipolar ? -1.0 : 0.0;
+    selector = { match[2].str() + "cc" + match[3].str(), std::atof(opcode.value.c_str()) > lowest };
+    return true;
+}
+
 // Check if direction is set to random.
 bool isRandomDirection(const std::string& name, const std::string& value)
 {
@@ -113,28 +162,28 @@ public:
 
     void onParseFullBlock(const std::string& header, const std::vector<sfz::Opcode>& opcodes) override
     {
-        const bool isRegion = header == "region";
-
-        // In "first" modes, drop the 2nd and later RR regions of each set:
-        // regions with nonzero lorand (random RRs after the first, if rr-mode=first)
-        // or seq_position >= 2 (sequential RRs after the first, if seq-mode=first).
-        if (isRegion) {
-            bool drop = false;
+        // In "first" modes, drop the 2nd and later RR regions of each set.
+        // Like the other opcodes, the ones that select them can be inherited.
+        const int level = headerLevel(header);
+        if (level >= 0) {
+            selectors_[level] = level > 0 ? selectors_[level - 1] : SelectorMap {};
             for (const auto& opcode : opcodes) {
-                if (rrMode_ == RRMode::First && opcode.name == "lorand" && parseLorand(opcode.value) != 0.0) {
-                    drop = true;
-                    break;
-                }
-
-                if (seqMode_ == SeqMode::First && opcode.name == "seq_position" && parseSeqPosition(opcode.value) >= 2) {
-                    drop = true;
-                    break;
-                }
+                Selector selector;
+                if (readSelector(opcode, rrMode_, seqMode_, selector))
+                    selectors_[level][selector.key] = selector.notFirst;
             }
 
-            if (drop) {
-                ++droppedRegions_;
-                return;
+            // The headers below start again from this one
+            for (int below = level + 1; below < numLevels; ++below)
+                selectors_[below] = selectors_[level];
+        }
+
+        if (header == "region") {
+            for (const auto& selector : selectors_[level]) {
+                if (selector.second) {
+                    ++droppedRegions_;
+                    return;
+                }
             }
         }
 
@@ -155,6 +204,9 @@ public:
                 continue;
 
             if (isRemovableRandomOpcode(opcode.name))
+                continue;
+
+            if (isRandomCCOpcode(opcode.name))
                 continue;
 
             if (isRandomDirection(opcode.name, opcode.value))
@@ -184,9 +236,18 @@ public:
     unsigned droppedRegions() const { return droppedRegions_; }
 
 private:
+    using SelectorMap = std::map<std::string, bool>;
+    static constexpr int numLevels = 4;
+
+    static int headerLevel(const std::string& header)
+    {
+        return header == "global" ? 0 : header == "master" ? 1 : header == "group" ? 2 : header == "region" ? 3 : -1;
+    }
+
     std::ostream& out_;
     RRMode rrMode_;
     SeqMode seqMode_;
+    SelectorMap selectors_[numLevels];
     bool hasErrors_ = false;
     unsigned droppedRegions_ = 0;
 };
@@ -206,7 +267,7 @@ int main(int argc, char** argv)
     options.add_options()
         ("i,input", "Input SFZ file", cxxopts::value(inputPath))
         ("o,output", "Output SFZ file", cxxopts::value(outputPath))
-        ("rr-mode", "Random round-robin (lorand/hirand) handling: 'layer' removes the opcodes so every RR region plays (layered, can raise the level); 'first' keeps only the first RR region of each set and drops the others (realistic levels)", cxxopts::value(rrModeArg))
+        ("rr-mode", "Random round-robin (lorand/hirand, or conditions and crossfades by CC 135 and 136) handling: 'layer' removes the opcodes so every RR region plays (layered, can raise the level); 'first' keeps only the first RR region of each set and drops the others (realistic levels)", cxxopts::value(rrModeArg))
         ("seq-mode", "Sequential round-robin (seq_length/seq_position) handling: 'keep' (default) leaves them untouched, as they are deterministic per engine and often intentional articulation; 'layer' removes them so every region plays; 'first' keeps only the first region of each set", cxxopts::value(seqModeArg))
         ("h,help", "Show help", cxxopts::value(help))
     ;

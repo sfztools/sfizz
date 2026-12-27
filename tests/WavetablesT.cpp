@@ -158,13 +158,11 @@ TEST_CASE("[Wavetables] AIFF loop with unnamed markers")
 
     SECTION("From a file")
     {
-        const fs::path path = fs::temp_directory_path() / "sfizz_unnamed_marker_test.aiff";
+        const TempDir dir;
+        const fs::path path = dir.path / "unnamed_marker.aiff";
         std::ofstream(path, std::ios::binary) << file;
-        {
-            sfz::FileMetadataReader reader { path };
-            checkLoop(reader);
-        }
-        fs::remove(path);
+        sfz::FileMetadataReader reader { path };
+        checkLoop(reader);
     }
 }
 
@@ -206,14 +204,12 @@ TEST_CASE("[Wavetables] Chunk sizes which exceed the sound file")
 
     SECTION("From a file")
     {
-        const fs::path path = fs::temp_directory_path() / "sfizz_chunk_size_test.wav";
+        const TempDir dir;
+        const fs::path path = dir.path / "chunk_size.wav";
         std::ofstream(path, std::ios::binary) << file;
-        {
-            sfz::FileMetadataReader reader { path };
-            CHECK(reader.open());
-            CHECK(reader.riffChunkCount() == 1);
-        }
-        fs::remove(path);
+        sfz::FileMetadataReader reader { path };
+        CHECK(reader.open());
+        CHECK(reader.riffChunkCount() == 1);
     }
 }
 

@@ -494,6 +494,7 @@ endif()
 
 # Programs which link the library need the same threads and exceptions
 if(EMSCRIPTEN)
+    target_compile_options(sfizz_static INTERFACE -fwasm-exceptions)
     target_link_options(sfizz_static INTERFACE -fwasm-exceptions)
     if(SFIZZ_THREADS)
         target_compile_options(sfizz_static INTERFACE -pthread)

@@ -150,7 +150,7 @@ bool unpackMessageArgs(const char* sig, const sfizz_arg_t* args, T&... out) noex
  * @brief An open file of a HostFileSource. Used by one thread at a time.
  * @since 1.3.0
  */
-class HostFile
+class SFIZZ_EXPORTED_API HostFile
 {
 public:
     virtual ~HostFile() = default;
@@ -195,7 +195,7 @@ public:
  * its background threads, some time after the instrument was replaced. Two loads
  * from the same source share the samples that they have in common.
  */
-class HostFileSource
+class SFIZZ_EXPORTED_API HostFileSource
 {
 public:
     virtual ~HostFileSource() = default;

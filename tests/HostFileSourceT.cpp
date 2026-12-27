@@ -11,6 +11,7 @@
 #include "sfizz.h"
 #include "sfizz.hpp"
 #include "sfizz/Config.h"
+#include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -39,28 +40,28 @@ struct SourceDeleter {
 };
 using SourcePtr = std::unique_ptr<sfizz_file_source_t, SourceDeleter>;
 
-// A mono 16-bit WAV file with a constant level, so that any gap can be seen in the output
-std::string makeConstantWav(int16_t level, uint32_t numFrames = sampleFrames)
+// A 16-bit WAV file with a constant level, so that any gap can be seen in the output
+std::string makeConstantWav(int16_t level, uint32_t numFrames = sampleFrames, uint32_t numChannels = 1)
 {
     std::string wav;
     const auto append = [&wav](uint32_t value, int numBytes) {
         for (int i = 0; i < numBytes; ++i)
             wav.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
     };
-    const uint32_t dataSize = 2 * numFrames;
+    const uint32_t dataSize = 2 * numChannels * numFrames;
     wav += "RIFF";
     append(36 + dataSize, 4);
     wav += "WAVEfmt ";
     append(16, 4); // Size of the format chunk
     append(1, 2); // PCM
-    append(1, 2); // Channels
+    append(numChannels, 2); // Channels
     append(sampleRate, 4);
-    append(2 * sampleRate, 4); // Bytes per second
-    append(2, 2); // Bytes per frame
+    append(2 * numChannels * sampleRate, 4); // Bytes per second
+    append(2 * numChannels, 2); // Bytes per frame
     append(16, 2); // Bits per sample
     wav += "data";
     append(dataSize, 4);
-    for (uint32_t i = 0; i < numFrames; ++i)
+    for (uint32_t i = 0; i < numChannels * numFrames; ++i)
         append(static_cast<uint16_t>(level), 2);
 
     return wav;
@@ -477,6 +478,51 @@ TEST_CASE("[HostFileSource] Files in memory")
     REQUIRE( sfizz_remove_memory_file(source.get(), "Samples/long.wav") );
     sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get());
     REQUIRE( sfizz_get_num_preloaded_samples(synth.get()) == 0 );
+}
+
+TEST_CASE("[HostFileSource] A sample replaced by one with other channels does not stream")
+{
+    const uint32_t channels = GENERATE(1, 2);
+    const uint32_t newChannels = GENERATE(1, 2, 3);
+    CAPTURE( channels, newChannels );
+
+    const SourcePtr source { sfizz_create_memory_file_source() };
+    add(source.get(), "main.sfz", region + "long.wav");
+    add(source.get(), "long.wav", makeConstantWav(16384, sampleFrames, channels));
+    SynthPtr synth = makeSynth();
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
+
+    // Without loading the instrument again
+    add(source.get(), "long.wav", makeConstantWav(16384, sampleFrames, newChannels));
+    sfizz_enable_freewheeling(synth.get());
+    sfizz_send_note_on(synth.get(), 0, 60, 127);
+    REQUIRE( render(synth.get(), firstBlocks).maximum > 0.1f );
+    const Levels levels = render(synth.get(), steadyBlocks);
+    if (channels == newChannels || !sfz::config::useThreads)
+        REQUIRE( levels.minimum > 0.1f );
+    else
+        REQUIRE( levels.minimum == 0.0f ); // Only the preloaded data plays
+}
+
+TEST_CASE("[HostFileSource] Empty files in memory")
+{
+    sfz::MemoryFileSource source;
+    source.addFile("empty.wav", nullptr, 0);
+    const auto file = source.open("empty.wav");
+    REQUIRE( file );
+    REQUIRE( file->size() == 0 );
+    REQUIRE( file->read(0, nullptr, 0) == 0 );
+}
+
+TEST_CASE("[HostFileSource] A region without a sample opcode misses no file")
+{
+    TestHost host;
+    host.files["Kit/a.wav"] = makeConstantWav(16384, 1000);
+    SynthPtr synth = makeSynth();
+    const std::string sfz = "<region> key=62\n" + region + "a.wav";
+    REQUIRE( sfizz_load_string_from_source(synth.get(), "Kit/main.sfz", sfz.c_str(), host.makeSource().get()) );
+    REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
+    REQUIRE( sfizz_get_num_missing_files(synth.get()) == 0 );
 }
 
 TEST_CASE("[HostFileSource] Files in memory which only differ by their casing")

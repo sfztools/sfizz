@@ -243,9 +243,9 @@ void Synth::activateInstrument(bool sameFile) noexcept
     // The layers, the smoothed controllers and the effects start from the
     // current MIDI state
     instrument.modMatrix->resetSmoothers();
-    const float tempo = static_cast<float>(resources_.getBeatClock().getBeatsPerSecond());
+    const float beatsPerMinute = static_cast<float>(resources_.getBeatClock().getBeatsPerMinute());
     for (const Instrument::LayerPtr& layer : instrument.layers)
-        layer->syncWithMidiState(tempo);
+        layer->syncWithMidiState(beatsPerMinute);
 
     instrument.syncEffectCCs(midiState, ccChangedByHost_);
 
@@ -306,15 +306,14 @@ bool Synth::loadSfz(const fs::path& path, std::shared_ptr<const FileSource> sour
     // stops the oldest one
     freeReplacedInstruments();
 
-    std::string newPath = path.string();
-    if (lastPath_ == newPath && lastSource_ && lastSource_->identity() == source->identity()) {
+    if (lastPath_ == path && lastSource_ && lastSource_->identity() == source->identity()) {
         resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
     } else {
         // The first file replaces none, and keeps the CCs already sent
         if (lastPath_)
             ++lastFileNumber_;
 
-        lastPath_ = std::move(newPath);
+        lastPath_ = path;
     }
     lastSource_ = source;
 
@@ -882,7 +881,17 @@ void Synth::tempo(int delay, float secondsPerBeat) noexcept
     adoptPendingInstrument();
     ScopedTiming logger { dispatchDuration_, ScopedTiming::Operation::addToDuration };
 
-    resources_.getBeatClock().setTempo(delay, secondsPerBeat);
+    BeatClock& beatClock = resources_.getBeatClock();
+    const double previousTempo = beatClock.getBeatsPerMinute();
+    beatClock.setTempo(delay, secondsPerBeat);
+
+    // The hosts can send the same tempo with every block
+    const double tempo = beatClock.getBeatsPerMinute();
+    if (tempo == previousTempo)
+        return;
+
+    for (const Instrument::LayerPtr& layer : instrument_->layers)
+        layer->registerTempo(static_cast<float>(tempo));
 }
 
 void Synth::bpmTempo(int delay, float beatsPerMinute) noexcept
@@ -1195,11 +1204,12 @@ void Synth::setPreloadSize(uint32_t preloadSize) noexcept
     const bool shrinking = preloadSize < preloadSize_;
     preloadSize_ = preloadSize;
 
+    // Without threads, the samples are always loaded in full
+    FilePool& filePool = resources_.getFilePool();
     Instrument& instrument = controlInstrument();
-    if (instrument.ramBased || instrument.preloads.empty())
+    if (!filePool.usesThreads() || instrument.ramBased || instrument.preloads.empty())
         return;
 
-    FilePool& filePool = resources_.getFilePool();
     FileLoader loader {
         filePool,
         instrument.rootDirectory,
