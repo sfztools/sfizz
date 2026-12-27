@@ -12,6 +12,7 @@
 #include "sfizz/modulations/ModMatrix.h"
 #include "Catch.h"
 #include "TestHelpers.h"
+#include <algorithm>
 #include <array>
 using namespace Catch::literals;
 using namespace sfz::literals;
@@ -629,4 +630,112 @@ TEST_CASE("[FlexEG] Advancing a dynamic envelope declines")
     envelope.start(0);
 
     REQUIRE(!envelope.advance(blockSize));
+}
+
+TEST_CASE("[FlexEG] Reports constant blocks")
+{
+    const double sampleRate = 1000.0;
+    const size_t blockSize = 64;
+
+    sfz::Synth synth;
+    sfz::Resources& resources = synth.getResources();
+    REQUIRE(synth.loadSfzString(testFilesDir(), R"(
+        <region> sample=*sine
+        eg1_time0=0 eg1_level0=-1
+        eg1_time1=0 eg1_level1=0.25 eg1_sustain=1
+        eg1_time2=0.1 eg1_level2=0
+        eg2_time0=0 eg2_level0=-1
+        eg2_time1=0 eg2_level1=0.25 eg2_time1_oncc20=0.2 eg2_sustain=1
+        eg2_time2=0.1 eg2_level2=0
+    )"));
+    REQUIRE(synth.getNumRegions() == 1);
+    const std::vector<sfz::FlexEGDescription>& descs = synth.getRegionView(0)->flexEGs;
+    REQUIRE(descs.size() == 2);
+
+    std::vector<float> output(blockSize);
+    const auto allEqual = [&output](float value) {
+        return std::all_of(output.begin(), output.end(), [value](float x) { return x == value; });
+    };
+
+    sfz::FlexEnvelope envelope(resources.getMidiState());
+    envelope.setSampleRate(sampleRate);
+
+    SECTION("Sustain, release and end")
+    {
+        envelope.configure(&descs[0], synth.getInstrument().curves);
+        envelope.start(0);
+        for (int i = 0; i < 4; ++i) {
+            REQUIRE(envelope.process(absl::MakeSpan(output)));
+            REQUIRE(allEqual(0.25f));
+        }
+
+        // The release starts within the block, then takes 100 frames
+        envelope.release(blockSize / 2);
+        REQUIRE(!envelope.process(absl::MakeSpan(output)));
+        REQUIRE(output[blockSize / 2 - 1] == 0.25f);
+        REQUIRE(output[blockSize / 2] < 0.25f);
+        REQUIRE(!envelope.process(absl::MakeSpan(output)));
+        REQUIRE(!envelope.process(absl::MakeSpan(output)));
+        REQUIRE(envelope.isFinished());
+        REQUIRE(envelope.process(absl::MakeSpan(output)));
+        REQUIRE(allEqual(0.0f));
+    }
+
+    SECTION("Trigger delay")
+    {
+        envelope.configure(&descs[0], synth.getInstrument().curves);
+        envelope.start(blockSize + blockSize / 2);
+        REQUIRE(envelope.process(absl::MakeSpan(output)));
+        REQUIRE(allEqual(0.0f));
+        REQUIRE(!envelope.process(absl::MakeSpan(output)));
+        REQUIRE(output[0] == 0.0f);
+        REQUIRE(output[blockSize - 1] == 0.25f);
+        REQUIRE(envelope.process(absl::MakeSpan(output)));
+        REQUIRE(allEqual(0.25f));
+    }
+
+    SECTION("Moving to the sustain")
+    {
+        // A glide of 200 frames, which ends in the fourth block
+        resources.getMidiState().ccEvent(0, 20, 1.0f);
+        envelope.configure(&descs[1], synth.getInstrument().curves);
+        envelope.start(0);
+        for (int i = 0; i < 4; ++i) {
+            REQUIRE(!envelope.process(absl::MakeSpan(output)));
+            REQUIRE(output.front() < output.back());
+        }
+
+        REQUIRE(output.back() == 0.25f);
+        REQUIRE(envelope.process(absl::MakeSpan(output)));
+        REQUIRE(allEqual(0.25f));
+    }
+}
+
+TEST_CASE("[FlexEG] A dynamic envelope is constant until a CC moves it")
+{
+    const size_t blockSize = 1024;
+
+    sfz::Synth synth;
+    sfz::MidiState& state = synth.getResources().getMidiState();
+    REQUIRE(synth.loadSfzString(testFilesDir(), R"(
+        <region> sample=*sine
+        eg1_dynamic=1
+        eg1_time1=0 eg1_level1=0.25 eg1_level1_oncc20=0.5 eg1_sustain=1
+    )"));
+    REQUIRE(synth.getNumRegions() == 1);
+
+    sfz::FlexEnvelope envelope(state);
+    envelope.setSampleRate(48000.0);
+    envelope.configure(&synth.getRegionView(0)->flexEGs[0], synth.getInstrument().curves);
+    envelope.start(0);
+
+    std::vector<float> output(blockSize);
+    REQUIRE(envelope.process(absl::MakeSpan(output)));
+    REQUIRE(output.front() == 0.25f);
+    REQUIRE(output.back() == 0.25f);
+
+    state.ccEvent(blockSize / 2, 20, 1.0f);
+    REQUIRE(!envelope.process(absl::MakeSpan(output)));
+    REQUIRE(output.front() == 0.25f);
+    REQUIRE(output.back() == 0.75f);
 }
