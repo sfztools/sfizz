@@ -57,6 +57,40 @@ std::array<double, N> filterGains(sfz::FilterType type, double sampleRate,
     return gains;
 }
 
+template <size_t N>
+std::array<double, N> equalizerGains(sfz::EqType type, double sampleRate,
+    float cutoff, float bandwidth, float gain, const std::array<double, N>& frequencies)
+{
+    sfz::FilterEq filter;
+    filter.setChannels(1);
+    filter.setType(type);
+    filter.init(sampleRate);
+    filter.prepare(cutoff, bandwidth, gain);
+
+    constexpr unsigned length = 16384;
+    std::vector<float> input(length, 0.0f);
+    std::vector<float> output(length);
+    input[0] = 1.0f;
+
+    const float* inPtr[1] = { input.data() };
+    float* outPtr[1] = { output.data() };
+    filter.process(inPtr, outPtr, cutoff, bandwidth, gain, length);
+
+    std::array<double, N> gains;
+    for (size_t n = 0; n < N; ++n) {
+        const std::complex<double> step = std::polar(1.0, -2.0 * M_PI * frequencies[n] / sampleRate);
+        std::complex<double> sum { 0.0 };
+        std::complex<double> phasor { 1.0 };
+        for (const float sample : output) {
+            sum += phasor * static_cast<double>(sample);
+            phasor *= step;
+        }
+        gains[n] = 20.0 * std::log10(std::abs(sum));
+    }
+
+    return gains;
+}
+
 } // namespace
 
 TEST_CASE("[Filters] 2-pole filters and their cascades match the reference engine")
@@ -364,6 +398,93 @@ TEST_CASE("[Filters] Peak filter remains finite and bounded when modulated")
     for (const float sample : output) {
         REQUIRE(std::isfinite(sample));
         REQUIRE(std::abs(sample) < 1e6f);
+    }
+}
+
+TEST_CASE("[Filters] Equalizer peak bands match the reference engine")
+{
+    struct Measurement {
+        int sampleRate;
+        float frequency;
+        float bandwidth;
+        float gain;
+        std::array<double, 5> gains;
+    };
+
+    const std::array<double, 5> frequencies48k { 2000.0, 5000.0, 10000.0, 15000.0, 20000.0 };
+    const std::array<double, 5> frequencies96k { 5000.0, 10000.0, 20000.0, 30000.0, 40000.0 };
+
+    const auto check = [](const std::array<double, 5>& frequencies, const std::vector<Measurement>& measurements) {
+        for (const auto& m : measurements) {
+            const auto gains = equalizerGains(sfz::kEqPeak, m.sampleRate, m.frequency, m.bandwidth, m.gain, frequencies);
+            for (size_t i = 0; i < gains.size(); ++i) {
+                CAPTURE(m.sampleRate, m.frequency, m.bandwidth, m.gain, frequencies[i]);
+                CHECK(gains[i] == Approx(m.gains[i]).margin(0.1));
+            }
+        }
+    };
+
+    check(frequencies48k, {
+        { 48000, 16000.0f, 1.0f, 12.0f, { 0.32, 1.84, 6.18, 11.62, 6.55 } },
+        { 48000, 18000.0f, 1.0f, 12.0f, { 0.38, 2.05, 6.05, 10.43, 10.66 } },
+        { 48000, 18700.0f, 1.0f, 12.0f, { 0.43, 2.25, 6.27, 10.23, 11.54 } },
+        { 48000, 19000.0f, 1.0f, 12.0f, { 0.43, 2.26, 6.28, 10.23, 11.56 } },
+        { 48000, 20000.0f, 1.0f, 12.0f, { 0.43, 2.26, 6.28, 10.23, 11.56 } },
+        { 48000, 21000.0f, 1.0f, 12.0f, { 0.43, 2.26, 6.28, 10.23, 11.56 } },
+        { 48000, 22000.0f, 1.0f, 12.0f, { 0.43, 2.26, 6.28, 10.23, 11.56 } },
+        { 48000, 30000.0f, 1.0f, 12.0f, { 0.43, 2.26, 6.28, 10.23, 11.56 } },
+        { 48000, 20000.0f, 1.0f, -12.0f, { -0.43, -2.26, -6.28, -10.23, -11.56 } },
+        { 48000, 20000.0f, 0.1f, 12.0f, { 0.00, 0.02, 0.10, 0.61, 2.32 } },
+        { 48000, 20000.0f, 4.0f, 12.0f, { 11.83, 11.98, 12.00, 12.00, 12.00 } },
+        { 48000, 22000.0f, 2.0f, -24.0f, { -9.07, -16.28, -21.30, -23.45, -23.88 } },
+        { 48000, 10000.0f, 4.0f, 12.0f, { 6.63, 10.87, 12.00, 11.26, 7.61 } },
+        { 48000, 10000.0f, 6.0f, 12.0f, { 10.49, 11.81, 12.00, 11.88, 10.91 } },
+        { 48000, 10000.0f, 8.0f, 12.0f, { 11.73, 11.97, 12.00, 11.98, 11.81 } },
+        { 48000, 18700.0f, 4.0f, 12.0f, { 11.83, 11.97, 12.00, 12.00, 12.00 } },
+        { 48000, 18700.0f, 6.0f, 12.0f, { 11.99, 12.00, 12.00, 12.00, 12.00 } },
+        { 48000, 18700.0f, 8.0f, 12.0f, { 12.00, 12.00, 12.00, 12.00, 12.00 } },
+    });
+
+    check(frequencies96k, {
+        { 96000, 36000.0f, 1.0f, 12.0f, { 0.58, 2.05, 6.05, 10.43, 10.66 } },
+        { 96000, 37400.0f, 1.0f, 12.0f, { 0.65, 2.25, 6.27, 10.23, 11.54 } },
+        { 96000, 38000.0f, 1.0f, 12.0f, { 0.66, 2.26, 6.28, 10.23, 11.56 } },
+        { 96000, 40000.0f, 1.0f, 12.0f, { 0.66, 2.26, 6.28, 10.23, 11.56 } },
+        { 96000, 48000.0f, 1.0f, 12.0f, { 0.66, 2.26, 6.28, 10.23, 11.56 } },
+    });
+}
+
+TEST_CASE("[Filters] Equalizers remain finite and bounded when modulated")
+{
+    std::vector<float> input(kNumSamples);
+    std::vector<float> output(kNumSamples);
+    std::vector<float> cutoffs(kNumSamples);
+    std::vector<float> bandwidths(kNumSamples);
+    std::vector<float> gains(kNumSamples);
+    uint32_t seed = 22222;
+    for (unsigned i = 0; i < kNumSamples; ++i) {
+        seed = seed * 1664525 + 1013904223;
+        input[i] = static_cast<float>((seed >> 16) & 0xFFFF) / 32768.0f - 1.0f;
+        const float phase = static_cast<float>(i) / kNumSamples;
+        const float sweep = std::abs(std::sin(phase * 8.0f * M_PI));
+        cutoffs[i] = 20.0f + sweep * 95980.0f;
+        bandwidths[i] = 24.0f * std::abs(std::sin(phase * 4.0f * M_PI));
+        gains[i] = 60.0f * std::sin(phase * 6.0f * M_PI);
+    }
+
+    const float* inPtr[1] = { input.data() };
+    float* outPtr[1] = { output.data() };
+    for (const auto type : { sfz::kEqPeak, sfz::kEqLshelf, sfz::kEqHshelf }) {
+        sfz::FilterEq filter;
+        filter.setChannels(1);
+        filter.setType(type);
+        filter.init(kSampleRate);
+        filter.processModulated(inPtr, outPtr, cutoffs.data(), bandwidths.data(), gains.data(), kNumSamples);
+        for (const float sample : output) {
+            CAPTURE(type);
+            REQUIRE(std::isfinite(sample));
+            REQUIRE(std::abs(sample) < 1e6f);
+        }
     }
 }
 

@@ -138,16 +138,15 @@ sfzPeqFilter = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
 // the SFZ equalizer band
 // Coefficients are inlined (instead of using fm.rbjPeakingEqSmooth) so that
 // sin(w0) and cos(w0) are each computed once and shared between the
-// bandwidth-to-Q conversion and the RBJ coefficient formulas. The faust
+// bandwidth-to-alpha conversion and the RBJ coefficient formulas. The faust
 // compiler does not perform common subexpression elimination across the
 // library function boundary, which would otherwise duplicate the sin(w0)
 // call in the generated code.
 sfzEqPeak = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
-  w0 = 2*ma.PI*cutoff/ma.SR;
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
   sinW0 = sin(w0);
   cosW0 = cos(w0);
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
-  alpha = sinW0/(2*max(0.001,Q));
+  alpha = sinW0 * ma.sinh(0.5*log(2)*bandwidth*w0/sinW0);
   A = 10^(pkShGain/40);
   denom = 1 + alpha/A;
   b0 = (1 + alpha*A)/denom;
@@ -159,11 +158,10 @@ sfzEqPeak = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
 
 // the SFZ low-shelf with EQ controls
 sfzEqLshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
-  w0 = 2*ma.PI*cutoff/ma.SR;
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
   sinW0 = sin(w0);
   cosW0 = cos(w0);
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
-  alpha = sinW0/(2*max(0.001,Q));
+  alpha = sinW0 * ma.sinh(0.5*log(2)*bandwidth*w0/sinW0);
   A = 10^(pkShGain/40);
   sqrtA = sqrt(A);
   a0 = (A+1) + (A-1)*cosW0 + 2*sqrtA*alpha;
@@ -176,11 +174,10 @@ sfzEqLshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
 
 // the SFZ high-shelf with EQ controls
 sfzEqHshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
-  w0 = 2*ma.PI*cutoff/ma.SR;
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
   sinW0 = sin(w0);
   cosW0 = cos(w0);
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
-  alpha = sinW0/(2*max(0.001,Q));
+  alpha = sinW0 * ma.sinh(0.5*log(2)*bandwidth*w0/sinW0);
   A = 10^(pkShGain/40);
   sqrtA = sqrt(A);
   a0 = (A+1) - (A-1)*cosW0 + 2*sqrtA*alpha;
