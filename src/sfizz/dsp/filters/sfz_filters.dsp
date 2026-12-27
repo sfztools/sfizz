@@ -23,7 +23,7 @@ sfzNoise = no.noise : *(0.25);
 sfzLpf1p = fm.lp1Smooth(smoothCoefs,cutoff);
 
 // the SFZ lowpass 2-pole filter
-sfzLpf2p = fm.rbjLpfSmooth(smoothCoefs,cutoff,0.,Q);
+sfzLpf2p = fm.rbjLpfSmooth(smoothCoefs,cutoffRbj,0.,QRbj);
 
 // the SFZ lowpass 4-pole filter
 sfzLpf4p = sfzLpf2p : sfzLpf2p;
@@ -35,7 +35,7 @@ sfzLpf6p = sfzLpf2p : sfzLpf2p : sfzLpf2p;
 sfzHpf1p = fm.hp1Smooth(smoothCoefs,cutoff);
 
 // the SFZ highpass 2-pole filter
-sfzHpf2p = fm.rbjHpfSmooth(smoothCoefs,cutoff,0.,Q);
+sfzHpf2p = fm.rbjHpfSmooth(smoothCoefs,cutoffRbj,0.,QRbj);
 
 // the SFZ highpass 4-pole filter
 sfzHpf4p = sfzHpf2p : sfzHpf2p;
@@ -47,7 +47,7 @@ sfzHpf6p = sfzHpf2p : sfzHpf2p : sfzHpf2p;
 sfzBpf1p = sfzLpf1p : sfzHpf1p;
 
 // the SFZ bandpass 2-pole filter
-sfzBpf2p = fm.rbjBpfSmooth(smoothCoefs,cutoff,0.,Q);
+sfzBpf2p = fm.rbjBpfSmooth(smoothCoefs,cutoffRbj,0.,QRbj);
 
 // the SFZ bandpass 4-pole filter
 //   Note: bpf_4p not in specification but here anyway
@@ -68,7 +68,7 @@ sfzApf1p = fm.ap1Smooth(smoothCoefs, cutoff : min(ma.SR * 0.3));
 sfzBrf1p = _ <: (_, (sfzApf1p : sfzApf1p)) :> +;
 
 // the SFZ notch 2-pole filter
-sfzBrf2p = fm.rbjNotchSmooth(smoothCoefs,cutoff,0.,Q);
+sfzBrf2p = fm.rbjNotchSmooth(smoothCoefs,cutoffRbj,0.,QRbj);
 
 // the SFZ pink filter
 sfzPink = no.pink_filter;
@@ -199,6 +199,18 @@ sfz2chEqHshelf = par(i,2,sfzEqHshelf);
 
 cutoff = hslider("[01] Cutoff [unit:Hz] [scale:log]", 440.0, 50.0, 10000.0, 1.0) : max(1.0) : min(ma.SR * 0.45);
 Q = vslider("[02] Resonance [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-60.0) : min(60.0) : ba.db2linear;
+
+// Cutoff and Q of the 2-pole low-pass, high-pass, band-pass and notch, and of
+// their cascades. The reference engine sets their resonance as a bandwidth of
+// sqrt(2)/Q octaves, with the correction for the bilinear transform of the RBJ
+// cookbook. This damps the filter as the cutoff rises. The resonance is at
+// least 0.5 dB, and the cutoff at most 0.39*SR.
+cutoffRbj = cutoff : min(ma.SR * 0.39);
+QRbj = 1./(2.*ma.sinh(0.5*log(2)*bw*w0/sin(w0))) with {
+  w0 = 2*ma.PI*max(0,cutoffRbj)/ma.SR; // as in rbj_filters.dsp, to share sin(w0)
+  bw = sqrt(2)/max(ba.db2linear(0.5),Q);
+};
+
 pkShGain = vslider("[03] Peak/shelf gain [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-120.0) : min(60.0);
 bandwidthOrSlope = vslider("[04] Bandwidth [unit:octave]", 1.0, 0.1, 10.0, 0.01);
 bandwidth = bandwidthOrSlope : max(1e-2) : min(12.0);

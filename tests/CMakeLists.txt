@@ -48,6 +48,7 @@ set(SFIZZ_TEST_SOURCES
     FileSourceT.cpp
     HostFileSourceT.cpp
     FilterEqT.cpp
+    FiltersT.cpp
     MidiStateT.cpp
     ModConstantT.cpp
     SegmentWalkerT.cpp
