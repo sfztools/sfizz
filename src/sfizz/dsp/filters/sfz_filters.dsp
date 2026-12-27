@@ -120,7 +120,20 @@ sfzHsh = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
 };
 
 // the SFZ peaking EQ filter
-sfzPeq = fm.rbjPeakingEqSmooth(smoothCoefs,cutoff,pkShGain,Q);
+sfzPeq = ba.bypass1(resonance <= 0, sfzPeqFilter);
+sfzPeqFilter = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  A = 10^(pkShGain/40);
+  alpha = sinW0 * ma.sinh(0.5*log(2)*peakBandwidth*w0/sinW0);
+  denom = 1 + alpha/A;
+  b0 = (1 + alpha*A)/denom;
+  b1 = -2*cosW0/denom;
+  b2 = (1 - alpha*A)/denom;
+  a1 = -2*cosW0/denom;
+  a2 = (1 - alpha/A)/denom;
+};
 
 // the SFZ equalizer band
 // Coefficients are inlined (instead of using fm.rbjPeakingEqSmooth) so that
@@ -227,6 +240,7 @@ cutoff = hslider("[01] Cutoff [unit:Hz] [scale:log]", 440.0, 50.0, 10000.0, 1.0)
 resonance = vslider("[02] Resonance [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-60.0) : min(60.0);
 Q = resonance : ba.db2linear;
 shelfSlope = resonance : max(0.001);
+peakBandwidth = resonance : max(0.0) : min(24.0);
 
 // Cutoff and Q of the 2-pole low-pass, high-pass, band-pass and notch, and of
 // their cascades. The reference engine sets their resonance as a bandwidth of

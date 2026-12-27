@@ -253,6 +253,120 @@ TEST_CASE("[Filters] Shelf filters remain finite and bounded")
     }
 }
 
+TEST_CASE("[Filters] Peak filter matches the reference engine")
+{
+    struct Measurement {
+        int sampleRate;
+        float cutoff;
+        float resonance;
+        float gain;
+        std::array<double, 6> gains;
+    };
+
+    const std::array<double, 6> frequencies48k { 200.0, 1000.0, 2000.0, 3000.0, 5000.0, 10000.0 };
+    const std::array<double, 6> cutoffFrequencies48k { 500.0, 2000.0, 5000.0, 10000.0, 15000.0, 20000.0 };
+    const std::array<double, 6> frequencies96k { 2000.0, 5000.0, 10000.0, 20000.0, 30000.0, 40000.0 };
+
+    const auto check = [](const std::array<double, 6>& frequencies, const std::vector<Measurement>& measurements) {
+        for (const auto& m : measurements) {
+            const auto gains = filterGains(sfz::kFilterPeq, m.sampleRate, m.cutoff, m.resonance, m.gain, frequencies);
+            for (size_t i = 0; i < gains.size(); ++i) {
+                CAPTURE(m.sampleRate, m.cutoff, m.resonance, m.gain, frequencies[i]);
+                CHECK(gains[i] == Approx(m.gains[i]).margin(0.1));
+            }
+        }
+    };
+
+    check(frequencies48k, {
+        { 48000, 2000.0f, 0.1f, 12.0f, { 0.00, 0.03, 12.00, 0.11, 0.02, 0.00 } },
+        { 48000, 2000.0f, 0.5f, 12.0f, { 0.02, 0.79, 12.00, 2.08, 0.40, 0.06 } },
+        { 48000, 2000.0f, 1.0f, 12.0f, { 0.08, 2.53, 12.00, 5.12, 1.42, 0.25 } },
+        { 48000, 2000.0f, 2.0f, 12.0f, { 0.36, 6.03, 12.00, 8.82, 4.15, 1.02 } },
+        { 48000, 2000.0f, 4.0f, 12.0f, { 1.84, 10.06, 12.00, 11.27, 8.71, 4.02 } },
+        { 48000, 2000.0f, 6.0f, 12.0f, { 4.92, 11.47, 12.00, 11.82, 10.96, 7.80 } },
+        { 48000, 2000.0f, 12.0f, 12.0f, { 11.66, 11.99, 12.00, 12.00, 11.98, 11.89 } },
+        { 48000, 2000.0f, 20.0f, 12.0f, { 12.00, 12.00, 12.00, 12.00, 12.00, 12.00 } },
+        { 48000, 2000.0f, 1.0f, -12.0f, { -0.08, -2.53, -12.00, -5.12, -1.42, -0.25 } },
+        { 48000, 2000.0f, 4.0f, -12.0f, { -1.84, -10.06, -12.00, -11.27, -8.71, -4.02 } },
+        { 48000, 2000.0f, 1.0f, 6.0f, { 0.03, 1.14, 6.00, 2.51, 0.61, 0.10 } },
+        { 48000, 2000.0f, 2.0f, 24.0f, { 1.36, 12.05, 24.00, 16.34, 9.23, 3.29 } },
+    });
+
+    check(cutoffFrequencies48k, {
+        { 48000, 500.0f, 1.0f, 12.0f, { 12.00, 0.53, 0.08, 0.01, 0.00, 0.00 } },
+        { 48000, 8000.0f, 1.0f, 12.0f, { 0.04, 0.64, 4.70, 8.02, 1.90, 0.29 } },
+        { 48000, 16000.0f, 1.0f, 12.0f, { 0.02, 0.32, 1.84, 6.18, 11.62, 6.55 } },
+        { 48000, 18000.0f, 1.0f, 12.0f, { 0.02, 0.38, 2.05, 6.05, 10.43, 10.66 } },
+        { 48000, 19000.0f, 1.0f, 12.0f, { 0.03, 0.43, 2.26, 6.28, 10.23, 11.56 } },
+        { 48000, 20000.0f, 1.0f, 12.0f, { 0.03, 0.43, 2.26, 6.28, 10.23, 11.56 } },
+        { 48000, 30000.0f, 1.0f, 12.0f, { 0.03, 0.43, 2.26, 6.28, 10.23, 11.56 } },
+    });
+
+    check(frequencies96k, {
+        { 96000, 8000.0f, 1.0f, 12.0f, { 0.56, 4.44, 8.20, 1.20, 0.29, 0.05 } },
+        { 96000, 30000.0f, 1.0f, 12.0f, { 0.08, 0.49, 1.86, 6.59, 12.00, 4.66 } },
+        { 96000, 40000.0f, 1.0f, 12.0f, { 0.11, 0.66, 2.26, 6.28, 10.23, 11.56 } },
+    });
+}
+
+TEST_CASE("[Filters] Peak filter bypasses non-positive resonance")
+{
+    std::vector<float> input(kNumSamples);
+    uint32_t seed = 22222;
+    for (unsigned i = 0; i < kNumSamples; ++i) {
+        seed = seed * 1664525 + 1013904223;
+        input[i] = static_cast<float>((seed >> 16) & 0xFFFF) / 32768.0f - 1.0f;
+    }
+
+    for (const float resonance : { 0.0f, -1.0f }) {
+        sfz::Filter filter;
+        filter.setChannels(1);
+        filter.setType(sfz::kFilterPeq);
+        filter.init(kSampleRate);
+        filter.prepare(2000.0f, resonance, 12.0f);
+
+        std::vector<float> output(kNumSamples);
+        const float* inPtr[1] = { input.data() };
+        float* outPtr[1] = { output.data() };
+        filter.process(inPtr, outPtr, 2000.0f, resonance, 12.0f, kNumSamples);
+        for (unsigned i = 0; i < kNumSamples; ++i) {
+            CAPTURE(resonance, i);
+            REQUIRE(output[i] == Approx(input[i]).margin(1e-6));
+        }
+    }
+}
+
+TEST_CASE("[Filters] Peak filter remains finite and bounded when modulated")
+{
+    std::vector<float> input(kNumSamples);
+    std::vector<float> output(kNumSamples);
+    std::vector<float> cutoffs(kNumSamples);
+    std::vector<float> resonances(kNumSamples);
+    std::vector<float> gains(kNumSamples);
+    uint32_t seed = 22222;
+    for (unsigned i = 0; i < kNumSamples; ++i) {
+        seed = seed * 1664525 + 1013904223;
+        input[i] = static_cast<float>((seed >> 16) & 0xFFFF) / 32768.0f - 1.0f;
+        const float phase = static_cast<float>(i) / kNumSamples;
+        const float sweep = std::abs(std::sin(phase * 8.0f * M_PI));
+        cutoffs[i] = 20.0f + sweep * 95980.0f;
+        resonances[i] = 40.0f * std::sin(phase * 4.0f * M_PI);
+        gains[i] = 60.0f * std::sin(phase * 6.0f * M_PI);
+    }
+
+    sfz::Filter filter;
+    filter.setChannels(1);
+    filter.setType(sfz::kFilterPeq);
+    filter.init(kSampleRate);
+    const float* inPtr[1] = { input.data() };
+    float* outPtr[1] = { output.data() };
+    filter.processModulated(inPtr, outPtr, cutoffs.data(), resonances.data(), gains.data(), kNumSamples);
+    for (const float sample : output) {
+        REQUIRE(std::isfinite(sample));
+        REQUIRE(std::abs(sample) < 1e6f);
+    }
+}
+
 TEST_CASE("[Filters] A cutoff opcode over 20 kHz has an effect at 96 kHz")
 {
     const auto render = [](const std::string& cutoff) {
