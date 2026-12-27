@@ -1957,7 +1957,7 @@ SECTION("Amp Veltrack")
         // Second region
         REQUIRE( d.read<float>("/region1/filter0/cutoff") == 50.0f);
         REQUIRE( d.read<float>("/region1/filter0/gain") == 0.0f);
-        REQUIRE( d.read<float>("/region1/filter0/resonance") == 0.0f);
+        REQUIRE( d.read<float>("/region1/filter0/resonance") == 1.0f);
         REQUIRE( d.read<int32_t>("/region1/filter0/keycenter") == 60);
         REQUIRE( d.read<float>("/region1/filter0/keytrack") == 0.0f);
         REQUIRE( d.read<float>("/region1/filter0/veltrack") == 0.0f);
@@ -1974,18 +1974,34 @@ SECTION("Amp Veltrack")
         // Third region
         REQUIRE( d.read<float>("/region2/filter0/cutoff") == 0.0f);
         REQUIRE( d.read<float>("/region2/filter0/gain") == 0.0f);
-        REQUIRE( d.read<float>("/region2/filter0/resonance") == 0.0f);
+        REQUIRE( d.read<float>("/region2/filter0/resonance") == 1.0f);
         REQUIRE( d.read<int32_t>("/region2/filter0/keycenter") == 60);
         REQUIRE( d.read<float>("/region2/filter0/keytrack") == 0.0f);
         REQUIRE( d.read<float>("/region2/filter0/veltrack") == 0.0f);
         REQUIRE( d.read<std::string>("/region2/filter0/type") == "lpf_2p");
         REQUIRE( d.read<float>("/region2/filter1/cutoff") == 500.0f);
         REQUIRE( d.read<float>("/region2/filter1/gain") == 0.0f);
-        REQUIRE( d.read<float>("/region2/filter1/resonance") == 0.0f);
+        REQUIRE( d.read<float>("/region2/filter1/resonance") == 1.0f);
         REQUIRE( d.read<int32_t>("/region2/filter1/keycenter") == 60);
         REQUIRE( d.read<float>("/region2/filter1/keytrack") == 0.0f);
         REQUIRE( d.read<float>("/region2/filter1/veltrack") == 0.0f);
         REQUIRE( d.read<std::string>("/region2/filter1/type") == "lpf_2p");
+    }
+
+    SECTION("Filter resonance defaults")
+    {
+        d.load(R"(
+            <region> sample=kick.wav cutoff=2000
+            <region> sample=kick.wav cutoff2=2000
+            <region> sample=kick.wav cutoff=2000 resonance=0
+            <region> sample=kick.wav cutoff2=2000 resonance2=0
+            <region> sample=kick.wav cutoff=2000 resonance_oncc20=6
+        )");
+        REQUIRE( d.read<float>("/region0/filter0/resonance") == 1.0f );
+        REQUIRE( d.read<float>("/region1/filter1/resonance") == 1.0f );
+        REQUIRE( d.read<float>("/region2/filter0/resonance") == 0.0f );
+        REQUIRE( d.read<float>("/region3/filter1/resonance") == 0.0f );
+        REQUIRE( d.read<float>("/region4/filter0/resonance") == 1.0f );
     }
 
     SECTION("Cutoff modifiers")
