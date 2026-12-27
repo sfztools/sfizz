@@ -66,3 +66,31 @@ TEST_CASE("Random triggers", "Region triggers")
         REQUIRE(!layer.registerCC(47, 64_norm, 0.40f));
     }
 }
+
+TEST_CASE("[Triggers] The sostenuto pedal holds every key of a release region") // #1490
+{
+    MidiState midiState;
+    Region region { 0 };
+    region.parseOpcode({ "sample", "*sine" });
+    region.parseOpcode({ "trigger", "release" });
+
+    SECTION("All the keys")
+    {
+        Layer layer { region, midiState };
+        layer.reserveDelayedReleases();
+        for (int key = 0; key < 128; ++key)
+            midiState.noteOnEvent(0, key, 64_norm);
+
+        layer.updateCCState(region.sostenutoCC, 127_norm);
+        CHECK(layer.delayedSostenutoReleases_.size() == 128);
+    }
+
+    SECTION("No key")
+    {
+        region.parseOpcode({ "lokey", "60" });
+        region.parseOpcode({ "hikey", "50" });
+        Layer layer { region, midiState };
+        layer.reserveDelayedReleases();
+        CHECK(layer.delayedSostenutoReleases_.capacity() == 0);
+    }
+}

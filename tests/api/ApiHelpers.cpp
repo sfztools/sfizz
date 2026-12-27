@@ -319,28 +319,28 @@ std::string readTestFile(const std::string& path)
     return { std::istreambuf_iterator<char> { stream }, {} };
 }
 
-std::string wavFile(const std::vector<float>& frames)
+std::string wavFile(const std::vector<float>& samples, unsigned numChannels)
 {
     std::string wav;
     const auto append = [&wav](uint32_t value, int numBytes) {
         for (int i = 0; i < numBytes; ++i)
             wav.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
     };
-    const auto dataSize = static_cast<uint32_t>(2 * frames.size());
+    const auto dataSize = static_cast<uint32_t>(2 * samples.size());
     wav += "RIFF";
     append(36 + dataSize, 4);
     wav += "WAVEfmt ";
     append(16, 4); // Size of the format chunk
     append(1, 2); // PCM
-    append(1, 2); // Channels
+    append(numChannels, 2); // Channels
     append(Synth::sampleRate, 4);
-    append(2 * Synth::sampleRate, 4); // Bytes per second
-    append(2, 2); // Bytes per frame
+    append(2 * numChannels * Synth::sampleRate, 4); // Bytes per second
+    append(2 * numChannels, 2); // Bytes per frame
     append(16, 2); // Bits per sample
     wav += "data";
     append(dataSize, 4);
-    for (float frame : frames)
-        append(static_cast<uint16_t>(std::lround(frame * 32767.0f)), 2);
+    for (float sample : samples)
+        append(static_cast<uint16_t>(std::lround(sample * 32767.0f)), 2);
 
     return wav;
 }

@@ -61,11 +61,6 @@ public:
     typedef NumericId<TargetIdTag> TargetId;
 
     /**
-     * @brief Reset the matrix to the empty state.
-     */
-    void clear();
-
-    /**
      * @brief Change the sample rate.
      *
      * @param sampleRate new sample rate

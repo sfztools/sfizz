@@ -487,6 +487,11 @@ failure:
     return false;
 }
 
+void Tuning::resetMapping()
+{
+    impl_->resetMapping();
+}
+
 void Tuning::setScalaRootKey(int rootKey)
 {
     impl_->updateRootKey(rootKey);

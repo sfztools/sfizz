@@ -38,15 +38,22 @@ public:
 
         const size_t got = fread(buffer, 1, count, file_.get());
         position_ = offset + got;
-        return (got == 0 && ferror(file_.get())) ? -1 : static_cast<int64_t>(got);
+        if (got > 0 || !ferror(file_.get()))
+            return static_cast<int64_t>(got);
+
+        // Otherwise the next reads would fail too, even at the end of the file
+        clearerr(file_.get());
+        return -1;
     }
 
     int64_t size() override
     {
-        // The next read has to seek
-        position_ = UINT64_MAX;
+        // The position stays the same if the file cannot seek
         if (!seek(0, SEEK_END))
             return -1;
+
+        // The next read has to seek
+        position_ = UINT64_MAX;
 
 #if defined(_WIN32)
         return _ftelli64(file_.get());
@@ -79,7 +86,8 @@ public:
 
     int64_t read(uint64_t offset, void* buffer, size_t count) override
     {
-        if (offset >= length_)
+        // The buffer can be null when nothing is asked for
+        if (count == 0 || offset >= length_)
             return 0;
 
         count = std::min(count, length_ - static_cast<size_t>(offset));

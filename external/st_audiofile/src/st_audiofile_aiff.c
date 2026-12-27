@@ -4,9 +4,10 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
+// Before the macros, which are only for libaiff
+#include "st_audiofile_libs.h"
 #include "st_stream_stdio.h"
 #include "libaiff.all.c"
-#include "st_audiofile_libs.h"
 
 AIFF_Ref st_aiff_open_stream(st_stream* stream)
 {
