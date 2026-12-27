@@ -590,10 +590,8 @@ TEST_CASE("[HostFileSource] Text and exports use the paths of the source")
 
     const SynthPtr synth = makeSynth();
     const auto exportText = [&synth](const char* path) {
-        char* text = sfizz_export_string(synth.get(), path, SFIZZ_EXPORT_GROUPS_ONLY);
-        const std::string copy = text ? text : "";
-        sfizz_free_memory(text);
-        return copy;
+        const char* text = sfizz_export_string(synth.get(), path, SFIZZ_EXPORT_GROUPS_ONLY);
+        return std::string(text ? text : "");
     };
     REQUIRE( sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get()) );
     REQUIRE( queryCount(synth.get(), "/num_regions") == 1 );

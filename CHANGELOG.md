@@ -216,6 +216,7 @@ This project tries to adhere to [Semantic Versioning][2].
   `sfizz_get_key_label_text` (`/key&/label`), `sfizz_get_num_cc_labels`,
   `sfizz_get_cc_label_number` and `sfizz_get_cc_label_text` (`/cc&/label`). The
   macro `SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX` goes with them.
+- `sfizz_free_memory`: the synth now owns all the texts which it returns.
 - The unused file `Oversampler` class and the JACK client's `--oversampling`
   flag and `set_oversampling` command.
 - The timings of the engine: the `--log` option of `sfizz_render`, which wrote
