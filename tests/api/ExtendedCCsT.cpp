@@ -132,7 +132,7 @@ TEST_CASE("[CC] Extended CCs on offset and delay", "[cc][extended]") // #854
     }
 }
 
-TEST_CASE("[CC] The bipolar random CC136 modulates both ways")
+TEST_CASE("[CC] The bipolar random CC136 modulates both ways", "[cc][extended]")
 {
     // Whether the notes went below and above what they are without the CC
     struct Sides {
