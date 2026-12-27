@@ -10,10 +10,10 @@
 #include "../FileSource.h"
 #include <absl/types/optional.h>
 #include <absl/container/flat_hash_map.h>
-#include <absl/container/flat_hash_set.h>
 #include <cstdint>
 #include <string>
 #include <memory>
+#include <set>
 #include <vector>
 
 namespace sfz {
@@ -55,7 +55,7 @@ public:
 
     const fs::path& originalDirectory() const noexcept { return _originalDirectory; }
 
-    typedef absl::flat_hash_set<std::string> IncludeFileSet;
+    typedef std::set<fs::path> IncludeFileSet;
     typedef absl::flat_hash_map<std::string, std::string> DefinitionSet;
 
     const IncludeFileSet& getIncludedFiles() const noexcept { return _pathsIncluded; }
@@ -117,7 +117,7 @@ private:
     Listener* _listener = nullptr;
     std::shared_ptr<const FileSource> _fileSource { FileSource::fileSystem() };
 
-    fs::path _originalDirectory { fs::current_path() };
+    fs::path _originalDirectory; // set by parse()
     DefinitionSet _externalDefinitions;
 
     // a current list of files included, last one at the back

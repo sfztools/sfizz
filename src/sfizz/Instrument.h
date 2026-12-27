@@ -160,9 +160,6 @@ struct Instrument {
     std::array<float, config::numCCs> defaultCCValues {};
     BitArray<config::numCCs> usedCCs;
     BitArray<128> sustainOrSostenuto;
-    // Keys that the loaded regions use, as notes and as sw_last keyswitches
-    BitArray<128> usedKeys;
-    BitArray<128> lastKeyswitches;
     BitArray<config::numCCs> ccDefinedInFile;
     // CCs named by any opcode of the file, in any header, even an unknown one
     BitArray<config::numCCs> ccMentionedInFile;
@@ -391,8 +388,6 @@ struct Instrument {
     static void collectUsedCCsFromRegion(BitArray<config::numCCs>& usedCCs, const Region& region);
     static void collectUsedCCsFromModulations(BitArray<config::numCCs>& usedCCs, const ModMatrix& mm);
     void collectAllUsedCCs();
-    //! Collect usedKeys and lastKeyswitches from the loaded regions.
-    void collectUsedKeys();
 
 
     /**

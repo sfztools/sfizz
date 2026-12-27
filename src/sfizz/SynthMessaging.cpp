@@ -83,7 +83,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/loop_count", "i") { m.set(&Region::loopCount, Default::loopCount); } break;
         MATCH("/region&/loop_count", "N") { m.set(&Region::loopCount, Default::loopCount); } break;
         MATCH("/region&/output", "") { m.reply(&Region::output); } break;
-        MATCH("/region&/output", "i") { m.set(&Region::output, Default::output); } break;
+        MATCH("/region&/output", "i") { m.setOutput(); } break;
         MATCH("/region&/group", "") { m.reply(&Region::group); } break;
         MATCH("/region&/off_by", "") { m.reply(&Region::offBy); } break;
         MATCH("/region&/off_by", "h") { m.set(&Region::offBy, Default::group); } break;
@@ -395,8 +395,8 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/pitcheg_sustain_curvecc&", "i") { m.set(&Region::pitchEG, &EGDescription::ccSustain, ModParam::Curve, Default::egPercentMod); } break;
         MATCH("/region&/pitcheg_start_cc&", "f") { m.set(&Region::pitchEG, &EGDescription::ccStart, ModParam::Depth, Default::egPercentMod); } break;
         MATCH("/region&/pitcheg_start_curvecc&", "i") { m.set(&Region::pitchEG, &EGDescription::ccStart, ModParam::Curve, Default::egPercentMod); } break;
-        MATCH("/region&/pitcheg_dynamic", "T") { if (auto region = m.getRegion()) { if (region->pitchEG) { region->pitchEG->dynamic = true;} }  } break;
-        MATCH("/region&/pitcheg_dynamic", "F") { if (auto region = m.getRegion()) { if (region->pitchEG) { region->pitchEG->dynamic = false;} } } break;
+        MATCH("/region&/pitcheg_dynamic", "T") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
+        MATCH("/region&/pitcheg_dynamic", "F") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
         MATCH("/region&/pitcheg_dynamic", "s") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
         MATCH("/region&/note_polyphony", "") { m.reply(&Region::notePolyphony); } break;
         MATCH("/region&/note_polyphony", "i") { m.set(&Region::notePolyphony, Default::notePolyphony); } break;
@@ -542,6 +542,18 @@ bool sfz::Synth::replyInstrumentInfo(const Instrument& instrument, MessagingHelp
         return true;
     };
 
+    const auto replySlots = [&m](const char* path, auto&& isUsed) {
+        if (!m.match(path, ""))
+            return false;
+        BitArray<128> slots;
+        for (int key = 0; key < 128; ++key) {
+            if (isUsed(key))
+                slots.set(key);
+        }
+        m.reply(slots);
+        return true;
+    };
+
     // The sizes have the same type on every platform
     return reply("/num_regions", static_cast<int64_t>(instrument.layers.size()))
         || reply("/num_groups", instrument.numGroups)
@@ -551,9 +563,9 @@ bool sfz::Synth::replyInstrumentInfo(const Instrument& instrument, MessagingHelp
         || reply("/num_outputs", instrument.numOutputs)
         || reply("/octave_offset", instrument.octaveOffset)
         || reply("/note_offset", instrument.noteOffset)
-        || reply("/key/slots", instrument.usedKeys)
+        || replySlots("/key/slots", [&](int key) { return !instrument.activations.forNote(key).empty(); })
         || replyAt("/key&/label", 128, [&](int key) { return instrument.keyLabels.get(key); })
-        || reply("/sw/last/slots", instrument.lastKeyswitches)
+        || replySlots("/sw/last/slots", [&](int key) { return instrument.activations.isLastKeyswitch(key); })
         || replyAt("/sw/last/&/label", 128, [&](int key) { return instrument.keyswitchLabels.get(key); })
         || reply("/cc/slots", instrument.usedCCs)
         || replyAt("/cc&/label", config::numCCs, [&](int cc) { return instrument.ccLabels.get(cc); })
