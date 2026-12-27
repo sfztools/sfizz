@@ -67,3 +67,19 @@ TEST_CASE("[FilterEq] An envelope changes the equalizer within a block", "[filte
     const auto modulated = renderNote(eq + "eg1_eq1gain=12 eg1_time1=0.001 eg1_level1=1 eg1_time2=0.1 eg1_level2=0 eg1_sustain=2");
     REQUIRE( api::maxDifference(renderNote(eq), modulated) > 1e-4f );
 }
+
+TEST_CASE("[FilterEq] A cutoff over 20 kHz has an effect at 96 kHz", "[filter]")
+{
+    // From #1495
+    const auto render = [](const std::string& cutoff) {
+        api::Synth synth;
+        synth.setSampleRate(96000);
+        synth.load("<region> sample=*saw key=60 fil_type=lpf_2p cutoff=" + cutoff);
+        synth.noteOn(0, 60, 127);
+        return synth.render();
+    };
+
+    const auto at20k = render("20000");
+    REQUIRE( api::rms(at20k) > 0.0 );
+    REQUIRE( at20k != render("30000") );
+}

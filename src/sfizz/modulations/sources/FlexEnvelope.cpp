@@ -113,8 +113,7 @@ bool FlexEnvelopeSource::generate(const ModKey& sourceKey, NumericId<Voice> voic
     if (!eg)
         return false;
 
-    eg->process(buffer);
-    return false;
+    return eg->process(buffer);
 }
 
 ModGenerator::Discarded FlexEnvelopeSource::generateDiscarded(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer)
@@ -123,10 +122,8 @@ ModGenerator::Discarded FlexEnvelopeSource::generateDiscarded(const ModKey& sour
     if (!eg)
         return { false, false };
 
-    if (!eg->advance(buffer.size())) {
-        eg->process(buffer);
-        return { true, false };
-    }
+    if (!eg->advance(buffer.size()))
+        return { true, eg->process(buffer) };
 
     return { false, false };
 }
