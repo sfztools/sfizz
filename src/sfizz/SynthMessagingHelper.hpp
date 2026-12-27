@@ -129,6 +129,21 @@ public:
         client.receive<'b'>(delay, path, &blob);
     }
 
+    void reply(const sfizz_value_t& value)
+    {
+        switch (value.type) {
+        case 'i': client.receive<'i'>(delay, path, value.i); break;
+        case 'h': client.receive<'h'>(delay, path, value.h); break;
+        case 'f': client.receive<'f'>(delay, path, value.f); break;
+        case 's': client.receive<'s'>(delay, path, value.s); break;
+        case 'b': client.receive<'b'>(delay, path, &value.b); break;
+        case 'T': client.receive<'T'>(delay, path, {}); break;
+        case 'F': client.receive<'F'>(delay, path, {}); break;
+        case 'N': client.receive<'N'>(delay, path, {}); break;
+        default: break;
+        }
+    }
+
     // Call reply but denormalizes the input if needed by the opcode spec
     template <class T>
     void reply(const T& value, const OpcodeSpec<T>& spec) { reply(spec.denormalizeInput(value)); }

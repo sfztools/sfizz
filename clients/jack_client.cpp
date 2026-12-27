@@ -210,12 +210,19 @@ bool loadInstrument(const char* fpath)
     std::cout << "Total:" << '\n';
     std::cout << "\tMasters: " << queryInstrumentCount(synth.get(), "/num_masters") << '\n';
     std::cout << "\tGroups: " << queryInstrumentCount(synth.get(), "/num_groups") << '\n';
-    std::cout << "\tRegions: " << sfizz_get_num_regions(synth.get()) << '\n';
+    std::cout << "\tRegions: " << queryInstrumentCount(synth.get(), "/num_regions") << '\n';
     std::cout << "\tCurves: " << queryInstrumentCount(synth.get(), "/num_curves") << '\n';
-    std::cout << "\tPreloadedSamples: " << sfizz_get_num_preloaded_samples(synth.get()) << '\n';
+    std::cout << "\tPreloadedSamples: " << queryInstrumentCount(synth.get(), "/num_samples") << '\n';
     std::cout << "===========================" << '\n';
-    const SynthTextPtr unknownOpcodes { sfizz_get_unknown_opcodes(synth.get()) };
-    std::cout << "Unknown opcodes:" << (unknownOpcodes ? unknownOpcodes.get() : "") << '\n';
+    std::cout << "Unknown opcodes:";
+    const int numUnknownOpcodes = queryInstrumentCount(synth.get(), "/num_unknown_opcodes");
+    for (int i = 0; i < numUnknownOpcodes; ++i) {
+        sfizz_value_t opcode {};
+        const std::string path = absl::StrFormat("/unknown_opcode%d", i);
+        if (sfizz_query_instrument(synth.get(), path.c_str(), &opcode) && opcode.type == 's')
+            std::cout << (i > 0 ? "," : "") << opcode.s;
+    }
+    std::cout << '\n';
     if (importFormat) {
         std::cout << "===========================" << '\n';
         std::cout << "Import format: " << importFormat << '\n';

@@ -10,6 +10,14 @@
 #include "sfizz/Filesystem.h"
 #include <absl/strings/match.h>
 
+static int64_t numRegions(sfizz_synth_t* synth)
+{
+    sfizz_value_t value {};
+    REQUIRE(sfizz_query_instrument(synth, "/num_regions", &value));
+    REQUIRE(value.type == 'h');
+    return value.h;
+}
+
 TEST_CASE("[Bindings] Save")
 {
     sfizz_synth_t* synth = sfizz_create_synth();
@@ -20,14 +28,14 @@ TEST_CASE("[Bindings] Save")
 
     sfizz_synth_t* reloaded = sfizz_create_synth();
     REQUIRE(sfizz_load_file(reloaded, saved.c_str()));
-    REQUIRE(sfizz_get_num_regions(reloaded) == sfizz_get_num_regions(synth));
+    REQUIRE(numRegions(reloaded) == numRegions(synth));
     REQUIRE_FALSE(sfizz_save_file(synth, nullptr, SFIZZ_EXPORT_FLAT));
 
     char* text = sfizz_export_string(synth, saved.c_str(), SFIZZ_EXPORT_GROUPS_ONLY);
     REQUIRE(text != nullptr);
     sfizz_synth_t* fromString = sfizz_create_synth();
     REQUIRE(sfizz_load_string(fromString, saved.c_str(), text));
-    REQUIRE(sfizz_get_num_regions(fromString) == sfizz_get_num_regions(synth));
+    REQUIRE(numRegions(fromString) == numRegions(synth));
     sfizz_free_memory(text);
     sfizz_free(fromString);
     REQUIRE(sfizz_export_string(synth, nullptr, SFIZZ_EXPORT_FLAT) == nullptr);
@@ -39,30 +47,48 @@ TEST_CASE("[Bindings] Save")
 TEST_CASE("[Bindings] Missing files in C")
 {
     sfizz_synth_t* synth = sfizz_create_synth();
-    REQUIRE(sfizz_get_num_missing_files(synth) == 0);
-    REQUIRE(sfizz_get_missing_file(synth, 0) == nullptr);
+    sfizz_value_t value {};
+    REQUIRE(sfizz_query_instrument(synth, "/num_missing_files", &value));
+    REQUIRE(value.type == 'i');
+    REQUIRE(value.i == 0);
+    REQUIRE_FALSE(sfizz_query_instrument(synth, "/missing_file0", &value));
 
     REQUIRE(sfizz_load_string(synth, "missing.sfz", "<region> sample=*sine <region> sample=absent.wav"));
-    REQUIRE(sfizz_get_num_missing_files(synth) == 1);
-    REQUIRE(absl::EndsWith(sfizz_get_missing_file(synth, 0), "absent.wav"));
-    REQUIRE(sfizz_get_missing_file(synth, -1) == nullptr);
-    REQUIRE(sfizz_get_missing_file(synth, 1) == nullptr);
+    REQUIRE(sfizz_query_instrument(synth, "/num_missing_files", &value));
+    REQUIRE(value.type == 'i');
+    REQUIRE(value.i == 1);
+    REQUIRE(sfizz_query_instrument(synth, "/missing_file0", &value));
+    REQUIRE(value.type == 's');
+    REQUIRE(absl::EndsWith(value.s, "absent.wav"));
+    REQUIRE_FALSE(sfizz_query_instrument(synth, "/missing_file-1", &value));
+    REQUIRE_FALSE(sfizz_query_instrument(synth, "/missing_file1", &value));
 
     REQUIRE(sfizz_load_string(synth, "known.sfz", "<region> sample=*sine"));
-    REQUIRE(sfizz_get_num_missing_files(synth) == 0);
+    REQUIRE(sfizz_query_instrument(synth, "/num_missing_files", &value));
+    REQUIRE(value.i == 0);
     sfizz_free(synth);
 }
 
 TEST_CASE("[Bindings] Unknown opcodes in C")
 {
     sfizz_synth_t* synth = sfizz_create_synth();
+    sfizz_value_t value {};
     REQUIRE(sfizz_load_string(synth, "known.sfz", "<region> sample=*sine"));
-    REQUIRE(sfizz_get_unknown_opcodes(synth) == nullptr);
+    REQUIRE(sfizz_query_instrument(synth, "/num_unknown_opcodes", &value));
+    REQUIRE(value.type == 'i');
+    REQUIRE(value.i == 0);
+    REQUIRE_FALSE(sfizz_query_instrument(synth, "/unknown_opcode0", &value));
 
     REQUIRE(sfizz_load_string(synth, "unknown.sfz", "<region> sample=*sine foo=1 bar=2 foo=3"));
-    char* opcodes = sfizz_get_unknown_opcodes(synth);
-    REQUIRE(opcodes != nullptr);
-    REQUIRE(std::string(opcodes) == "foo,bar");
-    sfizz_free_memory(opcodes);
+    REQUIRE(sfizz_query_instrument(synth, "/num_unknown_opcodes", &value));
+    REQUIRE(value.type == 'i');
+    REQUIRE(value.i == 2);
+    REQUIRE(sfizz_query_instrument(synth, "/unknown_opcode0", &value));
+    REQUIRE(value.type == 's');
+    REQUIRE(std::string(value.s) == "foo");
+    REQUIRE(sfizz_query_instrument(synth, "/unknown_opcode1", &value));
+    REQUIRE(value.type == 's');
+    REQUIRE(std::string(value.s) == "bar");
+    REQUIRE_FALSE(sfizz_query_instrument(synth, "/unknown_opcode2", &value));
     sfizz_free(synth);
 }

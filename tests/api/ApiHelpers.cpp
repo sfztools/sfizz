@@ -88,7 +88,7 @@ void Synth::addFile(const std::string& path, const std::string& contents)
 void Synth::loadAs(const std::string& path, const std::string& sfz, unsigned numMissingFiles)
 {
     REQUIRE( tryLoad(path, sfz) );
-    REQUIRE( sfizz_get_num_missing_files(get()) == numMissingFiles );
+    REQUIRE( query<int32_t>("/num_missing_files") == static_cast<int>(numMissingFiles) );
 }
 
 bool Synth::tryLoad(const std::string& path, const std::string& sfz)
@@ -105,8 +105,8 @@ void Synth::loadFile(const std::string& path)
 std::vector<std::string> Synth::missingFiles()
 {
     std::vector<std::string> files;
-    for (unsigned i = 0; i < sfizz_get_num_missing_files(get()); ++i)
-        files.push_back(sfizz_get_missing_file(get(), static_cast<int>(i)));
+    for (int i = 0; i < query<int32_t>("/num_missing_files"); ++i)
+        files.push_back(query<std::string>("/missing_file" + std::to_string(i)));
 
     return files;
 }
@@ -239,6 +239,23 @@ bool Synth::ask(const std::string& path)
     answer_.clear();
     sfizz_send_message(get(), client_.get(), 0, path.c_str(), "", nullptr);
     return answered_;
+}
+
+Argument Synth::queryInstrument(const std::string& path)
+{
+    sfizz_value_t value {};
+    REQUIRE( sfizz_query_instrument(get(), path.c_str(), &value) );
+    // The same types as in a message, where a blob is behind a pointer
+    const char sig[] { value.type, '\0' };
+    sfizz_arg_t arg {};
+    switch (value.type) {
+    case 'i': arg.i = value.i; break;
+    case 'h': arg.h = value.h; break;
+    case 'f': arg.f = value.f; break;
+    case 's': arg.s = value.s; break;
+    case 'b': arg.b = &value.b; break;
+    }
+    return readArguments(sig, &arg).front();
 }
 
 void Synth::sendAll(const std::string& path, const std::vector<Argument>& arguments)

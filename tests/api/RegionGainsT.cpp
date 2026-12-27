@@ -245,7 +245,7 @@ TEST_CASE("[Region] Pitch variation with veltrack", "[gain][pitch]") // #461
 
 TEST_CASE("[Region] Default levels: unity master, -3dB at center pan", "[gain]") // #1357
 {
-    const auto centerPannedSinePeak = [](float legacyLevels) {
+    const auto centerPannedSinePeak = [](bool legacyLevels) {
         api::Synth synth;
         synth.setOption("/legacy_levels", legacyLevels);
         synth.load("<control> set_cc7=127\n<region> sample=*sine key=69");
@@ -253,6 +253,6 @@ TEST_CASE("[Region] Default levels: unity master, -3dB at center pan", "[gain]")
         synth.render(5);
         return api::peak(synth.render(5));
     };
-    REQUIRE( centerPannedSinePeak(0.0f) == Approx(0.7071).margin(0.005) );
-    REQUIRE( centerPannedSinePeak(1.0f) == Approx(0.9988).margin(0.005) );
+    REQUIRE( centerPannedSinePeak(false) == Approx(0.7071).margin(0.005) );
+    REQUIRE( centerPannedSinePeak(true) == Approx(0.9988).margin(0.005) );
 }
