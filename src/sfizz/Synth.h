@@ -238,8 +238,6 @@ public:
     bool getLegacyLevels() const noexcept { return getOption(HostOption::LegacyLevels) != 0.0f; }
     void setMinimumNoteDuration(float duration) noexcept { setOption(HostOption::MinimumNoteDuration, duration); }
     float getMinimumNoteDuration() const noexcept { return getOption(HostOption::MinimumNoteDuration); }
-    void setVolume(float volume) noexcept { setOption(HostOption::Volume, volume); }
-    float getVolume() const noexcept { return getOption(HostOption::Volume); }
     void setSampleQuality(ProcessMode mode, int quality) noexcept { setOption(sampleQualityOption(mode), static_cast<float>(quality)); }
     int getSampleQuality(ProcessMode mode) const noexcept { return static_cast<int>(getOption(sampleQualityOption(mode))); }
     void setOscillatorQuality(ProcessMode mode, int quality) noexcept { setOption(oscillatorQualityOption(mode), static_cast<float>(quality)); }

@@ -732,8 +732,8 @@ TEST_CASE("[Files] Non-ASCII path through the UTF-8 string API")
     const auto queryCount = [cSynth](const char* path) {
         sfizz_value_t value {};
         REQUIRE(sfizz_query_instrument(cSynth, path, &value));
-        REQUIRE(value.type == 'h');
-        return value.h;
+        REQUIRE(value.type == 'i');
+        return value.i;
     };
     const fs::path sfzPath = testFile("Unicode/pàth-é/instrument.sfz");
     REQUIRE(sfizz_load_file(cSynth, u8EncodedString(sfzPath).c_str()));

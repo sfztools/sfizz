@@ -82,9 +82,9 @@ void loadInstrument(sfizz_synth_t* synth)
     REQUIRE(sfizz_load_file(synth, "main.sfz"));
     sfizz_value_t value {};
     REQUIRE(sfizz_query_instrument(synth, "/num_regions", &value));
-    REQUIRE(value.h == 1);
+    REQUIRE(value.i == 1);
     REQUIRE(sfizz_query_instrument(synth, "/num_samples", &value));
-    REQUIRE(value.h == 1);
+    REQUIRE(value.i == 1);
     REQUIRE(sfizz_get_option(synth, "/preload_size", &value));
     REQUIRE(value.type == 'h');
     REQUIRE(value.h < static_cast<int64_t>(sampleFrames / 2));
@@ -171,7 +171,7 @@ TEST_CASE("[Wasm] Plays a whole sample from files in memory")
     REQUIRE(loaded);
     sfizz_value_t numRegions {};
     REQUIRE(sfizz_query_instrument(synth.get(), "/num_regions", &numRegions));
-    REQUIRE(numRegions.h == 1);
+    REQUIRE(numRegions.i == 1);
 
     sfizz_enable_freewheeling(synth.get());
     sfizz_send_note_on(synth.get(), 0, 60, 127);

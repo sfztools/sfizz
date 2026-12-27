@@ -193,22 +193,19 @@ constexpr int firstBlocks { 4 }; // Contains the attack
 // The rest of the sample, with a margin so that the rendering stops before its end
 constexpr int steadyBlocks { static_cast<int>(sampleFrames) / blockSize - 2 * firstBlocks };
 
-int64_t queryCount(sfizz_synth_t* synth, const char* path)
+int queryCount(sfizz_synth_t* synth, const char* path)
 {
     sfizz_value_t value {};
     REQUIRE( sfizz_query_instrument(synth, path, &value) );
-    if (value.type == 'i')
-        return value.i;
-
-    REQUIRE( value.type == 'h' );
-    return value.h;
+    REQUIRE( value.type == 'i' );
+    return value.i;
 }
 
 std::vector<std::string> queryMissingFiles(sfizz_synth_t* synth)
 {
     std::vector<std::string> missing;
-    const int64_t count = queryCount(synth, "/num_missing_files");
-    for (int64_t i = 0; i < count; ++i) {
+    const int count = queryCount(synth, "/num_missing_files");
+    for (int i = 0; i < count; ++i) {
         sfizz_value_t value {};
         const std::string path = "/missing_file" + std::to_string(i);
         REQUIRE( sfizz_query_instrument(synth, path.c_str(), &value) );
