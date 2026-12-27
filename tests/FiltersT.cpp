@@ -25,13 +25,13 @@ constexpr unsigned kNumSamples = 4096;
 // The gain (in dB) of a filter at some frequencies, from its impulse response.
 template <size_t N>
 std::array<double, N> filterGains(sfz::FilterType type, double sampleRate,
-    float cutoff, float resonance, const std::array<double, N>& frequencies)
+    float cutoff, float resonance, float gain, const std::array<double, N>& frequencies)
 {
     sfz::Filter filter;
     filter.setChannels(1);
     filter.setType(type);
     filter.init(sampleRate);
-    filter.prepare(cutoff, resonance, 0.0f);
+    filter.prepare(cutoff, resonance, gain);
 
     constexpr unsigned length = 16384;
     std::vector<float> input(length, 0.0f);
@@ -40,7 +40,7 @@ std::array<double, N> filterGains(sfz::FilterType type, double sampleRate,
 
     const float* inPtr[1] = { input.data() };
     float* outPtr[1] = { output.data() };
-    filter.process(inPtr, outPtr, cutoff, resonance, 0.0f, length);
+    filter.process(inPtr, outPtr, cutoff, resonance, gain, length);
 
     std::array<double, N> gains;
     for (size_t n = 0; n < N; ++n) {
@@ -119,7 +119,7 @@ TEST_CASE("[Filters] 2-pole filters and their cascades match the reference engin
 
     for (const auto& m : measurements) {
         const auto& frequencies = m.sampleRate == 96000 ? frequencies96k : frequencies48k;
-        const auto gains = filterGains(m.type, m.sampleRate, m.cutoff, m.resonance, frequencies);
+        const auto gains = filterGains(m.type, m.sampleRate, m.cutoff, m.resonance, 0.0f, frequencies);
         for (size_t i = 0; i < gains.size(); ++i) {
             // The measurements are not precise this low
             if (m.gains[i] < -120.0)
@@ -127,6 +127,128 @@ TEST_CASE("[Filters] 2-pole filters and their cascades match the reference engin
 
             CAPTURE(m.type, m.sampleRate, m.cutoff, m.resonance, frequencies[i]);
             CHECK(gains[i] == Approx(m.gains[i]).margin(0.1));
+        }
+    }
+}
+
+TEST_CASE("[Filters] Shelf filters match the reference engine")
+{
+    struct Measurement {
+        sfz::FilterType type;
+        int sampleRate;
+        float cutoff;
+        float resonance;
+        float gain;
+        std::array<double, 6> gains;
+    };
+
+    const std::array<double, 6> frequencies48k { 200.0, 1000.0, 2000.0, 3000.0, 5000.0, 10000.0 };
+    const std::array<double, 6> cutoffFrequencies48k { 500.0, 2000.0, 5000.0, 10000.0, 15000.0, 20000.0 };
+    const std::array<double, 6> frequencies96k { 2000.0, 5000.0, 10000.0, 20000.0, 30000.0, 40000.0 };
+
+    const auto check = [](const std::array<double, 6>& frequencies, const std::vector<Measurement>& measurements) {
+        for (const auto& m : measurements) {
+            const auto gains = filterGains(m.type, m.sampleRate, m.cutoff, m.resonance, m.gain, frequencies);
+            for (size_t i = 0; i < gains.size(); ++i) {
+                CAPTURE(m.type, m.sampleRate, m.cutoff, m.resonance, m.gain, frequencies[i]);
+                CHECK(gains[i] == Approx(m.gains[i]).margin(0.1));
+            }
+        }
+    };
+
+    check(frequencies48k, {
+        { sfz::kFilterLsh, 48000, 2000.0f, 0.0f, 12.0f, { 6.25, 6.01, 6.00, 6.00, 5.98, 5.91 } },
+        { sfz::kFilterLsh, 48000, 2000.0f, 0.5f, 12.0f, { 11.84, 9.28, 6.00, 3.93, 1.88, 0.45 } },
+        { sfz::kFilterLsh, 48000, 2000.0f, 1.0f, 12.0f, { 12.00, 11.12, 6.00, 2.26, 0.35, 0.01 } },
+        { sfz::kFilterLsh, 48000, 2000.0f, 2.0f, 12.0f, { 12.08, 13.37, 6.00, -0.61, -1.05, -0.23 } },
+        { sfz::kFilterLsh, 48000, 2000.0f, 4.0f, 12.0f, { 12.12, 15.90, 6.00, -6.99, -2.14, -0.37 } },
+        { sfz::kFilterHsh, 48000, 2000.0f, 0.0f, 12.0f, { 5.75, 5.99, 6.00, 6.00, 6.02, 6.09 } },
+        { sfz::kFilterHsh, 48000, 2000.0f, 0.5f, 12.0f, { 0.16, 2.72, 6.00, 8.07, 10.12, 11.55 } },
+        { sfz::kFilterHsh, 48000, 2000.0f, 1.0f, 12.0f, { 0.00, 0.88, 6.00, 9.74, 11.65, 11.99 } },
+        { sfz::kFilterHsh, 48000, 2000.0f, 2.0f, 12.0f, { -0.08, -1.37, 6.00, 12.61, 13.05, 12.23 } },
+        { sfz::kFilterHsh, 48000, 2000.0f, 4.0f, 12.0f, { -0.12, -3.90, 6.00, 18.99, 14.14, 12.37 } },
+        { sfz::kFilterLsh, 48000, 2000.0f, 1.0f, -12.0f, { -12.00, -11.12, -6.00, -2.26, -0.35, -0.01 } },
+        { sfz::kFilterLsh, 48000, 2000.0f, 1.0f, 6.0f, { 6.00, 5.63, 3.00, 1.01, 0.14, 0.01 } },
+        { sfz::kFilterLsh, 48000, 2000.0f, 0.5f, 24.0f, { 23.37, 17.14, 12.00, 8.88, 5.25, 1.65 } },
+        { sfz::kFilterHsh, 48000, 2000.0f, 1.0f, -12.0f, { 0.00, -0.88, -6.00, -9.74, -11.65, -11.99 } },
+        { sfz::kFilterHsh, 48000, 2000.0f, 1.0f, 24.0f, { 0.01, 2.94, 12.00, 17.99, 22.68, 23.94 } },
+    });
+
+    check(cutoffFrequencies48k, {
+        { sfz::kFilterLsh, 48000, 500.0f, 1.0f, 12.0f, { 6.00, 0.06, 0.00, 0.00, 0.00, 0.00 } },
+        { sfz::kFilterLsh, 48000, 8000.0f, 1.0f, 12.0f, { 12.00, 11.96, 10.44, 3.24, 0.34, 0.01 } },
+        { sfz::kFilterLsh, 48000, 16000.0f, 1.0f, 12.0f, { 12.00, 12.00, 11.98, 11.42, 7.49, 0.69 } },
+        { sfz::kFilterLsh, 48000, 20000.0f, 1.0f, 12.0f, { 12.00, 12.00, 12.00, 11.91, 10.83, 3.14 } },
+        { sfz::kFilterLsh, 48000, 30000.0f, 1.0f, 12.0f, { 12.00, 12.00, 12.00, 11.91, 10.83, 3.14 } },
+        { sfz::kFilterHsh, 48000, 500.0f, 1.0f, 12.0f, { 6.00, 11.94, 12.00, 12.00, 12.00, 12.00 } },
+        { sfz::kFilterHsh, 48000, 8000.0f, 1.0f, 12.0f, { 0.00, 0.04, 1.56, 8.76, 11.66, 11.99 } },
+        { sfz::kFilterHsh, 48000, 16000.0f, 1.0f, 12.0f, { 0.00, 0.00, 0.02, 0.58, 4.51, 11.31 } },
+        { sfz::kFilterHsh, 48000, 20000.0f, 1.0f, 12.0f, { 0.00, 0.00, 0.00, 0.09, 1.17, 8.86 } },
+        { sfz::kFilterHsh, 48000, 30000.0f, 1.0f, 12.0f, { 0.00, 0.00, 0.00, 0.09, 1.17, 8.86 } },
+    });
+
+    check(frequencies96k, {
+        { sfz::kFilterLsh, 96000, 8000.0f, 1.0f, 12.0f, { 11.94, 10.18, 3.65, 0.23, 0.02, 0.00 } },
+        { sfz::kFilterLsh, 96000, 30000.0f, 1.0f, 12.0f, { 12.00, 12.00, 11.96, 11.02, 6.00, 0.40 } },
+        { sfz::kFilterLsh, 96000, 40000.0f, 1.0f, 12.0f, { 12.00, 12.00, 12.00, 11.91, 10.83, 3.14 } },
+        { sfz::kFilterHsh, 96000, 8000.0f, 1.0f, 12.0f, { 0.06, 1.82, 8.35, 11.77, 11.98, 12.00 } },
+        { sfz::kFilterHsh, 96000, 30000.0f, 1.0f, 12.0f, { 0.00, 0.00, 0.04, 0.98, 6.00, 11.60 } },
+        { sfz::kFilterHsh, 96000, 40000.0f, 1.0f, 12.0f, { 0.00, 0.00, 0.00, 0.09, 1.17, 8.86 } },
+    });
+}
+
+TEST_CASE("[Filters] Shelf filters remain finite and bounded")
+{
+    std::vector<float> input(kNumSamples);
+    uint32_t seed = 22222;
+    for (unsigned i = 0; i < kNumSamples; ++i) {
+        seed = seed * 1664525 + 1013904223;
+        input[i] = static_cast<float>((seed >> 16) & 0xFFFF) / 32768.0f - 1.0f;
+    }
+
+    const float* inPtr[1] = { input.data() };
+    for (const auto type : { sfz::kFilterLsh, sfz::kFilterHsh }) {
+        for (const float resonance : { 6.0f, 40.0f }) {
+            for (const float gain : { -24.0f, 12.0f, 60.0f }) {
+                sfz::Filter filter;
+                filter.setChannels(1);
+                filter.setType(type);
+                filter.init(kSampleRate);
+                filter.prepare(2000.0f, resonance, gain);
+
+                std::vector<float> output(kNumSamples);
+                float* outPtr[1] = { output.data() };
+                filter.process(inPtr, outPtr, 2000.0f, resonance, gain, kNumSamples);
+                for (const float sample : output) {
+                    CAPTURE(type, resonance, gain);
+                    REQUIRE(std::isfinite(sample));
+                    REQUIRE(std::abs(sample) < 1e6f);
+                }
+            }
+        }
+
+        std::vector<float> cutoffs(kNumSamples);
+        std::vector<float> resonances(kNumSamples);
+        std::vector<float> gains(kNumSamples);
+        std::vector<float> output(kNumSamples);
+        for (unsigned i = 0; i < kNumSamples; ++i) {
+            const float phase = static_cast<float>(i) / kNumSamples;
+            const float sweep = std::abs(std::sin(phase * 8.0f * M_PI));
+            cutoffs[i] = 20.0f + sweep * 95980.0f;
+            resonances[i] = 40.0f * std::sin(phase * 4.0f * M_PI);
+            gains[i] = 60.0f * std::sin(phase * 6.0f * M_PI);
+        }
+
+        sfz::Filter filter;
+        filter.setChannels(1);
+        filter.setType(type);
+        filter.init(kSampleRate);
+        float* outPtr[1] = { output.data() };
+        filter.processModulated(inPtr, outPtr, cutoffs.data(), resonances.data(), gains.data(), kNumSamples);
+        for (const float sample : output) {
+            CAPTURE(type);
+            REQUIRE(std::isfinite(sample));
+            REQUIRE(std::abs(sample) < 1e6f);
         }
     }
 }

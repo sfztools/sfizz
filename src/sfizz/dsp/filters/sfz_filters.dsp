@@ -88,10 +88,36 @@ sfzBpf2pSv = sk.sallenKey2ndOrderBPF(smoothCoefs, cutoff : min(ma.SR * 0.45), Q)
 sfzBrf2pSv = _ <: (sfzLpf2pSv, sfzHpf2pSv) :> +;
 
 // the SFZ low-shelf filter
-sfzLsh = fm.rbjLowShelfSmooth(smoothCoefs,cutoff,pkShGain,Q);
+sfzLsh = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  A = 10^(pkShGain/40);
+  alpha = sinW0/2 * sqrt(max(1e-4, (A+1/A)*(1/shelfSlope-1)+2));
+  sqrtA = sqrt(A);
+  a0 = (A+1) + (A-1)*cosW0 + 2*sqrtA*alpha;
+  b0 = A*((A+1) - (A-1)*cosW0 + 2*sqrtA*alpha) / a0;
+  b1 = 2*A*((A-1) - (A+1)*cosW0) / a0;
+  b2 = A*((A+1) - (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+  a1 = -2*((A-1) + (A+1)*cosW0) / a0;
+  a2 = ((A+1) + (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+};
 
 // the SFZ high-shelf filter
-sfzHsh = fm.rbjHighShelfSmooth(smoothCoefs,cutoff,pkShGain,Q);
+sfzHsh = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  A = 10^(pkShGain/40);
+  alpha = sinW0/2 * sqrt(max(1e-4, (A+1/A)*(1/shelfSlope-1)+2));
+  sqrtA = sqrt(A);
+  a0 = (A+1) - (A-1)*cosW0 + 2*sqrtA*alpha;
+  b0 = A*((A+1) + (A-1)*cosW0 + 2*sqrtA*alpha) / a0;
+  b1 = -2*A*((A-1) + (A+1)*cosW0) / a0;
+  b2 = A*((A+1) + (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+  a1 = 2*((A-1) - (A+1)*cosW0) / a0;
+  a2 = ((A+1) - (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+};
 
 // the SFZ peaking EQ filter
 sfzPeq = fm.rbjPeakingEqSmooth(smoothCoefs,cutoff,pkShGain,Q);
@@ -198,7 +224,9 @@ sfz2chEqHshelf = par(i,2,sfzEqHshelf);
 // Filter parameters
 
 cutoff = hslider("[01] Cutoff [unit:Hz] [scale:log]", 440.0, 50.0, 10000.0, 1.0) : max(1.0) : min(ma.SR * 0.45);
-Q = vslider("[02] Resonance [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-60.0) : min(60.0) : ba.db2linear;
+resonance = vslider("[02] Resonance [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-60.0) : min(60.0);
+Q = resonance : ba.db2linear;
+shelfSlope = resonance : max(0.001);
 
 // Cutoff and Q of the 2-pole low-pass, high-pass, band-pass and notch, and of
 // their cascades. The reference engine sets their resonance as a bandwidth of
