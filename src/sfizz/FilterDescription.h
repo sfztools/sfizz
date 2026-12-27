@@ -15,7 +15,7 @@ namespace sfz
 struct FilterDescription
 {
     float cutoff { Default::filterCutoff };
-    float resonance { Default::filterCutoff };
+    float resonance { Default::filterResonance };
     float gain { Default::filterGain };
     float keytrack { Default::filterKeytrack };
     uint8_t keycenter { Default::key };

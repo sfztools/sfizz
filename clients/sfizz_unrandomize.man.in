@@ -20,7 +20,9 @@ Random oscillator phases (oscillator_phase with a negative value) are removed.
 .IP \(bu 2
 Random LFO waveforms (lfoN_wave=12, amplfo_wave=12, etc.) are replaced with the triangle wave (0).
 .IP \(bu 2
-Random ranges (lorand, hirand) are handled according to \fB--rr-mode\fR.
+Modulations by the random CCs 135 and 136 (pitch_oncc136, and its curvecc, smoothcc and stepcc) are removed. Regions that these CCs trigger (on_locc135) are not changed.
+.IP \(bu 2
+Random ranges (lorand, hirand), and conditions and crossfades by the random CCs (locc135, xfin_hicc135) are handled according to \fB--rr-mode\fR.
 .IP \(bu 2
 Sequential round robins (seq_length, seq_position) are handled according to \fB--seq-mode\fR; they are deterministic per engine and kept by default.
 .SH OPTIONS
@@ -29,7 +31,7 @@ Input SFZ file
 .IP "\fB-o\fR, \fB--output\fR \fIFILE\fP"
 Output SFZ file
 .IP "\fB--rr-mode\fR \fIMODE\fP"
-Random round-robin (lorand/hirand) handling. \fBlayer\fR (default) removes the opcodes so that every RR region of a set plays at once; this is deterministic but layers the regions and can raise the level enough to clip 16-bit renders. \fBfirst\fR keeps only the first RR region of each set (regions with nonzero \fBlorand\fR are dropped) and removes the opcodes from the survivors, preserving realistic levels.
+Random round-robin (lorand/hirand, or conditions and crossfades by CC 135 and 136) handling. \fBlayer\fR (default) removes the opcodes so that every RR region of a set plays at once; this is deterministic but layers the regions and can raise the level enough to clip 16-bit renders. \fBfirst\fR keeps only the first RR region of each set (regions with nonzero \fBlorand\fR, and regions that are silent when the random CC is at its lowest value, are dropped) and removes the opcodes from the survivors, preserving realistic levels.
 .IP "\fB--seq-mode\fR \fIMODE\fP"
 Sequential round-robin (seq_length/seq_position) handling. \fBkeep\fR (default) leaves them untouched: they are deterministic given the same event history within one engine, and often intentional articulation. \fBlayer\fR removes them so every region plays at once. \fBfirst\fR keeps only the first region of each set (regions with \fBseq_position\fR >= 2 are dropped). Engines usually advance the sequence identically, but edge cases (overlapping notes, choke groups) may differ, so collapse them for strict cross-engine comparisons.
 .IP "\fB-h\fR, \fB--help\fR"

@@ -49,6 +49,8 @@ set(SFIZZ_TEST_SOURCES
     FileSourceT.cpp
     HostFileSourceT.cpp
     FilterEqT.cpp
+    FilterT.cpp
+    FiltersT.cpp
     MidiStateT.cpp
     ModConstantT.cpp
     SegmentWalkerT.cpp
@@ -124,6 +126,7 @@ target_link_libraries(sfizz_tests PRIVATE
     Catch2::Catch2
     sfizz::internal
     sfizz::static
+    sfizz::kissfft
     sfizz::spin_mutex
     sfizz::cpuid
     sfizz::jsl
