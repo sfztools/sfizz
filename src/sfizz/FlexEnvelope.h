@@ -77,8 +77,12 @@ public:
 
     /**
        Process a cycle of the generator.
+
+       Returns whether every value of the block is the same, as in a sustain
+       which has reached its level. False is always correct, only slower for
+       what reads the block.
      */
-    void process(absl::Span<float> out);
+    bool process(absl::Span<float> out);
 
     /**
        Move the envelope on by a number of frames as process() would: its

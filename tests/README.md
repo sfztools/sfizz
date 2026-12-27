@@ -22,7 +22,7 @@ If a test of `api/` needs a value that no message gives, propose the message fir
 | Gain, pan, crossfades | `RegionGainsT`, `VoiceGainStageT` | |
 | Offset, end, loops and count of the samples | `SamplePlaybackT`, `SegmentWalkerT`, `LoopSeamT`, `VoiceStartT` | `LoopSeamInternalT`, `InterpolatorsT` |
 | Oversampling | `MinSampleRateT` | `OversamplerT` |
-| Filters and equalizers | `FilterEqT` | |
+| Filters and equalizers | `FilterEqT` | `FilterT`, `FiltersT` |
 | Effects | `EffectsT` | `MdaEffectsT` |
 | Curves and tuning | `CurvesAndTuningT` | `CurveT`, `TuningT` |
 | SFZ files, their headers, includes and paths | `FilesT` | `FilesInternalT`, `ParsingT`, `OpcodeT` |
