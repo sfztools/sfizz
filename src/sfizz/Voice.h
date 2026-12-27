@@ -396,11 +396,6 @@ public:
      */
     int getAge() const noexcept;
 
-    double getLastDataDuration() const noexcept;
-    double getLastAmplitudeDuration() const noexcept;
-    double getLastFilterDuration() const noexcept;
-    double getLastPanningDuration() const noexcept;
-
     /**
      * @brief Get the SFZv1 amplitude LFO, if existing
      */

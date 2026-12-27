@@ -39,7 +39,6 @@
 #include "Logger.h"
 #include "SynthConfig.h"
 #include "utility/Macros.h"
-#include "utility/Timing.h"
 #include <absl/algorithm/container.h>
 #include <absl/types/span.h>
 #include <random>
@@ -449,12 +448,6 @@ struct Voice::Impl
     float waveDetuneRatio_[config::oscillatorsPerVoice] {};
     float waveLeftGain_[config::oscillatorsPerVoice] {};
     float waveRightGain_[config::oscillatorsPerVoice] {};
-
-    double dataDuration_ { 0.0 };
-    double amplitudeDuration_ { 0.0 };
-    // The pan is applied with the amplitude, and timed with it
-    double panningDuration_ { 0.0 };
-    double filterDuration_ { 0.0 };
 
     fast_real_distribution<float> uniformNoiseDist_ { -config::uniformNoiseBounds, config::uniformNoiseBounds };
     fast_gaussian_generator<float> gaussianNoiseDist_ { 0.0f, config::noiseVariance };
@@ -997,7 +990,6 @@ void Voice::renderBlock(AudioSpan<float, 2> buffer) noexcept
     impl.initialDelay_ -= static_cast<int>(delay);
 
     { // Fill buffer with raw data
-        ScopedTiming logger { impl.dataDuration_ };
         const int oversampling = impl.instrument_->oversampling;
         if (region->isOscillator())
             impl.fillWithGenerator(delayed_buffer);
@@ -1218,8 +1210,6 @@ void Voice::Impl::panMono(absl::Span<const float> pan, absl::Span<float> leftBuf
 
 void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo) noexcept
 {
-    ScopedTiming logger { amplitudeDuration_ };
-
     const auto numSamples = buffer.getNumFrames();
     const auto leftBuffer = buffer.getSpan(0);
     const auto rightBuffer = buffer.getSpan(1);
@@ -1305,7 +1295,6 @@ void Voice::Impl::gainStage(AudioSpan<float> buffer, bool stereo) noexcept
 
 void Voice::Impl::filterStageMono(AudioSpan<float> buffer) noexcept
 {
-    ScopedTiming logger { filterDuration_ };
     const auto numSamples = buffer.getNumFrames();
     const auto leftBuffer = buffer.getSpan(0);
     const float* inputChannel[1] { leftBuffer.data() };
@@ -1321,7 +1310,6 @@ void Voice::Impl::filterStageMono(AudioSpan<float> buffer) noexcept
 
 void Voice::Impl::filterStageStereo(AudioSpan<float> buffer) noexcept
 {
-    ScopedTiming logger { filterDuration_ };
     const auto numSamples = buffer.getNumFrames();
     const auto leftBuffer = buffer.getSpan(0);
     const auto rightBuffer = buffer.getSpan(1);
@@ -2684,30 +2672,6 @@ int Voice::getAge() const noexcept
 {
     Impl& impl = *impl_;
     return impl.age_;
-}
-
-double Voice::getLastDataDuration() const noexcept
-{
-    Impl& impl = *impl_;
-    return impl.dataDuration_;
-}
-
-double Voice::getLastAmplitudeDuration() const noexcept
-{
-    Impl& impl = *impl_;
-    return impl.amplitudeDuration_;
-}
-
-double Voice::getLastFilterDuration() const noexcept
-{
-    Impl& impl = *impl_;
-    return impl.filterDuration_;
-}
-
-double Voice::getLastPanningDuration() const noexcept
-{
-    Impl& impl = *impl_;
-    return impl.panningDuration_;
 }
 
 LFO* Voice::getAmplitudeLFO()
