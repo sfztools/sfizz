@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -561,6 +562,39 @@ TEST_CASE("[Synth] Region by identifier")
     REQUIRE(nullptr == synth.getRegionById(NumericId<sfz::Region>{}));
 }
 
+TEST_CASE("[Synth] Regions without their sample are not in the slots of the keys and keyswitches")
+{
+    sfz::Synth synth;
+    REQUIRE(synth.loadSfzString(testFile("missing_samples.sfz"), R"(
+        <region> key=60 sample=*sine sw_last=24
+        <region> lokey=70 hikey=127 sample=*sine sw_lolast=26 sw_hilast=27
+        <region> key=61 sample=doesNotExist.wav sw_last=25
+        <region> key=62 sample=doesNotExist.wav sw_lolast=28 sw_hilast=29
+    )"));
+
+    std::vector<int> slots;
+    sfz::Client client(&slots);
+    client.setReceiveCallback([](void* data, int, const char*, const char*, const sfizz_arg_t* args) {
+        BitArray<128> bits;
+        REQUIRE(args[0].b->size == bits.byte_size());
+        std::memcpy(bits.data(), args[0].b->data, bits.byte_size());
+        for (int key = 0; key < 128; ++key) {
+            if (bits.test(key))
+                static_cast<std::vector<int>*>(data)->push_back(key);
+        }
+    });
+
+    std::vector<int> expected { 60 };
+    for (int key = 70; key < 128; ++key)
+        expected.push_back(key);
+
+    synth.dispatchMessage(client, 0, "/key/slots", "", nullptr);
+    REQUIRE(slots == expected);
+    slots.clear();
+    synth.dispatchMessage(client, 0, "/sw/last/slots", "", nullptr);
+    REQUIRE(slots == std::vector<int> { 24, 26, 27 });
+}
+
 TEST_CASE("[Synth] Regions without their sample keep their number and never play")
 {
     sfz::Synth synth;
@@ -575,12 +609,8 @@ TEST_CASE("[Synth] Regions without their sample keep their number and never play
         <region> key=60
         <region> key=60 sample=doesNotExist.wav oscillator=on
         <region> key=62 sample=*saw eq1_gain=3
-        <region> key=64 sample=doesNotExist.wav sw_last=24
     )"));
-    REQUIRE(synth.getNumRegions() == 6);
-    REQUIRE(synth.getInstrument().usedKeys.test(62));
-    REQUIRE_FALSE(synth.getInstrument().usedKeys.test(64));
-    REQUIRE_FALSE(synth.getInstrument().lastKeyswitches.test(24));
+    REQUIRE(synth.getNumRegions() == 5);
     REQUIRE(synth.getInstrument().numOutputs == 1);
     REQUIRE_FALSE(synth.getInstrument().usedCCs.test(20));
     REQUIRE_FALSE(synth.getInstrument().usedCCs.test(21));

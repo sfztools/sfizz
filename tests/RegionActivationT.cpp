@@ -113,13 +113,19 @@ TEST_CASE("Region activation", "Region tests")
         region.parseOpcode({ "lobpm", "56" });
         region.parseOpcode({ "hibpm", "68" });
         sfz::Layer layer { region, midiState };
-        layer.registerTempo(2.0f);
+        layer.registerTempo(30.0f);
         REQUIRE(!layer.isSwitchedOn());
-        layer.registerTempo(0.90f);
+        layer.registerTempo(66.7f);
         REQUIRE(layer.isSwitchedOn());
-        layer.registerTempo(1.01f);
+        layer.registerTempo(59.4f);
         REQUIRE(layer.isSwitchedOn());
-        layer.registerTempo(1.1f);
+        layer.registerTempo(54.5f);
+        REQUIRE(!layer.isSwitchedOn());
+        layer.registerTempo(56.0f);
+        REQUIRE(layer.isSwitchedOn());
+        layer.registerTempo(68.0f);
+        REQUIRE(layer.isSwitchedOn());
+        layer.registerTempo(69.0f);
         REQUIRE(!layer.isSwitchedOn());
     }
 

@@ -123,11 +123,7 @@ AudioReaderType ForwardReader::type() const
 
 size_t ForwardReader::readNextBlock(float* buffer, size_t frames)
 {
-    uint64_t readFrames = decoded_.handle.read_f32(buffer, frames);
-    if (frames <= 0)
-        return 0;
-
-    return readFrames;
+    return decoded_.handle.read_f32(buffer, frames);
 }
 
 //------------------------------------------------------------------------------
@@ -201,12 +197,12 @@ size_t ReverseReader::readNextBlock(float* buffer, size_t frames)
 
     const uint64_t readFrames = std::min<uint64_t>(frames, position);
     if (readFrames <= 0)
-        return false;
+        return 0;
 
     position -= readFrames;
     if (!decoded_.handle.seek(position) ||
         decoded_.handle.read_f32(buffer, readFrames) != readFrames)
-        return false;
+        return 0;
 
     position_ = position;
     reverse_frames(buffer, readFrames, channels);
@@ -276,28 +272,6 @@ void NoSeekReverseReader::readWholeFile()
 
 //------------------------------------------------------------------------------
 
-#if defined(SFIZZ_USE_SNDFILE)
-const std::error_category& sndfile_category()
-{
-    class sndfile_category : public std::error_category {
-    public:
-        const char* name() const noexcept override
-        {
-            return "sndfile";
-        }
-
-        std::string message(int condition) const override
-        {
-            const char* str = sf_error_number(condition);
-            return str ? str : "";
-        }
-    };
-
-    static const sndfile_category cat;
-    return cat;
-}
-#endif
-
 const std::error_category& undetailed_category()
 {
     class undetailed_category : public std::error_category {
@@ -318,8 +292,6 @@ const std::error_category& undetailed_category()
 }
 
 //------------------------------------------------------------------------------
-static fs::path emptyPath_ {};
-
 class DummyAudioReader : public AudioReader {
 public:
     explicit DummyAudioReader(AudioReaderType type) : type_(type) {}
@@ -430,7 +402,7 @@ AudioReaderPtr createAudioReader(const FileSource& source, const fs::path& path,
         DecodedFile decoded;
         decoded.file = std::move(file);
 #if defined(_WIN32)
-        decoded.handle.open_file_w(path.wstring().c_str());
+        decoded.handle.open_file_w(extendedLengthPath(path).c_str());
 #else
         decoded.handle.open_file(path.c_str());
 #endif
