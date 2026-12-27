@@ -10,12 +10,12 @@
 #include "sfizz/Filesystem.h"
 #include <absl/strings/match.h>
 
-static int64_t numRegions(sfizz_synth_t* synth)
+static int numRegions(sfizz_synth_t* synth)
 {
     sfizz_value_t value {};
     REQUIRE(sfizz_query_instrument(synth, "/num_regions", &value));
-    REQUIRE(value.type == 'h');
-    return value.h;
+    REQUIRE(value.type == 'i');
+    return value.i;
 }
 
 TEST_CASE("[Bindings] Save")
