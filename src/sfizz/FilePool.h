@@ -71,9 +71,10 @@ struct FileInformation {
 };
 
 struct FileCacheKey {
-    // Null for the embedded samples. Keeps the source as long as the sample
-    // data, which streams from it.
-    std::shared_ptr<const FileSource> source;
+    // The address of the source, or null for the embedded samples. The sample
+    // data keeps its source, so no other source can have the same address while
+    // the data is alive.
+    const void* sourceIdentity { nullptr };
     fs::path path;
     bool reverse { false };
     uint64_t fileSize { 0 };
@@ -84,14 +85,14 @@ struct FileCacheKey {
         return reverse == other.reverse
             && fileSize == other.fileSize
             && version == other.version
-            && source == other.source
+            && sourceIdentity == other.sourceIdentity
             && path == other.path;
     }
 
     template <typename H>
     friend H AbslHashValue(H h, const FileCacheKey& key)
     {
-        return H::combine(std::move(h), key.source.get(), key.path.native(), key.reverse, key.fileSize, key.version);
+        return H::combine(std::move(h), key.sourceIdentity, key.path.native(), key.reverse, key.fileSize, key.version);
     }
 };
 
@@ -104,7 +105,7 @@ struct FileCacheKey {
 struct FileData {
     enum class Status { Preloaded, Streaming, Done, GarbageCollecting };
 
-    FileData(FileCacheKey key,
+    FileData(std::shared_ptr<const FileSource> source, FileCacheKey key,
              FileAudioBuffer preloaded, FileInformation info, bool fullyLoaded);
 
     FileData(const FileData&) = delete;
@@ -130,6 +131,8 @@ struct FileData {
     }
 
     // Immutable after construction (safe to read from any thread without locking).
+    // The data streams from the source, which is null for the embedded samples.
+    const std::shared_ptr<const FileSource> source;
     const FileCacheKey key;
     const std::string displayPath;
     const FileAudioBuffer preloadedData;

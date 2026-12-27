@@ -5,7 +5,6 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/Synth.h"
-#include "sfizz/AudioBuffer.h"
 #include "sfizz/Messaging.h"
 #include "sfizz/Region.h"
 #include "sfizz/Voice.h"
@@ -44,13 +43,6 @@ sfizz_arg_t stringArg(const char* value)
     return arg;
 }
 
-// Render a block, which also applies the pending changes
-void render(sfz::Synth& synth)
-{
-    sfz::AudioBuffer<float> buffer { 2, 256 };
-    synth.renderBlock(buffer);
-}
-
 // The number of voices that a note starts; ends all the voices after
 int voicesOn(sfz::Synth& synth, int key, int velocity = 100)
 {
@@ -71,7 +63,7 @@ TEST_CASE("[Region update] CC triggers and conditions changed by a message apply
         <region> sample=*sine key=60 locc30=0 hicc30=64
         <region> sample=*saw key=-1 on_locc20=64 on_hicc20=127
     )");
-    render(synth);
+    renderOneBlock(synth);
 
     SECTION("Condition")
     {
@@ -98,7 +90,7 @@ TEST_CASE("[Region update] Conditions changed by a message follow the current st
 {
     sfz::Synth synth;
     synth.loadSfzString("/region_update.sfz", "<region> sample=*sine key=60");
-    render(synth);
+    renderOneBlock(synth);
 
     SECTION("Pitch bend")
     {
@@ -115,13 +107,26 @@ TEST_CASE("[Region update] Conditions changed by a message follow the current st
         synth.hdChannelAftertouch(0, 0.8f);
         CHECK(voicesOn(synth, 60) == 1);
     }
+
+    SECTION("Tempo")
+    {
+        // The tempo is 120 until the host gives another one
+        send(synth, "/region0/bpm_range", "ff", { floatArg(100.0f), floatArg(140.0f) });
+        CHECK(voicesOn(synth, 60) == 1);
+        send(synth, "/region0/bpm_range", "ff", { floatArg(20.0f), floatArg(50.0f) });
+        CHECK(voicesOn(synth, 60) == 0);
+        synth.bpmTempo(0, 50.0f);
+        CHECK(voicesOn(synth, 60) == 1);
+        synth.bpmTempo(0, 51.0f);
+        CHECK(voicesOn(synth, 60) == 0);
+    }
 }
 
 TEST_CASE("[Region update] A message ignores what the region doesn't have, with a warning")
 {
     sfz::Synth synth;
     synth.loadSfzString("/region_update.sfz", "<region> sample=*sine key=60 ampeg_attack_oncc20=1");
-    render(synth);
+    renderOneBlock(synth);
 
     std::vector<std::string> warnings;
     sfz::Client client(&warnings);
@@ -143,6 +148,9 @@ TEST_CASE("[Region update] A message ignores what the region doesn't have, with 
     CHECK(isIgnored("/region0/start_cc_range30", "ff", { floatArg(0.5f), floatArg(1.0f) }));
     CHECK(isIgnored("/region0/fileg_attack", "f", { floatArg(1.0f) }));
     CHECK(isIgnored("/region0/pitcheg_attack", "f", { floatArg(1.0f) }));
+    CHECK(isIgnored("/region0/pitcheg_dynamic", "T", {}));
+    CHECK(isIgnored("/region0/pitcheg_dynamic", "F", {}));
+    CHECK(isIgnored("/region0/output", "i", { intArg(1) }));
 
     warnings.clear();
     send(synth, "/region0/ampeg_attack_cc20", "f", { floatArg(2.0f) });
@@ -157,7 +165,7 @@ TEST_CASE("[Region update] Messages don't change the structure of a region")
     synth.loadSfzString("/region_update.sfz", R"(
         <region> sample=*sine key=60 sw_last=24 sw_label=low cutoff=500 eg1_time1=1 eg1_level1=1
     )");
-    render(synth);
+    renderOneBlock(synth);
 
     const std::string before = synth.exportSfzString("/region_update.sfz");
     sfizz_arg_t group;

@@ -519,7 +519,7 @@ TEST_CASE("[RTSafety] FilePool::getFilePromise and FileData::getData are RT-safe
     }
     REQUIRE(streamingFile);
     REQUIRE(ramFile);
-    REQUIRE(!streamingFile->fullyLoaded);
+    REQUIRE(streamingFile->fullyLoaded == !sfz::config::useThreads);
     REQUIRE(ramFile->fullyLoaded);
 
     std::atomic<bool> stopControl { false };
@@ -747,7 +747,8 @@ TEST_CASE("[RTSafety] Applying a new number of voices and preload size is RT-saf
     synth.setNumVoices(2);
     synth.setPreloadSize(256);
     CHECK(countViolations() == 0);
-    REQUIRE(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 256);
+    if (sfz::config::useThreads)
+        REQUIRE(synth.getRegionView(0)->sampleData->preloadedData.getNumFrames() == 256);
 
     synth.getResources().getFilePool().waitForBackgroundLoading();
 }
@@ -789,7 +790,18 @@ TEST_CASE("[RTSafety] Messages that read and change the regions are RT-safe")
     CHECK(countViolations("/region0/cc_range21", "ff") == 0);
     CHECK(countViolations("/region0/fileg_attack", "f") == 0);
 
-    ScopedRTGuard guard;
-    synth.renderBlock(buffer);
-    CHECK(ScopedRTGuard::violations() == 0);
+    const auto countRenderViolations = [&]() {
+        ScopedRTGuard guard;
+        synth.renderBlock(buffer);
+        return ScopedRTGuard::violations();
+    };
+    CHECK(countRenderViolations() == 0);
+
+    // A change of tempo looks at the regions
+    const auto countTempoViolations = [&]() {
+        ScopedRTGuard guard;
+        synth.bpmTempo(0, 90.0f);
+        return ScopedRTGuard::violations();
+    };
+    CHECK(countTempoViolations() == 0);
 }
