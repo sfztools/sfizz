@@ -104,3 +104,14 @@ TEST_CASE("[Filters] One-pole high-pass gains match the reference engine", "[Fil
     } };
     checkBandGains(sfz::kFilterHpf1p, expectations);
 }
+
+TEST_CASE("[Filters] One-pole filters limit the cutoff like the reference engine", "[Filters]")
+{
+    // The limit is 0.39 times the sample rate, or 18720 Hz here
+    const std::array<double, 5> expected { -43.18, -37.48, -29.80, -24.49, -20.94 };
+    const auto actual = measureBandGains(sfz::kFilterHpf1p, 20000.0f);
+    for (size_t band = 0; band < bandCenters.size(); ++band) {
+        CAPTURE(bandCenters[band], actual[band]);
+        CHECK(actual[band] == Approx(expected[band]).margin(0.05));
+    }
+}

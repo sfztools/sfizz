@@ -82,7 +82,7 @@ class faustLpf1p : public sfzFilterDsp {
 		fConst0 = double(fSampleRate);
 		fConst1 = std::exp(-(1e+03 / fConst0));
 		fConst2 = 0.45 * fConst0;
-		fConst3 = 0.390625 * fConst0;
+		fConst3 = 0.39 * fConst0;
 		fConst4 = 2.0 / fConst0;
 		//[End:instanceConstants]
 	}
