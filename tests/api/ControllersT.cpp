@@ -534,7 +534,7 @@ TEST_CASE("[CC] CC7 and CC10 start at 0 once the file mentions them", "[cc]") //
         // The host may only set them after the load, and then load the file again
         load("label.sfz", "<control> label_cc7=Volume label_cc10=Pan <region> sample=*sine");
         requireCCs(0.0f, 0.0f);
-        synth.setOption("/legacy_levels", 1.0f);
+        synth.setOption("/legacy_levels", true);
         load("label.sfz", "<control> label_cc7=Volume label_cc10=Pan <region> sample=*sine");
         requireCCs(100_norm, 0.5f);
         load("mapped.sfz", mapped);

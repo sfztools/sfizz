@@ -269,11 +269,16 @@ jfloatArray render(JNIEnv* env, const std::string& path, std::unique_ptr<Source>
         loaded = sfizz_load_file(synth, path.c_str());
     }
 
-    const int numMissingFiles = static_cast<int>(sfizz_get_num_missing_files(synth));
+    sfizz_value_t missingCount {};
+    const int numMissingFiles = sfizz_query_instrument(synth, "/num_missing_files", &missingCount) ? missingCount.i : 0;
     if (!loaded || numMissingFiles > 0) {
         std::string message = "Could not load " + path + ", missing files:";
-        for (int i = 0; i < numMissingFiles; ++i)
-            message += std::string(" ") + sfizz_get_missing_file(synth, i);
+        for (int i = 0; i < numMissingFiles; ++i) {
+            sfizz_value_t file {};
+            const std::string filePath = "/missing_file" + std::to_string(i);
+            if (sfizz_query_instrument(synth, filePath.c_str(), &file) && file.type == 's')
+                message += std::string(" ") + file.s;
+        }
 
         env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message.c_str());
         return nullptr;

@@ -425,7 +425,7 @@ TEST_CASE("[Instrument switch] Releasing a key that became a keyswitch ends the 
 TEST_CASE("[Instrument switch] The replaced instruments leave their slot when they end", "[load]") // #1442
 {
     api::Synth synth;
-    synth.setOption("/retiring/instruments", 1.0f);
+    synth.setOption("/retiring/instruments", 1);
     synth.loadAs("switch_sine.sfz", sineFile);
     synth.noteOn(0, 60, 100);
     synth.render();
@@ -450,7 +450,7 @@ TEST_CASE("[Instrument switch] The replaced instruments leave their slot when th
 TEST_CASE("[Instrument switch] The host chooses how many instruments play out", "[load]") // #1439
 {
     api::Synth synth;
-    synth.setOption("/retiring/instruments", 1.0f);
+    synth.setOption("/retiring/instruments", 1);
     synth.loadAs("switch_sine.sfz", sineFile);
     synth.noteOn(0, 60, 100);
     synth.render();
@@ -471,7 +471,7 @@ TEST_CASE("[Instrument switch] The host chooses how many instruments play out", 
     synth.render();
     REQUIRE(synth.numVoices() == 2);
     REQUIRE(currentVoices(synth) == 1);
-    synth.setOption("/retiring/instruments", 0.0f);
+    synth.setOption("/retiring/instruments", 0);
     synth.loadAs("switch_sine.sfz", sineFile);
     synth.render();
     REQUIRE(synth.numVoices() == 1);
@@ -556,7 +556,7 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders", "[load][
             const int note = 60 + (block % 4);
             synth.cc(0, 1, block % 128);
             // Another value for each block, so that each one makes the tables again
-            sfizz_set_option(synth.get(), "/tuning_frequency", 440.0f + static_cast<float>(block % 5));
+            sfizz_set_option(synth.get(), "/tuning_frequency", sfizz_value_float(440.0f + static_cast<float>(block % 5)));
             if (block % 3 == 0)
                 synth.noteOn(10, note, 100);
             else
@@ -582,8 +582,8 @@ TEST_CASE("[Instrument switch] Loads run while another thread renders", "[load][
         numLoaded += synth.tryLoad("switch_threaded_" + std::to_string(i % 3) + ".sfz", files[i % 3]);
 
         // The host settings can change too
-        synth.setOption("/legacy_levels", i % 4 < 2 ? 1.0f : 0.0f);
-        synth.setOption("/sustain_cancels_release", i % 2 == 0 ? 1.0f : 0.0f);
+        synth.setOption("/legacy_levels", i % 4 < 2);
+        synth.setOption("/sustain_cancels_release", i % 2 == 0);
 
         // So can the tuning
         if (i % 2 == 0)
@@ -1119,7 +1119,7 @@ TEST_CASE("[Instrument switch] A host setting leaves the hint of the file", "[lo
     };
     REQUIRE(pedalHolds());
 
-    synth.setOption("/legacy_levels", 1.0f);
+    synth.setOption("/legacy_levels", true);
     REQUIRE(pedalHolds());
 }
 
@@ -1138,7 +1138,7 @@ TEST_CASE("[Instrument switch] Lowering the slot count stops the oldest instrume
     REQUIRE(synth.numRetiring() == numSlots);
 
     // Only the instrument that this load replaces keeps playing out
-    synth.setOption("/retiring/instruments", 1.0f);
+    synth.setOption("/retiring/instruments", 1);
     synth.loadAs("switch_saw.sfz", sawFile);
     synth.render();
     REQUIRE(synth.numRetiring() == 1);

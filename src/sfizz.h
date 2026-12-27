@@ -433,27 +433,6 @@ SFIZZ_EXPORTED_API bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* pa
 SFIZZ_EXPORTED_API bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text);
 
 /**
- * @brief Return the number of regions in the currently loaded SFZ file.
- *
- * This counts every `<region>` of the file, and the N in the `/regionN/...`
- * messages is its 0-based position in the file. A region whose sample is
- * missing or unreadable keeps its number but never plays, and
- * `/regionN/enabled` replies false for it.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_regions(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of preloaded samples for the current SFZ file.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API size_t sfizz_get_num_preloaded_samples(sfizz_synth_t* synth);
-
-/**
  * @brief Return the number of active voices.
  *
  * Note that this function is a basic indicator and does not aim to be perfect.
@@ -890,42 +869,42 @@ SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned in
  *
  * The audio thread applies the value at its next call. A value out of the range
  * of the option moves to its closest bound. The options keep their values when
- * another file is loaded. The same paths work with sfizz_send_message() on the
- * audio thread, with a value of type `f`, `i` for the options which are integers
- * (the qualities, `/scala_root_key` and `/retiring/instruments`), or `T` and `F`
- * for the ones which are on or off.
+ * another file is loaded. Build @p value with sfizz_value_float(),
+ * sfizz_value_int() or sfizz_value_bool() to match the type of the option. The
+ * same paths and types work with sfizz_send_message() on the audio thread.
  *
- * | Path                               | Range         | Default | Meaning |
- * |------------------------------------|---------------|---------|---------|
- * | `/volume`                          | -144 to 48    | 0       | Volume of the synth, in dB |
- * | `/tuning_frequency`                | 1 to 20000    | 440     | Frequency of A4, in Hz; replaces the loaded keyboard mapping |
- * | `/scala_root_key`                  | 0 to 127      | 60      | MIDI key of the first note of the scale; replaces the loaded keyboard mapping |
- * | `/stretch_tuning`                  | 0 to 1        | 0       | Amount of stretch tuning, along a Railsback curve |
- * | `/sample_quality`                  | 0 to 10       | 2       | Resampling quality |
- * | `/freewheeling_sample_quality`     | 0 to 10       | 10      | Resampling quality when freewheeling |
- * | `/oscillator_quality`              | 0 to 3        | 1       | Oscillator quality |
- * | `/freewheeling_oscillator_quality` | 0 to 3        | 3       | Oscillator quality when freewheeling |
- * | `/sustain_cancels_release`         | 0 or 1        | 0       | Whether pressing the sustain pedal holds again the notes in their release; a file can replace it with `hint_sustain_cancels_release` |
- * | `/minimum_note_duration`           | 0 to 10       | 0       | A note released earlier than this, in seconds, is released when it has played this long |
- * | `/legacy_levels`                   | 0 or 1        | 0       | Whether to use the levels of sfizz 1.2 and earlier; reload the file for the CC connections to change |
- * | `/retiring/instruments`            | 0 to 8        | 4       | How many replaced instruments can play out at once after a load; 0 stops the notes on a load |
- * | `/retiring/silence_level`          | -160 to 0     | -90     | Level, in dB, under which the effects of a replaced instrument count as silent |
- * | `/retiring/silence_time`           | 0 to 60       | 1       | How long they stay silent, in seconds, before the replaced instrument stops |
- * | `/retiring/max_tail`               | 0 to 600      | 30      | Longest time, in seconds, that the effects of a replaced instrument ring out |
+ * | Path                               | Type      | Range         | Default | Meaning |
+ * |------------------------------------|-----------|---------------|---------|---------|
+ * | `/volume`                          | `f`       | -144 to 48    | 0       | Volume of the synth, in dB |
+ * | `/tuning_frequency`                | `f`       | 1 to 20000    | 440     | Frequency of A4, in Hz; replaces the loaded keyboard mapping |
+ * | `/scala_root_key`                  | `i`       | 0 to 127      | 60      | MIDI key of the first note of the scale; replaces the loaded keyboard mapping |
+ * | `/stretch_tuning`                  | `f`       | 0 to 1        | 0       | Amount of stretch tuning, along a Railsback curve |
+ * | `/sample_quality`                  | `i`       | 0 to 10       | 2       | Resampling quality |
+ * | `/freewheeling_sample_quality`     | `i`       | 0 to 10       | 10      | Resampling quality when freewheeling |
+ * | `/oscillator_quality`              | `i`       | 0 to 3        | 1       | Oscillator quality |
+ * | `/freewheeling_oscillator_quality` | `i`       | 0 to 3        | 3       | Oscillator quality when freewheeling |
+ * | `/sustain_cancels_release`         | `T`, `F`  | false or true | false   | Whether pressing the sustain pedal holds again the notes in their release; a file can replace it with `hint_sustain_cancels_release` |
+ * | `/minimum_note_duration`           | `f`       | 0 to 10       | 0       | A note released earlier than this, in seconds, is released when it has played this long |
+ * | `/legacy_levels`                   | `T`, `F`  | false or true | false   | Whether to use the levels of sfizz 1.2 and earlier; reload the file for the CC connections to change |
+ * | `/retiring/instruments`            | `i`       | 0 to 8        | 4       | How many replaced instruments can play out at once after a load; 0 stops the notes on a load |
+ * | `/retiring/silence_level`          | `f`       | -160 to 0     | -90     | Level, in dB, under which the effects of a replaced instrument count as silent |
+ * | `/retiring/silence_time`           | `f`       | 0 to 60       | 1       | How long they stay silent, in seconds, before the replaced instrument stops |
+ * | `/retiring/max_tail`               | `f`       | 0 to 600      | 30      | Longest time, in seconds, that the effects of a replaced instrument ring out |
  *
  * @since 2.0.0
  *
  * @param synth  The synth.
  * @param path   The path of the option.
- * @param value  The value; 0 or 1 for an option which is on or off.
+ * @param value  The typed value, matching the option's type.
  *
- * @return @false if this version has no such option, or if the value is not a
- *         number. A host can use it to check for an option.
+ * @return @false if this version has no such option, if the value has the wrong
+ *         type, or if a float value is not a number. A host can use it to check
+ *         for an option.
  *
  * @par Thread-safety constraints
  * - Any thread can call this function
  */
-SFIZZ_EXPORTED_API bool sfizz_set_option(sfizz_synth_t* synth, const char* path, float value);
+SFIZZ_EXPORTED_API bool sfizz_set_option(sfizz_synth_t* synth, const char* path, sfizz_value_t value);
 
 /**
  * @brief Get the value of an engine option.
@@ -934,34 +913,22 @@ SFIZZ_EXPORTED_API bool sfizz_set_option(sfizz_synth_t* synth, const char* path,
  * thread did not apply it yet, or if the file replaces it with a hint. Loading a
  * keyboard mapping changes `/tuning_frequency` and `/scala_root_key`.
  *
- * Besides the paths of sfizz_set_option(), this reads `/num_voices` and
- * `/preload_size`, which sfizz_set_num_voices() and sfizz_set_preload_size() set.
+ * Besides the paths of sfizz_set_option(), this reads `/num_voices` (`i`) and
+ * `/preload_size` (`h`), which sfizz_set_num_voices() and
+ * sfizz_set_preload_size() set.
  *
  * @since 2.0.0
  *
  * @param      synth  The synth.
  * @param      path   The path of the option.
- * @param[out] value  The value; unchanged if this version has no such option.
+ * @param[out] value  The typed value; unchanged if this version has no such option.
  *
  * @return @false if this version has no such option.
  *
  * @par Thread-safety constraints
  * - Any thread can call this function
  */
-SFIZZ_EXPORTED_API bool sfizz_get_option(sfizz_synth_t* synth, const char* path, float* value);
-
-/**
- * @brief Set the global instrument volume, as sfizz_set_option() does with
- * `/volume`. A value which is not a number changes nothing.
- * @since 0.2.0
- *
- * @param synth   The synth.
- * @param volume  The new volume, in dB.
- *
- * @par Thread-safety constraints
- * - Any thread can call this function
- */
-SFIZZ_EXPORTED_API void sfizz_set_volume(sfizz_synth_t* synth, float volume);
+SFIZZ_EXPORTED_API bool sfizz_get_option(sfizz_synth_t* synth, const char* path, sfizz_value_t* value);
 
 /**
  * @brief Set the number of voices used by the synth.
@@ -999,51 +966,6 @@ SFIZZ_EXPORTED_API void sfizz_enable_freewheeling(sfizz_synth_t* synth);
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_disable_freewheeling(sfizz_synth_t* synth);
-
-/**
- * @brief Return a comma separated list of unknown opcodes.
- *
- * The caller has to free() the string returned. This function allocates memory,
- * do not call on the audio thread.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API char* sfizz_get_unknown_opcodes(sfizz_synth_t* synth);
-
-/**
- * @brief Get the number of files that the last load did not find.
- *
- * These are the SFZ file itself, the files that it includes and the samples of
- * its regions, each one once. A load which fails also sets them. The samples can
- * change once a missing included file is there, since it can define their folder
- * or more regions. After a load from a source, the paths are those that the
- * source is asked for.
- * @since 2.0.0
- *
- * @param synth  The synth.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API unsigned int sfizz_get_num_missing_files(sfizz_synth_t* synth);
-
-/**
- * @brief Get the path of a file that the last load did not find.
- * @since 2.0.0
- *
- * The text belongs to the synth, and is valid until the next call that loads an
- * SFZ file or string, even if that load fails, or until the synth is freed.
- *
- * @param synth       The synth.
- * @param file_index  The index of the file.
- *
- * @returns the path in UTF-8, or @null if the index is out of bounds.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API const char * sfizz_get_missing_file(sfizz_synth_t* synth, int file_index);
 
 /**
  * @brief Check if the SFZ should be reloaded.
@@ -1171,16 +1093,21 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
 /**
  * @brief Ask for information about the last loaded instrument.
  *
- * The answer goes to the receive callback of the client, on the calling thread,
- * before this function returns. It only covers what does not change after the
- * load; use sfizz_send_message() on the audio thread for the rest, such as
- * `/region&/...`. The same paths work there too.
+ * The answer is written to @p value on the calling thread without allocating.
+ * Any returned string (@c s) or blob data (@c b) belongs to the synth and is
+ * valid until the next call that loads an SFZ file or string (even if that load
+ * fails), or until the synth is freed.
+ *
+ * It only covers what does not change after the load; use sfizz_send_message()
+ * on the audio thread for the rest, such as `/region&/...`. All paths below
+ * except `/num_missing_files` and `/missing_file&` work with
+ * sfizz_send_message() too.
  *
  * In these paths, `&` stands for a number, such as `/cc74/label`.
  *
  * | Path                          | Type     | Meaning |
  * |-------------------------------|----------|---------|
- * | `/num_regions`                | `h`      | Number of regions |
+ * | `/num_regions`                | `h`      | Number of regions (0-based position of `<region>`, including those with a missing sample) |
  * | `/num_groups`                 | `i`      | Number of groups |
  * | `/num_masters`                | `i`      | Number of masters |
  * | `/num_curves`                 | `i`      | Number of curves |
@@ -1199,12 +1126,16 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  * | `/root_path`                  | `s`      | Directory of the file |
  * | `/image`                      | `s`      | Background image |
  * | `/image_controls`             | `s`      | Image of the controls |
+ * | `/num_unknown_opcodes`        | `i`      | Number of unknown opcodes in the file |
+ * | `/unknown_opcode&`            | `s`      | Name of an unknown opcode |
+ * | `/num_missing_files`          | `i`      | Number of files the last load did not find (also set on a failed load; control thread only) |
+ * | `/missing_file&`              | `s`      | Path of a missing file, in UTF-8 (control thread only) |
  *
  * @since 2.0.0
  *
- * @param synth   The synth.
- * @param client  The client that receives the answer.
- * @param path    The path to read.
+ * @param      synth  The synth.
+ * @param      path   The path to read.
+ * @param[out] value  The typed value; unchanged if there is no answer.
  *
  * @return @false if there is no answer: this is another path, or its number is
  *         out of range.
@@ -1212,7 +1143,7 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
  */
-SFIZZ_EXPORTED_API bool sfizz_query_instrument(sfizz_synth_t* synth, sfizz_client_t* client, const char* path);
+SFIZZ_EXPORTED_API bool sfizz_query_instrument(sfizz_synth_t* synth, const char* path, sfizz_value_t* value);
 
 /// @brief Subscribe a client to a log, trace or event path (see SFIZZ_PATH_LOG_*,
 /// SFIZZ_PATH_TRACE_* and SFIZZ_PATH_EVENT_*).

@@ -5,10 +5,11 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "ApiHelpers.h"
-#include <atomic>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <string>
@@ -36,14 +37,40 @@ void render(sfizz_synth_t* synth)
     sfizz_render_block(synth, channels, 2, blockSize);
 }
 
-float option(const SynthPtr& synth, const char* path)
+sfizz_value_t getOption(const SynthPtr& synth, const char* path)
 {
-    float value = std::numeric_limits<float>::quiet_NaN();
+    sfizz_value_t value {};
     REQUIRE(sfizz_get_option(synth.get(), path, &value));
     return value;
 }
 
-// Keeps the last answer
+float floatOption(const SynthPtr& synth, const char* path)
+{
+    const sfizz_value_t value = getOption(synth, path);
+    REQUIRE(value.type == 'f');
+    return value.f;
+}
+
+int32_t intOption(const SynthPtr& synth, const char* path)
+{
+    const sfizz_value_t value = getOption(synth, path);
+    REQUIRE(value.type == 'i');
+    return value.i;
+}
+
+bool boolOption(const SynthPtr& synth, const char* path)
+{
+    const sfizz_value_t value = getOption(synth, path);
+    REQUIRE((value.type == 'T' || value.type == 'F'));
+    return value.type == 'T';
+}
+
+bool hasBit(const sfizz_blob_t& blob, unsigned i)
+{
+    return blob.size > i / 8 && ((blob.data[i / 8] >> (i % 8)) & 1u) != 0;
+}
+
+// Keeps the last message received on the audio thread
 struct Receiver {
     Receiver() { sfizz_set_receive_callback(client.get(), &receive); }
 
@@ -61,9 +88,6 @@ struct Receiver {
             self.arg = args[0];
     }
 
-    bool query(const SynthPtr& synth, const char* path) { return sfizz_query_instrument(synth.get(), client.get(), path); }
-    bool hasBit(unsigned i) const { return blob.size() > i / 8 && (blob[i / 8] >> (i % 8)) & 1; }
-
     std::unique_ptr<sfizz_client_t, api::Deleter> client { sfizz_create_client(this) };
     int count = 0;
     std::string path, sig, text;
@@ -76,70 +100,108 @@ struct Receiver {
 TEST_CASE("[Options] Defaults, ranges and values", "[host]")
 {
     const SynthPtr synth = makeSynth();
-    const struct { const char* path; float initial, value, lower, upper; } options[] {
+    const struct { const char* path; float initial, value, lower, upper; } floatOptions[] {
         { "/volume", 0, -3.5f, -144, 48 },
         { "/tuning_frequency", 440, 442, 1, 20000 },
-        { "/scala_root_key", 60, 62, 0, 127 },
         { "/stretch_tuning", 0, 0.5f, 0, 1 },
-        { "/sample_quality", 2, 3, 0, 10 },
-        { "/freewheeling_sample_quality", 10, 4, 0, 10 },
-        { "/oscillator_quality", 1, 2, 0, 3 },
-        { "/freewheeling_oscillator_quality", 3, 2, 0, 3 },
-        { "/sustain_cancels_release", 0, 1, 0, 1 },
         { "/minimum_note_duration", 0, 0.25f, 0, 10 },
-        { "/legacy_levels", 0, 1, 0, 1 },
-        { "/retiring/instruments", 4, 2, 0, 8 },
         { "/retiring/silence_level", -90, -60, -160, 0 },
         { "/retiring/silence_time", 1, 2, 0, 60 },
         { "/retiring/max_tail", 30, 5, 0, 600 },
     };
+    const struct { const char* path; int32_t initial, value, lower, upper; } intOptions[] {
+        { "/scala_root_key", 60, 62, 0, 127 },
+        { "/sample_quality", 2, 3, 0, 10 },
+        { "/freewheeling_sample_quality", 10, 4, 0, 10 },
+        { "/oscillator_quality", 1, 2, 0, 3 },
+        { "/freewheeling_oscillator_quality", 3, 2, 0, 3 },
+        { "/retiring/instruments", 4, 2, 0, 8 },
+    };
+    const char* const boolOptions[] {
+        "/sustain_cancels_release",
+        "/legacy_levels",
+    };
 
-    for (const auto& o : options) {
+    for (const auto& o : floatOptions) {
         INFO(o.path);
-        REQUIRE(option(synth, o.path) == o.initial);
-        const bool isSwitch = o.lower == 0 && o.upper == 1 && o.value == 1;
-        REQUIRE(sfizz_set_option(synth.get(), o.path, 1e6f));
-        REQUIRE(option(synth, o.path) == o.upper);
-        REQUIRE(sfizz_set_option(synth.get(), o.path, isSwitch ? 0.0f : -1e6f));
-        REQUIRE(option(synth, o.path) == o.lower);
-        REQUIRE(sfizz_set_option(synth.get(), o.path, o.value));
+        REQUIRE(floatOption(synth, o.path) == o.initial);
+        REQUIRE(sfizz_set_option(synth.get(), o.path, sfizz_value_float(1e6f)));
+        REQUIRE(floatOption(synth, o.path) == o.upper);
+        REQUIRE(sfizz_set_option(synth.get(), o.path, sfizz_value_float(-1e6f)));
+        REQUIRE(floatOption(synth, o.path) == o.lower);
+        REQUIRE(sfizz_set_option(synth.get(), o.path, sfizz_value_float(o.value)));
         // At once, before the audio thread applies it, and after
-        REQUIRE(option(synth, o.path) == o.value);
+        REQUIRE(floatOption(synth, o.path) == o.value);
         render(synth.get());
-        REQUIRE(option(synth, o.path) == o.value);
-        REQUIRE_FALSE(sfizz_set_option(synth.get(), o.path, std::numeric_limits<float>::quiet_NaN()));
-        REQUIRE(option(synth, o.path) == o.value);
+        REQUIRE(floatOption(synth, o.path) == o.value);
+        REQUIRE_FALSE(sfizz_set_option(synth.get(), o.path, sfizz_value_float(std::numeric_limits<float>::quiet_NaN())));
+        REQUIRE_FALSE(sfizz_set_option(synth.get(), o.path, sfizz_value_int(1)));
+        REQUIRE_FALSE(sfizz_set_option(synth.get(), o.path, sfizz_value_bool(true)));
+        REQUIRE(floatOption(synth, o.path) == o.value);
+    }
+
+    for (const auto& o : intOptions) {
+        INFO(o.path);
+        REQUIRE(intOption(synth, o.path) == o.initial);
+        REQUIRE(sfizz_set_option(synth.get(), o.path, sfizz_value_int(100000)));
+        REQUIRE(intOption(synth, o.path) == o.upper);
+        REQUIRE(sfizz_set_option(synth.get(), o.path, sfizz_value_int(-100000)));
+        REQUIRE(intOption(synth, o.path) == o.lower);
+        REQUIRE(sfizz_set_option(synth.get(), o.path, sfizz_value_int(o.value)));
+        REQUIRE(intOption(synth, o.path) == o.value);
+        render(synth.get());
+        REQUIRE(intOption(synth, o.path) == o.value);
+        REQUIRE_FALSE(sfizz_set_option(synth.get(), o.path, sfizz_value_float(1.0f)));
+        REQUIRE_FALSE(sfizz_set_option(synth.get(), o.path, sfizz_value_bool(true)));
+        REQUIRE(intOption(synth, o.path) == o.value);
+    }
+
+    for (const char* path : boolOptions) {
+        INFO(path);
+        REQUIRE_FALSE(boolOption(synth, path));
+        REQUIRE(sfizz_set_option(synth.get(), path, sfizz_value_bool(true)));
+        REQUIRE(boolOption(synth, path));
+        render(synth.get());
+        REQUIRE(boolOption(synth, path));
+        REQUIRE_FALSE(sfizz_set_option(synth.get(), path, sfizz_value_float(0.0f)));
+        REQUIRE_FALSE(sfizz_set_option(synth.get(), path, sfizz_value_int(0)));
+        REQUIRE(boolOption(synth, path));
     }
 
     // Another file keeps them
     REQUIRE(sfizz_load_string(synth.get(), "other.sfz", "<region> sample=*saw"));
     render(synth.get());
-    for (const auto& o : options) {
-        INFO(o.path);
-        REQUIRE(option(synth, o.path) == o.value);
-    }
+    for (const auto& o : floatOptions)
+        REQUIRE(floatOption(synth, o.path) == o.value);
+    for (const auto& o : intOptions)
+        REQUIRE(intOption(synth, o.path) == o.value);
+    for (const char* path : boolOptions)
+        REQUIRE(boolOption(synth, path));
 }
 
 TEST_CASE("[Options] Unknown and read-only paths", "[host]")
 {
     const SynthPtr synth = makeSynth();
-    float value = 12.0f;
+    sfizz_value_t value = sfizz_value_float(12.0f);
     for (const char* path : { "/unknown", "volume", "", "/volume/", "/num_regions" }) {
         INFO(path);
-        REQUIRE_FALSE(sfizz_set_option(synth.get(), path, 1.0f));
+        REQUIRE_FALSE(sfizz_set_option(synth.get(), path, sfizz_value_float(1.0f)));
         REQUIRE_FALSE(sfizz_get_option(synth.get(), path, &value));
-        REQUIRE(value == 12.0f);
+        REQUIRE(value.type == 'f');
+        REQUIRE(value.f == 12.0f);
     }
 
     sfizz_set_num_voices(synth.get(), 24);
     sfizz_set_preload_size(synth.get(), 4096);
-    REQUIRE(option(synth, "/num_voices") == 24.0f);
-    REQUIRE(option(synth, "/preload_size") == 4096.0f);
-    REQUIRE_FALSE(sfizz_set_option(synth.get(), "/num_voices", 1.0f));
-    REQUIRE_FALSE(sfizz_set_option(synth.get(), "/preload_size", 1.0f));
+    REQUIRE(intOption(synth, "/num_voices") == 24);
+    const sfizz_value_t preload = getOption(synth, "/preload_size");
+    REQUIRE(preload.type == 'h');
+    REQUIRE(preload.h == 4096);
+    REQUIRE_FALSE(sfizz_set_option(synth.get(), "/num_voices", sfizz_value_int(1)));
+    REQUIRE_FALSE(sfizz_set_option(synth.get(), "/preload_size", sfizz_value_int64(1)));
 
-    REQUIRE_FALSE(sfizz_set_option(nullptr, "/volume", 1.0f));
-    REQUIRE_FALSE(sfizz_set_option(synth.get(), nullptr, 1.0f));
+    REQUIRE_FALSE(sfizz_set_option(nullptr, "/volume", sfizz_value_float(1.0f)));
+    REQUIRE_FALSE(sfizz_set_option(synth.get(), nullptr, sfizz_value_float(1.0f)));
     REQUIRE_FALSE(sfizz_get_option(synth.get(), "/volume", nullptr));
 }
 
@@ -154,30 +216,31 @@ TEST_CASE("[Options] Messages and functions change the same value", "[host]")
     sfizz_arg_t arg {};
     arg.f = -6.0f;
     send("/volume", "f", &arg);
-    REQUIRE(option(synth, "/volume") == -6.0f);
-    REQUIRE(sfizz_set_option(synth.get(), "/volume", -9.0f));
+    REQUIRE(floatOption(synth, "/volume") == -6.0f);
+    REQUIRE(sfizz_set_option(synth.get(), "/volume", sfizz_value_float(-9.0f)));
     send("/volume", "", nullptr);
     REQUIRE(receiver.sig == "f");
     REQUIRE(receiver.arg.f == -9.0f);
 
     arg.i = 5;
     send("/sample_quality", "i", &arg);
-    REQUIRE(option(synth, "/sample_quality") == 5.0f);
+    REQUIRE(intOption(synth, "/sample_quality") == 5);
     send("/sample_quality", "", nullptr);
     REQUIRE(receiver.sig == "i");
     REQUIRE(receiver.arg.i == 5);
 
     send("/legacy_levels", "T", nullptr);
-    REQUIRE(option(synth, "/legacy_levels") == 1.0f);
+    REQUIRE(boolOption(synth, "/legacy_levels"));
     send("/legacy_levels", "", nullptr);
     REQUIRE(receiver.sig == "T");
 
     send("/num_voices", "", nullptr);
+    REQUIRE(receiver.sig == "i");
     REQUIRE(receiver.arg.i == 64);
 
-    // The shorter function for the volume
-    sfizz_set_volume(synth.get(), -12.0f);
-    REQUIRE(option(synth, "/volume") == -12.0f);
+    send("/preload_size", "", nullptr);
+    REQUIRE(receiver.sig == "h");
+    REQUIRE(receiver.arg.h == getOption(synth, "/preload_size").h);
 }
 
 TEST_CASE("[Options] A message only sets a value that the option can have", "[host]") // #1493
@@ -202,35 +265,35 @@ TEST_CASE("[Options] A message only sets a value that the option can have", "[ho
     for (const char* sig : { "T", "F", "N", "i", "ff" }) {
         INFO(sig);
         send("/volume", sig);
-        REQUIRE(option(synth, "/volume") == -6.0f);
+        REQUIRE(floatOption(synth, "/volume") == -6.0f);
         send("/tuning_frequency", sig);
-        REQUIRE(option(synth, "/tuning_frequency") == 440.0f);
+        REQUIRE(floatOption(synth, "/tuning_frequency") == 440.0f);
     }
     for (const char* sig : { "T", "F", "N", "f", "ii" }) {
         INFO(sig);
         send("/sample_quality", sig);
-        REQUIRE(option(synth, "/sample_quality") == 4.0f);
+        REQUIRE(intOption(synth, "/sample_quality") == 4);
     }
     sendValue("/legacy_levels", "f", number(1.0f));
     sendValue("/legacy_levels", "i", integer(1));
-    REQUIRE(option(synth, "/legacy_levels") == 0.0f);
+    REQUIRE_FALSE(boolOption(synth, "/legacy_levels"));
     sendValue("/volume", "s", text("on"));
-    REQUIRE(option(synth, "/volume") == -6.0f);
+    REQUIRE(floatOption(synth, "/volume") == -6.0f);
     sendValue("/sustain_cancels_release", "s", text("on"));
-    REQUIRE(option(synth, "/sustain_cancels_release") == 1.0f);
+    REQUIRE(boolOption(synth, "/sustain_cancels_release"));
     sendValue("/sustain_cancels_release", "s", text("bogus"));
-    REQUIRE(option(synth, "/sustain_cancels_release") == 1.0f);
+    REQUIRE(boolOption(synth, "/sustain_cancels_release"));
     sendValue("/sustain_cancels_release", "s", text("off"));
-    REQUIRE(option(synth, "/sustain_cancels_release") == 0.0f);
+    REQUIRE_FALSE(boolOption(synth, "/sustain_cancels_release"));
 
     // Not a number
     const float nan = std::numeric_limits<float>::quiet_NaN();
-    sfizz_set_volume(synth.get(), nan);
-    REQUIRE(option(synth, "/volume") == -6.0f);
+    REQUIRE_FALSE(sfizz_set_option(synth.get(), "/volume", sfizz_value_float(nan)));
+    REQUIRE(floatOption(synth, "/volume") == -6.0f);
     sendValue("/volume", "f", number(nan));
-    REQUIRE(option(synth, "/volume") == -6.0f);
+    REQUIRE(floatOption(synth, "/volume") == -6.0f);
     sendValue("/tuning_frequency", "f", number(nan));
-    REQUIRE(option(synth, "/tuning_frequency") == 440.0f);
+    REQUIRE(floatOption(synth, "/tuning_frequency") == 440.0f);
 }
 
 TEST_CASE("[Options] The volume applies to the next block", "[host]")
@@ -243,6 +306,7 @@ TEST_CASE("[Options] The volume applies to the next block", "[host]")
         float peak = 0.0f;
         for (float sample : left)
             peak = std::max(peak, std::abs(sample));
+
         return peak;
     };
 
@@ -250,7 +314,7 @@ TEST_CASE("[Options] The volume applies to the next block", "[host]")
     peak();
     const float before = peak();
     REQUIRE(before > 0.1f);
-    REQUIRE(sfizz_set_option(synth.get(), "/volume", -20.0f));
+    REQUIRE(sfizz_set_option(synth.get(), "/volume", sfizz_value_float(-20.0f)));
     REQUIRE(peak() == Approx(before * 0.1f).epsilon(0.05));
 }
 
@@ -260,23 +324,23 @@ TEST_CASE("[Options] A keyboard mapping and the tuning options replace each othe
     const char* mapping = "0\n0\n127\n60\n69\n432.0\n0\n";
 
     // The load comes last, even if the audio thread did not see the option yet
-    REQUIRE(sfizz_set_option(synth.get(), "/tuning_frequency", 450.0f));
+    REQUIRE(sfizz_set_option(synth.get(), "/tuning_frequency", sfizz_value_float(450.0f)));
     REQUIRE(sfizz_load_kbm_string(synth.get(), mapping));
-    REQUIRE(option(synth, "/tuning_frequency") == 432.0f);
+    REQUIRE(floatOption(synth, "/tuning_frequency") == 432.0f);
     render(synth.get());
-    REQUIRE(option(synth, "/tuning_frequency") == 432.0f);
+    REQUIRE(floatOption(synth, "/tuning_frequency") == 432.0f);
 
     // This keeps the frequency for the mapping of the next scale
-    REQUIRE(sfizz_set_option(synth.get(), "/tuning_frequency", 445.0f));
+    REQUIRE(sfizz_set_option(synth.get(), "/tuning_frequency", sfizz_value_float(445.0f)));
     REQUIRE(sfizz_load_scala_string(synth.get(), "Five\n5\n240.0\n480.0\n720.0\n960.0\n2/1\n"));
     render(synth.get());
-    REQUIRE(option(synth, "/tuning_frequency") == 445.0f);
+    REQUIRE(floatOption(synth, "/tuning_frequency") == 445.0f);
 
     // A failed load leaves the option
-    REQUIRE(sfizz_set_option(synth.get(), "/scala_root_key", 64.0f));
+    REQUIRE(sfizz_set_option(synth.get(), "/scala_root_key", sfizz_value_int(64)));
     REQUIRE_FALSE(sfizz_load_kbm_string(synth.get(), "not a mapping"));
     render(synth.get());
-    REQUIRE(option(synth, "/scala_root_key") == 64.0f);
+    REQUIRE(intOption(synth, "/scala_root_key") == 64);
 }
 
 namespace {
@@ -300,17 +364,25 @@ bool usesTwelveNoteMapping(const SynthPtr& synth)
 TEST_CASE("[Options] A tuning option replaces the mapping before the audio thread runs", "[host]") // #1493
 {
     const SynthPtr synth = makeSynth();
-    for (const char* path : { "/tuning_frequency", "/scala_root_key" }) {
-        INFO(path);
+    const struct { const char* path; sfizz_value_t value; } cases[] {
+        { "/tuning_frequency", sfizz_value_float(445.0f) },
+        { "/scala_root_key", sfizz_value_int(64) },
+    };
+    for (const auto& c : cases) {
+        INFO(c.path);
         REQUIRE(sfizz_load_kbm_string(synth.get(), twelveNoteMapping));
         render(synth.get());
         REQUIRE(usesTwelveNoteMapping(synth));
-        REQUIRE(sfizz_set_option(synth.get(), path, 64.0f));
+        REQUIRE(sfizz_set_option(synth.get(), c.path, c.value));
         REQUIRE_FALSE(usesTwelveNoteMapping(synth));
-        REQUIRE(option(synth, path) == 64.0f);
+        const sfizz_value_t got = getOption(synth, c.path);
+        REQUIRE(got.type == c.value.type);
+        if (got.type == 'f')
+            REQUIRE(got.f == c.value.f);
+        else
+            REQUIRE(got.i == c.value.i);
         render(synth.get());
         REQUIRE_FALSE(usesTwelveNoteMapping(synth));
-        REQUIRE(option(synth, path) == 64.0f);
     }
 }
 
@@ -326,9 +398,9 @@ TEST_CASE("[Options] The last of a mapping and a tuning option wins, from any th
 
             // At various times of the load
             for (int i = 0; i < round % 50; ++i)
-                sfizz_set_option(synth.get(), "/volume", static_cast<float>(-i));
+                sfizz_set_option(synth.get(), "/volume", sfizz_value_float(static_cast<float>(-i)));
 
-            sfizz_set_option(synth.get(), "/tuning_frequency", 450.0f);
+            sfizz_set_option(synth.get(), "/tuning_frequency", sfizz_value_float(450.0f));
             ended = round;
         }
     });
@@ -343,7 +415,7 @@ TEST_CASE("[Options] The last of a mapping and a tuning option wins, from any th
         // Either the mapping with its frequency, or the option without the mapping
         render(synth.get());
         const float expected = usesTwelveNoteMapping(synth) ? 432.0f : 450.0f;
-        numErrors += option(synth, "/tuning_frequency") != expected;
+        numErrors += floatOption(synth, "/tuning_frequency") != expected;
     }
     host.join();
     REQUIRE(numErrors == 0);
@@ -356,11 +428,11 @@ TEST_CASE("[Options] Any thread sets and reads options while the audio thread re
     std::vector<std::thread> threads;
     for (int t = 0; t < 2; ++t) {
         threads.emplace_back([&synth, &stop, t] {
-            float value = 0.0f;
+            sfizz_value_t value {};
             for (int i = 0; !stop; ++i) {
-                sfizz_set_option(synth.get(), "/volume", static_cast<float>(-(i % 20)));
-                sfizz_set_option(synth.get(), "/stretch_tuning", static_cast<float>(i % 2));
-                sfizz_set_option(synth.get(), "/tuning_frequency", static_cast<float>(440 + t));
+                sfizz_set_option(synth.get(), "/volume", sfizz_value_float(static_cast<float>(-(i % 20))));
+                sfizz_set_option(synth.get(), "/stretch_tuning", sfizz_value_float(static_cast<float>(i % 2)));
+                sfizz_set_option(synth.get(), "/tuning_frequency", sfizz_value_float(static_cast<float>(440 + t)));
                 sfizz_get_option(synth.get(), "/tuning_frequency", &value);
             }
         });
@@ -373,16 +445,16 @@ TEST_CASE("[Options] Any thread sets and reads options while the audio thread re
     for (std::thread& thread : threads)
         thread.join();
 
-    REQUIRE(sfizz_set_option(synth.get(), "/volume", -1.0f));
+    REQUIRE(sfizz_set_option(synth.get(), "/volume", sfizz_value_float(-1.0f)));
     render(synth.get());
-    REQUIRE(option(synth, "/volume") == -1.0f);
+    REQUIRE(floatOption(synth, "/volume") == -1.0f);
 }
 
 static const char* const infoFile = R"(
     <control> label_key36=Kick label_cc20=Cutoff set_cc20=127 note_offset=1 octave_offset=-1
         image=back.png image_controls=controls.png
     <global> sw_lokey=20 sw_hikey=22
-    <master> <group> <region> sample=*sine lokey=40 hikey=42 sw_last=20 sw_label=Slow
+    <master> <group> <region> sample=*sine lokey=40 hikey=42 sw_last=20 sw_label=Slow foo_opcode=1
     <group> <region> sample=*sine key=50 sw_last=21 cutoff_cc20=100
 )";
 
@@ -392,71 +464,91 @@ TEST_CASE("[Query] Instrument information", "[host]")
     const SynthPtr synth = makeSynth(infoFile);
     Receiver receiver;
 
-    const struct { const char* path; const char* sig; } paths[] {
-        { "/num_regions", "h" }, { "/num_groups", "i" }, { "/num_masters", "i" }, { "/num_curves", "i" },
-        { "/num_samples", "h" }, { "/num_outputs", "i" }, { "/key/slots", "b" }, { "/key36/label", "s" },
-        { "/key37/label", "N" }, { "/sw/last/slots", "b" }, { "/sw/last/20/label", "s" }, { "/octave_offset", "i" },
-        { "/note_offset", "i" }, { "/cc/slots", "b" }, { "/cc20/label", "s" }, { "/cc21/label", "N" },
-        { "/cc20/default", "f" }, { "/sustain_or_sostenuto/slots", "b" }, { "/root_path", "s" },
-        { "/image", "s" }, { "/image_controls", "s" },
+    const struct { const char* path; char type; } paths[] {
+        { "/num_regions", 'h' }, { "/num_groups", 'i' }, { "/num_masters", 'i' }, { "/num_curves", 'i' },
+        { "/num_samples", 'h' }, { "/num_outputs", 'i' }, { "/key/slots", 'b' }, { "/key36/label", 's' },
+        { "/key37/label", 'N' }, { "/sw/last/slots", 'b' }, { "/sw/last/20/label", 's' }, { "/octave_offset", 'i' },
+        { "/note_offset", 'i' }, { "/cc/slots", 'b' }, { "/cc20/label", 's' }, { "/cc21/label", 'N' },
+        { "/cc20/default", 'f' }, { "/sustain_or_sostenuto/slots", 'b' }, { "/root_path", 's' },
+        { "/image", 's' }, { "/image_controls", 's' }, { "/num_unknown_opcodes", 'i' }, { "/unknown_opcode0", 's' },
     };
     int count = 0;
     for (const auto& p : paths) {
         INFO(p.path);
-        REQUIRE(receiver.query(synth, p.path));
-        REQUIRE(receiver.count == ++count);
-        REQUIRE(receiver.path == p.path);
-        REQUIRE(receiver.sig == p.sig);
+        sfizz_value_t value {};
+        REQUIRE(sfizz_query_instrument(synth.get(), p.path, &value));
+        REQUIRE(value.type == p.type);
 
         // The same answer as the message, on the audio thread
         sfizz_send_message(synth.get(), receiver.client.get(), 0, p.path, "", nullptr);
         REQUIRE(receiver.count == ++count);
-        REQUIRE(receiver.sig == p.sig);
+        REQUIRE(receiver.sig == std::string(1, p.type));
     }
 
-    REQUIRE(receiver.query(synth, "/num_regions"));
-    REQUIRE(receiver.arg.h == 2);
-    REQUIRE(receiver.query(synth, "/num_groups"));
-    REQUIRE(receiver.arg.i == 2);
-    REQUIRE(receiver.query(synth, "/key36/label"));
-    REQUIRE(receiver.text == "Kick");
-    REQUIRE(receiver.query(synth, "/cc20/label"));
-    REQUIRE(receiver.text == "Cutoff");
-    REQUIRE(receiver.query(synth, "/cc20/default"));
-    REQUIRE(receiver.arg.f == 1.0f);
-    REQUIRE(receiver.query(synth, "/cc/slots"));
-    REQUIRE(receiver.hasBit(20));
-    REQUIRE_FALSE(receiver.hasBit(21));
+    sfizz_value_t v {};
+    REQUIRE(sfizz_query_instrument(synth.get(), "/num_regions", &v));
+    REQUIRE(v.h == 2);
+    REQUIRE(sfizz_query_instrument(synth.get(), "/num_groups", &v));
+    REQUIRE(v.i == 2);
+    REQUIRE(sfizz_query_instrument(synth.get(), "/key36/label", &v));
+    REQUIRE(std::string(v.s) == "Kick");
+    REQUIRE(sfizz_query_instrument(synth.get(), "/cc20/label", &v));
+    REQUIRE(std::string(v.s) == "Cutoff");
+    REQUIRE(sfizz_query_instrument(synth.get(), "/cc20/default", &v));
+    REQUIRE(v.f == 1.0f);
+    REQUIRE(sfizz_query_instrument(synth.get(), "/num_unknown_opcodes", &v));
+    REQUIRE(v.i == 1);
+    REQUIRE(sfizz_query_instrument(synth.get(), "/unknown_opcode0", &v));
+    REQUIRE(std::string(v.s) == "foo_opcode");
+    REQUIRE(sfizz_query_instrument(synth.get(), "/cc/slots", &v));
+    REQUIRE(hasBit(v.b, 20));
+    REQUIRE_FALSE(hasBit(v.b, 21));
 
-    // The two files use other keys
-    REQUIRE(receiver.query(synth, "/sw/last/slots"));
-    const std::vector<uint8_t> switches = receiver.blob;
-    REQUIRE(receiver.query(synth, "/key/slots"));
-    REQUIRE(receiver.blob != switches);
+    // Blob pointers remain valid across queries until the next load
+    // (note_offset=1, octave_offset=-1 shifts lokey=40 to 29 and key=50 to 39)
+    sfizz_value_t switches {}, keys {};
+    REQUIRE(sfizz_query_instrument(synth.get(), "/sw/last/slots", &switches));
+    REQUIRE(sfizz_query_instrument(synth.get(), "/key/slots", &keys));
+    REQUIRE(switches.b.size == keys.b.size);
+    REQUIRE(std::memcmp(switches.b.data, keys.b.data, keys.b.size) != 0);
+    REQUIRE(hasBit(switches.b, 20));
+    REQUIRE(hasBit(keys.b, 29));
+    REQUIRE(hasBit(keys.b, 39));
+
+    // Missing files are control-thread only (not answered by RT messages)
+    REQUIRE(sfizz_query_instrument(synth.get(), "/num_missing_files", &v));
+    REQUIRE(v.type == 'i');
+    REQUIRE(v.i == 0);
+    const int beforeMissingMsg = receiver.count;
+    sfizz_send_message(synth.get(), receiver.client.get(), 0, "/num_missing_files", "", nullptr);
+    REQUIRE(receiver.count == beforeMissingMsg);
 
     // The next load shows at once
     REQUIRE(sfizz_load_string(synth.get(), "other.sfz", "<region> sample=*sine key=60"));
-    REQUIRE(receiver.query(synth, "/num_regions"));
-    REQUIRE(receiver.arg.h == 1);
-    REQUIRE(receiver.query(synth, "/key36/label"));
-    REQUIRE(receiver.sig == "N");
-    REQUIRE(receiver.query(synth, "/key/slots"));
-    REQUIRE(receiver.hasBit(60));
-    REQUIRE_FALSE(receiver.hasBit(61));
+    REQUIRE(sfizz_query_instrument(synth.get(), "/num_regions", &v));
+    REQUIRE(v.h == 1);
+    REQUIRE(sfizz_query_instrument(synth.get(), "/key36/label", &v));
+    REQUIRE(v.type == 'N');
+    REQUIRE(sfizz_query_instrument(synth.get(), "/key/slots", &v));
+    REQUIRE(hasBit(v.b, 60));
+    REQUIRE_FALSE(hasBit(v.b, 61));
 }
 
 TEST_CASE("[Query] No answer for the other paths", "[host]")
 {
     const SynthPtr synth = makeSynth(infoFile);
-    Receiver receiver;
+    sfizz_value_t value = sfizz_value_int(7);
     for (const char* path : { "/region0/volume", "/cc20/value", "/sw/last/current", "/num_active_voices", "/volume",
-             "/key128/label", "/cc512/default", "/cc99999/label", "/key/label", "/unknown", "" }) {
+             "/key128/label", "/cc512/default", "/cc99999/label", "/key/label", "/unknown_opcode1",
+             "/missing_file0", "/unknown", "" }) {
         INFO(path);
-        REQUIRE_FALSE(receiver.query(synth, path));
-        REQUIRE(receiver.count == 0);
+        REQUIRE_FALSE(sfizz_query_instrument(synth.get(), path, &value));
+        REQUIRE(value.type == 'i');
+        REQUIRE(value.i == 7);
     }
-    REQUIRE_FALSE(sfizz_query_instrument(synth.get(), nullptr, "/num_regions"));
-    REQUIRE_FALSE(sfizz_query_instrument(synth.get(), receiver.client.get(), nullptr));
+    REQUIRE_FALSE(sfizz_query_instrument(nullptr, "/num_regions", &value));
+    REQUIRE_FALSE(sfizz_query_instrument(synth.get(), nullptr, &value));
+    REQUIRE_FALSE(sfizz_query_instrument(synth.get(), "/num_regions", nullptr));
 }
 
 TEST_CASE("[Query] The control thread queries while the audio thread edits the regions", "[host][threads]")
@@ -478,11 +570,12 @@ TEST_CASE("[Query] The control thread queries while the audio thread edits the r
         }
     });
 
-    Receiver receiver;
     bool answered = true;
     for (int i = 0; i < 300; ++i) {
-        for (const char* path : { "/key/slots", "/sw/last/slots", "/cc/slots", "/key36/label", "/num_regions" })
-            answered &= receiver.query(synth, path);
+        sfizz_value_t value {};
+        for (const char* path : { "/key/slots", "/sw/last/slots", "/cc/slots", "/key36/label", "/num_regions", "/num_unknown_opcodes" })
+            answered &= sfizz_query_instrument(synth.get(), path, &value);
+
         if (i % 50 == 0)
             answered &= sfizz_load_string(synth.get(), "options.sfz", infoFile);
     }
