@@ -62,6 +62,12 @@ public:
     bool loadKbmString(const std::string& text);
 
     /**
+     * @brief Drop the loaded keyboard mapping and stop watching its file, but
+     * keep its root key and tuning frequency.
+     */
+    void resetMapping();
+
+    /**
      * @brief Set the root key, on the audio thread. It replaces the loaded
      * keyboard mapping.
      */

@@ -7,6 +7,7 @@
 // The files that a host gives through the public API
 
 #include "ApiHelpers.h"
+#include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -30,9 +31,9 @@ using SynthPtr = std::unique_ptr<sfizz_synth_t, api::Deleter>;
 using SourcePtr = std::unique_ptr<sfizz_file_source_t, api::Deleter>;
 
 // A constant level, so that any gap can be seen in the output
-std::string makeConstantWav(float level, uint32_t numFrames = sampleFrames)
+std::string makeConstantWav(float level, uint32_t numFrames = sampleFrames, uint32_t numChannels = 1)
 {
-    return api::wavFile(std::vector<float>(numFrames, level));
+    return api::wavFile(std::vector<float>(numChannels * numFrames, level), numChannels);
 }
 
 /**
@@ -448,6 +449,41 @@ TEST_CASE("[HostFileSource] Files in memory", "[file][host]")
     REQUIRE( sfizz_remove_memory_file(source.get(), "Samples/long.wav") );
     sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get());
     REQUIRE( sfizz_get_num_preloaded_samples(synth.get()) == 0 );
+}
+
+TEST_CASE("[HostFileSource] A sample replaced by one with other channels does not stream", "[file][host]") // #1490
+{
+    const uint32_t channels = GENERATE(1, 2);
+    const uint32_t newChannels = GENERATE(1, 2, 3);
+    CAPTURE( channels, newChannels );
+
+    const SourcePtr source { sfizz_create_memory_file_source() };
+    add(source.get(), "main.sfz", region + "long.wav");
+    add(source.get(), "long.wav", makeConstantWav(0.5f, sampleFrames, channels));
+    SynthPtr synth = makeSynth();
+    REQUIRE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
+
+    // Without loading the instrument again
+    add(source.get(), "long.wav", makeConstantWav(0.5f, sampleFrames, newChannels));
+    sfizz_enable_freewheeling(synth.get());
+    sfizz_send_note_on(synth.get(), 0, 60, 127);
+    REQUIRE( render(synth.get(), firstBlocks).maximum > 0.1f );
+    const Levels levels = render(synth.get(), steadyBlocks);
+    if (channels == newChannels || !useThreads)
+        REQUIRE( levels.minimum > 0.1f );
+    else
+        REQUIRE( levels.minimum == 0.0f ); // Only the preloaded data plays
+}
+
+TEST_CASE("[HostFileSource] A region without a sample opcode misses no file", "[file][host]") // #1490
+{
+    TestHost host;
+    host.files["Kit/a.wav"] = makeConstantWav(0.5f, 1000);
+    SynthPtr synth = makeSynth();
+    const std::string sfz = "<region> key=62\n" + region + "a.wav";
+    REQUIRE( sfizz_load_string_from_source(synth.get(), "Kit/main.sfz", sfz.c_str(), host.makeSource().get()) );
+    REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
+    REQUIRE( sfizz_get_num_missing_files(synth.get()) == 0 );
 }
 
 TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8", "[file][host]")
