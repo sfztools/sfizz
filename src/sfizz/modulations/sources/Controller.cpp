@@ -134,10 +134,7 @@ bool ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceI
         }
     case ExtendedCCs::noteOffVelocity: {
             const auto voice = impl_->voiceManager_->getVoiceById(voiceId);
-            const float fillValue =
-                voice && voice->getTriggerEvent().type == TriggerEventType::NoteOff ?
-                voice->getTriggerEvent().value : 0.0f;
-
+            const float fillValue = voice ? voice->getExtendedCCValues().noteOffVelocity : 0.0f;
             sfz::fill(buffer, quantize(transformValue(fillValue)));
             canShortcut = true;
             break;

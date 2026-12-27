@@ -565,6 +565,9 @@ const ExtendedCCValues& Voice::getExtendedCCValues() const noexcept
 void Voice::Impl::updateExtendedCCValues() noexcept
 {
     MidiState& midiState = resources_.getMidiState();
+    // The value of the trigger event is the velocity of the note on
+    extendedCCValues_.noteOffVelocity = triggerEvent_.type == TriggerEventType::NoteOff ?
+        midiState.getNoteOffVelocity(triggerEvent_.number) : 0.0f;
     extendedCCValues_.unipolar = midiState.getCCValue(ExtendedCCs::unipolarRandom);
     extendedCCValues_.bipolar = midiState.getCCValue(ExtendedCCs::bipolarRandom);
     extendedCCValues_.alternate = midiState.getCCValue(ExtendedCCs::alternate);
