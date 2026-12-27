@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+using api::OSC;
+
 namespace {
 
 // The number of voices that a note starts; ends all the voices after
@@ -72,6 +74,19 @@ TEST_CASE("[Region update] Conditions changed by a message follow the current st
         synth.hdChannelAftertouch(0, 0.8f);
         CHECK(voicesOn(synth, 60) == 1);
     }
+
+    SECTION("Tempo") // #1490
+    {
+        // The tempo is 120 until the host gives another one
+        synth.sendAll("/region0/bpm_range", { 100.0f, 140.0f });
+        CHECK(voicesOn(synth, 60) == 1);
+        synth.sendAll("/region0/bpm_range", { 20.0f, 50.0f });
+        CHECK(voicesOn(synth, 60) == 0);
+        sfizz_send_bpm_tempo(synth.get(), 0, 50.0f);
+        CHECK(voicesOn(synth, 60) == 1);
+        sfizz_send_bpm_tempo(synth.get(), 0, 51.0f);
+        CHECK(voicesOn(synth, 60) == 0);
+    }
 }
 
 TEST_CASE("[Region update] A message ignores what the region doesn't have, with a warning", "[message]") // #1482
@@ -94,6 +109,9 @@ TEST_CASE("[Region update] A message ignores what the region doesn't have, with 
     CHECK(isIgnored("/region0/start_cc_range30", { 0.5f, 1.0f }));
     CHECK(isIgnored("/region0/fileg_attack", { 1.0f }));
     CHECK(isIgnored("/region0/pitcheg_attack", { 1.0f }));
+    CHECK(isIgnored("/region0/pitcheg_dynamic", { OSC::True }));
+    CHECK(isIgnored("/region0/pitcheg_dynamic", { OSC::False }));
+    CHECK(isIgnored("/region0/output", { 1 }));
 
     synth.send("/region0/ampeg_attack_cc20", 2.0f);
     CHECK(synth.log().empty());

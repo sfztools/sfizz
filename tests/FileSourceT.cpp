@@ -26,7 +26,11 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 using namespace sfz;
 
 namespace {
@@ -427,6 +431,25 @@ TEST_CASE("[FileSource] Two sources do not share the samples of the same name")
     REQUIRE( otherData != data );
 }
 
+TEST_CASE("[FileSource] The cache does not keep a source without its samples")
+{
+    auto source = std::make_shared<MemorySource>();
+    source->add(absoluteDir + "/kick.wav", readTestFile("kick.wav"));
+    const std::weak_ptr<MemorySource> watched = source;
+
+    FilePool pool;
+    FileDataPtr data = FileLoader { pool, absoluteDir, 256, false, {}, nullptr, source }.loadFile(FileId("kick.wav"), 0);
+    source.reset();
+    REQUIRE( data );
+    REQUIRE( !watched.expired() );
+
+    // Before the garbage collection, which does not run when freewheeling
+    pool.beginFreeWheeling();
+    data.reset();
+    REQUIRE( watched.expired() );
+    pool.endFreeWheeling();
+}
+
 TEST_CASE("[FileSource] File system reader")
 {
     const FileSource& source = *FileSource::fileSystem();
@@ -456,7 +479,7 @@ TEST_CASE("[FileSource] Files in memory which only differ by their casing")
     const auto resolve = [&source](const std::string& path) {
         std::string id;
         int64_t version = 0;
-        return source.resolve(path, id, version) ? id : std::string {};
+        return source.resolvePath(path, id, version) ? id : std::string {};
     };
     REQUIRE( resolve("Kit/a.wav") == "Kit/a.wav" );
     REQUIRE( resolve("Kit/A.wav") == "Kit/A.wav" );
@@ -469,3 +492,33 @@ TEST_CASE("[FileSource] Files in memory which only differ by their casing")
     REQUIRE( resolve("Kit/A.wav") == "Kit/a.wav" );
     REQUIRE_FALSE( source.removeFile("Kit/A.wav") );
 }
+
+TEST_CASE("[FileSource] Empty files in memory")
+{
+    MemoryFileSource source;
+    source.addFile("empty.wav", nullptr, 0);
+    const auto file = source.open("empty.wav");
+    REQUIRE( file );
+    REQUIRE( file->size() == 0 );
+    REQUIRE( file->read(0, nullptr, 0) == 0 );
+}
+
+#if !defined(_WIN32)
+TEST_CASE("[FileSource] A pipe reads in sequence, even after asking for its size")
+{
+    const TempDir dir;
+    const fs::path path = dir.path / "pipe";
+    REQUIRE( mkfifo(path.c_str(), 0600) == 0 );
+    std::thread writer([&path] { std::ofstream(path, std::ios::binary) << "RIFFWAVE"; });
+    const auto file = FileSource::fileSystem()->open(path);
+    writer.join();
+    REQUIRE( file );
+
+    char bytes[4] {};
+    REQUIRE( file->read(0, bytes, 4) == 4 );
+    REQUIRE( file->size() == -1 );
+    REQUIRE( file->read(4, bytes, 4) == 4 );
+    REQUIRE( std::string(bytes, 4) == "WAVE" );
+    REQUIRE( file->read(8, bytes, 4) == 0 );
+}
+#endif

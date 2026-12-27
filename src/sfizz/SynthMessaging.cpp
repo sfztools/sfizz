@@ -84,7 +84,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/loop_count", "i") { m.set(&Region::loopCount, Default::loopCount); } break;
         MATCH("/region&/loop_count", "N") { m.set(&Region::loopCount, Default::loopCount); } break;
         MATCH("/region&/output", "") { m.reply(&Region::output); } break;
-        MATCH("/region&/output", "i") { m.set(&Region::output, Default::output); } break;
+        MATCH("/region&/output", "i") { m.setOutput(); } break;
         MATCH("/region&/group", "") { m.reply(&Region::group); } break;
         MATCH("/region&/off_by", "") { m.reply(&Region::offBy); } break;
         MATCH("/region&/off_by", "h") { m.set(&Region::offBy, Default::group); } break;
@@ -396,8 +396,8 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/pitcheg_sustain_curvecc&", "i") { m.set(&Region::pitchEG, &EGDescription::ccSustain, ModParam::Curve, Default::egPercentMod); } break;
         MATCH("/region&/pitcheg_start_cc&", "f") { m.set(&Region::pitchEG, &EGDescription::ccStart, ModParam::Depth, Default::egPercentMod); } break;
         MATCH("/region&/pitcheg_start_curvecc&", "i") { m.set(&Region::pitchEG, &EGDescription::ccStart, ModParam::Curve, Default::egPercentMod); } break;
-        MATCH("/region&/pitcheg_dynamic", "T") { if (auto region = m.getRegion()) { if (region->pitchEG) { region->pitchEG->dynamic = true;} }  } break;
-        MATCH("/region&/pitcheg_dynamic", "F") { if (auto region = m.getRegion()) { if (region->pitchEG) { region->pitchEG->dynamic = false;} } } break;
+        MATCH("/region&/pitcheg_dynamic", "T") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
+        MATCH("/region&/pitcheg_dynamic", "F") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
         MATCH("/region&/pitcheg_dynamic", "s") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
         MATCH("/region&/polyphony", "") { m.reply(&Region::polyphony); } break;
         MATCH("/region&/note_polyphony", "") { m.reply(&Region::notePolyphony); } break;
@@ -515,8 +515,10 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/voice&/source_position", "") { m.reply(&Voice::getSourcePosition); } break;
         #undef MATCH
         default:
-            if (!replyInstrumentInfo(instrument, m))
+            // A message with a value never asks for information
+            if (sig[0] != '\0' || !replyInstrumentInfo(instrument, m))
                 dispatchHostOption(m, path, sig, args);
+
             break;
     }
 }
@@ -534,16 +536,31 @@ bool sfz::Synth::replyInstrumentInfo(const Instrument& instrument, MessagingHelp
     const auto reply = [&m](const char* path, const auto& value) {
         if (!m.match(path, ""))
             return false;
+
         m.reply(value);
         return true;
     };
     const auto replyAt = [&m](const char* path, int size, auto&& getValue) {
         if (!m.match(path, ""))
             return false;
+
         const absl::optional<int> index = m.sindex(0);
         if (!index || *index < 0 || *index >= size)
             return false;
+
         m.reply(getValue(*index));
+        return true;
+    };
+
+    const auto replySlots = [&m](const char* path, auto&& isUsed) {
+        if (!m.match(path, ""))
+            return false;
+        BitArray<128> slots;
+        for (int key = 0; key < 128; ++key) {
+            if (isUsed(key))
+                slots.set(key);
+        }
+        m.reply(slots);
         return true;
     };
 
@@ -556,9 +573,9 @@ bool sfz::Synth::replyInstrumentInfo(const Instrument& instrument, MessagingHelp
         || reply("/num_outputs", instrument.numOutputs)
         || reply("/octave_offset", instrument.octaveOffset)
         || reply("/note_offset", instrument.noteOffset)
-        || reply("/key/slots", instrument.usedKeys)
+        || replySlots("/key/slots", [&](int key) { return !instrument.activations.forNote(key).empty(); })
         || replyAt("/key&/label", 128, [&](int key) { return instrument.keyLabels.get(key); })
-        || reply("/sw/last/slots", instrument.lastKeyswitches)
+        || replySlots("/sw/last/slots", [&](int key) { return instrument.activations.isLastKeyswitch(key); })
         || replyAt("/sw/last/&/label", 128, [&](int key) { return instrument.keyswitchLabels.get(key); })
         || reply("/cc/slots", instrument.usedCCs)
         || replyAt("/cc&/label", config::numCCs, [&](int cc) { return instrument.ccLabels.get(cc); })
@@ -580,7 +597,7 @@ void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const 
     if (type.empty()) {
         // The file can replace this one with a hint
         const float value = *option == HostOption::SustainCancelsRelease ?
-            static_cast<float>(resources_.getSynthConfig().sustainCancelsRelease) : options_.get(*option);
+            static_cast<float>(resources_.getSynthConfig().sustainCancelsRelease) : getOption(*option);
         switch (spec.type) {
         case HostOptionSpec::Type::Bool: m.reply(value != 0.0f); break;
         case HostOptionSpec::Type::Int: m.reply(static_cast<int32_t>(value)); break;
@@ -589,16 +606,21 @@ void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const 
         return;
     }
 
-    if (type == "T" || type == "F")
-        options_.set(*option, type == "T" ? 1.0f : 0.0f);
-    else if (type == "i")
-        options_.set(*option, static_cast<float>(args[0].i));
-    else if (type == "f")
-        options_.set(*option, args[0].f);
-    else if (type == "s" && spec.type == HostOptionSpec::Type::Bool)
-        options_.set(*option, Opcode::read(Default::sustainCancelsRelease, args[0].s) ? 1.0f : 0.0f);
+    // Only the type that the option has, and nothing for an unknown text
+    absl::optional<float> value;
+    if (spec.type == HostOptionSpec::Type::Float && type == "f")
+        value = args[0].f;
+    else if (spec.type == HostOptionSpec::Type::Int && type == "i")
+        value = static_cast<float>(args[0].i);
+    else if (spec.type == HostOptionSpec::Type::Bool && (type == "T" || type == "F"))
+        value = type == "T" ? 1.0f : 0.0f;
+    else if (*option == HostOption::SustainCancelsRelease && type == "s") {
+        if (const auto on = Opcode::readOptional(Default::sustainCancelsRelease, args[0].s))
+            value = *on ? 1.0f : 0.0f;
+    }
 
-    applyHostOptions();
+    if (value && setOption(*option, *value))
+        applyHostOptions();
 }
 
 } // namespace sfz

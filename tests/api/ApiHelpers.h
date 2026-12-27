@@ -253,8 +253,8 @@ std::string testFilesDirectory();
 /// The contents of a file of tests/TestFiles
 std::string readTestFile(const std::string& path);
 
-/// A mono WAV file of 16 bits, at the default sample rate
-std::string wavFile(const std::vector<float>& frames);
+/// A WAV file of 16 bits, at the default sample rate. The channels are interleaved.
+std::string wavFile(const std::vector<float>& samples, unsigned numChannels = 1);
 
 bool allFinite(const std::vector<float>& signal);
 double rms(const std::vector<float>& signal);

@@ -10,8 +10,9 @@
 #endif
 #include "Filesystem.h"
 #include <array>
-#include <memory>
+#include <cstdint>
 #include <cstdio>
+#include <memory>
 
 namespace sfz {
 
@@ -21,7 +22,7 @@ typedef std::array<char, 4> RiffChunkId;
 
 struct RiffChunkInfo {
     size_t index;
-    off_t fileOffset;
+    int64_t fileOffset;
     RiffChunkId id;
     uint32_t length;
 };
@@ -151,9 +152,9 @@ protected:
     virtual bool doOpen() { return true; };
     virtual void doClose() {}
     virtual size_t doRead(void* ptr, size_t size, size_t n) = 0;
-    virtual int doSeek(long off, int whence) = 0;
+    virtual int doSeek(int64_t off, int whence) = 0;
     virtual void doRewind() = 0;
-    virtual long doTell() = 0;
+    virtual int64_t doTell() = 0;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
@@ -170,9 +171,9 @@ private:
     bool doOpen() override;
     void doClose() override;
     size_t doRead(void* ptr, size_t size, size_t n) override;
-    int doSeek(long off, int whence) override;
+    int doSeek(int64_t off, int whence) override;
     void doRewind() override;
-    long doTell() override;
+    int64_t doTell() override;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

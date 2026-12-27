@@ -103,6 +103,24 @@ TEST_CASE("[Synth] Check that we can change the size of the preload before and a
     CHECK(api::maxDifference(output, render(false)) == 0.0f);
 }
 
+TEST_CASE("[Synth] Regions without their sample are not in the slots of the keys and keyswitches", "[synth][keyswitch]") // #1488
+{
+    api::Synth synth { R"(
+        <region> key=60 sample=*sine sw_last=24
+        <region> lokey=70 hikey=127 sample=*sine sw_lolast=26 sw_hilast=27
+        <region> key=60 sample=*sine sw_last=30 sw_lolast=26 sw_hilast=27
+        <region> key=61 sample=doesNotExist.wav sw_last=25
+        <region> key=62 sample=doesNotExist.wav sw_lolast=28 sw_hilast=29
+    )", 1 };
+
+    std::vector<int> expected { 60 };
+    for (int key = 70; key < 128; ++key)
+        expected.push_back(key);
+
+    REQUIRE(synth.slots("/key/slots") == expected);
+    REQUIRE(synth.slots("/sw/last/slots") == std::vector<int> { 24, 26, 27 });
+}
+
 TEST_CASE("[Synth] Regions without their sample keep their number and never play", "[synth]") // #1487
 {
     api::Synth synth { R"(
@@ -112,7 +130,7 @@ TEST_CASE("[Synth] Regions without their sample keep their number and never play
         <region> key=60 sample=doesNotExist.wav oscillator=on
         <region> key=62 sample=*saw eq1_gain=3
         <region> key=64 sample=doesNotExist.wav sw_last=24
-    )", 2 };
+    )", 1 };
     REQUIRE(synth.numRegions() == 6);
     REQUIRE(synth.slots("/key/slots") == std::vector<int> { 60, 62 });
     REQUIRE(synth.slots("/sw/last/slots").empty());
