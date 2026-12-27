@@ -43,6 +43,8 @@ set(SFIZZ_TEST_SOURCES
     ScopedFTZT.cpp
     FilesInternalT.cpp
     FileSourceT.cpp
+    FilterT.cpp
+    FiltersT.cpp
     MidiStateT.cpp
     InterpolatorsT.cpp
     LoopSeamInternalT.cpp
@@ -111,6 +113,7 @@ target_link_libraries(sfizz_tests PRIVATE
     Catch2::Catch2
     sfizz::internal
     sfizz::static
+    sfizz::kissfft
     sfizz::spin_mutex
     sfizz::cpuid
     sfizz::jsl

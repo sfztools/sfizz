@@ -55,8 +55,10 @@ struct FlexEnvelope::Impl {
     bool freeRunning_ { false };
 
     //
-    void process(absl::Span<float> out);
+    bool process(absl::Span<float> out);
     bool advance(size_t numFrames);
+    bool isStageSettled() const noexcept;
+    float getSettledLevel() const noexcept;
     bool advanceToStage(unsigned stageNumber);
     bool advanceToNextStage();
     void updateCurrentTimeAndLevel(int delay = 0);
@@ -172,22 +174,25 @@ bool FlexEnvelope::isFinished() const noexcept
     return impl.currentStageNumber_ >= impl.desc_->points.size();
 }
 
-void FlexEnvelope::process(absl::Span<float> out)
+bool FlexEnvelope::process(absl::Span<float> out)
 {
     Impl& impl = *impl_;
     if (impl.desc_->dynamic) {
+        bool constant = true;
         int processed = 0;
         int remaining = static_cast<int>(out.size());
         while(remaining > 0) {
             impl.updateCurrentTimeAndLevel(processed);
             int chunkSize = min(config::processChunkSize, remaining);
-            impl.process(out.subspan(processed, chunkSize));
+            constant &= impl.process(out.subspan(processed, chunkSize));
+            constant = constant && out[processed] == out[0];
             processed += chunkSize;
             remaining -= chunkSize;
         }
-    } else {
-        impl.process(out);
+        return constant;
     }
+
+    return impl.process(out);
 }
 
 bool FlexEnvelope::advance(size_t numFrames)
@@ -199,17 +204,51 @@ bool FlexEnvelope::advance(size_t numFrames)
     return impl.advance(numFrames);
 }
 
-void FlexEnvelope::Impl::process(absl::Span<float> out)
+bool FlexEnvelope::Impl::isStageSettled() const noexcept
+{
+    if (!stageSustained_ || currentTime_ < stageTime_)
+        return false;
+
+    // The curve holds its last point from here on. It holds its first one for
+    // a negative time, which a CC can give.
+    return stageTime_ <= 0.0f || (currentTime_ + samplePeriod_) * (1.0f / stageTime_) >= 1.0f;
+}
+
+float FlexEnvelope::Impl::getSettledLevel() const noexcept
+{
+    const float x = (currentTime_ + samplePeriod_) * (1.0f / stageTime_);
+    const float c = stageCurve_->evalNormalized(x);
+    return stageSourceLevel_ + c * (stageTargetLevel_ - stageSourceLevel_);
+}
+
+bool FlexEnvelope::Impl::process(absl::Span<float> out)
 {
     const FlexEGDescription& desc = *desc_;
     size_t numFrames = out.size();
     const float samplePeriod = samplePeriod_;
+
+    // Whether the block holds a single value: only the delay, the settled
+    // sustain and the end of the envelope are flat.
+    bool constant = true;
+    bool hasValue = false;
+    float constantValue = 0.0f;
+    const auto flatSegment = [&](size_t count, bool flat, float value) {
+        if (count == 0)
+            return;
+
+        if (!flat || (hasValue && value != constantValue))
+            constant = false;
+
+        hasValue = true;
+        constantValue = value;
+    };
 
     // Skip the initial delay, for frame-accurate trigger
     size_t skipFrames = std::min(numFrames, delayFramesLeft_);
     if (skipFrames > 0) {
         delayFramesLeft_ -= skipFrames;
         fill(absl::MakeSpan(out.data(), skipFrames), 0.0f);
+        flatSegment(skipFrames, true, 0.0f);
         out.remove_prefix(skipFrames);
         numFrames -= skipFrames;
     }
@@ -217,7 +256,8 @@ void FlexEnvelope::Impl::process(absl::Span<float> out)
     // Envelope finished?
     if (currentStageNumber_ >= desc.points.size()) {
         fill(out, 0.0f);
-        return;
+        flatSegment(out.size(), true, 0.0f);
+        return constant;
     }
 
     size_t frameIndex = 0;
@@ -237,7 +277,8 @@ void FlexEnvelope::Impl::process(absl::Span<float> out)
                 if (!advanceToNextStage()) {
                     out.remove_prefix(frameIndex);
                     fill(out, 0.0f);
-                    return;
+                    flatSegment(out.size(), true, 0.0f);
+                    return constant;
                 }
             }
         }
@@ -251,7 +292,8 @@ void FlexEnvelope::Impl::process(absl::Span<float> out)
             if (!advanceToNextStage()) {
                 out.remove_prefix(frameIndex);
                 fill(out, 0.0f);
-                return;
+                flatSegment(out.size(), true, 0.0f);
+                return constant;
             }
         }
 
@@ -259,6 +301,22 @@ void FlexEnvelope::Impl::process(absl::Span<float> out)
         size_t maxFrameIndex = numFrames;
         if (currentFramesUntilRelease_)
             maxFrameIndex = std::min(maxFrameIndex, frameIndex + *currentFramesUntilRelease_);
+
+        const bool settled = isStageSettled();
+        if (settled && !desc.dynamic) {
+            // The level does not move until the release. Neither does the
+            // time, which only has to stay past the end of the stage.
+            const size_t count = maxFrameIndex - frameIndex;
+            currentLevel_ = getSettledLevel();
+            fill(out.subspan(frameIndex, count), currentLevel_);
+            flatSegment(count, true, currentLevel_);
+            frameIndex += count;
+
+            if (currentFramesUntilRelease_)
+                *currentFramesUntilRelease_ -= count;
+
+            continue;
+        }
 
         // Process the current stage
         float time = currentTime_;
@@ -278,6 +336,7 @@ void FlexEnvelope::Impl::process(absl::Span<float> out)
             ++framesDone;
         }
         currentLevel_ = level;
+        flatSegment(framesDone, settled, level);
 
         // Update the counter to release
         if (currentFramesUntilRelease_)
@@ -285,6 +344,8 @@ void FlexEnvelope::Impl::process(absl::Span<float> out)
 
         currentTime_ = time;
     }
+
+    return constant;
 }
 
 bool FlexEnvelope::Impl::advance(size_t numFrames)
@@ -336,6 +397,18 @@ bool FlexEnvelope::Impl::advance(size_t numFrames)
         size_t maxFrameIndex = numFrames;
         if (currentFramesUntilRelease_)
             maxFrameIndex = std::min(maxFrameIndex, frameIndex + *currentFramesUntilRelease_);
+
+        if (isStageSettled()) {
+            // as process(), which leaves the time as it is
+            const size_t count = maxFrameIndex - frameIndex;
+            currentLevel_ = getSettledLevel();
+            frameIndex += count;
+
+            if (currentFramesUntilRelease_)
+                *currentFramesUntilRelease_ -= count;
+
+            continue;
+        }
 
         // Advance the stage time frame by frame, as process() accumulates
         // it; only the final frame's level is computed, which is all that

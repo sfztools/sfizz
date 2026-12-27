@@ -44,7 +44,7 @@ rbjHighShelfSmooth(s,f,g,q,x) = (rbj.filtercoeff(f,g,q).highShelf,x) : smoothBiq
 //     f : cutoff frequency
 //-------------------------------------------------------------------------
 lp1Smooth(s,f) = fi.iir((1-p),(0-p)) with {
-  p = exp(-2.*ma.PI*f/ma.SR) : s;
+  p = (1.-2.*min(f,ma.SR*0.39)/ma.SR) : ^(2) : s;
 };
 
 //-------------------------------------------------------------------------
@@ -52,8 +52,8 @@ lp1Smooth(s,f) = fi.iir((1-p),(0-p)) with {
 //     s : a smoothing function applied to each coefficient
 //     f : cutoff frequency
 //-------------------------------------------------------------------------
-hp1Smooth(s,f) = fi.iir((0.5*(1.+p),-0.5*(1+p)),(0.-p)) with {
-  p = exp(-2.*ma.PI*f/ma.SR) : s;
+hp1Smooth(s,f) = fi.iir((p,0-p),(0.-p)) with {
+  p = (1.-2.*min(f,ma.SR*0.39)/ma.SR) : ^(2) : s;
 };
 
 //-------------------------------------------------------------------------

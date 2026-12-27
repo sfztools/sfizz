@@ -19,7 +19,7 @@ enum FilterType : int;
 
    Parameters:
      `cutoff`: it's the opcode `filN_cutoff` (Hz)
-     `q`: it's the opcode `filN_resonance` (dB)
+     `q`: it's the opcode `filN_resonance` (dB, shelf slope, or octaves by type)
      `pksh`: it's the opcode `filN_gain` (dB)
  */
 class Filter {
@@ -49,7 +49,7 @@ public:
     /**
        Process one cycle of the filter without modulating cutoff or Q.
        `cutoff` is a frequency expressed in Hz.
-       `q` is a resonance expressed in dB.
+       `q` is a resonance in dB, a shelf slope, or a bandwidth in octaves, by type.
        `pksh` is a peak/shelf gain expressed in dB.
        `in[i]` and `out[i]` may refer to identical buffers, for in-place processing
      */
@@ -58,7 +58,7 @@ public:
     /**
        Process one cycle of the filter with cutoff and Q values varying over time.
        `cutoff` is a frequency expressed in Hz.
-       `q` is a resonance expressed in dB.
+       `q` is a resonance in dB, a shelf slope, or a bandwidth in octaves, by type.
        `pksh` is a peak/shelf gain expressed in dB.
        `in[i]` and `out[i]` may refer to identical buffers, for in-place processing
      */
