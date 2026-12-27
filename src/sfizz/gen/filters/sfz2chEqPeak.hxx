@@ -52,10 +52,11 @@ class faust2chEqPeak : public sfzFilterDsp {
 	double fConst1;
 	FAUSTFLOAT fVslider0;
 	double fConst2;
-	FAUSTFLOAT fHslider0;
 	double fConst3;
-	FAUSTFLOAT fVslider1;
+	FAUSTFLOAT fHslider0;
 	double fConst4;
+	FAUSTFLOAT fVslider1;
+	double fConst5;
 	double fRec2[2];
 	double fRec3[2];
 	double fRec4[2];
@@ -93,9 +94,10 @@ class faust2chEqPeak : public sfzFilterDsp {
 		fSampleRate = sample_rate;
 		fConst0 = double(fSampleRate);
 		fConst1 = std::exp(-(1e+03 / fConst0));
-		fConst2 = 0.45 * fConst0;
-		fConst3 = 6.283185307179586 / fConst0;
-		fConst4 = 2.177586090303602 / fConst0;
+		fConst2 = 0.39 * fConst0;
+		fConst3 = 0.45 * fConst0;
+		fConst4 = 6.283185307179586 / fConst0;
+		fConst5 = 2.177586090303602 / fConst0;
 		//[End:instanceConstants]
 	}
 	
@@ -184,15 +186,15 @@ class faust2chEqPeak : public sfzFilterDsp {
 		double fSlow0 = ((fSmoothEnable) ? fConst1 : 0.0);
 		double fSlow1 = 1.0 - fSlow0;
 		double fSlow2 = std::pow(1e+01, 0.025 * std::min<double>(6e+01, std::max<double>(-1.2e+02, double(fVslider0))));
-		double fSlow3 = std::min<double>(fConst2, std::max<double>(1.0, double(fHslider0)));
-		double fSlow4 = fConst3 * fSlow3;
+		double fSlow3 = std::min<double>(fConst2, std::min<double>(fConst3, std::max<double>(1.0, double(fHslider0))));
+		double fSlow4 = fConst4 * fSlow3;
 		double fSlow5 = std::sin(fSlow4);
-		double fSlow6 = std::max<double>(0.001, 0.5 / sinh(fConst4 * (std::min<double>(12.0, std::max<double>(0.01, double(fVslider1))) * fSlow3 / fSlow5)));
-		double fSlow7 = 0.5 * (fSlow5 / (fSlow6 * fSlow2));
+		double fSlow6 = fSlow5 * sinh(fConst5 * (std::min<double>(12.0, std::max<double>(0.01, double(fVslider1))) * fSlow3 / fSlow5));
+		double fSlow7 = fSlow6 / fSlow2;
 		double fSlow8 = fSlow7 + 1.0;
 		double fSlow9 = 2.0 * (std::cos(fSlow4) / fSlow8) * fSlow1;
 		double fSlow10 = (1.0 - fSlow7) / fSlow8 * fSlow1;
-		double fSlow11 = 0.5 * (fSlow5 * fSlow2 / fSlow6);
+		double fSlow11 = fSlow6 * fSlow2;
 		double fSlow12 = (1.0 - fSlow11) / fSlow8 * fSlow1;
 		double fSlow13 = (fSlow11 + 1.0) / fSlow8 * fSlow1;
 		for (int i0 = 0; i0 < count; i0 = i0 + 1) {

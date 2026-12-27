@@ -17,6 +17,7 @@ Compilation options: -lang cpp -inpl -ct 1 -cn faust2chLpf6p -scn sfzFilterDsp -
 #define FAUSTFLOAT float
 #endif 
 
+/* link with : "" */
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -49,10 +50,12 @@ class faust2chLpf6p : public sfzFilterDsp {
 	int fSampleRate;
 	double fConst0;
 	double fConst1;
-	FAUSTFLOAT fVslider0;
 	double fConst2;
-	FAUSTFLOAT fHslider0;
 	double fConst3;
+	FAUSTFLOAT fHslider0;
+	double fConst4;
+	FAUSTFLOAT fVslider0;
+	double fConst5;
 	double fRec2[2];
 	double fRec3[2];
 	double fRec8[2];
@@ -110,15 +113,17 @@ class faust2chLpf6p : public sfzFilterDsp {
 		fSampleRate = sample_rate;
 		fConst0 = double(fSampleRate);
 		fConst1 = std::exp(-(1e+03 / fConst0));
-		fConst2 = 0.45 * fConst0;
-		fConst3 = 6.283185307179586 / fConst0;
+		fConst2 = 0.39 * fConst0;
+		fConst3 = 0.45 * fConst0;
+		fConst4 = 6.283185307179586 / fConst0;
+		fConst5 = 3.0795717821423576 / fConst0;
 		//[End:instanceConstants]
 	}
 	
 	void instanceResetUserInterface() {
 		//[Begin:instanceResetUserInterface]
-		fVslider0 = FAUSTFLOAT(0.0);
 		fHslider0 = FAUSTFLOAT(4.4e+02);
+		fVslider0 = FAUSTFLOAT(0.0);
 		//[End:instanceResetUserInterface]
 	}
 	
@@ -258,25 +263,27 @@ class faust2chLpf6p : public sfzFilterDsp {
 		FAUSTFLOAT* output1 = outputs[1];
 		double fSlow0 = ((fSmoothEnable) ? fConst1 : 0.0);
 		double fSlow1 = 1.0 - fSlow0;
-		double fSlow2 = fConst3 * std::max<double>(0.0, std::min<double>(fConst2, std::max<double>(1.0, double(fHslider0))));
-		double fSlow3 = 0.5 * (std::sin(fSlow2) / std::max<double>(0.001, std::pow(1e+01, 0.05 * std::min<double>(6e+01, std::max<double>(-6e+01, double(fVslider0))))));
-		double fSlow4 = fSlow3 + 1.0;
-		double fSlow5 = std::cos(fSlow2);
-		double fSlow6 = 2.0 * (fSlow5 / fSlow4) * fSlow1;
-		double fSlow7 = (1.0 - fSlow3) / fSlow4 * fSlow1;
-		double fSlow8 = (1.0 - fSlow5) / fSlow4;
-		double fSlow9 = 0.5 * fSlow8 * fSlow1;
-		double fSlow10 = fSlow8 * fSlow1;
+		double fSlow2 = std::max<double>(0.0, std::min<double>(fConst2, std::min<double>(fConst3, std::max<double>(1.0, double(fHslider0)))));
+		double fSlow3 = fConst4 * fSlow2;
+		double fSlow4 = std::sin(fSlow3);
+		double fSlow5 = 0.5 * (fSlow4 / std::max<double>(0.001, 0.5 / sinh(fConst5 * (fSlow2 / (std::max<double>(1.0592537251772889, std::pow(1e+01, 0.05 * std::min<double>(6e+01, std::max<double>(-6e+01, double(fVslider0))))) * fSlow4)))));
+		double fSlow6 = fSlow5 + 1.0;
+		double fSlow7 = std::cos(fSlow3);
+		double fSlow8 = 2.0 * (fSlow7 / fSlow6) * fSlow1;
+		double fSlow9 = (1.0 - fSlow5) / fSlow6 * fSlow1;
+		double fSlow10 = (1.0 - fSlow7) / fSlow6;
+		double fSlow11 = 0.5 * fSlow10 * fSlow1;
+		double fSlow12 = fSlow10 * fSlow1;
 		for (int i0 = 0; i0 < count; i0 = i0 + 1) {
 			double fTemp0 = double(input0[i0]);
 			double fTemp1 = double(input1[i0]);
-			fRec2[0] = fSlow0 * fRec2[1] - fSlow6;
-			fRec3[0] = fSlow7 + fSlow0 * fRec3[1];
-			fRec8[0] = fSlow9 + fSlow0 * fRec8[1];
+			fRec2[0] = fSlow0 * fRec2[1] - fSlow8;
+			fRec3[0] = fSlow9 + fSlow0 * fRec3[1];
+			fRec8[0] = fSlow11 + fSlow0 * fRec8[1];
 			double fTemp2 = fTemp0 * fRec8[0];
 			fVec0[0] = fTemp2;
 			fVec1[0] = fVec0[1] - fRec3[0] * fRec6[1];
-			fRec9[0] = fSlow10 + fSlow0 * fRec9[1];
+			fRec9[0] = fSlow12 + fSlow0 * fRec9[1];
 			fVec2[0] = fTemp0 * fRec9[0];
 			fRec7[0] = fVec2[1] + fTemp2 + fVec1[1] - fRec2[0] * fRec7[1];
 			fRec6[0] = fRec7[0];

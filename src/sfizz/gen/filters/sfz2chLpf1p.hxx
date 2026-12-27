@@ -37,6 +37,9 @@ Compilation options: -lang cpp -inpl -ct 1 -cn faust2chLpf1p -scn sfzFilterDsp -
 #define RESTRICT __restrict__
 #endif
 
+static double faust2chLpf1p_faustpower2_f(double value) {
+	return value * value;
+}
 
 
 //[Before:class]
@@ -52,6 +55,7 @@ class faust2chLpf1p : public sfzFilterDsp {
 	double fConst2;
 	FAUSTFLOAT fHslider0;
 	double fConst3;
+	double fConst4;
 	double fRec0[2];
 	double fRec1[2];
 	double fRec2[2];
@@ -79,7 +83,8 @@ class faust2chLpf1p : public sfzFilterDsp {
 		fConst0 = double(fSampleRate);
 		fConst1 = std::exp(-(1e+03 / fConst0));
 		fConst2 = 0.45 * fConst0;
-		fConst3 = 6.283185307179586 / fConst0;
+		fConst3 = 0.39 * fConst0;
+		fConst4 = 2.0 / fConst0;
 		//[End:instanceConstants]
 	}
 	
@@ -131,7 +136,7 @@ class faust2chLpf1p : public sfzFilterDsp {
 		FAUSTFLOAT* output0 = outputs[0];
 		FAUSTFLOAT* output1 = outputs[1];
 		double fSlow0 = ((fSmoothEnable) ? fConst1 : 0.0);
-		double fSlow1 = std::exp(-(fConst3 * std::min<double>(fConst2, std::max<double>(1.0, double(fHslider0))))) * (1.0 - fSlow0);
+		double fSlow1 = faust2chLpf1p_faustpower2_f(1.0 - fConst4 * std::min<double>(std::min<double>(fConst2, std::max<double>(1.0, double(fHslider0))), fConst3)) * (1.0 - fSlow0);
 		for (int i0 = 0; i0 < count; i0 = i0 + 1) {
 			double fTemp0 = double(input0[i0]);
 			double fTemp1 = double(input1[i0]);

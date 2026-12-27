@@ -51,11 +51,12 @@ class faust2chEqHshelf : public sfzFilterDsp {
 	double fConst0;
 	double fConst1;
 	double fConst2;
-	FAUSTFLOAT fHslider0;
 	double fConst3;
+	FAUSTFLOAT fHslider0;
+	double fConst4;
 	FAUSTFLOAT fVslider0;
 	FAUSTFLOAT fVslider1;
-	double fConst4;
+	double fConst5;
 	double fRec2[2];
 	double fRec3[2];
 	double fRec4[2];
@@ -94,9 +95,10 @@ class faust2chEqHshelf : public sfzFilterDsp {
 		fSampleRate = sample_rate;
 		fConst0 = double(fSampleRate);
 		fConst1 = std::exp(-(1e+03 / fConst0));
-		fConst2 = 0.45 * fConst0;
-		fConst3 = 6.283185307179586 / fConst0;
-		fConst4 = 2.177586090303602 / fConst0;
+		fConst2 = 0.39 * fConst0;
+		fConst3 = 0.45 * fConst0;
+		fConst4 = 6.283185307179586 / fConst0;
+		fConst5 = 2.177586090303602 / fConst0;
 		//[End:instanceConstants]
 	}
 	
@@ -187,13 +189,13 @@ class faust2chEqHshelf : public sfzFilterDsp {
 		FAUSTFLOAT* output1 = outputs[1];
 		double fSlow0 = ((fSmoothEnable) ? fConst1 : 0.0);
 		double fSlow1 = 1.0 - fSlow0;
-		double fSlow2 = std::min<double>(fConst2, std::max<double>(1.0, double(fHslider0)));
-		double fSlow3 = fConst3 * fSlow2;
+		double fSlow2 = std::min<double>(fConst2, std::min<double>(fConst3, std::max<double>(1.0, double(fHslider0))));
+		double fSlow3 = fConst4 * fSlow2;
 		double fSlow4 = std::cos(fSlow3);
 		double fSlow5 = std::pow(1e+01, 0.025 * std::min<double>(6e+01, std::max<double>(-1.2e+02, double(fVslider0))));
 		double fSlow6 = (fSlow5 + -1.0) * fSlow4;
 		double fSlow7 = std::sin(fSlow3);
-		double fSlow8 = std::sqrt(fSlow5) * fSlow7 / std::max<double>(0.001, 0.5 / sinh(fConst4 * (std::min<double>(12.0, std::max<double>(0.01, double(fVslider1))) * fSlow2 / fSlow7)));
+		double fSlow8 = 2.0 * std::sqrt(fSlow5) * fSlow7 * sinh(fConst5 * (std::min<double>(12.0, std::max<double>(0.01, double(fVslider1))) * fSlow2 / fSlow7));
 		double fSlow9 = fSlow5 + fSlow8 + (1.0 - fSlow6);
 		double fSlow10 = (fSlow5 + 1.0) * fSlow4;
 		double fSlow11 = 2.0 * ((fSlow5 + (-1.0 - fSlow10)) / fSlow9) * fSlow1;

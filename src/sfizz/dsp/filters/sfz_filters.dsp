@@ -23,7 +23,7 @@ sfzNoise = no.noise : *(0.25);
 sfzLpf1p = fm.lp1Smooth(smoothCoefs,cutoff);
 
 // the SFZ lowpass 2-pole filter
-sfzLpf2p = fm.rbjLpfSmooth(smoothCoefs,cutoff,0.,Q);
+sfzLpf2p = fm.rbjLpfSmooth(smoothCoefs,cutoffRbj,0.,QRbj);
 
 // the SFZ lowpass 4-pole filter
 sfzLpf4p = sfzLpf2p : sfzLpf2p;
@@ -35,7 +35,7 @@ sfzLpf6p = sfzLpf2p : sfzLpf2p : sfzLpf2p;
 sfzHpf1p = fm.hp1Smooth(smoothCoefs,cutoff);
 
 // the SFZ highpass 2-pole filter
-sfzHpf2p = fm.rbjHpfSmooth(smoothCoefs,cutoff,0.,Q);
+sfzHpf2p = fm.rbjHpfSmooth(smoothCoefs,cutoffRbj,0.,QRbj);
 
 // the SFZ highpass 4-pole filter
 sfzHpf4p = sfzHpf2p : sfzHpf2p;
@@ -47,7 +47,7 @@ sfzHpf6p = sfzHpf2p : sfzHpf2p : sfzHpf2p;
 sfzBpf1p = sfzLpf1p : sfzHpf1p;
 
 // the SFZ bandpass 2-pole filter
-sfzBpf2p = fm.rbjBpfSmooth(smoothCoefs,cutoff,0.,Q);
+sfzBpf2p = fm.rbjBpfSmooth(smoothCoefs,cutoffRbj,0.,QRbj);
 
 // the SFZ bandpass 4-pole filter
 //   Note: bpf_4p not in specification but here anyway
@@ -68,7 +68,7 @@ sfzApf1p = fm.ap1Smooth(smoothCoefs, cutoff : min(ma.SR * 0.3));
 sfzBrf1p = _ <: (_, (sfzApf1p : sfzApf1p)) :> +;
 
 // the SFZ notch 2-pole filter
-sfzBrf2p = fm.rbjNotchSmooth(smoothCoefs,cutoff,0.,Q);
+sfzBrf2p = fm.rbjNotchSmooth(smoothCoefs,cutoffRbj,0.,QRbj);
 
 // the SFZ pink filter
 sfzPink = no.pink_filter;
@@ -88,27 +88,67 @@ sfzBpf2pSv = sk.sallenKey2ndOrderBPF(smoothCoefs, cutoff : min(ma.SR * 0.45), Q)
 sfzBrf2pSv = _ <: (sfzLpf2pSv, sfzHpf2pSv) :> +;
 
 // the SFZ low-shelf filter
-sfzLsh = fm.rbjLowShelfSmooth(smoothCoefs,cutoff,pkShGain,Q);
+sfzLsh = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  A = 10^(pkShGain/40);
+  alpha = sinW0/2 * sqrt(max(shelfFloor, (A+1/A)*(1/shelfSlope-1)+2));
+  sqrtA = sqrt(A);
+  a0 = (A+1) + (A-1)*cosW0 + 2*sqrtA*alpha;
+  b0 = A*((A+1) - (A-1)*cosW0 + 2*sqrtA*alpha) / a0;
+  b1 = 2*A*((A-1) - (A+1)*cosW0) / a0;
+  b2 = A*((A+1) - (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+  a1 = -2*((A-1) + (A+1)*cosW0) / a0;
+  a2 = ((A+1) + (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+};
 
 // the SFZ high-shelf filter
-sfzHsh = fm.rbjHighShelfSmooth(smoothCoefs,cutoff,pkShGain,Q);
+sfzHsh = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  A = 10^(pkShGain/40);
+  alpha = sinW0/2 * sqrt(max(shelfFloor, (A+1/A)*(1/shelfSlope-1)+2));
+  sqrtA = sqrt(A);
+  a0 = (A+1) - (A-1)*cosW0 + 2*sqrtA*alpha;
+  b0 = A*((A+1) + (A-1)*cosW0 + 2*sqrtA*alpha) / a0;
+  b1 = -2*A*((A-1) + (A+1)*cosW0) / a0;
+  b2 = A*((A+1) + (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+  a1 = 2*((A-1) - (A+1)*cosW0) / a0;
+  a2 = ((A+1) - (A-1)*cosW0 - 2*sqrtA*alpha) / a0;
+};
 
 // the SFZ peaking EQ filter
-sfzPeq = fm.rbjPeakingEqSmooth(smoothCoefs,cutoff,pkShGain,Q);
+// Without a positive bandwidth, the filter leaves the sound as it is. It does so
+// with a gain of 0 dB and not with a bypass, so that the smoothing of the
+// coefficients also covers a bandwidth that is modulated down to 0.
+sfzPeq = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
+  sinW0 = sin(w0);
+  cosW0 = cos(w0);
+  A = 10^(select2(resonance <= 0, pkShGain, 0)/40);
+  alpha = sinW0 * ma.sinh(0.5*log(2)*peakBandwidth*w0/sinW0);
+  denom = 1 + alpha/A;
+  b0 = (1 + alpha*A)/denom;
+  b1 = -2*cosW0/denom;
+  b2 = (1 - alpha*A)/denom;
+  a1 = -2*cosW0/denom;
+  a2 = (1 - alpha/A)/denom;
+};
 
 // the SFZ equalizer band
 // Coefficients are inlined (instead of using fm.rbjPeakingEqSmooth) so that
 // sin(w0) and cos(w0) are each computed once and shared between the
-// bandwidth-to-Q conversion and the RBJ coefficient formulas. The faust
+// bandwidth-to-alpha conversion and the RBJ coefficient formulas. The faust
 // compiler does not perform common subexpression elimination across the
 // library function boundary, which would otherwise duplicate the sin(w0)
 // call in the generated code.
 sfzEqPeak = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
-  w0 = 2*ma.PI*cutoff/ma.SR;
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
   sinW0 = sin(w0);
   cosW0 = cos(w0);
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
-  alpha = sinW0/(2*max(0.001,Q));
+  alpha = sinW0 * ma.sinh(0.5*log(2)*bandwidth*w0/sinW0);
   A = 10^(pkShGain/40);
   denom = 1 + alpha/A;
   b0 = (1 + alpha*A)/denom;
@@ -120,11 +160,10 @@ sfzEqPeak = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
 
 // the SFZ low-shelf with EQ controls
 sfzEqLshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
-  w0 = 2*ma.PI*cutoff/ma.SR;
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
   sinW0 = sin(w0);
   cosW0 = cos(w0);
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
-  alpha = sinW0/(2*max(0.001,Q));
+  alpha = sinW0 * ma.sinh(0.5*log(2)*bandwidth*w0/sinW0);
   A = 10^(pkShGain/40);
   sqrtA = sqrt(A);
   a0 = (A+1) + (A-1)*cosW0 + 2*sqrtA*alpha;
@@ -137,11 +176,10 @@ sfzEqLshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
 
 // the SFZ high-shelf with EQ controls
 sfzEqHshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
-  w0 = 2*ma.PI*cutoff/ma.SR;
+  w0 = 2*ma.PI*cutoffRbj/ma.SR;
   sinW0 = sin(w0);
   cosW0 = cos(w0);
-  Q = 1./(2.*ma.sinh(0.5*log(2)*bandwidth*w0/sinW0));
-  alpha = sinW0/(2*max(0.001,Q));
+  alpha = sinW0 * ma.sinh(0.5*log(2)*bandwidth*w0/sinW0);
   A = 10^(pkShGain/40);
   sqrtA = sqrt(A);
   a0 = (A+1) - (A-1)*cosW0 + 2*sqrtA*alpha;
@@ -198,7 +236,25 @@ sfz2chEqHshelf = par(i,2,sfzEqHshelf);
 // Filter parameters
 
 cutoff = hslider("[01] Cutoff [unit:Hz] [scale:log]", 440.0, 50.0, 10000.0, 1.0) : max(1.0) : min(ma.SR * 0.45);
-Q = vslider("[02] Resonance [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-60.0) : min(60.0) : ba.db2linear;
+resonance = vslider("[02] Resonance [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-60.0) : min(60.0);
+Q = resonance : ba.db2linear;
+shelfSlope = resonance : max(0.001);
+// The slope has an upper limit that depends on the gain, over which the shelf has
+// no real solution. This floor limits the Q of the shelf to 10 near and over it.
+shelfFloor = 0.01;
+peakBandwidth = resonance : max(0.01) : min(24.0);
+
+// Cutoff and Q of the 2-pole low-pass, high-pass, band-pass and notch, and of
+// their cascades. The reference engine sets their resonance as a bandwidth of
+// sqrt(2)/Q octaves, with the correction for the bilinear transform of the RBJ
+// cookbook. This damps the filter as the cutoff rises. The resonance is at
+// least 0.5 dB, and the cutoff at most 0.39*SR.
+cutoffRbj = cutoff : min(ma.SR * 0.39);
+QRbj = 1./(2.*ma.sinh(0.5*log(2)*bw*w0/sin(w0))) with {
+  w0 = 2*ma.PI*max(0,cutoffRbj)/ma.SR; // as in rbj_filters.dsp, to share sin(w0)
+  bw = sqrt(2)/max(ba.db2linear(0.5),Q);
+};
+
 pkShGain = vslider("[03] Peak/shelf gain [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-120.0) : min(60.0);
 bandwidthOrSlope = vslider("[04] Bandwidth [unit:octave]", 1.0, 0.1, 10.0, 0.01);
 bandwidth = bandwidthOrSlope : max(1e-2) : min(12.0);
