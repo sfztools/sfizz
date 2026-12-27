@@ -50,6 +50,15 @@ typedef union {
     uint8_t m[4]; /**< 4-byte midi message union value */
 } sfizz_arg_t;
 
+//! @cond Doxygen_Suppress
+// The unnamed unions are standard in C11 and C++, and an extension in C99
+#if defined __GNUC__
+  #define SFIZZ_ANONYMOUS_UNION __extension__
+#else
+  #define SFIZZ_ANONYMOUS_UNION
+#endif
+//! @endcond
+
 /**
  * @brief A typed value exchanged with sfizz_set_option(), sfizz_get_option()
  *        and sfizz_query_instrument().
@@ -67,7 +76,7 @@ typedef union {
  */
 typedef struct {
     char type;
-    union {
+    SFIZZ_ANONYMOUS_UNION union {
         int32_t i;
         int64_t h;
         float f;
@@ -75,6 +84,7 @@ typedef struct {
         sfizz_blob_t b;
     };
 } sfizz_value_t;
+#undef SFIZZ_ANONYMOUS_UNION
 
 /** @brief Construct a 32-bit integer sfizz_value_t. @since 2.0.0 */
 static inline sfizz_value_t sfizz_value_int(int32_t value)

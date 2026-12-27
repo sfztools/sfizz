@@ -123,8 +123,8 @@ public:
     void setOption(const std::string& path, float value) { setOption(path, sfizz_value_float(value)); }
     void setOption(const std::string& path, int value) { setOption(path, sfizz_value_int(value)); }
     void setOption(const std::string& path, bool value) { setOption(path, sfizz_value_bool(value)); }
-    int numPreloadedSamples() { return static_cast<int>(query<int64_t>("/num_samples")); }
-    int numRegions() { return static_cast<int>(query<int64_t>("/num_regions")); }
+    int numPreloadedSamples() { return query<int32_t>("/num_samples"); }
+    int numRegions() { return query<int32_t>("/num_regions"); }
 
     void setSampleRate(int rate);
     void setSamplesPerBlock(int size);
