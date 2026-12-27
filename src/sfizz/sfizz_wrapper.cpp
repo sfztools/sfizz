@@ -198,13 +198,14 @@ bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t
     return synth->synth.saveSfzFile(u8Path(path), *synthMode);
 }
 
-char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
+const char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
 {
     const absl::optional<sfz::SfzExportMode> synthMode = synthExportMode(mode);
     if (synth == nullptr || path == nullptr || !synthMode)
         return nullptr;
 
-    return strdup(synth->synth.exportSfzString(u8Path(path), *synthMode).c_str());
+    synth->exportedText = synth->synth.exportSfzString(u8Path(path), *synthMode);
+    return synth->exportedText.c_str();
 }
 
 bool sfizz_load_scala_file(sfizz_synth_t* synth, const char* path)
@@ -403,11 +404,6 @@ bool sfizz_should_reload_kbm(sfizz_synth_t* synth)
 void sfizz_all_sound_off(sfizz_synth_t* synth)
 {
     return synth->synth.allSoundOff();
-}
-
-void sfizz_free_memory(void* ptr)
-{
-    free(ptr);
 }
 
 sfizz_client_t* sfizz_create_client(void* data)

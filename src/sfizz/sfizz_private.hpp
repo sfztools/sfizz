@@ -6,7 +6,9 @@
 
 #pragma once
 #include "Synth.h"
+#include <string>
 
 struct sfizz_synth_t {
     sfz::Synth synth;
+    std::string exportedText; // the last one of sfizz_export_string()
 };
