@@ -16,9 +16,9 @@ class Logger;
  * @brief The tuning of the MIDI keys, from a scale and a keyboard mapping.
  *
  * The loads and the file checks run on the control thread, and can do so while
- * the audio thread uses the tuning. Any thread can set the root key and the
- * tuning frequency. The audio thread reads the keys, which change with all of
- * these when it calls adoptPending().
+ * the audio thread uses the tuning. The audio thread switches to the tables of
+ * the last load when it calls adoptPending(). It sets the root key and the
+ * tuning frequency, and reads the keys.
  */
 class Tuning {
 public:
@@ -36,7 +36,7 @@ public:
     void setLogger(Logger* logger) noexcept;
 
     /**
-     * @brief Apply the last load, root key and tuning frequency to the keys, on
+     * @brief Switch to the tables of the last load if there are new ones, on
      * the audio thread. This does not allocate.
      */
     void adoptPending() noexcept;
@@ -62,26 +62,32 @@ public:
     bool loadKbmString(const std::string& text);
 
     /**
-     * @brief Set the root key, on any thread. It replaces the loaded keyboard
-     * mapping.
+     * @brief Drop the loaded keyboard mapping and stop watching its file, but
+     * keep its root key and tuning frequency.
      */
-    void setScalaRootKey(int rootKey) noexcept;
+    void resetMapping();
+
+    /**
+     * @brief Set the root key, on the audio thread. It replaces the loaded
+     * keyboard mapping.
+     */
+    void setScalaRootKey(int rootKey);
 
     /**
      * @brief Get the root key, on any thread. A load changes it at once.
      */
-    int getScalaRootKey() const noexcept;
+    int getScalaRootKey() const;
 
     /**
-     * @brief Set the tuning frequency, on any thread. It replaces the loaded
-     * keyboard mapping.
+     * @brief Set the tuning frequency, on the audio thread. It replaces the
+     * loaded keyboard mapping.
      */
-    void setTuningFrequency(float frequency) noexcept;
+    void setTuningFrequency(float frequency);
 
     /**
      * @brief Get the tuning frequency, on any thread. A load changes it at once.
      */
-    float getTuningFrequency() const noexcept;
+    float getTuningFrequency() const;
 
     /**
      * @brief Load the equal-temperament scale.
@@ -92,7 +98,7 @@ public:
      * @brief Get the MIDI key frequency under the present tuning.
      *
      * @par Thread-safety constraints
-     * - @b RT: audio thread only; call adoptPending() first to see the last changes
+     * - @b RT: audio thread only; call adoptPending() first to see the last load
      */
     float getFrequencyOfKey(int midiKey) const;
 
@@ -102,7 +108,7 @@ public:
      * Unmapped keys (marked 'x' in a KBM file) return false.
      *
      * @par Thread-safety constraints
-     * - @b RT: audio thread only; call adoptPending() first to see the last changes
+     * - @b RT: audio thread only; call adoptPending() first to see the last load
      */
     bool isKeyMapped(int midiKey) const;
 
@@ -110,7 +116,7 @@ public:
      * @brief Get the fractional MIDI key reconverted into equal temperament scale.
      *
      * @par Thread-safety constraints
-     * - @b RT: audio thread only; call adoptPending() first to see the last changes
+     * - @b RT: audio thread only; call adoptPending() first to see the last load
      */
     float getKeyFractional12TET(int midiKey) const;
 

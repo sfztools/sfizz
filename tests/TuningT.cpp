@@ -415,7 +415,6 @@ TEST_CASE("[Tuning] setTuningFrequency and setScalaRootKey override active KBM m
 
     // Even setting the same root key (60) must clear the custom KBM mapping
     tuning.setScalaRootKey(60);
-    tuning.adoptPending();
     REQUIRE(tuning.isKeyMapped(62));
 }
 
@@ -459,7 +458,6 @@ TEST_CASE("[Tuning] The root key and the tuning frequency apply on top of a pend
     {
         REQUIRE(tuning.loadScalaString(fiveToneScale));
         tuning.setTuningFrequency(432.0f);
-        tuning.adoptPending();
         REQUIRE(tuning.getFrequencyOfKey(69) == Approx(432.0).margin(0.01));
         REQUIRE(tuning.getFrequencyOfKey(70) == Approx(432.0 * std::pow(2.0, 0.2)).margin(0.01));
     }
@@ -469,7 +467,6 @@ TEST_CASE("[Tuning] The root key and the tuning frequency apply on top of a pend
         REQUIRE(tuning.loadKbmString(keyboardMap(48, 432.0f)));
         REQUIRE(tuning.getScalaRootKey() == 48);
         tuning.setTuningFrequency(442.0f);
-        tuning.adoptPending();
         REQUIRE(tuning.isKeyMapped(62));
         REQUIRE(tuning.getScalaRootKey() == 48);
         REQUIRE(tuning.getTuningFrequency() == 442.0f);
@@ -542,13 +539,10 @@ TEST_CASE("[Tuning] Loads run while another thread sets and reads the tuning")
         while (running.load()) {
             tuning.adoptPending();
             if (cycle % 3 == 0) {
-                // Not the frequency of the mapping
-                const float frequency = 433.0f + static_cast<float>(cycle % 20);
+                const float frequency = 430.0f + static_cast<float>(cycle % 20);
                 tuning.setTuningFrequency(frequency);
-                tuning.adoptPending();
-                // The tables and the getter agree, unless a mapping was loaded since
-                if (tuning.getTuningFrequency() == frequency
-                    && (std::abs(tuning.getFrequencyOfKey(69) - frequency) > 0.01f || !tuning.isKeyMapped(62)))
+                // The tables and the getter agree on this thread
+                if (std::abs(tuning.getFrequencyOfKey(69) - frequency) > 0.01f || !tuning.isKeyMapped(62))
                     ++numErrors;
             }
 

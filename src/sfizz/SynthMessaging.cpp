@@ -589,17 +589,15 @@ void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const 
         return;
     }
 
-    // Many controllers only send floats or integers, so every option takes both.
-    // The other types only make sense for the options which are on or off.
-    const bool isSwitch = spec.type == HostOptionSpec::Type::Bool;
+    // Only the type that the option has, and nothing for an unknown text
     absl::optional<float> value;
-    if (type == "i")
-        value = static_cast<float>(args[0].i);
-    else if (type == "f")
+    if (spec.type == HostOptionSpec::Type::Float && type == "f")
         value = args[0].f;
-    else if (isSwitch && (type == "T" || type == "F"))
+    else if (spec.type == HostOptionSpec::Type::Int && type == "i")
+        value = static_cast<float>(args[0].i);
+    else if (spec.type == HostOptionSpec::Type::Bool && (type == "T" || type == "F"))
         value = type == "T" ? 1.0f : 0.0f;
-    else if (isSwitch && type == "s") {
+    else if (*option == HostOption::SustainCancelsRelease && type == "s") {
         if (const auto on = Opcode::readOptional(Default::sustainCancelsRelease, args[0].s))
             value = *on ? 1.0f : 0.0f;
     }

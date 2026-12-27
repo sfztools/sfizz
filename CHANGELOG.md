@@ -69,8 +69,7 @@ This project tries to adhere to [Semantic Versioning][2].
 
 - An option set by message, such as `/sustain_cancels_release`, now lasts after
   the next load, like the ones set by function. A value out of range moves to the
-  closest bound instead of the default. Every option takes a value of type `f` or
-  `i`.
+  closest bound instead of the default.
 - `sfizz_set_volume` can be called on any thread.
 - A region whose sample is missing or unreadable keeps its number, instead of
   shifting the ones after it: `/regionN` is now always the Nth `<region>` of the

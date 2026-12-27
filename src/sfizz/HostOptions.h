@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <initializer_list>
 
 namespace sfz {
 
@@ -50,7 +51,7 @@ struct HostOptionSpec {
     float lower;
     float upper;
 
-    //! The closest value that the option can have, for a @p value which is a number.
+    //! The closest value that the option can have.
     float adjust(float value) const noexcept;
 };
 
@@ -60,9 +61,6 @@ absl::optional<HostOption> findHostOption(absl::string_view path) noexcept;
 /**
  * @brief The values that the host gave to the options. Any thread can read and
  * set them; the audio thread takes the ones that changed at its next call.
- *
- * Synth::setOption() sets them, and keeps those of the tuning in Tuning instead,
- * since a keyboard mapping changes them too.
  */
 class HostOptions {
 public:
@@ -74,9 +72,20 @@ public:
     }
 
     /**
-     * @brief Set the value, which has to be in the range of the option.
+     * @brief Set the value, moved into the range of the option.
+     *
+     * @return @false if it is not a number, in which case nothing changes
      */
-    void set(HostOption option, float value) noexcept;
+    bool set(HostOption option, float value) noexcept;
+
+    /**
+     * @brief Check if one of these options has a change that the audio thread
+     * did not see yet.
+     */
+    bool hasChanges(std::initializer_list<HostOption> options) const noexcept
+    {
+        return (changed_.load(std::memory_order_acquire) & bits(options)) != 0;
+    }
 
     /**
      * @brief Call a function with each option that changed, on the audio thread.
@@ -95,8 +104,18 @@ public:
         }
     }
 
+    /**
+     * @brief Take back the changes of these options that the audio thread did
+     * not see yet.
+     *
+     * @return what to give to restoreChanges() to cancel this
+     */
+    unsigned withdrawChanges(std::initializer_list<HostOption> options) noexcept;
+    void restoreChanges(unsigned changes) noexcept { changed_.fetch_or(changes, std::memory_order_release); }
+
 private:
     static constexpr unsigned bit(HostOption option) noexcept { return 1u << static_cast<unsigned>(option); }
+    static unsigned bits(std::initializer_list<HostOption> options) noexcept;
     static_assert(numHostOptions <= 32, "One bit for each option");
 
     std::array<std::atomic<float>, numHostOptions> values_;

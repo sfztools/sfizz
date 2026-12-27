@@ -219,7 +219,7 @@ public:
      *
      * @return @false if the value is not a number, in which case nothing changes.
      */
-    bool setOption(HostOption option, float value) noexcept;
+    bool setOption(HostOption option, float value) noexcept { return options_.set(option, value); }
     /**
      * @brief Get the last value that the host gave to an option, or its
      * default, on any thread. A keyboard mapping also changes the root key and
@@ -934,6 +934,18 @@ private:
     {
         return mode == ProcessFreewheeling ? HostOption::FreewheelingOscillatorQuality : HostOption::OscillatorQuality;
     }
+
+    /**
+     * @brief Load a keyboard mapping, which replaces the root key and the
+     * tuning frequency of the host.
+     */
+    bool loadMapping(absl::FunctionRef<bool(Tuning&)> load);
+
+    /**
+     * @brief Get the tuning on the control thread, without the mapping if the
+     * host replaced it by an option that the audio thread did not apply yet.
+     */
+    Tuning& controlTuning();
 
     /**
      * @brief Reply to a message about what a load fixes: it reads nothing that

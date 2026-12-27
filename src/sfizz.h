@@ -891,8 +891,9 @@ SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned in
  * The audio thread applies the value at its next call. A value out of the range
  * of the option moves to its closest bound. The options keep their values when
  * another file is loaded. The same paths work with sfizz_send_message() on the
- * audio thread, with a value of type `f` or `i`; the options which are on or off
- * take `T`, `F`, and `s` with the text of an opcode such as `on` too.
+ * audio thread, with a value of type `f`, `i` for the options which are integers
+ * (the qualities, `/scala_root_key` and `/retiring/instruments`), or `T` and `F`
+ * for the ones which are on or off.
  *
  * | Path                               | Range         | Default | Meaning |
  * |------------------------------------|---------------|---------|---------|

@@ -200,24 +200,25 @@ TEST_CASE("[Options] A message only sets a value that the option can have")
     const auto integer = [](int value) { sfizz_arg_t arg {}; arg.i = value; return arg; };
     const auto text = [](const char* value) { sfizz_arg_t arg {}; arg.s = value; return arg; };
 
-    // Any option takes both types of numbers
-    sendValue("/volume", "i", integer(-6));
-    REQUIRE(option(synth, "/volume") == -6.0f);
-    sendValue("/sample_quality", "f", number(4.0f));
-    REQUIRE(option(synth, "/sample_quality") == 4.0f);
-    sendValue("/legacy_levels", "f", number(1.0f));
-    REQUIRE(option(synth, "/legacy_levels") == 1.0f);
+    sendValue("/volume", "f", number(-6.0f));
+    sendValue("/sample_quality", "i", integer(4));
 
-    // Only a switch can be on or off
-    for (const char* sig : { "T", "F", "N", "ff" }) {
+    // Each option has one type
+    for (const char* sig : { "T", "F", "N", "i", "ff" }) {
         INFO(sig);
         send("/volume", sig);
         REQUIRE(option(synth, "/volume") == -6.0f);
         send("/tuning_frequency", sig);
         REQUIRE(option(synth, "/tuning_frequency") == 440.0f);
+    }
+    for (const char* sig : { "T", "F", "N", "f", "ii" }) {
+        INFO(sig);
         send("/sample_quality", sig);
         REQUIRE(option(synth, "/sample_quality") == 4.0f);
     }
+    sendValue("/legacy_levels", "f", number(1.0f));
+    sendValue("/legacy_levels", "i", integer(1));
+    REQUIRE(option(synth, "/legacy_levels") == 0.0f);
     sendValue("/volume", "s", text("on"));
     REQUIRE(option(synth, "/volume") == -6.0f);
     sendValue("/sustain_cancels_release", "s", text("on"));
@@ -235,8 +236,6 @@ TEST_CASE("[Options] A message only sets a value that the option can have")
     REQUIRE(option(synth, "/volume") == -6.0f);
     sendValue("/tuning_frequency", "f", number(nan));
     REQUIRE(option(synth, "/tuning_frequency") == 440.0f);
-    sendValue("/sustain_cancels_release", "f", number(nan));
-    REQUIRE(option(synth, "/sustain_cancels_release") == 0.0f);
 }
 
 TEST_CASE("[Options] The volume applies to the next block")
