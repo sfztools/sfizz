@@ -219,6 +219,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- A CC that moves by one step of a `_stepccN` opcode could crash, with a division by
+  zero.
 - A `/voice&` message with an index above 2147483647 no longer reads out of
   bounds.
 - Loading a file or string again with a relative path looked for its samples and
