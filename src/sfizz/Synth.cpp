@@ -157,6 +157,21 @@ void Synth::resetInstruments() noexcept
     stopRetiringInstruments();
 }
 
+float Synth::getOption(HostOption option) const noexcept
+{
+    // A keyboard mapping changes these too, so the tuning has the last value
+    // unless the audio thread still has to apply the option
+    if (!options_.hasChanges({ option })) {
+        if (option == HostOption::TuningFrequency)
+            return resources_.getTuning().getTuningFrequency();
+
+        if (option == HostOption::ScalaRootKey)
+            return static_cast<float>(resources_.getTuning().getScalaRootKey());
+    }
+
+    return options_.get(option);
+}
+
 void Synth::applyHostOptions() noexcept
 {
     // Only the options that changed, so that a file's hint stays
@@ -347,7 +362,7 @@ bool Synth::loadSfz(const fs::path& path, std::shared_ptr<const FileSource> sour
     // stops the oldest one
     freeReplacedInstruments();
 
-    if (lastPath_ == path && lastSource_ && lastSource_->identity() == source->identity()) {
+    if (lastPath_ == path && lastSource_ == source) {
         resources_.getLogger().log(LogMessage::Info, "Reloading the current file");
     } else {
         // The first file replaces none, and keeps the CCs already sent
@@ -423,12 +438,12 @@ bool Synth::loadSfzString(const fs::path& path, absl::string_view text, std::sha
 
 bool Synth::loadScalaFile(const fs::path& path)
 {
-    return resources_.getTuning().loadScalaFile(path);
+    return controlTuning().loadScalaFile(path);
 }
 
 bool Synth::loadScalaString(const std::string& text)
 {
-    return resources_.getTuning().loadScalaString(text);
+    return controlTuning().loadScalaString(text);
 }
 
 bool Synth::loadKbmFile(const fs::path& path)
@@ -444,17 +459,24 @@ bool Synth::loadKbmString(const std::string& text)
 bool Synth::loadMapping(absl::FunctionRef<bool(Tuning&)> load)
 {
     // The mapping has a root key and a frequency of its own, which replace the
-    // ones that the host set before, even if the audio thread did not run yet
-    Tuning& tuning = resources_.getTuning();
+    // ones that the host set before, even if the audio thread did not run yet.
+    // The ones that the host sets from now on replace the mapping.
     const unsigned withdrawn = options_.withdrawChanges({ HostOption::TuningFrequency, HostOption::ScalaRootKey });
-    if (!load(tuning)) {
+    if (!load(resources_.getTuning())) {
         options_.restoreChanges(withdrawn);
         return false;
     }
 
-    options_.follow(HostOption::TuningFrequency, tuning.getTuningFrequency());
-    options_.follow(HostOption::ScalaRootKey, static_cast<float>(tuning.getScalaRootKey()));
     return true;
+}
+
+Tuning& Synth::controlTuning()
+{
+    Tuning& tuning = resources_.getTuning();
+    if (options_.hasChanges({ HostOption::TuningFrequency, HostOption::ScalaRootKey }))
+        tuning.resetMapping();
+
+    return tuning;
 }
 
 int Synth::getNumActiveVoices() const noexcept
@@ -1235,7 +1257,7 @@ bool Synth::shouldReloadScala()
 
 bool Synth::shouldReloadKbm()
 {
-    return resources_.getTuning().shouldReloadKbm();
+    return controlTuning().shouldReloadKbm();
 }
 
 const Synth::CallbackBreakdown& Synth::getCallbackBreakdown() const noexcept

@@ -6,7 +6,6 @@
 
 #include "TestHelpers.h"
 #include "sfizz.h"
-#include "sfizz.h"
 #include "sfizz/Synth.h"
 #include "sfizz/Voice.h"
 #include "sfizz/SfzHelpers.h"

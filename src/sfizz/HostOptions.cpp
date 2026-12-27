@@ -6,10 +6,11 @@
 
 #include "HostOptions.h"
 #include "Defaults.h"
+#include "MathHelpers.h"
 #include "Tuning.h"
-#include "utility/Debug.h"
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 
 namespace sfz {
 
@@ -73,24 +74,29 @@ HostOptions::HostOptions() noexcept
         values_[i].store(hostOptionSpec(static_cast<HostOption>(i)).defaultValue, std::memory_order_relaxed);
 }
 
-void HostOptions::set(HostOption option, float value) noexcept
+bool HostOptions::set(HostOption option, float value) noexcept
 {
-    follow(option, hostOptionSpec(option).adjust(value));
+    if (fp_isnan(value))
+        return false;
+
+    values_[static_cast<size_t>(option)].store(hostOptionSpec(option).adjust(value), std::memory_order_relaxed);
     changed_.fetch_or(bit(option), std::memory_order_release);
+    return true;
 }
 
-void HostOptions::follow(HostOption option, float value) noexcept
-{
-    values_[static_cast<size_t>(option)].store(value, std::memory_order_relaxed);
-}
-
-unsigned HostOptions::withdrawChanges(std::initializer_list<HostOption> options) noexcept
+unsigned HostOptions::bits(std::initializer_list<HostOption> options) noexcept
 {
     unsigned bits = 0;
     for (HostOption option : options)
         bits |= bit(option);
 
-    return changed_.fetch_and(~bits, std::memory_order_acq_rel) & bits;
+    return bits;
+}
+
+unsigned HostOptions::withdrawChanges(std::initializer_list<HostOption> options) noexcept
+{
+    const unsigned withdrawn = bits(options);
+    return changed_.fetch_and(~withdrawn, std::memory_order_acq_rel) & withdrawn;
 }
 
 } // namespace sfz

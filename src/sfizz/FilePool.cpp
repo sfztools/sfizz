@@ -757,7 +757,7 @@ absl::optional<FileCacheKey> FileLoader::resolveKey(const FileId& fileId) const 
         return {};
 
     FileCacheKey key;
-    key.sourceIdentity = source_->identity();
+    key.sourceIdentity = source_.get();
     key.path = std::move(file->path);
     key.reverse = fileId.isReverse();
     key.fileSize = file->size;
