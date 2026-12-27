@@ -50,6 +50,87 @@ typedef union {
     uint8_t m[4]; /**< 4-byte midi message union value */
 } sfizz_arg_t;
 
+//! @cond Doxygen_Suppress
+// The unnamed unions are standard in C11 and C++, and an extension in C99
+#if defined __GNUC__
+  #define SFIZZ_ANONYMOUS_UNION __extension__
+#else
+  #define SFIZZ_ANONYMOUS_UNION
+#endif
+//! @endcond
+
+/**
+ * @brief A typed value exchanged with sfizz_set_option(), sfizz_get_option()
+ *        and sfizz_query_instrument().
+ * @since 2.0.0
+ *
+ * The @c type field uses the same OSC type tags as sfizz_receive_t:
+ * - @c 'i': 32-bit signed integer (@c i)
+ * - @c 'h': 64-bit signed integer (@c h)
+ * - @c 'f': 32-bit floating point (@c f)
+ * - @c 's': null-terminated UTF-8 string (@c s)
+ * - @c 'b': binary blob (@c b)
+ * - @c 'T': boolean true (no union member)
+ * - @c 'F': boolean false (no union member)
+ * - @c 'N': nil / no value (no union member)
+ */
+typedef struct {
+    char type;
+    SFIZZ_ANONYMOUS_UNION union {
+        int32_t i;
+        int64_t h;
+        float f;
+        const char* s;
+        sfizz_blob_t b;
+    };
+} sfizz_value_t;
+#undef SFIZZ_ANONYMOUS_UNION
+
+/** @brief Construct a 32-bit integer sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_int(int32_t value)
+{
+    sfizz_value_t v;
+    v.type = 'i';
+    v.i = value;
+    return v;
+}
+
+/** @brief Construct a 64-bit integer sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_int64(int64_t value)
+{
+    sfizz_value_t v;
+    v.type = 'h';
+    v.h = value;
+    return v;
+}
+
+/** @brief Construct a floating-point sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_float(float value)
+{
+    sfizz_value_t v;
+    v.type = 'f';
+    v.f = value;
+    return v;
+}
+
+/** @brief Construct a boolean sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_bool(bool value)
+{
+    sfizz_value_t v;
+    v.type = value ? 'T' : 'F';
+    v.h = 0;
+    return v;
+}
+
+/** @brief Construct a string sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_string(const char* value)
+{
+    sfizz_value_t v;
+    v.type = 's';
+    v.s = value;
+    return v;
+}
+
 /**
  * @brief Generic message receiving function
  * @since 1.0.0
@@ -57,7 +138,7 @@ typedef union {
 typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
 /// @brief Well-known paths for the log/trace/event messages emitted by the synth engine.
-/// @since 1.3.0
+/// @since 2.0.0
 ///
 /// The messages are split in three namespaces, by audience:
 /// - /log: human-readable text, for consoles and log files.
@@ -106,9 +187,6 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 ///   text logs or "/trace/voice/*" for all voice events.
 /// - A trailing "//*" matches the whole subtree at any depth (OSC 1.1), e.g.
 ///   "/trace//*" for all trace events or "//*" for everything.
-///
-/// Subscribing to these paths with sfizz_subscribe() replaces the former
-/// broadcast callback (sfizz_set_broadcast_callback()), which is deprecated.
 #define SFIZZ_PATH_LOG_DEBUG                     "/log/debug"
 #define SFIZZ_PATH_LOG_INFO                      "/log/info"
 #define SFIZZ_PATH_LOG_WARNING                   "/log/warning"
@@ -124,7 +202,7 @@ typedef void (sfizz_receive_t)(void* data, int delay, const char* path, const ch
 
 /**
  * @brief Severity level of a text log record
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef enum sfizz_log_level {
     SFIZZ_LOG_DEBUG = 0, /**< Debug message */
@@ -135,7 +213,7 @@ typedef enum sfizz_log_level {
 
 /**
  * @brief A buffered text log record, as pumped by sfizz_pump_log()
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef struct sfizz_log_record {
     int delay;                  /**< The delay of the message in the block, in samples */
@@ -147,7 +225,7 @@ typedef struct sfizz_log_record {
 
 /**
  * @brief Function receiving buffered log records from sfizz_pump_log()
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef void (sfizz_log_sink_t)(void* data, const sfizz_log_record_t* record);
 

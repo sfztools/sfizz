@@ -26,6 +26,12 @@
  * - @b RT: the function must be invoked from the Real-time thread
  * - @b CT: the function must be invoked from the Control thread
  * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ *
+ * The functions which send an event, such as a note, a CC or a tempo, take its
+ * delay: its frame in the block of the next call to sfizz_render_block(),
+ * starting from 0. Send the events in the order of their delays. The synth
+ * applies them in the order of the calls, so an event sent after a later one
+ * does not change what that one did, and can replace it.
  */
 
 #pragma once
@@ -43,14 +49,6 @@
   #define SFIZZ_EXPORTED_API
 #endif
 
-//! @cond Doxygen_Suppress
-#if defined _WIN32
-  #define SFIZZ_DEPRECATED_API __declspec(deprecated)
-#else
-  #define SFIZZ_DEPRECATED_API __attribute__ ((deprecated))
-#endif
-//! @endcond
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -62,28 +60,8 @@ extern "C" {
 typedef struct sfizz_synth_t sfizz_synth_t;
 
 /**
- * @brief Oversampling factor
- * @since 0.2.0
- */
-typedef enum {
-    SFIZZ_OVERSAMPLING_X1 = 1,
-    SFIZZ_OVERSAMPLING_X2 = 2,
-    SFIZZ_OVERSAMPLING_X4 = 4,
-    SFIZZ_OVERSAMPLING_X8 = 8
-} sfizz_oversampling_factor_t;
-
-/**
- * @brief Processing mode
- * @since 0.5.0
- */
-typedef enum {
-    SFIZZ_PROCESS_LIVE,
-    SFIZZ_PROCESS_FREEWHEELING,
-} sfizz_process_mode_t;
-
-/**
  * @brief How sfizz_save_file() lays out the headers of the saved file.
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef enum {
     //! Only <region> headers, each with all of its opcodes. The polyphony
@@ -106,7 +84,7 @@ typedef enum {
  * You should change these values if they are not correct for your application.
  * @since 0.2.0
  */
-SFIZZ_EXPORTED_API sfizz_synth_t* sfizz_create_synth();
+SFIZZ_EXPORTED_API sfizz_synth_t* sfizz_create_synth(void);
 
 /**
  * @brief Frees an existing sfizz synth.
@@ -115,14 +93,6 @@ SFIZZ_EXPORTED_API sfizz_synth_t* sfizz_create_synth();
  * @param synth  The synth to destroy.
  */
 SFIZZ_EXPORTED_API void sfizz_free(sfizz_synth_t* synth);
-
-/**
- * @brief Adds a reference to an existing sfizz synth.
- * @since 1.0.0
- *
- * @param synth  The synth to reference.
- */
-SFIZZ_EXPORTED_API void sfizz_add_ref(sfizz_synth_t* synth);
 
 /**
  * @brief Loads an SFZ file.
@@ -181,14 +151,14 @@ SFIZZ_EXPORTED_API bool sfizz_load_string(sfizz_synth_t* synth, const char* path
 /**
  * @brief Files that the host gives to the synth, where the synth cannot open
  *        them by path.
- * @since 1.3.0
+ * @since 2.0.0
  */
 typedef struct sfizz_file_source_t sfizz_file_source_t;
 
 /**
  * @brief How the synth reads the files of the host: the SFZ file, the files
  *        that it includes and its samples.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * The paths that the synth asks for start from the path given to
  * sfizz_load_file_from_source() or sfizz_load_string_from_source(). When loading
@@ -245,7 +215,7 @@ typedef struct {
 
 /**
  * @brief Creates a source which reads the files through functions of the host.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param callbacks  The functions, which are copied.
  * @param data       The opaque data pointer which is passed to the functions.
@@ -257,7 +227,7 @@ SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_file_source(const sfizz_fil
 
 /**
  * @brief Creates a source which reads files from memory.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * The files are found with another casing if the exact path does not exist, as
  * they are in the file system.
@@ -269,7 +239,7 @@ SFIZZ_EXPORTED_API sfizz_file_source_t* sfizz_create_memory_file_source(void);
 /**
  * @brief Adds a file to a source in memory, or replaces the one with the same
  *        path.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * Load the instrument again after replacing one of its files: until then, its
  * samples can stream from the new file.
@@ -289,7 +259,7 @@ SFIZZ_EXPORTED_API bool sfizz_add_memory_file(sfizz_file_source_t* source, const
 /**
  * @brief Removes a file from a source in memory. The samples that stream from it
  *        then only play what is already loaded.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * This can be called from any thread, including while an instrument plays from
  * the source.
@@ -303,7 +273,7 @@ SFIZZ_EXPORTED_API bool sfizz_remove_memory_file(sfizz_file_source_t* source, co
 
 /**
  * @brief Frees the handle of a source.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * This can be done right after a load. The synth keeps what it needs of the
  * source as long as it uses it.
@@ -314,7 +284,7 @@ SFIZZ_EXPORTED_API void sfizz_free_file_source(sfizz_file_source_t* source);
 
 /**
  * @brief Loads an SFZ file from the files of the host.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * This is similar to sfizz_load_file(), but the SFZ file, the files that it
  * includes and its samples all come from the source. Two loads from the same
@@ -336,7 +306,7 @@ SFIZZ_EXPORTED_API bool sfizz_load_file_from_source(sfizz_synth_t* synth, const 
 /**
  * @brief Loads an SFZ file from textual data, whose included files and samples
  *        come from the files of the host.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth   The synth.
  * @param path    The virtual path of the SFZ file in the source, where it is not
@@ -360,7 +330,7 @@ SFIZZ_EXPORTED_API bool sfizz_load_string_from_source(sfizz_synth_t* synth, cons
  * opcodes left at their default value are not written. Sample and image
  * paths are written relative to the saved file. Loading the saved file gives
  * back the same instrument.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth  The synth.
  * @param path   A null-terminated string representing the path of the file to write.
@@ -379,7 +349,7 @@ SFIZZ_EXPORTED_API bool sfizz_save_file(sfizz_synth_t* synth, const char* path, 
 /**
  * @brief Writes the loaded instrument as SFZ text, like sfizz_save_file(),
  *        for callers that store the text themselves.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth  The synth.
  * @param path   A null-terminated string representing the path the text will
@@ -389,14 +359,14 @@ SFIZZ_EXPORTED_API bool sfizz_save_file(sfizz_synth_t* synth, const char* path, 
  * @param mode   How the <global>, <master> and <group> headers are laid out.
  *               SFIZZ_EXPORT_GROUPS_ONLY is a good default.
  *
- * @return A newly allocated string, which must be freed after use using
- *         sfizz_free_memory(), or NULL if an argument is invalid.
+ * @return The text, or NULL if an argument is invalid. It belongs to the
+ *         synth, and is valid until the next call to this function.
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
  * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
-SFIZZ_EXPORTED_API char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode);
+SFIZZ_EXPORTED_API const char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode);
 
 /**
  * @brief Sets the tuning from a Scala file loaded from the file system.
@@ -469,116 +439,13 @@ SFIZZ_EXPORTED_API bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* pa
 SFIZZ_EXPORTED_API bool sfizz_load_kbm_string(sfizz_synth_t* synth, const char* text);
 
 /**
- * @brief Sets the scala root key.
- * @since 0.4.0
- *
- * @param synth     The synth.
- * @param root_key  The MIDI number of the Scala root key (default 60 for C4).
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_scala_root_key(sfizz_synth_t* synth, int root_key);
-
-/**
- * @brief Gets the scala root key.
- * @since 0.4.0
- *
- * @param synth  The synth.
- *
- * @return The MIDI number of the Scala root key (default 60 for C4).
- */
-SFIZZ_EXPORTED_API int sfizz_get_scala_root_key(sfizz_synth_t* synth);
-
-/**
- * @brief Sets the reference tuning frequency.
- * @since 0.4.0
- *
- * @param synth      The synth.
- * @param frequency  The frequency which indicates where standard tuning A4 is (default 440 Hz).
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_tuning_frequency(sfizz_synth_t* synth, float frequency);
-
-/**
- * @brief Gets the reference tuning frequency.
- * @since 0.4.0
- *
- * @param synth  The synth.
- *
- * @return The frequency which indicates where standard tuning A4 is (default 440 Hz).
- */
-SFIZZ_EXPORTED_API float sfizz_get_tuning_frequency(sfizz_synth_t* synth);
-
-/**
- * @brief Configure stretch tuning using a predefined parametric Railsback curve.
- *
- * A ratio 1/2 is supposed to match the average piano; 0 disables (the default).
- * @since 0.4.0
- *
- * @param synth  The synth.
- * @param ratio  The parameter in domain 0-1.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_load_stretch_tuning_by_ratio(sfizz_synth_t* synth, float ratio);
-
-/**
- * @brief Return the number of regions in the currently loaded SFZ file.
- *
- * This counts every `<region>` of the file, and the N in the `/regionN/...`
- * messages is its 0-based position in the file. A region whose sample is
- * missing or unreadable keeps its number but never plays, and
- * `/regionN/enabled` replies false for it.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_regions(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of groups in the currently loaded SFZ file.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_groups(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of masters in the currently loaded SFZ file.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_masters(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of curves in the currently loaded SFZ file.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_curves(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of preloaded samples for the current SFZ file.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API size_t sfizz_get_num_preloaded_samples(sfizz_synth_t* synth);
-
-/**
  * @brief Return the number of active voices.
  *
  * Note that this function is a basic indicator and does not aim to be perfect.
  * In particular, it runs on the calling thread so voices may well start or stop
  * while the function is checking which voice is active. The count includes
  * the voices of the previous instruments that still play out after a load,
- * so it can exceed sfizz_get_num_voices().
+ * so it can exceed the number given to sfizz_set_num_voices().
  * @since 0.2.0
  *
  * @param synth  The synth.
@@ -631,10 +498,6 @@ SFIZZ_EXPORTED_API void sfizz_set_sample_rate(sfizz_synth_t* synth, float sample
  * @brief Send a note on event to the synth.
  * @since 0.2.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth        The synth.
  * @param delay        The delay of the event in the block, in samples.
  * @param note_number  The MIDI note number, in domain 0 to 127.
@@ -649,10 +512,6 @@ SFIZZ_EXPORTED_API void sfizz_send_note_on(sfizz_synth_t* synth, int delay, int 
  * @brief Send a high-precision on event to the synth.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth        The synth.
  * @param delay        The delay of the event in the block, in samples.
  * @param note_number  The MIDI note number, in domain 0 to 127.
@@ -666,10 +525,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_note_on(sfizz_synth_t* synth, int delay, i
 /**
  * @brief Send a note off event to the synth.
  * @since 0.2.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
  *
  * As per the SFZ spec the velocity of note-off events is usually replaced by
  * the note-on velocity.
@@ -688,10 +543,6 @@ SFIZZ_EXPORTED_API void sfizz_send_note_off(sfizz_synth_t* synth, int delay, int
  * @brief Send a high-precision note off event to the synth.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * As per the SFZ spec the velocity of note-off events is usually replaced by
  * the note-on velocity.
  *
@@ -709,10 +560,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_note_off(sfizz_synth_t* synth, int delay, 
  * @brief Send a CC event to the synth.
  * @since 0.2.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth      The synth.
  * @param delay      The delay of the event in the block, in samples.
  * @param cc_number  The MIDI CC number, in domain 0 to 127.
@@ -727,10 +574,6 @@ SFIZZ_EXPORTED_API void sfizz_send_cc(sfizz_synth_t* synth, int delay, int cc_nu
  * @brief Send a high precision CC event to the synth.
  * @since 0.4.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth       The synth.
  * @param delay       The delay of the event in the block, in samples.
  * @param cc_number   The MIDI CC number, in domain 0 to 127.
@@ -744,10 +587,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hdcc(sfizz_synth_t* synth, int delay, int cc_
 /**
  * @brief Send a program change event to the synth.
  * @since 1.2.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
  *
  * @param synth      The synth.
  * @param delay      The delay of the event in the block, in samples.
@@ -765,10 +604,6 @@ SFIZZ_EXPORTED_API void sfizz_send_program_change(sfizz_synth_t* synth, int dela
  * This updates the CC value known to the synth, but without performing
  * additional MIDI-specific interpretations. (eg. the CC 120 and up)
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth       The synth.
  * @param delay       The delay of the event in the block, in samples.
  * @param cc_number   The MIDI CC number, in domain 0 to 127.
@@ -783,10 +618,6 @@ SFIZZ_EXPORTED_API void sfizz_automate_hdcc(sfizz_synth_t* synth, int delay, int
  * @brief Send a pitch wheel event.
  * @since 0.2.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth  The synth.
  * @param delay  The delay.
  * @param pitch  The pitch.
@@ -800,10 +631,6 @@ SFIZZ_EXPORTED_API void sfizz_send_pitch_wheel(sfizz_synth_t* synth, int delay, 
  * @brief Send a high-precision pitch wheel event.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth  The synth.
  * @param delay  The delay.
  * @param pitch  The normalized pitch, in domain -1 to 1.
@@ -814,30 +641,8 @@ SFIZZ_EXPORTED_API void sfizz_send_pitch_wheel(sfizz_synth_t* synth, int delay, 
 SFIZZ_EXPORTED_API void sfizz_send_hd_pitch_wheel(sfizz_synth_t* synth, int delay, float pitch);
 
 /**
- * @brief Send an aftertouch event.
- * @since 0.2.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
- * @param synth      The synth.
- * @param delay      The delay at which the event occurs; this should be lower
- *                   than the size of the block in the next call to sfizz_render_block().
- * @param aftertouch The aftertouch value, in domain 0 to 127.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_send_aftertouch(sfizz_synth_t* synth, int delay, int aftertouch);
-
-/**
  * @brief Send a channel aftertouch (channel pressure) event.
  * @since 1.0.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
  *
  * @param synth      The synth.
  * @param delay      The delay at which the event occurs; this should be lower
@@ -853,10 +658,6 @@ SFIZZ_EXPORTED_API void sfizz_send_channel_aftertouch(sfizz_synth_t* synth, int 
  * @brief Send a high-precision aftertouch event.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth      The synth.
  * @param delay      The delay at which the event occurs; this should be lower
  *                   than the size of the block in the next call to sfizz_render_block().
@@ -871,10 +672,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_channel_aftertouch(sfizz_synth_t* synth, i
  * @brief Send a polyphonic aftertouch event.
  *      This feature is experimental and needs more testing in the internal engine.
  * @since 1.0.0
- *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
  *
  * @param synth         The synth.
  * @param delay         The delay at which the event occurs; this should be lower
@@ -892,10 +689,6 @@ SFIZZ_EXPORTED_API void sfizz_send_poly_aftertouch(sfizz_synth_t* synth, int del
  *        This feature is experimental and needs more testing in the internal engine.
  * @since 1.0.0
  *
- * This command should be delay-ordered with all other midi-type events
- * (notes, CCs, aftertouch and pitch-wheel), otherwise the behavior of the
- * synth is undefined.
- *
  * @param synth         The synth.
  * @param delay         The delay at which the event occurs; this should be lower
  *                      than the size of the block in the next call to sfizz_render_block().
@@ -910,28 +703,6 @@ SFIZZ_EXPORTED_API void sfizz_send_hd_poly_aftertouch(sfizz_synth_t* synth, int 
 /**
  * @brief Send a tempo event.
  *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
- *
- * @since 0.2.0
- *
- * @param synth             The synth.
- * @param delay             The delay.
- * @param seconds_per_beat  The seconds per beat.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_send_tempo(sfizz_synth_t* synth, int delay, float seconds_per_beat);
-
-/**
- * @brief Send a tempo event.
- *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
- *
  * @since 1.0.0
  *
  * @param synth             The synth.
@@ -945,10 +716,6 @@ SFIZZ_EXPORTED_API void sfizz_send_bpm_tempo(sfizz_synth_t* synth, int delay, fl
 
 /**
  * @brief Send the time signature.
- *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
  *
  * @since 0.5.0
  *
@@ -965,10 +732,6 @@ SFIZZ_EXPORTED_API void sfizz_send_time_signature(sfizz_synth_t* synth, int dela
 /**
  * @brief Send the time position.
  *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
- *
  * @since 0.5.0
  *
  * @param synth     The synth.
@@ -983,10 +746,6 @@ SFIZZ_EXPORTED_API void sfizz_send_time_position(sfizz_synth_t* synth, int delay
 
 /**
  * @brief Send the playback state.
- *
- * This command should be delay-ordered with all other time/signature commands, namely
- * sfizz_send_tempo(), sfizz_send_time_signature(), sfizz_send_time_position(),
- * and sfizz_send_playback_state(), otherwise the behavior of the synth is undefined.
  *
  * @since 0.5.0
  *
@@ -1023,200 +782,70 @@ SFIZZ_EXPORTED_API void sfizz_send_playback_state(sfizz_synth_t* synth, int dela
 SFIZZ_EXPORTED_API void sfizz_render_block(sfizz_synth_t* synth, float** channels, int num_channels, int num_frames);
 
 /**
- * @brief Get the size of the preloaded data.
+ * @brief Set an engine option.
  *
- * This returns the number of floats used in the preloading buffers.
- * @since 0.2.0
+ * The audio thread applies the value at its next call. A value out of the range
+ * of the option moves to its closest bound. The options keep their values when
+ * another file is loaded. Build @p value with sfizz_value_float(),
+ * sfizz_value_int() or sfizz_value_bool() to match the type of the option. The
+ * same paths and types work with sfizz_send_message() on the audio thread.
  *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API unsigned int sfizz_get_preload_size(sfizz_synth_t* synth);
-
-/**
- * @brief Set the size of the preloaded data in number of floats (not bytes).
+ * | Path                               | Type      | Range         | Default | Meaning |
+ * |------------------------------------|-----------|---------------|---------|---------|
+ * | `/volume`                          | `f`       | -144 to 48    | 0       | Volume of the synth, in dB |
+ * | `/tuning_frequency`                | `f`       | 1 to 20000    | 440     | Frequency of A4, in Hz; replaces the loaded keyboard mapping |
+ * | `/scala_root_key`                  | `i`       | 0 to 127      | 60      | MIDI key of the first note of the scale; replaces the loaded keyboard mapping |
+ * | `/stretch_tuning`                  | `f`       | 0 to 1        | 0       | Amount of stretch tuning, along a Railsback curve |
+ * | `/sample_quality`                  | `i`       | 0 to 10       | 2       | Resampling quality |
+ * | `/freewheeling_sample_quality`     | `i`       | 0 to 10       | 10      | Resampling quality when freewheeling |
+ * | `/oscillator_quality`              | `i`       | 0 to 3        | 1       | Oscillator quality |
+ * | `/freewheeling_oscillator_quality` | `i`       | 0 to 3        | 3       | Oscillator quality when freewheeling |
+ * | `/sustain_cancels_release`         | `T`, `F`  | false or true | false   | Whether pressing the sustain pedal holds again the notes in their release; a file can replace it with `hint_sustain_cancels_release` |
+ * | `/minimum_note_duration`           | `f`       | 0 to 10       | 0       | A note released earlier than this, in seconds, is released when it has played this long |
+ * | `/legacy_levels`                   | `T`, `F`  | false or true | false   | Whether to use the levels of sfizz 1.2 and earlier; reload the file for the CC connections to change |
+ * | `/retiring/instruments`            | `i`       | 0 to 8        | 4       | How many replaced instruments can play out at once after a load; 0 stops the notes on a load |
+ * | `/retiring/silence_level`          | `f`       | -160 to 0     | -90     | Level, in dB, under which the effects of a replaced instrument count as silent |
+ * | `/retiring/silence_time`           | `f`       | 0 to 60       | 1       | How long they stay silent, in seconds, before the replaced instrument stops |
+ * | `/retiring/max_tail`               | `f`       | 0 to 600      | 30      | Longest time, in seconds, that the effects of a replaced instrument ring out |
  *
- * This reads the start of the samples again, and can take a long time to
- * return, unless the new preload size is the same as the current one. The notes
- * that play go on, and the notes started after the next @b RT call use the
- * new data.
- * @since 0.2.0
- *
- * @param      synth         The synth.
- * @param[in]  preload_size  The preload size.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size);
-
-/**
- * @brief Get the internal oversampling rate.
- *
- * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
- *
- * @since 0.2.0
+ * @since 2.0.0
  *
  * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API sfizz_oversampling_factor_t sfizz_get_oversampling_factor(sfizz_synth_t* synth);
-
-/**
- * @brief Set the internal oversampling rate.
+ * @param path   The path of the option.
+ * @param value  The typed value, matching the option's type.
  *
- * @deprecated Since 1.0 this does nothing and is kept for API/ABI compatibility.
- * @since 0.2.0
- *
- * @param      synth         The synth.
- * @param[in]  oversampling  The oversampling factor.
- *
- * @return @true if the oversampling factor was correct, @false otherwise.
+ * @return @false if this version has no such option, if the value has the wrong
+ *         type, or if a float value is not a number. A host can use it to check
+ *         for an option.
  *
  * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
+ * - Any thread can call this function
  */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API bool sfizz_set_oversampling_factor(sfizz_synth_t* synth, sfizz_oversampling_factor_t oversampling);
+SFIZZ_EXPORTED_API bool sfizz_set_option(sfizz_synth_t* synth, const char* path, sfizz_value_t value);
 
 /**
- * @brief Get the default resampling quality.
+ * @brief Get the value of an engine option.
  *
- * This is the quality setting which the engine uses when the instrument
- * does not use the opcode `sample_quality`. The engine uses distinct
- * default quality settings for live mode and freewheeling mode,
- * which both can be accessed by the means of this function.
- * @since 0.4.0
+ * This is the last value that the host set, or the default, even if the audio
+ * thread did not apply it yet, or if the file replaces it with a hint. Loading a
+ * keyboard mapping changes `/tuning_frequency` and `/scala_root_key`.
+ *
+ * Besides the paths of sfizz_set_option(), this reads `/num_voices` (`i`) and
+ * `/preload_size` (`h`), which sfizz_set_num_voices() and
+ * sfizz_set_preload_size() set.
+ *
+ * @since 2.0.0
  *
  * @param      synth  The synth.
- * @param[in]  mode   The processing mode.
+ * @param      path   The path of the option.
+ * @param[out] value  The typed value; unchanged if this version has no such option.
  *
- * @return The sample quality for the given mode, in the range 0 to 10.
- */
-SFIZZ_EXPORTED_API int sfizz_get_sample_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode);
-
-/**
- * @brief Set the default resampling quality.
- *
- * This is the quality setting which the engine uses when the instrument
- * does not use the opcode `sample_quality`. The engine uses distinct
- * default quality settings for live mode and freewheeling mode,
- * which both can be accessed by the means of this function.
- * @since 0.4.0
- *
- * @param      synth    The synth.
- * @param[in]  mode     The processing mode.
- * @param[in]  quality  The desired sample quality, in the range 0 to 10.
+ * @return @false if this version has no such option.
  *
  * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
+ * - Any thread can call this function
  */
-SFIZZ_EXPORTED_API void sfizz_set_sample_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode, int quality);
-
-/**
- * @brief Get the default oscillator quality.
- *
- * This is the quality setting which the engine uses when the instrument
- * does not use the opcode `oscillator_quality`. The engine uses distinct
- * default quality settings for live mode and freewheeling mode,
- * which both can be accessed by the means of this function.
- * @since 1.0.0
- *
- * @param      synth  The synth.
- * @param[in]  mode   The processing mode.
- *
- * @return The oscillator quality for the given mode, in the range 0 to 10.
- */
-SFIZZ_EXPORTED_API int sfizz_get_oscillator_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode);
-
-/**
- * @brief Set the default oscillator quality.
- *
- * This is the quality setting which the engine uses when the instrument
- * does not use the opcode `oscillator_quality`. The engine uses distinct
- * default quality settings for live mode and freewheeling mode,
- * which both can be accessed by the means of this function.
- * @since 1.0.0
- *
- * @param      synth    The synth.
- * @param[in]  mode     The processing mode.
- * @param[in]  quality  The desired oscillator quality, in the range 0 to 10.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_oscillator_quality(sfizz_synth_t* synth, sfizz_process_mode_t mode, int quality);
-
-/**
- * @brief Set whether pressing the sustain pedal cancels the release stage.
- * It can be called while the audio thread renders; the audio thread applies
- * it at its next call.
- * @since 1.2.0
- *
- * @param      synth    The synth.
- * @param value
-*/
-SFIZZ_EXPORTED_API void sfizz_set_sustain_cancels_release(sfizz_synth_t* synth, bool value);
-
-/**
- * @brief Use the levels of sfizz 1.2 and earlier: +3dB make-up gain per pan
- * stage, equal-power width, CC11 connected to amplitude by default, and CC7 and
- * CC10 controlling the volume and the pan unless a region uses them. The CC
- * connections change on the next file load. Hosts can turn it on for projects
- * saved with older versions.
- * It can be called while the audio thread renders; the audio thread applies
- * it at its next call.
- * @since 1.3.0
- *
- * @param      synth    The synth.
- * @param value
-*/
-SFIZZ_EXPORTED_API void sfizz_set_legacy_levels(sfizz_synth_t* synth, bool value);
-
-/**
- * @brief Whether the levels of sfizz 1.2 and earlier are used
- * @since 1.3.0
- *
- * @param      synth    The synth.
-*/
-SFIZZ_EXPORTED_API bool sfizz_get_legacy_levels(sfizz_synth_t* synth);
-
-/**
- * @brief Set the minimum duration of a note, in seconds. A note released
- * earlier has its release postponed until it has played this long, so very
- * short notes from pads or sequencers stay audible. 0 (the default) disables it.
- * @since 1.3.0
- *
- * @param      synth     The synth.
- * @param      duration  The duration in seconds, between 0 and 10.
-*/
-SFIZZ_EXPORTED_API void sfizz_set_minimum_note_duration(sfizz_synth_t* synth, float duration);
-
-/**
- * @brief Get the minimum duration of a note, in seconds.
- * @since 1.3.0
- *
- * @param      synth    The synth.
-*/
-SFIZZ_EXPORTED_API float sfizz_get_minimum_note_duration(sfizz_synth_t* synth);
-
-/**
- * @brief Set the global instrument volume.
- * @since 0.2.0
- *
- * @param synth   The synth.
- * @param volume  The new volume.
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_set_volume(sfizz_synth_t* synth, float volume);
-
-/**
- * @brief Return the global instrument volume.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API float sfizz_get_volume(sfizz_synth_t* synth);
+SFIZZ_EXPORTED_API bool sfizz_get_option(sfizz_synth_t* synth, const char* path, sfizz_value_t* value);
 
 /**
  * @brief Set the number of voices used by the synth.
@@ -1234,31 +863,21 @@ SFIZZ_EXPORTED_API float sfizz_get_volume(sfizz_synth_t* synth);
 SFIZZ_EXPORTED_API void sfizz_set_num_voices(sfizz_synth_t* synth, int num_voices);
 
 /**
- * @brief Return the number of voices.
+ * @brief Set the size of the preloaded data in number of floats (not bytes).
+ *
+ * This reads the start of the samples again, and can take a long time to
+ * return, unless the new preload size is the same as the current one. The notes
+ * that play go on, and the notes started after the next @b RT call use the
+ * new data.
  * @since 0.2.0
  *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_voices(sfizz_synth_t* synth);
-
-/**
- * @brief Return the number of allocated buffers from the synth.
- * @since 0.2.0
+ * @param      synth         The synth.
+ * @param[in]  preload_size  The preload size.
  *
- * @param synth  The synth.
+ * @par Thread-safety constraints
+ * - @b CT: the function must be invoked from the Control thread
  */
-SFIZZ_EXPORTED_API int sfizz_get_num_buffers(sfizz_synth_t* synth);
-
-/**
- * @brief Get the number of bytes allocated from the synth.
- *
- * Note that this value can be less than the actual memory usage since it only
- * counts the buffer objects managed by sfizz.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API int sfizz_get_num_bytes(sfizz_synth_t* synth);
+SFIZZ_EXPORTED_API void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size);
 
 /**
  * @brief Enable freewheeling on the synth.
@@ -1281,51 +900,6 @@ SFIZZ_EXPORTED_API void sfizz_enable_freewheeling(sfizz_synth_t* synth);
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_disable_freewheeling(sfizz_synth_t* synth);
-
-/**
- * @brief Return a comma separated list of unknown opcodes.
- *
- * The caller has to free() the string returned. This function allocates memory,
- * do not call on the audio thread.
- * @since 0.2.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API char* sfizz_get_unknown_opcodes(sfizz_synth_t* synth);
-
-/**
- * @brief Get the number of files that the last load did not find.
- *
- * These are the SFZ file itself, the files that it includes and the samples of
- * its regions, each one once. A load which fails also sets them. The samples can
- * change once a missing included file is there, since it can define their folder
- * or more regions. After a load from a source, the paths are those that the
- * source is asked for.
- * @since 1.3.0
- *
- * @param synth  The synth.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API unsigned int sfizz_get_num_missing_files(sfizz_synth_t* synth);
-
-/**
- * @brief Get the path of a file that the last load did not find.
- * @since 1.3.0
- *
- * The text belongs to the synth, and is valid until the next call that loads an
- * SFZ file or string, even if that load fails, or until the synth is freed.
- *
- * @param synth       The synth.
- * @param file_index  The index of the file.
- *
- * @returns the path in UTF-8, or @null if the index is out of bounds.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API const char * sfizz_get_missing_file(sfizz_synth_t* synth, int file_index);
 
 /**
  * @brief Check if the SFZ should be reloaded.
@@ -1373,78 +947,6 @@ SFIZZ_EXPORTED_API bool sfizz_should_reload_scala(sfizz_synth_t* synth);
 SFIZZ_EXPORTED_API bool sfizz_should_reload_kbm(sfizz_synth_t* synth);
 
 /**
- * @brief Enable logging of timings to sidecar CSV files.
- * @since 0.3.0
- *
- * @note This can produce many outputs so use with caution.
- *  Deprecated since 1.2.0.
- *
- * @param synth  The synth.
- * @param prefix The prefix.
- *
- * @par Thread-safety constraints
- * - TBD ?
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_enable_logging(sfizz_synth_t* synth, const char* prefix);
-
-/**
- * @brief Disable logging.
- * @since 0.3.0
- *
- * @param synth  The synth.
- *  Deprecated since 1.2.0.
- *
- * @par Thread-safety constraints
- * - TBD ?
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_disable_logging(sfizz_synth_t* synth);
-
-/**
- * @brief Enable logging of timings to sidecar CSV files.
- * @since 0.3.2
- *
- * @note This can produce many outputs so use with caution.
- *  Deprecated since 1.2.0.
- *
- * @param synth  The synth.
- * @param prefix The prefix.
- *
- * @par Thread-safety constraints
- * - TBD ?
- */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_set_logging_prefix(sfizz_synth_t* synth, const char* prefix);
-
-/**
- * @brief The callback breakdown structure.
- * @note Times are in seconds.
- */
-typedef struct
-{
-    double dispatch;
-    double renderMethod;
-    double data;
-    double amplitude;
-    double filters;
-    double panning; /**< Always 0: the panning is timed with the amplitude. */
-    double effects;
-} sfizz_callback_breakdown_t;
-
-/**
- * @brief Get the last callback breakdown. Call after a render method.
- *
- * @since 1.2.0
- *
- * @param synth
- * @param breakdown
- *
- * @return CallbackBreakdown
- *
- * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
- */
-SFIZZ_EXPORTED_API void sfizz_get_callback_breakdown(sfizz_synth_t* synth, sfizz_callback_breakdown_t* breakdown);
-
-/**
  * @brief Shuts down the current processing, clear buffers and reset the voices.
  * @since 0.3.2
  *
@@ -1454,113 +956,6 @@ SFIZZ_EXPORTED_API void sfizz_get_callback_breakdown(sfizz_synth_t* synth, sfizz
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_all_sound_off(sfizz_synth_t* synth);
-
-/**
- * @brief Add external definitions prior to loading.
- * @since 0.4.0
- *
- * @note  These do not get reset by loading or resetting the synth.
- *        You need to call sfizz_clear_external_definitions() to erase them.
- *
- * @param synth  The synth.
- * @param id     The definition variable name.
- * @param value  The definition value.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API void sfizz_add_external_definitions(sfizz_synth_t* synth, const char* id, const char* value);
-
-/**
- * @brief Clears external definitions for the next file loading.
- * @since 0.4.0
- *
- * @param synth  The synth.
- *
- * @par Thread-safety constraints
- * - @b CT: the function must be invoked from the Control thread
- */
-SFIZZ_EXPORTED_API void sfizz_clear_external_definitions(sfizz_synth_t* synth);
-
-/**
- * @brief Index out of bound error for the requested CC/key label.
- * @since 0.4.0
- */
-#define SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX (-1)
-
-/**
- * @brief Get the number of key labels registered in the current sfz file.
- * @since 0.4.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API unsigned int sfizz_get_num_key_labels(sfizz_synth_t* synth);
-
-/**
- * @brief Get the key number for the label registered at index label_index.
- * @since 0.4.0
- *
- * @param synth        The synth.
- * @param label_index  The label index.
- *
- * @returns the number or SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX if the index is out of bounds.
- */
-SFIZZ_EXPORTED_API int sfizz_get_key_label_number(sfizz_synth_t* synth, int label_index);
-
-/**
- * @brief Get the key text for the label registered at index label_index.
- * @since 0.4.0
- *
- * The text belongs to the synth, and is valid until the next call that loads an
- * SFZ file or string, even if that load fails, or until the synth is freed.
- *
- * @param synth        The synth.
- * @param label_index  The label index.
- *
- * @returns the label or @null if the index is out of bounds.
- */
-SFIZZ_EXPORTED_API const char * sfizz_get_key_label_text(sfizz_synth_t* synth, int label_index);
-
-/**
- * @brief Get the number of CC labels registered in the current sfz file
- * @since 0.4.0
- *
- * @param synth  The synth.
- */
-SFIZZ_EXPORTED_API unsigned int sfizz_get_num_cc_labels(sfizz_synth_t* synth);
-
-/**
- * @brief Get the CC number for the label registered at index label_index.
- * @since 0.4.0
- *
- * @param synth        The synth.
- * @param label_index  The label index.
- *
- * @returns the number or SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX if the index is out of bounds.
- */
-SFIZZ_EXPORTED_API int sfizz_get_cc_label_number(sfizz_synth_t* synth, int label_index);
-
-/**
- * @brief Get the CC text for the label registered at index label_index.
- * @since 0.4.0
- *
- * The text belongs to the synth, and is valid until the next call that loads an
- * SFZ file or string, even if that load fails, or until the synth is freed.
- *
- * @param synth        The synth.
- * @param label_index  The label index.
- *
- * @returns the label or @null if the index is out of bounds.
- */
-SFIZZ_EXPORTED_API const char * sfizz_get_cc_label_text(sfizz_synth_t* synth, int label_index);
-
-/**
- * @brief Free a block of memory allocated by the library.
- * @brief 1.0.0
- *
- * @param ptr        The address of the memory to free.
- */
-SFIZZ_EXPORTED_API void sfizz_free_memory(void* ptr);
 
 /**
  * @addtogroup Messaging
@@ -1589,15 +984,6 @@ SFIZZ_EXPORTED_API sfizz_client_t* sfizz_create_client(void* data);
  * @param client       The client.
  */
 SFIZZ_EXPORTED_API void sfizz_delete_client(sfizz_client_t* client);
-
-/**
- * @brief Get the client data
- * @since 1.0.0
- *
- * @param client       The client.
- * @return             The client data.
- */
-SFIZZ_EXPORTED_API void* sfizz_get_client_data(sfizz_client_t* client);
 
 /**
  * @brief Set the function which receives reply messages from the synth engine.
@@ -1631,25 +1017,74 @@ SFIZZ_EXPORTED_API void sfizz_set_receive_callback(sfizz_client_t* client, sfizz
 SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t* client, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
 /**
- * @brief Set the function which receives broadcast messages from the synth engine.
- * @since 1.0.0
- * @deprecated since 1.3.0: the engine never sent broadcast messages, and this
- * function has no effect. Subscribe a client to the engine events instead with
- * sfizz_subscribe(), e.g. to SFIZZ_PATH_EVENT_LOADED, SFIZZ_PATH_EVENT_KEYSWITCH,
- * or all paths under "/event/".
+ * @brief Ask for information about the last loaded instrument.
  *
- * @param synth        The synth.
- * @param broadcast    The pointer to the receiving function.
- * @param data         The opaque data pointer which is passed to the receiver.
+ * The answer is written to @p value on the calling thread without allocating.
+ * Any returned string (@c s) or blob data (@c b) belongs to the synth and is
+ * valid until the next call that loads an SFZ file or string (even if that load
+ * fails), or until the synth is freed.
+ *
+ * It only covers what does not change after the load; use sfizz_send_message()
+ * on the audio thread for the rest, such as `/region&/...`. All paths below
+ * except `/num_missing_files` and `/missing_file&` work with
+ * sfizz_send_message() too.
+ *
+ * In these paths, `&` stands for a number, such as `/cc74/label`.
+ *
+ * | Path                          | Type     | Meaning |
+ * |-------------------------------|----------|---------|
+ * | `/num_regions`                | `i`      | Number of regions, see below |
+ * | `/num_groups`                 | `i`      | Number of groups |
+ * | `/num_masters`                | `i`      | Number of masters |
+ * | `/num_curves`                 | `i`      | Number of curves |
+ * | `/num_samples`                | `i`      | Number of preloaded samples |
+ * | `/num_outputs`                | `i`      | Number of stereo outputs |
+ * | `/key/slots`                  | `b`      | Keys that play a region, one bit for each key |
+ * | `/key&/label`                 | `s`, `N` | Label of a key, or nothing |
+ * | `/sw/last/slots`              | `b`      | Keyswitches, one bit for each key |
+ * | `/sw/last/&/label`            | `s`, `N` | Label of a keyswitch, or nothing |
+ * | `/octave_offset`              | `i`      | Value of `octave_offset` |
+ * | `/note_offset`                | `i`      | Value of `note_offset` |
+ * | `/cc/slots`                   | `b`      | CCs that the instrument uses, one bit for each CC |
+ * | `/cc&/label`                  | `s`, `N` | Label of a CC, or nothing |
+ * | `/cc&/default`                | `f`      | Default value of a CC, from 0 to 1 |
+ * | `/sustain_or_sostenuto/slots` | `b`      | CCs used as sustain or sostenuto pedals, one bit for each CC |
+ * | `/root_path`                  | `s`      | Directory of the file |
+ * | `/image`                      | `s`      | Background image |
+ * | `/image_controls`             | `s`      | Image of the controls |
+ * | `/num_unknown_opcodes`        | `i`      | Number of unknown opcodes in the file |
+ * | `/unknown_opcode&`            | `s`      | Name of an unknown opcode |
+ * | `/num_missing_files`          | `i`      | Number of files that the last load did not find, see below |
+ * | `/missing_file&`              | `s`      | Path of a missing file, in UTF-8 |
+ *
+ * The regions are all the `<region>` of the file, and the N of the
+ * `/regionN/...` messages is the position in the file, starting at 0. A region
+ * whose sample is missing or unreadable keeps its number but never plays, and
+ * `/regionN/enabled` replies false for it.
+ *
+ * The missing files are the SFZ file itself, the files that it includes and the
+ * samples of its regions, each one once. A load which fails also sets them. The
+ * samples can change once a missing included file is there, since it can define
+ * their folder or more regions: load again until nothing is missing. After a load
+ * from a source, the paths are those that the source is asked for.
+ *
+ * @since 2.0.0
+ *
+ * @param      synth  The synth.
+ * @param      path   The path to read.
+ * @param[out] value  The typed value; unchanged if there is no answer.
+ *
+ * @return @false if there is no answer: this is another path, or its number is
+ *         out of range.
  *
  * @par Thread-safety constraints
- * - @b RT: the function must be invoked from the Real-time thread
+ * - @b CT: the function must be invoked from the Control thread
  */
-SFIZZ_EXPORTED_API SFIZZ_DEPRECATED_API void sfizz_set_broadcast_callback(sfizz_synth_t* synth, sfizz_receive_t* broadcast, void* data);
+SFIZZ_EXPORTED_API bool sfizz_query_instrument(sfizz_synth_t* synth, const char* path, sfizz_value_t* value);
 
 /// @brief Subscribe a client to a log, trace or event path (see SFIZZ_PATH_LOG_*,
 /// SFIZZ_PATH_TRACE_* and SFIZZ_PATH_EVENT_*).
-/// @since 1.3.0
+/// @since 2.0.0
 ///
 /// The client's receive callback is invoked synchronously from whichever thread
 /// emits the message, and must therefore be real-time safe (no allocation, no
@@ -1715,7 +1150,7 @@ SFIZZ_EXPORTED_API void sfizz_subscribe(sfizz_synth_t* synth, const char* path, 
 
 /**
  * @brief Unsubscribe a client from a log, trace or event path.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth        The synth.
  * @param path         The log/trace/event path to unsubscribe from.
@@ -1727,7 +1162,7 @@ SFIZZ_EXPORTED_API void sfizz_unsubscribe(sfizz_synth_t* synth, const char* path
 
 /**
  * @brief Enable or disable buffering of text log messages (/log/debug, /log/info, ...).
- * @since 1.3.0
+ * @since 2.0.0
  *
  * When enabled and no client is subscribed to a text path, the messages are
  * buffered in a lock-free queue instead of being delivered live, and can be
@@ -1744,7 +1179,7 @@ SFIZZ_EXPORTED_API void sfizz_set_log_buffering_enabled(sfizz_synth_t* synth, bo
 
 /**
  * @brief Pump the buffered text log messages to a sink.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * Pops all currently buffered log records and passes them to the sink. The
  * record text is only valid during the sink call.
@@ -1761,7 +1196,7 @@ SFIZZ_EXPORTED_API int sfizz_pump_log(sfizz_synth_t* synth, sfizz_log_sink_t* si
 
 /**
  * @brief Get the number of log records dropped because the buffer was full.
- * @since 1.3.0
+ * @since 2.0.0
  *
  * @param synth        The synth.
  * @return             The number of dropped log records since the synth was created.

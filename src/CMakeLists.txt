@@ -116,6 +116,7 @@ set(SFIZZ_HEADERS
     sfizz/SIMDHelpers.h
     sfizz/SisterVoiceRing.h
     sfizz/Smoothers.h
+    sfizz/HostOptions.h
     sfizz/Synth.h
     sfizz/SynthConfig.h
     sfizz/Activations.h
@@ -129,10 +130,10 @@ set(SFIZZ_HEADERS
     sfizz/Wavetables.h
     sfizz/WindowedSinc.h
     sfizz/WindowedSinc.hpp
-    sfizz.h
-    sfizz.hpp)
+    sfizz.h)
 
 set(SFIZZ_SOURCES
+    sfizz/HostOptions.cpp
     sfizz/Synth.cpp
     sfizz/SynthExport.cpp
     sfizz/Activations.cpp
@@ -465,7 +466,6 @@ endif()
 
 add_library(sfizz_static STATIC ${_sfizz_static_exclude}
     sfizz/sfizz_wrapper.cpp
-    sfizz/sfizz.cpp
     sfizz/HostFileSource.cpp
     sfizz/HostFileSource.h
     sfizz/sfizz_private.hpp
@@ -504,7 +504,7 @@ endif()
 
 set_target_properties(sfizz_static PROPERTIES
     EXPORT_NAME static
-    PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h"
+    PUBLIC_HEADER "sfizz.h;sfizz_message.h"
 )
 if(MSVC)
     set_target_properties(sfizz_static PROPERTIES OUTPUT_NAME "sfizz_static")
@@ -568,7 +568,6 @@ target_link_libraries(sfizz_import
 if(SFIZZ_SHARED)
     add_library(sfizz_shared SHARED
         sfizz/sfizz_wrapper.cpp
-        sfizz/sfizz.cpp
         sfizz/HostFileSource.cpp
         sfizz/HostFileSource.h
         ${_sfizz_all_object_exprs}
@@ -589,7 +588,7 @@ if(SFIZZ_SHARED)
     set_target_properties(sfizz_shared PROPERTIES
         EXPORT_NAME shared
         OUTPUT_NAME "sfizz"
-        PUBLIC_HEADER "sfizz.h;sfizz.hpp;sfizz_message.h"
+        PUBLIC_HEADER "sfizz.h;sfizz_message.h"
     )
     if(NOT ANDROID)
         set_target_properties(sfizz_shared PROPERTIES
@@ -716,10 +715,3 @@ add_library(sfizz-git-build-id STATIC EXCLUDE_FROM_ALL
     "${PROJECT_BINARY_DIR}/git-build-id/GitBuildId.c")
 target_include_directories(sfizz-git-build-id PUBLIC "sfizz/git-build-id")
 add_dependencies(sfizz-git-build-id sfizz-generate-git-build-id)
-
-# Doxygen (generated in binary dir, never polluting source tree)
-configure_file(
-    "${PROJECT_SOURCE_DIR}/scripts/doxygen/Doxyfile.in"
-    "${PROJECT_BINARY_DIR}/Doxyfile"
-    @ONLY
-)

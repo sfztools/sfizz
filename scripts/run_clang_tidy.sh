@@ -23,7 +23,7 @@ clang-tidy -p "${BUILD_DIR}" \
     src/sfizz/MidiState.cpp \
     src/sfizz/Opcode.cpp \
     src/sfizz/Panning.cpp \
-    src/sfizz/sfizz.cpp \
+    src/sfizz/sfizz_wrapper.cpp \
     src/sfizz/Region.cpp \
     src/sfizz/RegionStateful.cpp \
     src/sfizz/SIMDHelpers.cpp \

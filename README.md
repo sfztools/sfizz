@@ -36,7 +36,7 @@ On any operating system, you might prefer to [build from source] (see [BUILDING.
 
 ### Consuming `libsfizz` in a CMake project
 
-The public headers (`sfizz.h`, `sfizz.hpp`, `sfizz_message.h`) have zero third-party header dependencies, and `sfizz` requires **CMake 3.19+** and **C++17** with **no Git submodules**.
+The public headers (`sfizz.h`, `sfizz_message.h`) have zero third-party header dependencies, and `sfizz` requires **CMake 3.19+** and **C++17** with **no Git submodules**.
 
 **Recommended — via [`CPM.cmake`](cmake/CPM.cmake)** (builds statically from source by default; packagers can pass `-DCPM_USE_LOCAL_PACKAGES=ON` to use a pre-installed `sfizz` instead):
 

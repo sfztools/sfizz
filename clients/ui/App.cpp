@@ -70,24 +70,22 @@ bool App::init(const std::string& initialFile)
         log_.add(LogLevel::Info, "Audio device opened at " + std::to_string(audio_.sampleRate()) + " Hz");
     }
 
-    synth_.setSampleRate(static_cast<float>(sampleRate_ > 0.0 ? sampleRate_ : 48000.0));
-    synth_.setSamplesPerBlock(static_cast<int>(maxChunkFrames));
-    client_ = sfz::Sfizz::createClient(this);
-    sfz::Sfizz::setReceiveCallback(*client_, &App::receiveTrampoline);
+    sfizz_set_sample_rate(synth_.get(), static_cast<float>(sampleRate_ > 0.0 ? sampleRate_ : 48000.0));
+    sfizz_set_samples_per_block(synth_.get(), static_cast<int>(maxChunkFrames));
+    client_.reset(sfizz_create_client(this));
+    sfizz_set_receive_callback(client_.get(), &App::receiveTrampoline);
 
-    // Slots (keys, CCs, keyswitches) only change on load: query them when the
-    // engine says so instead of polling; track keyswitch changes the same way.
-    eventClient_ = sfz::Sfizz::createClient(this);
-    sfz::Sfizz::setReceiveCallback(*eventClient_, &App::eventTrampoline);
-    synth_.subscribe(SFIZZ_PATH_EVENT_LOADED, *eventClient_);
-    synth_.subscribe(SFIZZ_PATH_EVENT_KEYSWITCH, *eventClient_);
+    // Keyswitch changes come as events instead of polling
+    eventClient_.reset(sfizz_create_client(this));
+    sfizz_set_receive_callback(eventClient_.get(), &App::eventTrampoline);
+    sfizz_subscribe(synth_.get(), SFIZZ_PATH_EVENT_KEYSWITCH, eventClient_.get());
 
     // Subscribed while the voices pane is visible, see syncVoiceSubscription().
-    waterfallClient_ = sfz::Sfizz::createClient(&waterfall_);
-    sfz::Sfizz::setReceiveCallback(*waterfallClient_, &VoiceWaterfall::receiveTrampoline);
+    waterfallClient_.reset(sfizz_create_client(&waterfall_));
+    sfizz_set_receive_callback(waterfallClient_.get(), &VoiceWaterfall::receiveTrampoline);
 
     // Text log messages are buffered by the engine and pumped in run().
-    synth_.setLogBufferingEnabled(true);
+    sfizz_set_log_buffering_enabled(synth_.get(), true);
     scratchL_.assign(maxChunkFrames, 0.0f);
     scratchR_.assign(maxChunkFrames, 0.0f);
     scope_.setWindow(sampleRate_ > 0.0 ? sampleRate_ : 48000.0, 5.0); // ~5 s of waveform
@@ -116,8 +114,8 @@ int App::run()
         ImGui::NewFrame();
 
         waterfall_.update(ImGui::GetIO().DeltaTime, sampleRate_);
-        synth_.pumpLog(&LogView::logSinkTrampoline, &log_);
-        const uint64_t dropped = synth_.droppedLogCount();
+        sfizz_pump_log(synth_.get(), &LogView::logSinkTrampoline, &log_);
+        const uint64_t dropped = sfizz_get_dropped_log_count(synth_.get());
         if (dropped != lastDroppedLogCount_) {
             log_.add(LogLevel::Warning, std::to_string(dropped - lastDroppedLogCount_) + " synth log record(s) dropped (buffer full)");
             lastDroppedLogCount_ = dropped;
@@ -193,12 +191,6 @@ void App::receiveTrampoline(void* data, int /*delay*/, const char* path, const c
         case 's':
             std::strncpy(msg.str, args[i].s != nullptr ? args[i].s : "", sizeof(msg.str) - 1);
             break;
-        case 'b':
-            if (args[i].b != nullptr) {
-                msg.blobSize = std::min<uint32_t>(args[i].b->size, sizeof(msg.blob));
-                std::memcpy(msg.blob, args[i].b->data, msg.blobSize);
-            }
-            break;
         default:
             break;
         }
@@ -220,23 +212,21 @@ void App::audioCallback(float* out, uint32_t frameCount)
     }
 
     // RT-side application of UI-requested RT-only controls.
-    if (volumeDirty_.exchange(false))
-        synth_.setVolume(pendingVolume_.load());
     if (allSoundOffRequested_.exchange(false))
-        synth_.allSoundOff();
+        sfizz_all_sound_off(synth_.get());
 
     // MIDI events queued by the UI thread (keyboard, sliders).
     MidiEvent events[256];
     size_t count = uiEvents_.pop(events, 256);
     for (size_t i = 0; i < count; ++i)
-        dispatchMidiEvent(synth_, events[i].status, events[i].data1, events[i].data2, 0);
+        dispatchMidiEvent(synth_.get(), events[i].status, events[i].data1, events[i].data2, 0);
 
     // Engine introspection queries queued by the UI thread.
     if (client_) {
         QueryMsg queries[32];
         const size_t queryCount = queryQueue_.pop(queries, 32);
         for (size_t i = 0; i < queryCount; ++i)
-            synth_.sendMessage(*client_, 0, queries[i].path, "", nullptr);
+            sfizz_send_message(synth_.get(), client_.get(), 0, queries[i].path, "", nullptr);
     }
 
     // Render in chunks so numFrames never exceeds the synth block size.
@@ -244,7 +234,7 @@ void App::audioCallback(float* out, uint32_t frameCount)
     while (offset < frameCount) {
         const uint32_t chunk = std::min(frameCount - offset, maxChunkFrames);
         float* buffers[2] = { scratchL_.data(), scratchR_.data() };
-        synth_.renderBlock(buffers, chunk, 1);
+        sfizz_render_block(synth_.get(), buffers, 2, static_cast<int>(chunk));
         waterfall_.advanceClock(chunk);
         for (uint32_t i = 0; i < chunk; ++i) {
             out[(offset + i) * 2] = scratchL_[i];
@@ -255,7 +245,7 @@ void App::audioCallback(float* out, uint32_t frameCount)
         offset += chunk;
     }
 
-    activeVoices_.store(synth_.getNumActiveVoices(), std::memory_order_relaxed);
+    activeVoices_.store(sfizz_get_num_active_voices(synth_.get()), std::memory_order_relaxed);
 }
 
 void App::addRecent(const std::string& path)
@@ -276,9 +266,9 @@ void App::syncVoiceSubscription(bool visible)
 
     if (visible) {
         waterfall_.startRecording();
-        synth_.subscribe(voiceTracePath, *waterfallClient_);
+        sfizz_subscribe(synth_.get(), voiceTracePath, waterfallClient_.get());
     } else {
-        synth_.unsubscribe(voiceTracePath);
+        sfizz_unsubscribe(synth_.get(), voiceTracePath);
         waterfall_.stopRecording();
     }
 }
@@ -286,9 +276,7 @@ void App::syncVoiceSubscription(bool visible)
 void App::eventTrampoline(void* data, int /*delay*/, const char* path, const char* sig, const sfizz_arg_t* args)
 {
     auto* app = static_cast<App*>(data);
-    if (std::strcmp(path, SFIZZ_PATH_EVENT_LOADED) == 0)
-        app->slotsDirty_.store(true);
-    else if (std::strcmp(path, SFIZZ_PATH_EVENT_KEYSWITCH) == 0 && std::strcmp(sig, "i") == 0)
+    if (std::strcmp(path, SFIZZ_PATH_EVENT_KEYSWITCH) == 0 && std::strcmp(sig, "i") == 0)
         app->keyswitchEvent_.store(args[0].i);
 }
 
@@ -316,13 +304,11 @@ void App::dropTrampoline(GLFWwindow* window, int count, const char** paths)
 void App::loadSfzFile(const std::string& path)
 {
     log_.add(LogLevel::Info, "Loading SFZ file: " + path);
-    const bool ok = synth_.loadSfzFile(path);
+    const bool ok = sfizz_load_file(synth_.get(), path.c_str());
     waterfall_.changeInstrument();
-    const int regions = synth_.getNumRegions();
-    const auto& unknown = synth_.getUnknownOpcodes();
 
     // The engine clears its instrument before loading, even when it fails.
-    resetInstrumentState();
+    readInstrumentInfo();
     if (!ok) {
         loadedSfz_.clear();
         log_.add(LogLevel::Error, "Failed to load " + path + " (file not found or no regions)");
@@ -330,14 +316,14 @@ void App::loadSfzFile(const std::string& path)
         return;
     }
 
-    regionSamples_.assign(static_cast<size_t>(std::max(regions, 0)), std::string());
+    regionSamples_.assign(static_cast<size_t>(std::max(numRegions_, 0)), std::string());
     structure_.loadFile(path);
     loadedSfz_ = path;
     collapseFileNext_ = true; // fold the File section once a file is loaded
     addRecent(path);
-    log_.add(LogLevel::Info, "Loaded " + std::to_string(regions) + " region(s) from " + path);
-    if (!unknown.empty())
-        log_.add(LogLevel::Warning, std::to_string(unknown.size()) + " unknown opcode(s), see Synth section");
+    log_.add(LogLevel::Info, "Loaded " + std::to_string(numRegions_) + " region(s) from " + path);
+    if (!unknownOpcodes_.empty())
+        log_.add(LogLevel::Warning, std::to_string(unknownOpcodes_.size()) + " unknown opcode(s), see Synth section");
 }
 
 // Plain sine with a simple envelope, so the keyboard makes sound while no file
@@ -346,37 +332,76 @@ void App::loadDefaultInstrument()
 {
     static const char* const text = "<region> sample=*sine volume=-12\n"
                                     "ampeg_attack=0.01 ampeg_decay=0.3 ampeg_sustain=70 ampeg_release=0.2\n";
-    const bool ok = synth_.loadSfzString("default.sfz", text);
+    const bool ok = sfizz_load_string(synth_.get(), "default.sfz", text);
     waterfall_.changeInstrument();
-    const int regions = synth_.getNumRegions();
 
-    resetInstrumentState();
+    readInstrumentInfo();
     if (!ok) {
         log_.add(LogLevel::Error, "Failed to load the default instrument");
         return;
     }
 
-    regionSamples_.assign(static_cast<size_t>(std::max(regions, 0)), std::string());
+    regionSamples_.assign(static_cast<size_t>(std::max(numRegions_, 0)), std::string());
     structure_.loadString("default.sfz", text);
     log_.add(LogLevel::Info, "No file loaded: using the default sine instrument");
 }
 
-// Introspection state of the loaded instrument; refilled from the engine by
-// the queries sent on /event/loaded.
-void App::resetInstrumentState()
+// Introspection state of the loaded instrument: what the load fixes at once, and
+// the rest from the audio thread.
+void App::readInstrumentInfo()
 {
     // The audio thread kept answering for the previous instrument during the load
     drainReplies();
 
-    playableNotes_.fill(false);
-    usedCCs_.fill(false);
+    sfizz_synth_t* synth = synth_.get();
+    numRegions_ = queryInstrumentCount(synth, "/num_regions");
+    numGroups_ = queryInstrumentCount(synth, "/num_groups");
+    numMasters_ = queryInstrumentCount(synth, "/num_masters");
+    numCurves_ = queryInstrumentCount(synth, "/num_curves");
+    numSamples_ = queryInstrumentCount(synth, "/num_samples");
+
+    unknownOpcodes_.clear();
+    const int numUnknownOpcodes = queryInstrumentCount(synth, "/num_unknown_opcodes");
+    for (int i = 0; i < numUnknownOpcodes; ++i) {
+        char path[64];
+        std::snprintf(path, sizeof(path), "/unknown_opcode%d", i);
+        sfizz_value_t opcode {};
+        if (sfizz_query_instrument(synth, path, &opcode) && opcode.type == 's')
+            unknownOpcodes_.emplace_back(opcode.s);
+    }
+
+    const auto readSlots = [synth](const char* path, auto& slots) {
+        slots.fill(false);
+        sfizz_value_t value {};
+        if (!sfizz_query_instrument(synth, path, &value) || value.type != 'b')
+            return;
+
+        for (size_t i = 0; i < slots.size() && i / 8 < value.b.size; ++i)
+            slots[i] = (value.b.data[i / 8] >> (i % 8)) & 1u;
+    };
+    readSlots("/key/slots", playableNotes_);
+    readSlots("/cc/slots", usedCCs_);
+    readSlots("/sw/last/slots", keySwitchNotes_);
+
+    const auto readLabels = [synth](const char* pathFormat, const auto& slots, std::unordered_map<int, std::string>& labels) {
+        labels.clear();
+        for (size_t i = 0; i < slots.size(); ++i) {
+            if (!slots[i])
+                continue;
+
+            char path[64];
+            std::snprintf(path, sizeof(path), pathFormat, i);
+            sfizz_value_t label {};
+            if (sfizz_query_instrument(synth, path, &label) && label.type == 's' && label.s[0] != '\0')
+                labels[static_cast<int>(i)] = label.s;
+        }
+    };
+    readLabels("/cc%zu/label", usedCCs_, ccLabels_);
+    readLabels("/sw/last/%zu/label", keySwitchNotes_, swLabels_);
+
     ccValues_.fill(0.0f);
-    ccLabelKnown_.fill(false);
-    keySwitchNotes_.fill(false);
-    swLabelKnown_.fill(false);
-    ccLabels_.clear();
-    swLabels_.clear();
     currentSwitch_ = -1;
+    enqueueQuery("/sw/last/current"); // initial state; changes come as events
     regionSamples_.clear();
     nextSampleQuery_ = 0;
 }
@@ -401,21 +426,13 @@ void App::querySampleNames()
 
 void App::scheduleQueries()
 {
-    if (slotsDirty_.exchange(false)) {
-        enqueueQuery("/key/slots");
-        enqueueQuery("/cc/slots");
-        enqueueQuery("/sw/last/slots");
-        enqueueQuery("/sw/last/current"); // initial state; changes come as events
-    }
-
     querySampleNames();
 
     const int keyswitch = keyswitchEvent_.exchange(noKeyswitchEvent);
     if (keyswitch != noKeyswitchEvent)
         currentSwitch_ = keyswitch;
 
-    // Polled: CC values (changed by incoming MIDI, no event) and the labels
-    // not received yet.
+    // Polled: CC values (changed by incoming MIDI, no event).
     queryTimer_ += ImGui::GetIO().DeltaTime;
     if (queryTimer_ < 0.2)
         return;
@@ -428,16 +445,6 @@ void App::scheduleQueries()
 
         std::snprintf(path, sizeof(path), "/cc%zu/value", i);
         enqueueQuery(path);
-        if (!ccLabelKnown_[i]) {
-            std::snprintf(path, sizeof(path), "/cc%zu/label", i);
-            enqueueQuery(path);
-        }
-    }
-    for (size_t n = 0; n < numNotes; ++n) {
-        if (keySwitchNotes_[n] && !swLabelKnown_[n]) {
-            std::snprintf(path, sizeof(path), "/sw/last/%zu/label", n);
-            enqueueQuery(path);
-        }
     }
 }
 
@@ -455,24 +462,6 @@ void App::drainReplies()
 
 void App::handleReply(const ReplyMsg& msg)
 {
-    if (std::strcmp(msg.path, "/cc/slots") == 0 && msg.sig[0] == 'b') {
-        for (size_t i = 0; i < numCCs; ++i) {
-            usedCCs_[i] = (i / 8 < msg.blobSize) && ((msg.blob[i / 8] >> (i % 8)) & 1u);
-        }
-        return;
-    }
-    if (std::strcmp(msg.path, "/key/slots") == 0 && msg.sig[0] == 'b') {
-        for (size_t i = 0; i < numNotes; ++i) {
-            playableNotes_[i] = (i / 8 < msg.blobSize) && ((msg.blob[i / 8] >> (i % 8)) & 1u);
-        }
-        return;
-    }
-    if (std::strcmp(msg.path, "/sw/last/slots") == 0 && msg.sig[0] == 'b') {
-        for (size_t i = 0; i < numNotes; ++i) {
-            keySwitchNotes_[i] = (i / 8 < msg.blobSize) && ((msg.blob[i / 8] >> (i % 8)) & 1u);
-        }
-        return;
-    }
     if (std::strcmp(msg.path, "/sw/last/current") == 0) {
         if (msg.sig[0] == 'i' && msg.nargs > 0)
             currentSwitch_ = static_cast<int>(msg.nums[0]);
@@ -481,30 +470,13 @@ void App::handleReply(const ReplyMsg& msg)
         return;
     }
 
-    // Indexed paths: "/ccN/value", "/ccN/label", "/sw/last/N/label". Parse the
-    // index manually and compare the suffix exactly (sscanf would accept a
-    // prefix match and confuse /ccN/value with /ccN/label).
+    // Indexed paths: "/ccN/value" and "/regionN/sample"
     if (std::strncmp(msg.path, "/cc", 3) == 0 && std::isdigit(static_cast<unsigned char>(msg.path[3]))) {
-        const char* rest = msg.path + 3;
-        const int index = std::atoi(rest);
-        while (std::isdigit(static_cast<unsigned char>(*rest)))
-            ++rest;
+        char* rest = nullptr;
+        const unsigned long index = std::strtoul(msg.path + 3, &rest, 10);
+        if (std::strcmp(rest, "/value") == 0 && index < numCCs && msg.nargs > 0)
+            ccValues_[index] = static_cast<float>(msg.nums[0]);
 
-        if (index >= 0 && index < static_cast<int>(numCCs)) {
-            if (std::strcmp(rest, "/value") == 0) {
-                if (msg.nargs > 0) {
-                    ccValues_[static_cast<size_t>(index)] = static_cast<float>(msg.nums[0]);
-                }
-                return;
-            }
-            if (std::strcmp(rest, "/label") == 0) {
-                if (msg.str[0] != '\0') {
-                    ccLabels_[index] = msg.str;
-                }
-                ccLabelKnown_[static_cast<size_t>(index)] = true;
-                return;
-            }
-        }
         return;
     }
     if (std::strncmp(msg.path, "/region", 7) == 0 && std::isdigit(static_cast<unsigned char>(msg.path[7]))) {
@@ -512,22 +484,6 @@ void App::handleReply(const ReplyMsg& msg)
         const unsigned long index = std::strtoul(msg.path + 7, &rest, 10);
         if (std::strcmp(rest, "/sample") == 0 && msg.sig[0] == 's' && index < regionSamples_.size())
             regionSamples_[index] = msg.str;
-
-        return;
-    }
-    if (std::strncmp(msg.path, "/sw/last/", 9) == 0 && std::isdigit(static_cast<unsigned char>(msg.path[9]))) {
-        const char* rest = msg.path + 9;
-        const int index = std::atoi(rest);
-        while (std::isdigit(static_cast<unsigned char>(*rest)))
-            ++rest;
-
-        if (std::strcmp(rest, "/label") == 0 && index >= 0 && index < static_cast<int>(numNotes)) {
-            if (msg.str[0] != '\0') {
-                swLabels_[index] = msg.str;
-            }
-            swLabelKnown_[static_cast<size_t>(index)] = true;
-        }
-        return;
     }
 }
 
@@ -611,7 +567,7 @@ void App::buildUI()
         }
         if (ImGui::BeginTabItem("Voices")) {
             voicesVisible = true;
-            waterfall_.drawContents(synth_.getNumVoices(), regionSamples_);
+            waterfall_.drawContents(numVoices_, regionSamples_);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();
@@ -689,30 +645,27 @@ void App::drawSynthSection()
         };
         row("Sample rate", "%.0f Hz", sampleRate_);
         row("Block", "%u frames", maxChunkFrames);
-        row("Active voices", "%d / %d", activeVoices_.load(std::memory_order_relaxed), synth_.getNumVoices());
-        row("Regions", "%d", synth_.getNumRegions());
-        row("Groups", "%d", synth_.getNumGroups());
-        row("Masters", "%d", synth_.getNumMasters());
-        row("Curves", "%d", synth_.getNumCurves());
-        row("Preloaded samples", "%zu", synth_.getNumPreloadedSamples());
+        row("Active voices", "%d / %d", activeVoices_.load(std::memory_order_relaxed), numVoices_);
+        row("Regions", "%d", numRegions_);
+        row("Groups", "%d", numGroups_);
+        row("Masters", "%d", numMasters_);
+        row("Curves", "%d", numCurves_);
+        row("Preloaded samples", "%d", numSamples_);
         ImGui::EndTable();
     }
 
-    const auto& unknown = synth_.getUnknownOpcodes();
-    if (!unknown.empty() && ImGui::CollapsingHeader("Unknown opcodes", ImGuiTreeNodeFlags_DefaultOpen)) {
-        for (const auto& opcode : unknown)
+    if (!unknownOpcodes_.empty() && ImGui::CollapsingHeader("Unknown opcodes", ImGuiTreeNodeFlags_DefaultOpen)) {
+        for (const auto& opcode : unknownOpcodes_)
             ImGui::TextDisabled("%s", opcode.c_str());
     }
 
     ImGui::Separator();
 
-    float volume = pendingVolume_.load();
-    if (ImGui::SliderFloat("Volume (dB)", &volume, -96.0f, 24.0f)) {
-        pendingVolume_.store(volume);
-        volumeDirty_.store(true);
-    }
+    if (ImGui::SliderFloat("Volume (dB)", &volume_, -96.0f, 24.0f))
+        sfizz_set_option(synth_.get(), "/volume", sfizz_value_float(volume_));
+
     if (ImGui::SliderInt("Max voices", &numVoices_, 1, 256))
-        synth_.setNumVoices(numVoices_);
+        sfizz_set_num_voices(synth_.get(), numVoices_);
 
     if (ImGui::Button("All sound off"))
         allSoundOffRequested_.store(true);

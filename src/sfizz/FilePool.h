@@ -71,9 +71,9 @@ struct FileInformation {
 };
 
 struct FileCacheKey {
-    // What FileSource::identity() gives, or null for the embedded samples. The
-    // sample data keeps its source, so no other source can have the same
-    // identity while the data is alive.
+    // The address of the source, or null for the embedded samples. The sample
+    // data keeps its source, so no other source can have the same address while
+    // the data is alive.
     const void* sourceIdentity { nullptr };
     fs::path path;
     bool reverse { false };

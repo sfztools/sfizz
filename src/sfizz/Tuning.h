@@ -22,6 +22,9 @@ class Logger;
  */
 class Tuning {
 public:
+    static constexpr int defaultRootKey = 60;
+    static constexpr float defaultTuningFrequency = 440.0f;
+
     Tuning();
     ~Tuning();
 
@@ -57,6 +60,12 @@ public:
      * @brief Load a keyboard mapping from memory in the KBM format.
      */
     bool loadKbmString(const std::string& text);
+
+    /**
+     * @brief Drop the loaded keyboard mapping and stop watching its file, but
+     * keep its root key and tuning frequency.
+     */
+    void resetMapping();
 
     /**
      * @brief Set the root key, on the audio thread. It replaces the loaded
