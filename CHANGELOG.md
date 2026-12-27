@@ -303,6 +303,9 @@ This project tries to adhere to [Semantic Versioning][2].
   lost where `long` has 32 bits (Windows, WebAssembly)
 - On Windows, an SFZ file whose path is not in the system code page could throw
   when it was loaded
+- A tempo, time signature, time position or playback state sent with a delay
+  applied from the start of the block, and could move the position. It now
+  applies at its delay, also for the notes with `sync_beats`.
 
 ## [1.2.3] - 2024-01-15
 

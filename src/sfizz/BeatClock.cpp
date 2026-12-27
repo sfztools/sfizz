@@ -73,18 +73,21 @@ void BeatClock::clear()
 
     lastHostPos_ = { 0, 0 };
     lastClientPos_ = { 0, 0 };
+    mustApplyHostPos_ = false;
+    currentCycleFill_ = 0;
 }
 
 void BeatClock::beginCycle(unsigned numFrames)
 {
+    // The events of this cycle came before it, and have already filled the
+    // frames up to the last one
     currentCycleFrames_ = numFrames;
-    currentCycleFill_ = 0;
-    currentCycleStartPos_ = lastClientPos_;
 }
 
 void BeatClock::endCycle()
 {
     fillBufferUpTo(currentCycleFrames_);
+    currentCycleFill_ = 0;
 }
 
 void BeatClock::setSampleRate(double sampleRate)
@@ -97,6 +100,7 @@ void BeatClock::setSamplesPerBlock(unsigned samplesPerBlock)
     runningBeatNumber_.resize(samplesPerBlock);
     runningBeatPosition_.resize(samplesPerBlock);
     runningBeatsPerBar_.resize(samplesPerBlock);
+    currentCycleFill_ = 0;
 }
 
 void BeatClock::setTempo(int delay, double secondsPerBeat)
@@ -157,9 +161,16 @@ absl::Span<const float> BeatClock::getRunningBeatPosition()
     return absl::MakeConstSpan(runningBeatPosition_.data(), currentCycleFrames_);
 }
 
-double BeatClock::getLastBeatPosition() const
+double BeatClock::getBeatPositionAt(int delay) const
 {
-    return lastClientPos_.toBeats(timeSig_);
+    // The next frame to fill is at the position of the host if it just sent
+    // one, and otherwise one frame after the last position
+    const double position = (mustApplyHostPos_ ? lastHostPos_ : lastClientPos_).toBeats(timeSig_);
+    if (!isPlaying_)
+        return position;
+
+    const int framesAhead = delay - static_cast<int>(currentCycleFill_) + (mustApplyHostPos_ ? 0 : 1);
+    return position + framesAhead * getBeatsPerFrame();
 }
 
 absl::Span<const int> BeatClock::getRunningBeatsPerBar()
@@ -193,10 +204,10 @@ void BeatClock::fillBufferUpTo(unsigned delay)
     bool mustApplyHostPos = mustApplyHostPos_;
 
     if (!isPlaying_) {
-        clientPos = mustApplyHostPos ? hostPos : clientPos;
-        mustApplyHostPos = false;
-
         if (fillIdx < delay) {
+            clientPos = mustApplyHostPos ? hostPos : clientPos;
+            mustApplyHostPos = false;
+
             double beats = clientPos.toBeats(sig);
             // quantization to nearest for prevention of rounding errors
             fill(absl::MakeSpan(&beatNumberData[fillIdx], delay - fillIdx), dequantize<int>(quantize(beats)));

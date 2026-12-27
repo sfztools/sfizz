@@ -928,7 +928,7 @@ void Synth::timePosition(int delay, int bar, double barBeat)
 
     const auto newPosition = BBT(bar, barBeat);
     const auto newBeatPosition = newPosition.toBeats(beatClock.getTimeSignature());
-    const auto currentBeatPosition = beatClock.getLastBeatPosition();
+    const auto currentBeatPosition = beatClock.getBeatPositionAt(delay);
     const auto positionDifference = std::abs(newBeatPosition - currentBeatPosition);
     const auto threshold = config::playheadMovedFrames * beatClock.getBeatsPerFrame();
 

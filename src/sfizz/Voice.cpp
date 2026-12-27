@@ -602,7 +602,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
         const BeatClock& beatClock = resources.getBeatClock();
         if (beatClock.isPlaying()) {
             const double beatsPerFrame = beatClock.getBeatsPerFrame();
-            const double rawPosition = beatClock.getLastBeatPosition() + delay * beatsPerFrame;
+            const double rawPosition = beatClock.getBeatPositionAt(delay);
             const double noteBeatPosition = std::round(rawPosition * 65536.0) / 65536.0;
             const double targetBeat = std::ceil(noteBeatPosition / region.syncBeats) * region.syncBeats + region.syncOffset;
             const double waitBeats = std::max(0.0, targetBeat - noteBeatPosition);

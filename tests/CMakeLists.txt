@@ -162,6 +162,7 @@ add_executable(sfizz_api_tests
     api/SfzExportT.cpp
     api/SustainAndReleaseT.cpp
     api/SynthT.cpp
+    api/TransportT.cpp
     api/VoiceGainStageT.cpp
     api/VoiceMessagesT.cpp
     api/VoiceStartT.cpp
