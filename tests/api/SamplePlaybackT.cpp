@@ -119,8 +119,8 @@ TEST_CASE("[Sample] sample quality", "[sample]") // #267
     CHECK(qualityOf(60) == 10);
     CHECK(qualityOf(61) == 5);
 
-    synth.setOption("/sample_quality", 3.0f);
-    synth.setOption("/freewheeling_sample_quality", 8.0f);
+    synth.setOption("/sample_quality", 3);
+    synth.setOption("/freewheeling_sample_quality", 8);
     CHECK(qualityOf(60) == 8);
     CHECK(qualityOf(61) == 5);
     sfizz_disable_freewheeling(synth.get());

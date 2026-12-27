@@ -797,7 +797,7 @@ TEST_CASE("[Sustain] hint_sustain_cancels_release only lasts for its file", "[su
     CHECK(!pedalHolds("plain.sfz", ""));
 
     // ...or to what the host set
-    synth.setOption("/sustain_cancels_release", 1.0f);
+    synth.setOption("/sustain_cancels_release", true);
     CHECK(!pedalHolds("off.sfz", "<control> hint_sustain_cancels_release=0"));
     CHECK(pedalHolds("plain.sfz", ""));
 }

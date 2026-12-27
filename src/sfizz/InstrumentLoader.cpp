@@ -829,8 +829,17 @@ void InstrumentLoader::finalize(const Settings& settings)
     }
     building_->modMatrix->connectRegions(building_->layers, &resources_.getLogger());
 
-    // cache the set of used CCs for future access
+    // cache the set of used CCs and keys for future access
     building_->collectAllUsedCCs();
+    building_->usedKeys.clear();
+    building_->lastKeyswitches.clear();
+    for (int key = 0; key < 128; ++key) {
+        if (!building_->activations.forNote(key).empty())
+            building_->usedKeys.set(key);
+
+        if (building_->activations.isLastKeyswitch(key))
+            building_->lastKeyswitches.set(key);
+    }
     building_->makeHeldCCs();
 }
 

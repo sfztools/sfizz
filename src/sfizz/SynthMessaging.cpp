@@ -7,8 +7,54 @@
 #include "Defaults.h"
 #include "Region.h"
 #include "SynthMessagingHelper.hpp"
+#include <absl/strings/match.h>
 
 namespace sfz {
+
+namespace {
+
+absl::optional<int> matchIndexedPath(absl::string_view path, absl::string_view prefix, absl::string_view suffix, int size) noexcept
+{
+    if (path.size() <= prefix.size() + suffix.size())
+        return absl::nullopt;
+
+    if (!absl::StartsWith(path, prefix) || !absl::EndsWith(path, suffix))
+        return absl::nullopt;
+
+    const absl::string_view digits = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
+    for (char c : digits) {
+        if (!absl::ascii_isdigit(static_cast<unsigned char>(c)))
+            return absl::nullopt;
+    }
+
+    int index = 0;
+    if (!absl::SimpleAtoi(digits, &index) || index < 0 || index >= size)
+        return absl::nullopt;
+
+    return index;
+}
+
+template <size_t N>
+sfizz_value_t blobValue(const BitArray<N>& array) noexcept
+{
+    sfizz_value_t v;
+    v.type = 'b';
+    v.b = { array.data(), static_cast<uint32_t>(array.byte_size()) };
+    return v;
+}
+
+sfizz_value_t labelValue(const std::string* label) noexcept
+{
+    if (label != nullptr)
+        return sfizz_value_string(label->c_str());
+
+    sfizz_value_t v;
+    v.type = 'N';
+    v.h = 0;
+    return v;
+}
+
+} // namespace
 
 void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args)
 {
@@ -25,7 +71,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/hello", "") { m.reply(""); } break;
         //----------------------------------------------------------------------
         MATCH("/num_voices", "") { m.reply(getNumVoices()); } break;
-        MATCH("/preload_size", "") { m.reply(getPreloadSize()); } break;
+        MATCH("/preload_size", "") { m.reply(sfizz_value_int64(static_cast<int64_t>(getPreloadSize()))); } break;
         MATCH("/num_active_voices", "") { m.reply(uint32_t(getNumActiveVoices())); } break;
         MATCH("/retiring/count", "") { m.reply(getNumRetiringInstruments()); } break;
         //----------------------------------------------------------------------
@@ -516,74 +562,89 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         #undef MATCH
         default:
             // A message with a value never asks for information
-            if (sig[0] != '\0' || !replyInstrumentInfo(instrument, m))
-                dispatchHostOption(m, path, sig, args);
-
+            if (sig[0] == '\0') {
+                sfizz_value_t value;
+                if (queryInstrumentValue(instrument, path, value)) {
+                    m.reply(value);
+                    break;
+                }
+            }
+            dispatchHostOption(m, path, sig, args);
             break;
     }
 }
 
-bool sfz::Synth::queryInstrument(Client& client, const char* path)
+bool sfz::Synth::queryInstrument(const char* path, sfizz_value_t& value) const noexcept
 {
-    MessagingHelper m { client, 0, path, "", nullptr, *this };
-    return replyInstrumentInfo(controlInstrument(), m);
+    const absl::string_view name { path };
+    if (queryInstrumentValue(controlInstrument(), name, value))
+        return true;
+
+    const std::vector<std::string>& missingFiles = getMissingFiles();
+    if (name == "/num_missing_files") {
+        value = sfizz_value_int(static_cast<int32_t>(missingFiles.size()));
+        return true;
+    }
+
+    if (auto index = matchIndexedPath(name, "/missing_file", "", static_cast<int>(missingFiles.size()))) {
+        value = sfizz_value_string(missingFiles[*index].c_str());
+        return true;
+    }
+
+    return false;
 }
 
-bool sfz::Synth::replyInstrumentInfo(const Instrument& instrument, MessagingHelper& m)
+bool sfz::Synth::queryInstrumentValue(const Instrument& instrument, absl::string_view path, sfizz_value_t& value) noexcept
 {
     // Only what a load fixes: a path in this list can be read on the control
-    // thread while the audio thread plays the instrument
-    const auto reply = [&m](const char* path, const auto& value) {
-        if (!m.match(path, ""))
-            return false;
+    // thread while the audio thread plays the instrument. The sizes have the
+    // same type on every platform.
+    if (path == "/num_regions")
+        value = sfizz_value_int64(static_cast<int64_t>(instrument.layers.size()));
+    else if (path == "/num_groups")
+        value = sfizz_value_int(instrument.numGroups);
+    else if (path == "/num_masters")
+        value = sfizz_value_int(instrument.numMasters);
+    else if (path == "/num_curves")
+        value = sfizz_value_int(static_cast<int32_t>(instrument.curves.getNumCurves()));
+    else if (path == "/num_samples")
+        value = sfizz_value_int64(static_cast<int64_t>(instrument.numPreloadedSamples));
+    else if (path == "/num_outputs")
+        value = sfizz_value_int(instrument.numOutputs);
+    else if (path == "/octave_offset")
+        value = sfizz_value_int(instrument.octaveOffset);
+    else if (path == "/note_offset")
+        value = sfizz_value_int(instrument.noteOffset);
+    else if (path == "/key/slots")
+        value = blobValue(instrument.usedKeys);
+    else if (auto key = matchIndexedPath(path, "/key", "/label", 128))
+        value = labelValue(instrument.keyLabels.get(*key));
+    else if (path == "/sw/last/slots")
+        value = blobValue(instrument.lastKeyswitches);
+    else if (auto key = matchIndexedPath(path, "/sw/last/", "/label", 128))
+        value = labelValue(instrument.keyswitchLabels.get(*key));
+    else if (path == "/cc/slots")
+        value = blobValue(instrument.usedCCs);
+    else if (auto cc = matchIndexedPath(path, "/cc", "/label", config::numCCs))
+        value = labelValue(instrument.ccLabels.get(*cc));
+    else if (auto cc = matchIndexedPath(path, "/cc", "/default", config::numCCs))
+        value = sfizz_value_float(instrument.defaultCCValues[*cc]);
+    else if (path == "/sustain_or_sostenuto/slots")
+        value = blobValue(instrument.sustainOrSostenuto);
+    else if (path == "/root_path")
+        value = sfizz_value_string(instrument.rootPath.c_str());
+    else if (path == "/image")
+        value = sfizz_value_string(instrument.image.c_str());
+    else if (path == "/image_controls")
+        value = sfizz_value_string(instrument.imageControls.c_str());
+    else if (path == "/num_unknown_opcodes")
+        value = sfizz_value_int(static_cast<int32_t>(instrument.unknownOpcodes.size()));
+    else if (auto index = matchIndexedPath(path, "/unknown_opcode", "", static_cast<int>(instrument.unknownOpcodes.size())))
+        value = sfizz_value_string(instrument.unknownOpcodes[*index].c_str());
+    else
+        return false;
 
-        m.reply(value);
-        return true;
-    };
-    const auto replyAt = [&m](const char* path, int size, auto&& getValue) {
-        if (!m.match(path, ""))
-            return false;
-
-        const absl::optional<int> index = m.sindex(0);
-        if (!index || *index < 0 || *index >= size)
-            return false;
-
-        m.reply(getValue(*index));
-        return true;
-    };
-
-    const auto replySlots = [&m](const char* path, auto&& isUsed) {
-        if (!m.match(path, ""))
-            return false;
-        BitArray<128> slots;
-        for (int key = 0; key < 128; ++key) {
-            if (isUsed(key))
-                slots.set(key);
-        }
-        m.reply(slots);
-        return true;
-    };
-
-    // The sizes have the same type on every platform
-    return reply("/num_regions", static_cast<int64_t>(instrument.layers.size()))
-        || reply("/num_groups", instrument.numGroups)
-        || reply("/num_masters", instrument.numMasters)
-        || reply("/num_curves", instrument.curves.getNumCurves())
-        || reply("/num_samples", static_cast<int64_t>(instrument.numPreloadedSamples))
-        || reply("/num_outputs", instrument.numOutputs)
-        || reply("/octave_offset", instrument.octaveOffset)
-        || reply("/note_offset", instrument.noteOffset)
-        || replySlots("/key/slots", [&](int key) { return !instrument.activations.forNote(key).empty(); })
-        || replyAt("/key&/label", 128, [&](int key) { return instrument.keyLabels.get(key); })
-        || replySlots("/sw/last/slots", [&](int key) { return instrument.activations.isLastKeyswitch(key); })
-        || replyAt("/sw/last/&/label", 128, [&](int key) { return instrument.keyswitchLabels.get(key); })
-        || reply("/cc/slots", instrument.usedCCs)
-        || replyAt("/cc&/label", config::numCCs, [&](int cc) { return instrument.ccLabels.get(cc); })
-        || replyAt("/cc&/default", config::numCCs, [&](int cc) { return instrument.defaultCCValues[cc]; })
-        || reply("/sustain_or_sostenuto/slots", instrument.sustainOrSostenuto)
-        || reply("/root_path", instrument.rootPath)
-        || reply("/image", instrument.image)
-        || reply("/image_controls", instrument.imageControls);
+    return true;
 }
 
 void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const char* sig, const sfizz_arg_t* args) noexcept
@@ -598,25 +659,23 @@ void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const 
         // The file can replace this one with a hint
         const float value = *option == HostOption::SustainCancelsRelease ?
             static_cast<float>(resources_.getSynthConfig().sustainCancelsRelease) : getOption(*option);
-        switch (spec.type) {
-        case HostOptionSpec::Type::Bool: m.reply(value != 0.0f); break;
-        case HostOptionSpec::Type::Int: m.reply(static_cast<int32_t>(value)); break;
-        case HostOptionSpec::Type::Float: m.reply(value); break;
-        }
+        m.reply(spec.toValue(value));
         return;
     }
 
     // Only the type that the option has, and nothing for an unknown text
     absl::optional<float> value;
-    if (spec.type == HostOptionSpec::Type::Float && type == "f")
-        value = args[0].f;
-    else if (spec.type == HostOptionSpec::Type::Int && type == "i")
-        value = static_cast<float>(args[0].i);
-    else if (spec.type == HostOptionSpec::Type::Bool && (type == "T" || type == "F"))
-        value = type == "T" ? 1.0f : 0.0f;
-    else if (*option == HostOption::SustainCancelsRelease && type == "s") {
-        if (const auto on = Opcode::readOptional(Default::sustainCancelsRelease, args[0].s))
-            value = *on ? 1.0f : 0.0f;
+    if (type.size() == 1) {
+        if (type[0] == 'f' && args != nullptr)
+            value = spec.fromValue(sfizz_value_float(args[0].f));
+        else if (type[0] == 'i' && args != nullptr)
+            value = spec.fromValue(sfizz_value_int(args[0].i));
+        else if (type[0] == 'T' || type[0] == 'F')
+            value = spec.fromValue(sfizz_value_bool(type[0] == 'T'));
+        else if (*option == HostOption::SustainCancelsRelease && type[0] == 's' && args != nullptr && args[0].s != nullptr) {
+            if (const auto on = Opcode::readOptional(Default::sustainCancelsRelease, args[0].s))
+                value = *on ? 1.0f : 0.0f;
+        }
     }
 
     if (value && setOption(*option, *value))
