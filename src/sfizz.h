@@ -78,7 +78,7 @@ typedef enum {
  * You should change these values if they are not correct for your application.
  * @since 0.2.0
  */
-SFIZZ_EXPORTED_API sfizz_synth_t* sfizz_create_synth();
+SFIZZ_EXPORTED_API sfizz_synth_t* sfizz_create_synth(void);
 
 /**
  * @brief Frees an existing sfizz synth.
@@ -1107,11 +1107,11 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  *
  * | Path                          | Type     | Meaning |
  * |-------------------------------|----------|---------|
- * | `/num_regions`                | `h`      | Number of regions (0-based position of `<region>`, including those with a missing sample) |
+ * | `/num_regions`                | `i`      | Number of regions, see below |
  * | `/num_groups`                 | `i`      | Number of groups |
  * | `/num_masters`                | `i`      | Number of masters |
  * | `/num_curves`                 | `i`      | Number of curves |
- * | `/num_samples`                | `h`      | Number of preloaded samples |
+ * | `/num_samples`                | `i`      | Number of preloaded samples |
  * | `/num_outputs`                | `i`      | Number of stereo outputs |
  * | `/key/slots`                  | `b`      | Keys that play a region, one bit for each key |
  * | `/key&/label`                 | `s`, `N` | Label of a key, or nothing |
@@ -1128,8 +1128,19 @@ SFIZZ_EXPORTED_API void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t*
  * | `/image_controls`             | `s`      | Image of the controls |
  * | `/num_unknown_opcodes`        | `i`      | Number of unknown opcodes in the file |
  * | `/unknown_opcode&`            | `s`      | Name of an unknown opcode |
- * | `/num_missing_files`          | `i`      | Number of files the last load did not find (also set on a failed load; control thread only) |
- * | `/missing_file&`              | `s`      | Path of a missing file, in UTF-8 (control thread only) |
+ * | `/num_missing_files`          | `i`      | Number of files that the last load did not find, see below |
+ * | `/missing_file&`              | `s`      | Path of a missing file, in UTF-8 |
+ *
+ * The regions are all the `<region>` of the file, and the N of the
+ * `/regionN/...` messages is the position in the file, starting at 0. A region
+ * whose sample is missing or unreadable keeps its number but never plays, and
+ * `/regionN/enabled` replies false for it.
+ *
+ * The missing files are the SFZ file itself, the files that it includes and the
+ * samples of its regions, each one once. A load which fails also sets them. The
+ * samples can change once a missing included file is there, since it can define
+ * their folder or more regions: load again until nothing is missing. After a load
+ * from a source, the paths are those that the source is asked for.
  *
  * @since 2.0.0
  *
