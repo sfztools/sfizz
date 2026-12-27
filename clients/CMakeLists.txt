@@ -29,8 +29,9 @@ if(SFIZZ_RENDER)
     add_executable(sfizz_render MidiHelpers.h sfizz_render.cpp)
     target_link_libraries(sfizz_render PRIVATE
         cxxopts::cxxopts
+        sfizz::filesystem
         sfizz::fmidi
-        sfizz::internal
+        sfizz::sfizz
         st_audiofile_formats
         sfizz_compile_options
     )
