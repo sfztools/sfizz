@@ -353,14 +353,14 @@ SFIZZ_EXPORTED_API bool sfizz_save_file(sfizz_synth_t* synth, const char* path, 
  * @param mode   How the <global>, <master> and <group> headers are laid out.
  *               SFIZZ_EXPORT_GROUPS_ONLY is a good default.
  *
- * @return A newly allocated string, which must be freed after use using
- *         sfizz_free_memory(), or NULL if an argument is invalid.
+ * @return The text, or NULL if an argument is invalid. It belongs to the
+ *         synth, and is valid until the next call to this function.
  *
  * @par Thread-safety constraints
  * - @b CT: the function must be invoked from the Control thread
  * - @b OFF: the function cannot be invoked while a thread is calling @b RT functions
  */
-SFIZZ_EXPORTED_API char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode);
+SFIZZ_EXPORTED_API const char* sfizz_export_string(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode);
 
 /**
  * @brief Sets the tuning from a Scala file loaded from the file system.
@@ -1022,14 +1022,6 @@ SFIZZ_EXPORTED_API bool sfizz_should_reload_kbm(sfizz_synth_t* synth);
  * - @b RT: the function must be invoked from the Real-time thread
  */
 SFIZZ_EXPORTED_API void sfizz_all_sound_off(sfizz_synth_t* synth);
-
-/**
- * @brief Free a block of memory allocated by the library.
- * @brief 1.0.0
- *
- * @param ptr        The address of the memory to free.
- */
-SFIZZ_EXPORTED_API void sfizz_free_memory(void* ptr);
 
 /**
  * @addtogroup Messaging
