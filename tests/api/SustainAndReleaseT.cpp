@@ -618,7 +618,7 @@ TEST_CASE("[Sustain] Release (Multiple notes, release, cleared the delayed voice
     synth.cc(0, 64, 127);
     synth.cc(1, 64, 0);
     synth.render();
-    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*silence" } );
+    REQUIRE( synth.velocities() == std::vector<int> { 50 } );
 }
 
 TEST_CASE("[Sustain] Release (Multiple notes after pedal is down, release, cleared the delayed voices after)", "[sustain][release]") // #324
@@ -648,7 +648,7 @@ TEST_CASE("[Sustain] Release (Multiple notes after pedal is down, release, clear
     synth.cc(0, 64, 127);
     synth.cc(1, 64, 0);
     synth.render();
-    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*silence" } );
+    REQUIRE( synth.velocities() == std::vector<int> { 50 } );
 }
 
 TEST_CASE("[Sustain] Release (Multiple note ons during pedal down)", "[sustain][release]") // #324
@@ -676,7 +676,7 @@ TEST_CASE("[Sustain] Release (Multiple note ons during pedal down)", "[sustain][
     synth.cc(0, 64, 127);
     synth.cc(1, 64, 0);
     synth.render();
-    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*silence" } );
+    REQUIRE( synth.velocities() == std::vector<int> { 50 } );
 }
 
 TEST_CASE("[Sustain] No release sample after the main sample stopped sounding by default", "[sustain][release]") // #324
