@@ -93,7 +93,7 @@ sfzLsh = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
   sinW0 = sin(w0);
   cosW0 = cos(w0);
   A = 10^(pkShGain/40);
-  alpha = sinW0/2 * sqrt(max(1e-4, (A+1/A)*(1/shelfSlope-1)+2));
+  alpha = sinW0/2 * sqrt(max(shelfFloor, (A+1/A)*(1/shelfSlope-1)+2));
   sqrtA = sqrt(A);
   a0 = (A+1) + (A-1)*cosW0 + 2*sqrtA*alpha;
   b0 = A*((A+1) - (A-1)*cosW0 + 2*sqrtA*alpha) / a0;
@@ -109,7 +109,7 @@ sfzHsh = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
   sinW0 = sin(w0);
   cosW0 = cos(w0);
   A = 10^(pkShGain/40);
-  alpha = sinW0/2 * sqrt(max(1e-4, (A+1/A)*(1/shelfSlope-1)+2));
+  alpha = sinW0/2 * sqrt(max(shelfFloor, (A+1/A)*(1/shelfSlope-1)+2));
   sqrtA = sqrt(A);
   a0 = (A+1) - (A-1)*cosW0 + 2*sqrtA*alpha;
   b0 = A*((A+1) + (A-1)*cosW0 + 2*sqrtA*alpha) / a0;
@@ -120,12 +120,14 @@ sfzHsh = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
 };
 
 // the SFZ peaking EQ filter
-sfzPeq = ba.bypass1(resonance <= 0, sfzPeqFilter);
-sfzPeqFilter = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
+// Without a positive bandwidth, the filter leaves the sound as it is. It does so
+// with a gain of 0 dB and not with a bypass, so that the smoothing of the
+// coefficients also covers a bandwidth that is modulated down to 0.
+sfzPeq = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
   w0 = 2*ma.PI*cutoffRbj/ma.SR;
   sinW0 = sin(w0);
   cosW0 = cos(w0);
-  A = 10^(pkShGain/40);
+  A = 10^(select2(resonance <= 0, pkShGain, 0)/40);
   alpha = sinW0 * ma.sinh(0.5*log(2)*peakBandwidth*w0/sinW0);
   denom = 1 + alpha/A;
   b0 = (1 + alpha*A)/denom;
@@ -237,7 +239,10 @@ cutoff = hslider("[01] Cutoff [unit:Hz] [scale:log]", 440.0, 50.0, 10000.0, 1.0)
 resonance = vslider("[02] Resonance [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-60.0) : min(60.0);
 Q = resonance : ba.db2linear;
 shelfSlope = resonance : max(0.001);
-peakBandwidth = resonance : max(0.0) : min(24.0);
+// The slope has an upper limit that depends on the gain, over which the shelf has
+// no real solution. This floor limits the Q of the shelf to 10 near and over it.
+shelfFloor = 0.01;
+peakBandwidth = resonance : max(0.01) : min(24.0);
 
 // Cutoff and Q of the 2-pole low-pass, high-pass, band-pass and notch, and of
 // their cascades. The reference engine sets their resonance as a bandwidth of

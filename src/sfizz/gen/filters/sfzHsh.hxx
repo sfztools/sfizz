@@ -168,7 +168,7 @@ class faustHsh : public sfzFilterDsp {
 		double fSlow3 = std::cos(fSlow2);
 		double fSlow4 = std::pow(1e+01, 0.025 * std::min<double>(6e+01, std::max<double>(-1.2e+02, double(fVslider0))));
 		double fSlow5 = (fSlow4 + -1.0) * fSlow3;
-		double fSlow6 = std::sqrt(fSlow4) * std::sin(fSlow2) * std::sqrt(std::max<double>(0.0001, (fSlow4 + 1.0 / fSlow4) * (1.0 / std::max<double>(0.001, std::min<double>(6e+01, std::max<double>(-6e+01, double(fVslider1)))) + -1.0) + 2.0));
+		double fSlow6 = std::sqrt(fSlow4) * std::sin(fSlow2) * std::sqrt(std::max<double>(0.01, (fSlow4 + 1.0 / fSlow4) * (1.0 / std::max<double>(0.001, std::min<double>(6e+01, std::max<double>(-6e+01, double(fVslider1)))) + -1.0) + 2.0));
 		double fSlow7 = fSlow4 + fSlow6 + (1.0 - fSlow5);
 		double fSlow8 = (fSlow4 + 1.0) * fSlow3;
 		double fSlow9 = 2.0 * ((fSlow4 + (-1.0 - fSlow8)) / fSlow7) * fSlow1;

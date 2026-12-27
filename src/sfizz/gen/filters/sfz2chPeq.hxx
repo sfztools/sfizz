@@ -48,21 +48,21 @@ class faust2chPeq : public sfzFilterDsp {
  private:
 	
 	FAUSTFLOAT fVslider0;
+	FAUSTFLOAT fVslider1;
 	int fSampleRate;
 	double fConst0;
 	double fConst1;
-	FAUSTFLOAT fVslider1;
 	double fConst2;
-	double fConst3;
 	FAUSTFLOAT fHslider0;
+	double fConst3;
 	double fConst4;
 	double fConst5;
 	double fRec2[2];
 	double fRec3[2];
-	double fVec0[2];
 	double fRec4[2];
-	double fRec5[2];
+	double fVec0[2];
 	double fVec1[2];
+	double fRec5[2];
 	double fVec2[2];
 	double fRec1[2];
 	double fRec0[2];
@@ -93,11 +93,11 @@ class faust2chPeq : public sfzFilterDsp {
 		//[Begin:instanceConstants]
 		fSampleRate = sample_rate;
 		fConst0 = double(fSampleRate);
-		fConst1 = std::exp(-(1e+03 / fConst0));
-		fConst2 = 0.39 * fConst0;
-		fConst3 = 0.45 * fConst0;
-		fConst4 = 6.283185307179586 / fConst0;
-		fConst5 = 2.177586090303602 / fConst0;
+		fConst1 = 0.39 * fConst0;
+		fConst2 = 0.45 * fConst0;
+		fConst3 = 6.283185307179586 / fConst0;
+		fConst4 = 2.177586090303602 / fConst0;
+		fConst5 = std::exp(-(1e+03 / fConst0));
 		//[End:instanceConstants]
 	}
 	
@@ -118,16 +118,16 @@ class faust2chPeq : public sfzFilterDsp {
 			fRec3[l1] = 0.0;
 		}
 		for (int l2 = 0; l2 < 2; l2 = l2 + 1) {
-			fVec0[l2] = 0.0;
+			fRec4[l2] = 0.0;
 		}
 		for (int l3 = 0; l3 < 2; l3 = l3 + 1) {
-			fRec4[l3] = 0.0;
+			fVec0[l3] = 0.0;
 		}
 		for (int l4 = 0; l4 < 2; l4 = l4 + 1) {
-			fRec5[l4] = 0.0;
+			fVec1[l4] = 0.0;
 		}
 		for (int l5 = 0; l5 < 2; l5 = l5 + 1) {
-			fVec1[l5] = 0.0;
+			fRec5[l5] = 0.0;
 		}
 		for (int l6 = 0; l6 < 2; l6 = l6 + 1) {
 			fVec2[l6] = 0.0;
@@ -184,48 +184,45 @@ class faust2chPeq : public sfzFilterDsp {
 		FAUSTFLOAT* output0 = outputs[0];
 		FAUSTFLOAT* output1 = outputs[1];
 		double fSlow0 = std::min<double>(6e+01, std::max<double>(-6e+01, double(fVslider0)));
-		int iSlow1 = fSlow0 <= 0.0;
-		double fSlow2 = ((fSmoothEnable) ? fConst1 : 0.0);
-		double fSlow3 = 1.0 - fSlow2;
-		double fSlow4 = std::pow(1e+01, 0.025 * std::min<double>(6e+01, std::max<double>(-1.2e+02, double(fVslider1))));
-		double fSlow5 = std::min<double>(fConst2, std::min<double>(fConst3, std::max<double>(1.0, double(fHslider0))));
-		double fSlow6 = fConst4 * fSlow5;
-		double fSlow7 = std::sin(fSlow6);
-		double fSlow8 = fSlow7 * sinh(fConst5 * (std::min<double>(24.0, std::max<double>(0.0, fSlow0)) * fSlow5 / fSlow7));
-		double fSlow9 = fSlow8 / fSlow4;
-		double fSlow10 = fSlow9 + 1.0;
-		double fSlow11 = 2.0 * (std::cos(fSlow6) / fSlow10) * fSlow3;
-		double fSlow12 = fSlow8 * fSlow4;
-		double fSlow13 = (fSlow12 + 1.0) / fSlow10 * fSlow3;
-		double fSlow14 = (1.0 - fSlow9) / fSlow10 * fSlow3;
-		double fSlow15 = (1.0 - fSlow12) / fSlow10 * fSlow3;
+		double fSlow1 = std::pow(1e+01, 0.025 * ((fSlow0 <= 0.0) ? 0.0 : std::min<double>(6e+01, std::max<double>(-1.2e+02, double(fVslider1)))));
+		double fSlow2 = std::min<double>(fConst1, std::min<double>(fConst2, std::max<double>(1.0, double(fHslider0))));
+		double fSlow3 = fConst3 * fSlow2;
+		double fSlow4 = std::sin(fSlow3);
+		double fSlow5 = fSlow4 * sinh(fConst4 * (std::min<double>(24.0, std::max<double>(0.01, fSlow0)) * fSlow2 / fSlow4));
+		double fSlow6 = fSlow5 / fSlow1;
+		double fSlow7 = fSlow6 + 1.0;
+		double fSlow8 = ((fSmoothEnable) ? fConst5 : 0.0);
+		double fSlow9 = 1.0 - fSlow8;
+		double fSlow10 = 2.0 * std::cos(fSlow3) * (fSlow9 / fSlow7);
+		double fSlow11 = fSlow9 * (1.0 - fSlow6) / fSlow7;
+		double fSlow12 = fSlow5 * fSlow1;
+		double fSlow13 = fSlow9 * (1.0 - fSlow12) / fSlow7;
+		double fSlow14 = fSlow9 * (fSlow12 + 1.0) / fSlow7;
 		for (int i0 = 0; i0 < count; i0 = i0 + 1) {
 			double fTemp0 = double(input0[i0]);
 			double fTemp1 = double(input1[i0]);
-			fRec2[0] = fSlow2 * fRec2[1] - fSlow11;
-			double fTemp2 = ((iSlow1) ? 0.0 : fTemp0);
-			fRec3[0] = fSlow13 + fSlow2 * fRec3[1];
-			fVec0[0] = fRec2[0] * fTemp2;
-			fRec4[0] = fSlow14 + fSlow2 * fRec4[1];
-			fRec5[0] = fSlow15 + fSlow2 * fRec5[1];
-			fVec1[0] = fRec5[0] * fTemp2;
-			fVec2[0] = fVec1[1] - fRec4[0] * fRec0[1];
-			fRec1[0] = fVec2[1] + fVec0[1] + fRec3[0] * fTemp2 - fRec2[0] * fRec1[1];
+			fRec2[0] = fSlow8 * fRec2[1] - fSlow10;
+			fRec3[0] = fSlow11 + fSlow8 * fRec3[1];
+			fRec4[0] = fSlow13 + fSlow8 * fRec4[1];
+			fVec0[0] = fTemp0 * fRec4[0];
+			fVec1[0] = fVec0[1] - fRec3[0] * fRec0[1];
+			fRec5[0] = fSlow14 + fSlow8 * fRec5[1];
+			fVec2[0] = fTemp0 * fRec2[0];
+			fRec1[0] = fVec2[1] + fTemp0 * fRec5[0] + fVec1[1] - fRec2[0] * fRec1[1];
 			fRec0[0] = fRec1[0];
-			output0[i0] = FAUSTFLOAT(((iSlow1) ? fTemp0 : fRec0[0]));
-			double fTemp3 = ((iSlow1) ? 0.0 : fTemp1);
-			fVec3[0] = fRec2[0] * fTemp3;
-			fVec4[0] = fRec5[0] * fTemp3;
-			fVec5[0] = fVec4[1] - fRec4[0] * fRec6[1];
-			fRec7[0] = fVec5[1] + fVec3[1] + fRec3[0] * fTemp3 - fRec2[0] * fRec7[1];
+			output0[i0] = FAUSTFLOAT(fRec0[0]);
+			fVec3[0] = fTemp1 * fRec4[0];
+			fVec4[0] = fVec3[1] - fRec3[0] * fRec6[1];
+			fVec5[0] = fTemp1 * fRec2[0];
+			fRec7[0] = fVec5[1] + fTemp1 * fRec5[0] + fVec4[1] - fRec2[0] * fRec7[1];
 			fRec6[0] = fRec7[0];
-			output1[i0] = FAUSTFLOAT(((iSlow1) ? fTemp1 : fRec6[0]));
+			output1[i0] = FAUSTFLOAT(fRec6[0]);
 			fRec2[1] = fRec2[0];
 			fRec3[1] = fRec3[0];
-			fVec0[1] = fVec0[0];
 			fRec4[1] = fRec4[0];
-			fRec5[1] = fRec5[0];
+			fVec0[1] = fVec0[0];
 			fVec1[1] = fVec1[0];
+			fRec5[1] = fRec5[0];
 			fVec2[1] = fVec2[0];
 			fRec1[1] = fRec1[0];
 			fRec0[1] = fRec0[0];

@@ -196,11 +196,13 @@ TEST_CASE("[Filters] Shelf filters match the reference engine")
         { sfz::kFilterLsh, 48000, 2000.0f, 1.0f, 12.0f, { 12.00, 11.12, 6.00, 2.26, 0.35, 0.01 } },
         { sfz::kFilterLsh, 48000, 2000.0f, 2.0f, 12.0f, { 12.08, 13.37, 6.00, -0.61, -1.05, -0.23 } },
         { sfz::kFilterLsh, 48000, 2000.0f, 4.0f, 12.0f, { 12.12, 15.90, 6.00, -6.99, -2.14, -0.37 } },
+        { sfz::kFilterLsh, 48000, 2000.0f, 4.9f, 12.0f, { 12.13, 16.68, 6.00, -13.51, -2.39, -0.39 } },
         { sfz::kFilterHsh, 48000, 2000.0f, 0.0f, 12.0f, { 5.75, 5.99, 6.00, 6.00, 6.02, 6.09 } },
         { sfz::kFilterHsh, 48000, 2000.0f, 0.5f, 12.0f, { 0.16, 2.72, 6.00, 8.07, 10.12, 11.55 } },
         { sfz::kFilterHsh, 48000, 2000.0f, 1.0f, 12.0f, { 0.00, 0.88, 6.00, 9.74, 11.65, 11.99 } },
         { sfz::kFilterHsh, 48000, 2000.0f, 2.0f, 12.0f, { -0.08, -1.37, 6.00, 12.61, 13.05, 12.23 } },
         { sfz::kFilterHsh, 48000, 2000.0f, 4.0f, 12.0f, { -0.12, -3.90, 6.00, 18.99, 14.14, 12.37 } },
+        { sfz::kFilterHsh, 48000, 2000.0f, 4.9f, 12.0f, { -0.13, -4.68, 6.00, 25.51, 14.39, 12.39 } },
         { sfz::kFilterLsh, 48000, 2000.0f, 1.0f, -12.0f, { -12.00, -11.12, -6.00, -2.26, -0.35, -0.01 } },
         { sfz::kFilterLsh, 48000, 2000.0f, 1.0f, 6.0f, { 6.00, 5.63, 3.00, 1.01, 0.14, 0.01 } },
         { sfz::kFilterLsh, 48000, 2000.0f, 0.5f, 24.0f, { 23.37, 17.14, 12.00, 8.88, 5.25, 1.65 } },
@@ -229,6 +231,23 @@ TEST_CASE("[Filters] Shelf filters match the reference engine")
         { sfz::kFilterHsh, 96000, 30000.0f, 1.0f, 12.0f, { 0.00, 0.00, 0.04, 0.98, 6.00, 11.60 } },
         { sfz::kFilterHsh, 96000, 40000.0f, 1.0f, 12.0f, { 0.00, 0.00, 0.00, 0.09, 1.17, 8.86 } },
     });
+}
+
+TEST_CASE("[Filters] Shelf filters limit their peak when the slope is too high")
+{
+    // The reference engine has no valid output there. The highest gain for a
+    // slope just under the limit, at 4.9, is 28.4 dB.
+    std::array<double, 200> frequencies;
+    for (size_t i = 0; i < frequencies.size(); ++i)
+        frequencies[i] = 1000.0 + 15.0 * i;
+
+    for (const auto type : { sfz::kFilterLsh, sfz::kFilterHsh }) {
+        for (const float resonance : { 5.1f, 6.0f, 40.0f }) {
+            const auto gains = filterGains(type, kSampleRate, 2000.0f, resonance, 12.0f, frequencies);
+            CAPTURE(type, resonance);
+            CHECK(*std::max_element(gains.begin(), gains.end()) < 30.0);
+        }
+    }
 }
 
 TEST_CASE("[Filters] Shelf filters remain finite and bounded")
@@ -343,7 +362,7 @@ TEST_CASE("[Filters] Peak filter matches the reference engine")
     });
 }
 
-TEST_CASE("[Filters] Peak filter bypasses non-positive resonance")
+TEST_CASE("[Filters] Peak filter leaves the sound as it is with a non-positive resonance")
 {
     std::vector<float> input(kNumSamples);
     uint32_t seed = 22222;
@@ -367,6 +386,41 @@ TEST_CASE("[Filters] Peak filter bypasses non-positive resonance")
             CAPTURE(resonance, i);
             REQUIRE(output[i] == Approx(input[i]).margin(1e-6));
         }
+    }
+}
+
+TEST_CASE("[Filters] Peak filter does not click when its resonance reaches zero")
+{
+    // A sine at the cutoff has a second difference of about 0.0017 at 0 dB, and
+    // 0.0068 at 12 dB. A jump in the output is much higher.
+    std::vector<float> input(kNumSamples);
+    std::vector<float> output(kNumSamples);
+    const std::vector<float> cutoffs(kNumSamples, 1000.0f);
+    const std::vector<float> gains(kNumSamples, 12.0f);
+    std::vector<float> resonances(kNumSamples, 2.0f);
+    for (unsigned i = 0; i < kNumSamples; ++i)
+        input[i] = 0.1f * static_cast<float>(std::sin(2.0 * M_PI * 1000.0 * i / kSampleRate));
+
+    // Try several phases of the sine
+    for (unsigned offset = 0; offset < 48; offset += 6) {
+        const unsigned change = kNumSamples / 2 + offset;
+        std::fill(resonances.begin(), resonances.begin() + change, 2.0f);
+        std::fill(resonances.begin() + change, resonances.end(), 0.0f);
+
+        sfz::Filter filter;
+        filter.setChannels(1);
+        filter.setType(sfz::kFilterPeq);
+        filter.init(kSampleRate);
+        filter.prepare(1000.0f, 2.0f, 12.0f);
+        const float* inPtr[1] = { input.data() };
+        float* outPtr[1] = { output.data() };
+        filter.processModulated(inPtr, outPtr, cutoffs.data(), resonances.data(), gains.data(), kNumSamples);
+
+        float highest = 0.0f;
+        for (unsigned i = kNumSamples / 4; i < kNumSamples; ++i)
+            highest = std::max(highest, std::abs(output[i] - 2.0f * output[i - 1] + output[i - 2]));
+        CAPTURE(offset);
+        CHECK(highest < 0.01f);
     }
 }
 
