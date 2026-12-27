@@ -339,7 +339,7 @@ Implicit implicitControllers(const std::string& sfz, bool legacyLevels = false)
 {
     INFO( sfz );
     api::Synth synth;
-    synth.setOption("/legacy_levels", legacyLevels ? 1.0f : 0.0f);
+    synth.setOption("/legacy_levels", legacyLevels);
     REQUIRE( synth.tryLoad("test.sfz", sfz) );
     // Not at the limits, for the regions that they switch on
     const auto render = [&](int cc7, int cc10, int cc11) {
@@ -382,7 +382,7 @@ TEST_CASE("[Modulations] CC11 is the expression only with the legacy levels", "[
 
     // The option stays for the next loads
     api::Synth synth;
-    synth.setOption("/legacy_levels", 1.0f);
+    synth.setOption("/legacy_levels", true);
     for (int load = 0; load < 2; ++load) {
         synth.loadAs(std::to_string(load), sfz);
         synth.cc(0, 11, 0);
@@ -392,7 +392,7 @@ TEST_CASE("[Modulations] CC11 is the expression only with the legacy levels", "[
     }
 
     // Until it changes
-    synth.setOption("/legacy_levels", 0.0f);
+    synth.setOption("/legacy_levels", false);
     synth.loadAs("without.sfz", sfz);
     synth.allSoundOff();
     synth.cc(0, 11, 0);
