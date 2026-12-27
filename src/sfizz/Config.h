@@ -73,6 +73,13 @@ namespace config {
        time, as sforzando does.
      */
     constexpr float ccRampTime { 128.0f / 48000.0f };
+    /**
+       @brief Number of different CCs that a note can have for itself, and of
+       events for each in a block. Past these, new CCs are ignored and events
+       lose their timing.
+     */
+    constexpr int maxPerNoteCCs { 16 };
+    constexpr int maxPerNoteEvents { 32 };
     constexpr int maxCurves { 256 };
     constexpr int fileChunkSize { 1024 };
     constexpr int processChunkSize { 16 };

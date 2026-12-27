@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
+#include <absl/types/optional.h>
 
 namespace sfz
 {
@@ -18,8 +19,17 @@ enum class TriggerEventType { NoteOn = 0, NoteOff = 1, CC = 2 };
 struct TriggerEvent
 {
     TriggerEventType type;
+    // The note, which identifies it for the other events, or the CC
     int number;
     float value;
+    // The key that selects the regions. It only differs from the number for a
+    // note started with its own pitch.
+    int key { number };
+    // The pitch in fractional MIDI keys, for the notes which have their own
+    absl::optional<float> pitch {};
+
+    // The note whose per-note controllers apply, or -1
+    int perNoteNumber() const noexcept { return type == TriggerEventType::CC ? -1 : number; }
 };
 
 }

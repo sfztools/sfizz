@@ -17,6 +17,7 @@ If a test of `api/` needs a value that no message gives, propose the message fir
 | `off_by`, `off_mode` | `ChokingT` | |
 | Polyphony limits | `PolyphonyT` | `PolyphonyInternalT` |
 | Controllers, their first values and the extended ones | `ControllersT`, `ExtendedCCsT` | `MidiStateT`, `EventEnvelopesT` |
+| Pitch, pitch bend and controllers of a single note | `PerNoteT` | `MidiStateT` |
 | Modulations | `ModulationsT`, `ModConstantT` | `ModulationsInternalT`, `SmoothersT`, `LFOT` |
 | Envelopes, delays | `EnvelopesAndDelayT`, `FlexEGT` | `ADSREnvelopeT`, `EGDescriptionT`, `FlexEGInternalT` |
 | Gain, pan, crossfades | `RegionGainsT`, `VoiceGainStageT` | |

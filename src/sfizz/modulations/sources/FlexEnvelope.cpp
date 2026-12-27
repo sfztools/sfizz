@@ -45,7 +45,7 @@ void FlexEnvelopeSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId,
     if (freeRunning && region->flexAmpEG && egIndex == *region->flexAmpEG)
         eg->setFreeRunning(true);
 
-    eg->start(delay);
+    eg->start(delay, voice->getTriggerEvent().perNoteNumber());
 }
 
 void FlexEnvelopeSource::release(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned delay)

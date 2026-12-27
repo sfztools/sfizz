@@ -316,20 +316,18 @@ struct Instrument {
      * @brief Check all regions and start voices for note on events
      *
      * @param delay
-     * @param noteNumber
-     * @param velocity
+     * @param triggerEvent
      */
-    void noteOnDispatch(int delay, int noteNumber, float velocity) noexcept;
+    void noteOnDispatch(int delay, const TriggerEvent& triggerEvent) noexcept;
 
     /**
      * @brief Check all regions and start voices for note off events. This does
      * not release the voices of the note.
      *
      * @param delay
-     * @param noteNumber
-     * @param velocity
+     * @param triggerEvent
      */
-    void noteOffDispatch(int delay, int noteNumber, float velocity) noexcept;
+    void noteOffDispatch(int delay, const TriggerEvent& triggerEvent) noexcept;
 
     /**
      * @brief Check all regions and start voices for cc events. This does not

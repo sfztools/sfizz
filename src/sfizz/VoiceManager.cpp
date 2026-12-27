@@ -78,7 +78,7 @@ bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
         return (
             !v.isFree()
             && event.type == TriggerEventType::NoteOn
-            && releaseRegion->keyRange.containsWithEnd(event.number)
+            && releaseRegion->keyRange.containsWithEnd(event.key)
             && releaseRegion->velocityRange.containsWithEnd(event.value)
         );
     };

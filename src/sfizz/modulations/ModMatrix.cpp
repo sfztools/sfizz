@@ -127,6 +127,8 @@ struct ModMatrix::Impl {
     // of the current voice. A single voice is processed at a time, so all the
     // regions share the latter.
     std::vector<Buffer<float>> buffers_;
+    // The per-note CCs of the current voice, for one connection at a time
+    Buffer<float> perNoteBuffer_;
     absl::Span<float> getBuffer(uint32_t index) noexcept { return { buffers_[index].data(), numFrames_ }; }
 };
 
@@ -203,6 +205,8 @@ void ModMatrix::setSamplesPerBlock(unsigned samplesPerBlock)
 
     for (Buffer<float>& buffer : impl.buffers_)
         buffer.resize(samplesPerBlock);
+
+    impl.perNoteBuffer_.resize(samplesPerBlock);
 }
 
 void ModMatrix::connectRegions(absl::Span<const std::unique_ptr<Layer>> layers, Logger* logger)
@@ -562,6 +566,52 @@ static bool allZero(const Modulation& values, uint32_t numFrames) noexcept
     return true;
 }
 
+/**
+ * @brief Add or multiply a source into the buffer of a target, depending on
+ * the target flags. The first source replaces the contents of the buffer.
+ */
+static void combineSource(int targetFlags, bool isFirstSource, float sourceDepth, const Modulation& sourceDepthMod, absl::Span<const float> sourceBuffer, absl::Span<float> buffer) noexcept
+{
+    const auto numFrames = static_cast<uint32_t>(buffer.size());
+
+    if (isFirstSource) {
+        if (sourceDepth == 1 && !sourceDepthMod)
+            copy(absl::Span<const float>(sourceBuffer), buffer);
+        else if (!sourceDepthMod) {
+            for (uint32_t i = 0; i < numFrames; ++i)
+                buffer[i] = sourceDepth * sourceBuffer[i];
+        }
+        else if (targetFlags & kModIsMultiplicative) {
+            for (uint32_t i = 0; i < numFrames; ++i)
+                buffer[i] = (sourceDepth * sourceDepthMod[i]) * sourceBuffer[i];
+        }
+        else {
+            ASSERT(targetFlags & kModIsAdditive);
+            for (uint32_t i = 0; i < numFrames; ++i)
+                buffer[i] = (sourceDepth + sourceDepthMod[i]) * sourceBuffer[i];
+        }
+    }
+    else {
+        if (targetFlags & kModIsMultiplicative) {
+            if (!sourceDepthMod)
+                multiplyMul1<float>(sourceDepth, sourceBuffer, buffer);
+            else {
+                for (uint32_t i = 0; i < numFrames; ++i)
+                    buffer[i] *= (sourceDepth * sourceDepthMod[i]) * sourceBuffer[i];
+            }
+        }
+        else {
+            ASSERT(targetFlags & kModIsAdditive);
+            if (!sourceDepthMod)
+                multiplyAdd1<float>(sourceDepth, sourceBuffer, buffer);
+            else {
+                for (uint32_t i = 0; i < numFrames; ++i)
+                    buffer[i] += (sourceDepth + sourceDepthMod[i]) * sourceBuffer[i];
+            }
+        }
+    }
+}
+
 Modulation ModMatrix::getModulation(TargetId targetId)
 {
     if (!validTarget(targetId))
@@ -639,42 +689,17 @@ Modulation ModMatrix::getModulation(TargetId targetId)
             }
             targetConstant = targetConstant && source.constant && sourceDepthMod.constant;
 
-            if (isFirstSource) {
-                if (sourceDepth == 1 && !sourceDepthMod)
-                    copy(absl::Span<const float>(sourceBuffer), buffer);
-                else if (!sourceDepthMod) {
-                    for (uint32_t i = 0; i < numFrames; ++i)
-                        buffer[i] = sourceDepth * sourceBuffer[i];
-                }
-                else if (targetFlags & kModIsMultiplicative) {
-                    for (uint32_t i = 0; i < numFrames; ++i)
-                        buffer[i] = (sourceDepth * sourceDepthMod[i]) * sourceBuffer[i];
-                }
-                else {
-                    ASSERT(targetFlags & kModIsAdditive);
-                    for (uint32_t i = 0; i < numFrames; ++i)
-                        buffer[i] = (sourceDepth + sourceDepthMod[i]) * sourceBuffer[i];
-                }
-                isFirstSource = false;
-            }
-            else {
-                if (targetFlags & kModIsMultiplicative) {
-                    if (!sourceDepthMod)
-                        multiplyMul1<float>(sourceDepth, sourceBuffer, buffer);
-                    else {
-                        for (uint32_t i = 0; i < numFrames; ++i)
-                            buffer[i] *= (sourceDepth * sourceDepthMod[i]) * sourceBuffer[i];
-                    }
-                }
-                else {
-                    ASSERT(targetFlags & kModIsAdditive);
-                    if (!sourceDepthMod)
-                        multiplyAdd1<float>(sourceDepth, sourceBuffer, buffer);
-                    else {
-                        for (uint32_t i = 0; i < numFrames; ++i)
-                            buffer[i] += (sourceDepth + sourceDepthMod[i]) * sourceBuffer[i];
-                    }
-                }
+            combineSource(targetFlags, isFirstSource, sourceDepth, sourceDepthMod, sourceBuffer, buffer);
+            isFirstSource = false;
+
+            // the common controllers also apply to each voice with the CCs of
+            // its note
+            bool constant = true;
+            absl::Span<float> perNoteBuffer { impl.perNoteBuffer_.data(), numFrames };
+            if (source.key.id() == ModId::Controller && (targetFlags & kModIsPerVoice)
+                && impl.controllerSource_.generatePerNote(source.key, impl.currentVoiceId_, perNoteBuffer, constant)) {
+                combineSource(targetFlags, false, sourceDepth, sourceDepthMod, perNoteBuffer, buffer);
+                targetConstant = targetConstant && constant;
             }
         }
 

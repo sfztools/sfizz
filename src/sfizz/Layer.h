@@ -7,6 +7,7 @@
 #pragma once
 #include "Region.h"
 #include "Config.h"
+#include "TriggerEvent.h"
 #include "utility/NumericId.h"
 #include "utility/LeakDetector.h"
 #include <absl/strings/string_view.h>
@@ -76,26 +77,32 @@ public:
      * @brief Register a new note on event. The region may be switched on or off using keys so
      * this function updates the keyswitches state.
      *
-     * @param noteNumber
-     * @param velocity
+     * @param event the note, which triggers the regions of its key
      * @param randValue a random value between 0 and 1 used to randomize a bit the region activations
      *                  and vary the samples
      * @return true if the region should trigger on this event.
      * @return false
      */
-    bool registerNoteOn(int noteNumber, float velocity, float randValue) noexcept;
+    bool registerNoteOn(const TriggerEvent& event, float randValue) noexcept;
+    bool registerNoteOn(int noteNumber, float velocity, float randValue) noexcept
+    {
+        return registerNoteOn({ TriggerEventType::NoteOn, noteNumber, velocity }, randValue);
+    }
     /**
      * @brief Register a new note off event. The region may be switched on or off using keys so
      * this function updates the keyswitches state.
      *
-     * @param noteNumber
-     * @param velocity
+     * @param event the note, which triggers the regions of its key
      * @param randValue a random value between 0 and 1 used to randomize a bit the region activations
      *                  and vary the samples
      * @return true if the region should trigger on this event.
      * @return false
      */
-    bool registerNoteOff(int noteNumber, float velocity, float randValue) noexcept;
+    bool registerNoteOff(const TriggerEvent& event, float randValue) noexcept;
+    bool registerNoteOff(int noteNumber, float velocity, float randValue) noexcept
+    {
+        return registerNoteOff({ TriggerEventType::NoteOff, noteNumber, velocity }, randValue);
+    }
     /**
      * @brief Update the internal state of the layer with respect to CC events (sustain, CC
      *  switch, etc).
@@ -153,10 +160,10 @@ public:
     // Started notes
     bool sustainPressed_ { false };
     bool sostenutoPressed_ { false };
-    std::vector<std::pair<int, float>> delayedSustainReleases_;
-    std::vector<std::pair<int, float>> delayedSostenutoReleases_;
-    void delaySustainRelease(int noteNumber, float velocity) noexcept;
-    void delaySostenutoRelease(int noteNumber, float velocity) noexcept;
+    std::vector<TriggerEvent> delayedSustainReleases_;
+    std::vector<TriggerEvent> delayedSostenutoReleases_;
+    void delaySustainRelease(const TriggerEvent& noteOff) noexcept;
+    void delaySostenutoRelease(const TriggerEvent& noteOff) noexcept;
     void storeSostenutoNotes() noexcept;
     void removeFromSostenutoReleases(int noteNumber) noexcept;
     bool isNoteSustained(int noteNumber) const noexcept;

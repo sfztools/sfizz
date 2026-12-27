@@ -704,14 +704,60 @@ void Synth::noteOn(int delay, int noteNumber, int velocity) noexcept
 
 void Synth::hdNoteOn(int delay, int noteNumber, float normalizedVelocity) noexcept
 {
+    startNote(delay, noteNumber, normalizedVelocity, absl::nullopt);
+}
+
+void Synth::hdNoteOnWithPitch(int delay, int noteNumber, float basePitch, float normalizedVelocity) noexcept
+{
+    startNote(delay, noteNumber, normalizedVelocity, basePitch);
+}
+
+void Synth::startNote(int delay, int noteNumber, float normalizedVelocity, absl::optional<float> pitch) noexcept
+{
     ASSERT(noteNumber < 128);
     ASSERT(noteNumber >= 0);
     adoptPendingInstrument();
 
-    if (!instrument_->activations.isLastKeyswitch(noteNumber))
-        resources_.getMidiState().noteOnEvent(delay, noteNumber, normalizedVelocity);
+    MidiState& midiState = resources_.getMidiState();
+    midiState.startNote(noteNumber, pitch);
+    const int key = midiState.getNoteKey(noteNumber);
 
-    instrument_->noteOnDispatch(delay, noteNumber, normalizedVelocity);
+    if (!instrument_->activations.isLastKeyswitch(key))
+        midiState.noteOnEvent(delay, noteNumber, normalizedVelocity);
+
+    instrument_->noteOnDispatch(delay, { TriggerEventType::NoteOn, noteNumber, normalizedVelocity, key, pitch });
+}
+
+void Synth::hdNoteBasePitch(int delay, int noteNumber, float basePitch) noexcept
+{
+    adoptPendingInstrument();
+
+    if (noteNumber < 0 || noteNumber > 127)
+        return;
+
+    const float tunedPitch = resources_.getTuning().getKeyFractional12TET(noteNumber);
+    resources_.getMidiState().notePitchEvent(delay, noteNumber, basePitch, tunedPitch);
+}
+
+void Synth::hdPerNotePitchWheel(int delay, int noteNumber, float normalizedPitch) noexcept
+{
+    adoptPendingInstrument();
+
+    MidiState& midiState = resources_.getMidiState();
+    midiState.perNotePitchBendEvent(delay, noteNumber, normalizedPitch);
+    midiState.perNoteCCEvent(delay, noteNumber, ExtendedCCs::pitchBend, normalizedPitch);
+}
+
+void Synth::perNoteHdcc(int delay, int noteNumber, int ccNumber, float normValue) noexcept
+{
+    adoptPendingInstrument();
+    resources_.getMidiState().perNoteCCEvent(delay, noteNumber, ccNumber, normValue);
+}
+
+void Synth::resetPerNoteControllers(int noteNumber) noexcept
+{
+    adoptPendingInstrument();
+    resources_.getMidiState().resetPerNoteControllers(noteNumber);
 }
 
 void Synth::noteOff(int delay, int noteNumber, int velocity) noexcept
@@ -737,14 +783,14 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     if (midiState.isNotePressed(noteNumber))
         midiState.noteOffEvent(delay, noteNumber, normalizedVelocity);
 
-    const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
+    const TriggerEvent noteOff = midiState.getNoteOffEvent(noteNumber);
 
     // The voices of the replaced instruments get their note-offs too
     forEachActiveVoice([&](Voice& voice) {
-        voice.registerNoteOff(delay, noteNumber, replacedVelocity);
+        voice.registerNoteOff(delay, noteNumber, noteOff.value);
     });
 
-    instrument_->noteOffDispatch(delay, noteNumber, replacedVelocity);
+    instrument_->noteOffDispatch(delay, noteOff);
 }
 
 void Synth::cc(int delay, int ccNumber, int ccValue) noexcept
@@ -887,7 +933,7 @@ void Synth::hdPolyAftertouch(int delay, int noteNumber, float normAftertouch) no
         voice.registerPolyAftertouch(delay, noteNumber, normAftertouch);
     });
 
-    performHdcc(delay, ExtendedCCs::polyphonicAftertouch, normAftertouch, false, noteNumber);
+    performHdcc(delay, ExtendedCCs::polyphonicAftertouch, normAftertouch, false, resources_.getMidiState().getNoteKey(noteNumber));
 }
 
 void Synth::tempo(int delay, float secondsPerBeat) noexcept
@@ -1139,6 +1185,7 @@ void Synth::resetAllControllers(int delay) noexcept
     MidiState& midiState = resources_.getMidiState();
     const auto& defaultCCValues = instrument_->defaultCCValues;
     midiState.pitchBendEvent(delay, 0.0f);
+    midiState.resetPerNoteControllers();
     for (int cc = 0; cc < config::numCCs; ++cc)
         midiState.ccEvent(delay, cc, defaultCCValues[cc]);
 

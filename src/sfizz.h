@@ -701,6 +701,100 @@ SFIZZ_EXPORTED_API void sfizz_send_poly_aftertouch(sfizz_synth_t* synth, int del
 SFIZZ_EXPORTED_API void sfizz_send_hd_poly_aftertouch(sfizz_synth_t* synth, int delay, int note_number, float aftertouch);
 
 /**
+ * @brief Send a high-precision note on event, with a pitch that does not come
+ *        from the note number.
+ * @since 2.0.0
+ *
+ * The note number only identifies the note for the other events, such as its
+ * note off. The regions are the ones of the key nearest to the pitch. The Scala
+ * tuning, the tuning frequency and the stretch tuning do not apply to the note.
+ *
+ * @param synth         The synth.
+ * @param delay         The delay at which the event occurs; this should be lower
+ *                      than the size of the block in the next call to sfizz_render_block().
+ * @param note_number   The note number, in domain 0 to 127.
+ * @param base_pitch    The pitch in fractional MIDI keys, such as 60.5 for a
+ *                      quarter tone above the middle C.
+ * @param velocity      The normalized note velocity, in domain 0 to 1.
+ *
+ * @par Thread-safety constraints
+ * - @b RT: the function must be invoked from the Real-time thread
+ */
+SFIZZ_EXPORTED_API void sfizz_send_hd_note_on_with_pitch(sfizz_synth_t* synth, int delay, int note_number, float base_pitch, float velocity);
+
+/**
+ * @brief Change the pitch of a note which plays.
+ * @since 2.0.0
+ *
+ * The note can come from any note on function. The note keeps its regions. The
+ * pitch lasts until the next note on with the same number.
+ *
+ * @param synth         The synth.
+ * @param delay         The delay at which the event occurs; this should be lower
+ *                      than the size of the block in the next call to sfizz_render_block().
+ * @param note_number   The note number, in domain 0 to 127.
+ * @param base_pitch    The pitch in fractional MIDI keys.
+ *
+ * @par Thread-safety constraints
+ * - @b RT: the function must be invoked from the Real-time thread
+ */
+SFIZZ_EXPORTED_API void sfizz_send_hd_note_base_pitch(sfizz_synth_t* synth, int delay, int note_number, float base_pitch);
+
+/**
+ * @brief Send a high-precision pitch bend event to a single note.
+ * @since 2.0.0
+ *
+ * It adds to the bend of sfizz_send_hd_pitch_wheel(), and uses the bend range of
+ * the regions. It lasts over the next notes with the same number, see
+ * sfizz_manage_per_note_state().
+ *
+ * @param synth         The synth.
+ * @param delay         The delay at which the event occurs; this should be lower
+ *                      than the size of the block in the next call to sfizz_render_block().
+ * @param note_number   The note number, in domain 0 to 127.
+ * @param pitch         The normalized pitch bend value, in domain -1 to 1.
+ *
+ * @par Thread-safety constraints
+ * - @b RT: the function must be invoked from the Real-time thread
+ */
+SFIZZ_EXPORTED_API void sfizz_send_hd_per_note_pitch_wheel(sfizz_synth_t* synth, int delay, int note_number, float pitch);
+
+/**
+ * @brief Send a high-precision CC event to a single note.
+ * @since 2.0.0
+ *
+ * What it does to a modulation adds to what the same CC from sfizz_send_hdcc()
+ * does, or multiplies it for an amplitude. It does not switch or trigger regions, and
+ * smoothccN does not apply. It lasts over the next notes with the same number, see
+ * sfizz_manage_per_note_state(). Each note can have up to 16 different CCs.
+ *
+ * @param synth         The synth.
+ * @param delay         The delay at which the event occurs; this should be lower
+ *                      than the size of the block in the next call to sfizz_render_block().
+ * @param note_number   The note number, in domain 0 to 127.
+ * @param cc_number     The CC number.
+ * @param norm_value    The normalized CC value, in domain 0 to 1.
+ *
+ * @par Thread-safety constraints
+ * - @b RT: the function must be invoked from the Real-time thread
+ */
+SFIZZ_EXPORTED_API void sfizz_send_hd_per_note_hdcc(sfizz_synth_t* synth, int delay, int note_number, int cc_number, float norm_value);
+
+/**
+ * @brief Manage the CCs and the pitch bend of a single note.
+ * @since 2.0.0
+ *
+ * @param synth         The synth.
+ * @param note_number   The note number, in domain 0 to 127.
+ * @param manage_flags  0x2 forgets the CCs and the pitch bend of the note, right
+ *                      away. The other bits are ignored.
+ *
+ * @par Thread-safety constraints
+ * - @b RT: the function must be invoked from the Real-time thread
+ */
+SFIZZ_EXPORTED_API void sfizz_manage_per_note_state(sfizz_synth_t* synth, int note_number, int manage_flags);
+
+/**
  * @brief Send a tempo event.
  *
  * @since 1.0.0

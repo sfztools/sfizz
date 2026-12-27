@@ -26,8 +26,9 @@ public:
      * @param filterId      the filter index in the region
      * @param noteNumber    the triggering note number
      * @param velocity      the triggering note velocity/value
+     * @param perNoteNumber the note whose per-note CCs apply, or -1
      */
-    void setup(ModMatrix& modMatrix, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber = static_cast<int>(Default::key), float velocity = 0);
+    void setup(ModMatrix& modMatrix, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber = static_cast<int>(Default::key), float velocity = 0, int perNoteNumber = -1);
     /**
      * @brief Process a block of stereo inputs
      *

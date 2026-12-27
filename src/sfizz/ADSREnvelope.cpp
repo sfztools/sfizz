@@ -91,15 +91,16 @@ void ADSREnvelope::clear() noexcept
     freeRunning = false;
 }
 
-void ADSREnvelope::reset(const EGDescription& desc, const Region& region, const CurveSet& curveSet, int delay, float velocity, float sampleRate) noexcept
+void ADSREnvelope::reset(const EGDescription& desc, const Region& region, const CurveSet& curveSet, int delay, float velocity, float sampleRate, int perNoteNumber) noexcept
 {
     curveSet_ = &curveSet;
     this->sampleRate = sampleRate;
     desc_ = &desc;
     dynamic_ = desc.dynamic;
     triggerVelocity_ = velocity;
+    perNoteNumber_ = perNoteNumber;
     currentState = State::Delay;
-    this->delay = delay + secondsToSamples(desc_->getDelay(midiState_, *curveSet_, triggerVelocity_, delay));
+    this->delay = delay + secondsToSamples(desc_->getDelay(VoiceCCs { midiState_, perNoteNumber_ }, *curveSet_, triggerVelocity_, delay));
     updateValues(delay);
     releaseDelay = 0;
     shouldRelease = false;
@@ -115,9 +116,10 @@ void ADSREnvelope::reset(const EGDescription& desc, const Region& region, const 
 
 void ADSREnvelope::updateValues(int delay) noexcept
 {
-    const Float attackTime = desc_->getAttack(midiState_, *curveSet_, triggerVelocity_, delay);
-    const Float decayTime = desc_->getDecay(midiState_, *curveSet_, triggerVelocity_, delay);
-    const Float releaseTime = desc_->getRelease(midiState_, *curveSet_, triggerVelocity_, delay);
+    const VoiceCCs ccs { midiState_, perNoteNumber_ };
+    const Float attackTime = desc_->getAttack(ccs, *curveSet_, triggerVelocity_, delay);
+    const Float decayTime = desc_->getDecay(ccs, *curveSet_, triggerVelocity_, delay);
+    const Float releaseTime = desc_->getRelease(ccs, *curveSet_, triggerVelocity_, delay);
     this->attackStep = secondsToLinRate(attackTime);
     this->decayRate = secondsToExpRate(decayTime);
     this->releaseRate = secondsToExpRate(releaseTime);
@@ -125,10 +127,10 @@ void ADSREnvelope::updateValues(int delay) noexcept
     configureSegment(decayShape_, desc_->decayShape.has_value(), desc_->decayShape.value_or(0), decayTime);
     configureSegment(releaseShape_, desc_->releaseShape.has_value(), desc_->releaseShape.value_or(0), releaseTime);
     if (currentState < State::Hold)
-        this->hold = secondsToSamples(desc_->getHold(midiState_, *curveSet_, triggerVelocity_, delay));
+        this->hold = secondsToSamples(desc_->getHold(ccs, *curveSet_, triggerVelocity_, delay));
 
-    this->sustain = clamp(desc_->getSustain(midiState_, *curveSet_, triggerVelocity_, delay), 0.0f, 1.0f);
-    this->start = clamp(desc_->getStart(midiState_, *curveSet_, triggerVelocity_, delay), 0.0f, 1.0f);
+    this->sustain = clamp(desc_->getSustain(ccs, *curveSet_, triggerVelocity_, delay), 0.0f, 1.0f);
+    this->start = clamp(desc_->getStart(ccs, *curveSet_, triggerVelocity_, delay), 0.0f, 1.0f);
     sustainThreshold = this->sustain + config::virtuallyZero;
 }
 

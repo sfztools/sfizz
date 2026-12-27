@@ -27,6 +27,15 @@ public:
     bool generate(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer) override;
 
     /**
+     * @brief Generate a cycle of the controller from the per-note CC of a
+     * voice's note. The smoothing of the source does not apply.
+     *
+     * @param constant set to whether every value of the buffer is the same
+     * @return false if the note has no value for this CC
+     */
+    bool generatePerNote(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer, bool& constant);
+
+    /**
      * @brief Reset the smoothers to the current controller values.
      */
     void resetSmoothers();

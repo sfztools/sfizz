@@ -62,7 +62,7 @@ void LFOSource::init(const ModKey& sourceKey, NumericId<Voice> voiceId, unsigned
     }
 
     lfo->configure(desc, *voice->getInstrument()->modMatrix);
-    lfo->start(delay);
+    lfo->start(delay, voice->getTriggerEvent().perNoteNumber());
 }
 
 LFO* LFOSource::find(const ModKey& sourceKey, NumericId<Voice> voiceId) const

@@ -102,19 +102,21 @@ void Instrument::checkOffGroups(const Region* region, int delay, int number, boo
 {
     forEachActiveVoice([&](Voice& voice) {
         if (voice.checkOffGroup(region, delay, number)) {
-            const TriggerEvent& event = voice.getTriggerEvent();
-            if (event.type == TriggerEventType::NoteOn && !chokedByCC)
-                noteOffDispatch(delay, event.number, event.value);
+            TriggerEvent event = voice.getTriggerEvent();
+            if (event.type == TriggerEventType::NoteOn && !chokedByCC) {
+                event.type = TriggerEventType::NoteOff;
+                noteOffDispatch(delay, event);
+            }
         }
     });
 }
 
-void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
+void Instrument::noteOffDispatch(int delay, const TriggerEvent& triggerEvent) noexcept
 {
     const auto randValue = randNoteDistribution_(Random::randomGenerator);
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
-    const TriggerEvent triggerEvent { TriggerEventType::NoteOff, noteNumber, velocity };
+    const int key = triggerEvent.key;
 
     constexpr int noteOffExtendedCCs[] { ExtendedCCs::noteOffVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom };
     for (int cc : noteOffExtendedCCs) {
@@ -123,33 +125,35 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noex
         }
     }
 
-    activations.noteOff(noteNumber);
+    activations.noteOff(key);
 
-    if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : activations.forNote(noteNumber)) {
+    // The tuning doesn't apply to a note with its own pitch
+    if (triggerEvent.pitch || resources_.getTuning().isKeyMapped(key)) {
+        for (Layer* layer : activations.forNote(key)) {
             const Region& region = layer->getRegion();
-            if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
+            if (layer->registerNoteOff(triggerEvent, randValue)) {
                 if (region.trigger == Trigger::release && !region.rtDead && !voiceManager.playingAttackVoice(&region))
                     continue;
 
                 if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                     continue;
 
-                checkOffGroups(&region, delay, noteNumber);
+                checkOffGroups(&region, delay, triggerEvent.number);
                 startVoice(layer, delay, triggerEvent, ring);
             }
         }
     }
 }
 
-void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity) noexcept
+void Instrument::noteOnDispatch(int delay, const TriggerEvent& triggerEvent) noexcept
 {
+    const int key = triggerEvent.key;
     const auto randValue = randNoteDistribution_(Random::randomGenerator);
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
 
-    if (activations.noteOn(noteNumber))
-        resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(noteNumber));
+    if (activations.noteOn(key))
+        resources_.getLogger().send(delay, LogMessage::Keyswitch, static_cast<int32_t>(key));
 
     constexpr int noteOnExtendedCCs[] { ExtendedCCs::noteOnVelocity, ExtendedCCs::keyboardNoteNumber, ExtendedCCs::keyboardNoteGate, ExtendedCCs::unipolarRandom, ExtendedCCs::bipolarRandom, ExtendedCCs::alternate, AriaExtendedCCs::keydelta, AriaExtendedCCs::absoluteKeydelta };
     for (int cc : noteOnExtendedCCs) {
@@ -158,22 +162,22 @@ void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity) noexc
         }
     }
 
-    if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        ++noteCounts_[noteNumber];
-        for (Layer* layer : activations.forNote(noteNumber)) {
-            if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
+    // The tuning doesn't apply to a note with its own pitch
+    if (triggerEvent.pitch || resources_.getTuning().isKeyMapped(key)) {
+        ++noteCounts_[key];
+        for (Layer* layer : activations.forNote(key)) {
+            if (layer->registerNoteOn(triggerEvent, randValue)) {
                 const Region& region = layer->getRegion();
                 if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                     continue;
 
-                checkOffGroups(&region, delay, noteNumber);
-                TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity };
+                checkOffGroups(&region, delay, triggerEvent.number);
                 startVoice(layer, delay, triggerEvent, ring);
             }
         }
     }
 
-    activations.setPreviousNote(noteNumber);
+    activations.setPreviousNote(key);
 }
 
 void Instrument::startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept
@@ -187,10 +191,8 @@ void Instrument::startDelayedSustainReleases(Layer* layer, int delay, SisterVoic
         return;
     }
 
-    for (auto& note: layer->delayedSustainReleases_) {
-        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
-        startVoice(layer, delay, noteOffEvent, ring);
-    }
+    for (const TriggerEvent& noteOff : layer->delayedSustainReleases_)
+        startVoice(layer, delay, noteOff, ring);
 
     layer->delayedSustainReleases_.clear();
 }
@@ -206,10 +208,8 @@ void Instrument::startDelayedSostenutoReleases(Layer* layer, int delay, SisterVo
         return;
     }
 
-    for (auto& note: layer->delayedSostenutoReleases_) {
-        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
-        startVoice(layer, delay, noteOffEvent, ring);
-    }
+    for (const TriggerEvent& noteOff : layer->delayedSostenutoReleases_)
+        startVoice(layer, delay, noteOff, ring);
     layer->delayedSostenutoReleases_.clear();
 }
 
@@ -227,8 +227,8 @@ void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedAr
 
         if (region.checkSostenuto && ccNumber == region.sostenutoCC && value < region.sostenutoThreshold) {
             if (layer->sustainPressed_) {
-                for (const auto& v: layer->delayedSostenutoReleases_)
-                    layer->delaySustainRelease(v.first, v.second);
+                for (const TriggerEvent& noteOff : layer->delayedSostenutoReleases_)
+                    layer->delaySustainRelease(noteOff);
 
                 layer->delayedSostenutoReleases_.clear();
             } else {

@@ -517,6 +517,47 @@ public:
      */
     void hdPolyAftertouch(int delay, int noteNumber, float normAftertouch) noexcept;
     /**
+     * @brief Send a note on event with its own pitch: the note number only
+     * identifies the note for the other events
+     *
+     * @param delay
+     * @param noteNumber
+     * @param basePitch the pitch in fractional MIDI keys. The regions are the
+     *      ones of the nearest key, and the tuning does not apply.
+     * @param normalizedVelocity
+     */
+    void hdNoteOnWithPitch(int delay, int noteNumber, float basePitch, float normalizedVelocity) noexcept;
+    /**
+     * @brief Change the pitch of a note which plays
+     *
+     * @param delay
+     * @param noteNumber
+     * @param basePitch the pitch in fractional MIDI keys
+     */
+    void hdNoteBasePitch(int delay, int noteNumber, float basePitch) noexcept;
+    /**
+     * @brief Send a pitch bend event to a single note, which adds to the common one
+     *
+     * @param delay
+     * @param noteNumber
+     * @param normalizedPitch
+     */
+    void hdPerNotePitchWheel(int delay, int noteNumber, float normalizedPitch) noexcept;
+    /**
+     * @brief Send a CC event to a single note, which adds to the common CC. It
+     * modulates the voices of the note, but does not switch or trigger regions.
+     *
+     * @param delay
+     * @param noteNumber
+     * @param ccNumber
+     * @param normValue
+     */
+    void perNoteHdcc(int delay, int noteNumber, int ccNumber, float normValue) noexcept;
+    /**
+     * @brief Forget the per-note CCs and pitch bend of a note
+     */
+    void resetPerNoteControllers(int noteNumber) noexcept;
+    /**
      * @brief       Send the time signature.
      *
      * @param delay the delay at which the event occurs; this should be lower than the size of
@@ -1018,6 +1059,11 @@ private:
      * @param mode how the headers of the text are laid out
      */
     std::string exportSfz(const fs::path& directory, SfzExportMode mode) const;
+
+    /**
+     * @brief Start a note, with the pitch of its number if there is none
+     */
+    void startNote(int delay, int noteNumber, float normalizedVelocity, absl::optional<float> pitch) noexcept;
 
     /**
      * @brief Perform a CC event
