@@ -4,17 +4,9 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
-#include "sfizz/modulations/ModMatrix.h"
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
-#include "sfizz/Synth.h"
-#include "sfizz/Instrument.h"
-#include "TestHelpers.h"
 #include "Catch.h"
-#include <algorithm>
-#include <memory>
-#include <vector>
-#include <absl/strings/str_replace.h>
 
 TEST_CASE("[Modulations] Identifiers")
 {

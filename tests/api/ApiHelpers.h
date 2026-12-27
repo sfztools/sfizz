@@ -109,6 +109,8 @@ public:
     void polyAftertouch(int delay, int key, int value) { sfizz_send_poly_aftertouch(get(), delay, key, value); }
 
     // The normalized values
+    void hdNoteOn(int delay, int key, float velocity) { sfizz_send_hd_note_on(get(), delay, key, velocity); }
+    void hdNoteOff(int delay, int key, float velocity) { sfizz_send_hd_note_off(get(), delay, key, velocity); }
     void hdcc(int delay, int number, float value) { sfizz_send_hdcc(get(), delay, number, value); }
     void automateHdcc(int delay, int number, float value) { sfizz_automate_hdcc(get(), delay, number, value); }
     void hdPitchWheel(int delay, float value) { sfizz_send_hd_pitch_wheel(get(), delay, value); }
@@ -157,6 +159,15 @@ public:
     std::vector<std::string> playingSamples();
     int numPlayingVoices();
 
+    /// Reads a value of the only voice which sounds, such as "source_position"
+    template <class T>
+    T readVoice(const std::string& name)
+    {
+        const std::vector<int> voices = voiceSlots();
+        REQUIRE( voices.size() == 1 );
+        return read<T>("/voice" + std::to_string(voices.front()) + "/" + name);
+    }
+
     // The answers to messages. A test fails when there is none, or when it has
     // another type.
     template <class T>
@@ -172,7 +183,7 @@ public:
     std::vector<T> readAll(const std::string& path)
     {
         INFO( path );
-        ask(path);
+        REQUIRE( ask(path) );
         std::vector<T> values;
         for (const Argument& argument : answer_) {
             REQUIRE( std::holds_alternative<T>(argument) );
@@ -239,6 +250,11 @@ private:
 
 /// Where tests/TestFiles is, for the functions which read the disk
 std::string testFilesDirectory();
+/// The contents of a file of tests/TestFiles
+std::string readTestFile(const std::string& path);
+
+/// A mono WAV file of 16 bits, at the default sample rate
+std::string wavFile(const std::vector<float>& frames);
 
 bool allFinite(const std::vector<float>& signal);
 double rms(const std::vector<float>& signal);
@@ -246,5 +262,31 @@ double rms(const std::vector<float>& signal);
 float peak(const std::vector<float>& signal);
 /// The largest difference between two signals of the same size
 float maxDifference(const std::vector<float>& a, const std::vector<float>& b);
+
+// The same on both channels
+bool allFinite(const Synth::Stereo& output);
+float peak(const Synth::Stereo& output);
+float maxDifference(const Synth::Stereo& a, const Synth::Stereo& b);
+/// If two signals are equal. A check with == would print all the samples.
+bool same(const std::vector<float>& a, const std::vector<float>& b);
+
+/// Plays a short note and returns the samples that it started
+std::vector<std::string> samplesOfNote(Synth& synth, int key);
+
+/// Renders 40 blocks, and calls the events function before each one. Returns the
+/// left and the right output of each block.
+template <class F>
+std::vector<float> renderBlocks(Synth& synth, F&& events)
+{
+    std::vector<float> output;
+    for (int block = 0; block < 40; ++block) {
+        events(synth, block);
+        const auto [left, right] = synth.renderStereo();
+        output.insert(output.end(), left.begin(), left.end());
+        output.insert(output.end(), right.begin(), right.end());
+    }
+
+    return output;
+}
 
 } // namespace api

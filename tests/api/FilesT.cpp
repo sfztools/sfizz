@@ -7,6 +7,7 @@
 #include "ApiHelpers.h"
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -76,7 +77,7 @@ static std::vector<Sound> sounds(api::Synth& synth, int numKeys)
     return sounds;
 }
 
-TEST_CASE("[Files] The samples of the regions") // 6bb58ba4
+TEST_CASE("[Files] The samples of the regions", "[file]") // 6bb58ba4
 {
     api::Synth synth;
     addSamples(synth, { "dummy.wav", "dummy.1.wav", "dummy.2.wav" });
@@ -91,7 +92,7 @@ TEST_CASE("[Files] The samples of the regions") // 6bb58ba4
     REQUIRE( samples(synth) == Samples { "dummy.wav", "dummy.1.wav", "dummy.2.wav" } );
 }
 
-TEST_CASE("[Files] Regions without their sample keep their number and never play") // 7fbcf054
+TEST_CASE("[Files] Regions without their sample keep their number and never play", "[file]") // 7fbcf054
 {
     api::Synth synth;
     addSamples(synth, { "dummy.wav" });
@@ -107,7 +108,7 @@ TEST_CASE("[Files] Regions without their sample keep their number and never play
     REQUIRE( synth.playingSamples() == Samples { "dummy.wav", "dummy.wav" } );
 }
 
-TEST_CASE("[Files] Includes") // 6bb58ba4
+TEST_CASE("[Files] Includes", "[file]") // 6bb58ba4
 {
     api::Synth synth;
     addSamples(synth, { "dummy.wav", "dummy2.wav", "dummy_subdir.wav" });
@@ -146,7 +147,7 @@ TEST_CASE("[Files] Includes") // 6bb58ba4
     }
 }
 
-TEST_CASE("[Files] Define test") // 6bb58ba4
+TEST_CASE("[Files] Define test", "[file]") // 6bb58ba4
 {
     api::Synth synth { R"(
         <control>
@@ -167,7 +168,7 @@ TEST_CASE("[Files] Define test") // 6bb58ba4
     REQUIRE( synth.read<float>("/region3/volume") == -12.0f );
 }
 
-TEST_CASE("[Files] Group from AVL") // 6bb58ba4
+TEST_CASE("[Files] Group from AVL", "[file]") // 6bb58ba4
 {
     api::Synth synth { R"(
         <group> volume=6 key=36
@@ -189,7 +190,7 @@ TEST_CASE("[Files] Group from AVL") // 6bb58ba4
     }
 }
 
-TEST_CASE("[Files] Full hierarchy") // 6bb58ba4
+TEST_CASE("[Files] Full hierarchy", "[file]") // 6bb58ba4
 {
     const bool backslashes = GENERATE(false, true);
     api::Synth synth;
@@ -248,7 +249,7 @@ TEST_CASE("[Files] Full hierarchy") // 6bb58ba4
     }
 }
 
-TEST_CASE("[Files] Pizz basic") // 6bb58ba4
+TEST_CASE("[Files] Pizz basic", "[file]") // 6bb58ba4
 {
     api::Synth synth;
     const Samples paths { "../Samples/pizz/a0_vl4_rr1.wav", "../Samples/pizz/a0_vl4_rr2.wav",
@@ -274,7 +275,7 @@ TEST_CASE("[Files] Pizz basic") // 6bb58ba4
     }
 }
 
-TEST_CASE("[Files] Channels") // 49d869cd
+TEST_CASE("[Files] Channels", "[file]") // 49d869cd
 {
     api::Synth synth;
     synth.addTestFile("mono_sample.wav");
@@ -294,7 +295,7 @@ TEST_CASE("[Files] Channels") // 49d869cd
     REQUIRE( difference(61) > 1e-3f );
 }
 
-TEST_CASE("[Files] Generators and wavetables") // #1041
+TEST_CASE("[Files] Generators and wavetables", "[file]") // #1041
 {
     api::Synth synth;
     for (const char* path : { "ramp_wave.wav", "wavetables/surge.wav", "short_non_wavetable.wav", "snare.wav" })
@@ -325,11 +326,17 @@ TEST_CASE("[Files] Generators and wavetables") // #1041
     } );
 }
 
-TEST_CASE("[Files] Embedded wavetables") // #1041
+TEST_CASE("[Files] Embedded wavetables", "[file]") // #1041
 {
-    api::Synth synth;
-    synth.addTestFile("wavetables_embedded.sfz");
-    synth.addFile("main.sfz", R"(
+    // Keep the data of the samples, for other regions
+    std::istringstream file { api::readTestFile("wavetables_embedded.sfz") };
+    std::string samples;
+    for (std::string line; std::getline(file, line);) {
+        if (line.rfind("<region>", 0) != 0)
+            samples += line + "\n";
+    }
+
+    api::Synth synth { R"(
         <global> pitch_keytrack=0
         <region> key=0 sample=ramp_wave.wav oscillator=on
         <region> key=1 sample=ramp_wave.wav oscillator=on oscillator_multi=3 oscillator_detune=50
@@ -338,18 +345,15 @@ TEST_CASE("[Files] Embedded wavetables") // #1041
         <region> key=4 sample=wavetables/surge.wav
         <region> key=5 oscillator=auto sample=wavetables/surge.wav
         <region> key=6 sample=short_non_wavetable.wav
-        <global> key=127
-        // Its regions are the same, and then come the data
-    )" "#include \"wavetables_embedded.sfz\"\n");
-    synth.loadFile("main.sfz");
-    REQUIRE( synth.numRegions() == 14 );
+    )" + samples };
+    REQUIRE( synth.numRegions() == 7 );
     REQUIRE( sounds(synth, 7) == std::vector<Sound> {
         Sound::MonoOscillator, Sound::StereoOscillator, Sound::Sample, Sound::Sample,
         Sound::MonoOscillator, Sound::MonoOscillator, Sound::Sample
     } );
 }
 
-TEST_CASE("[Files] wrong (overlapping) replacement for defines") // 19759d04
+TEST_CASE("[Files] wrong (overlapping) replacement for defines", "[file]") // 19759d04
 {
     // Sforzando 1.961 replaces the shorter matching name too, and accepts
     // without warning the text that is left, e.g. `key=57Edge`
@@ -368,7 +372,7 @@ TEST_CASE("[Files] wrong (overlapping) replacement for defines") // 19759d04
     REQUIRE( synth.read<float>("/region2/amplitude_cc10") == Approx(34.0f) );
 }
 
-TEST_CASE("[Files] Default path") // 55f1fa2c
+TEST_CASE("[Files] Default path", "[file]") // 55f1fa2c
 {
     api::Synth synth;
     addSamples(synth, { "DefaultPath/SubPath1/sample1.wav", "DefaultPath/SubPath2/sample2.wav" });
@@ -440,7 +444,7 @@ TEST_CASE("[Files] Default path") // 55f1fa2c
     }
 }
 
-TEST_CASE("[Files] Default path overridden for each included mapping with absolute paths") // #1351
+TEST_CASE("[Files] Default path overridden for each included mapping with absolute paths", "[file]") // #1351
 {
     api::Synth synth;
     addSamples(synth, { "/kit/SubPath1/sample1.wav", "/kit/SubPath2/sample2.wav" });
@@ -459,21 +463,21 @@ TEST_CASE("[Files] Default path overridden for each included mapping with absolu
     REQUIRE( samples(synth) == Samples { "/kit/SubPath1/sample1.wav", "/kit/SubPath2/sample2.wav" } );
 }
 
-TEST_CASE("[Files] The initial values of the controllers") // 8e39ffc1
+TEST_CASE("[Files] The initial values of the controllers", "[file][cc]") // 8e39ffc1
 {
     api::Synth synth;
-    const auto requireValues = [&synth](const std::string& sfz, float cc61, float cc142) {
-        synth.loadAs(sfz, sfz);
+    const auto requireValues = [&synth](const std::string& path, const std::string& sfz, float cc61, float cc142) {
+        synth.loadAs(path, sfz);
         synth.render();
         REQUIRE( synth.read<float>("/cc61/value") == Approx(cc61) );
         REQUIRE( synth.read<float>("/cc142/value") == Approx(cc142) );
     };
-    requireValues("<control> set_cc61=122 <control> set_cc142=63 <region> sample=*sine", 122_norm, 63_norm);
-    requireValues("<control> set_hdcc61=0.1234 <control> set_hdcc142=0.5678 <region> sample=*sine", 0.1234f, 0.5678f);
-    requireValues("<control> set_realcc61=0.4321 <control> set_realcc142=0.8765 <region> sample=*sine", 0.4321f, 0.8765f);
+    requireValues("cc.sfz", "<control> set_cc61=122 <control> set_cc142=63 <region> sample=*sine", 122_norm, 63_norm);
+    requireValues("hdcc.sfz", "<control> set_hdcc61=0.1234 <control> set_hdcc142=0.5678 <region> sample=*sine", 0.1234f, 0.5678f);
+    requireValues("realcc.sfz", "<control> set_realcc61=0.4321 <control> set_realcc142=0.8765 <region> sample=*sine", 0.4321f, 0.8765f);
 }
 
-TEST_CASE("[Files] Note and octave offsets") // ed7d5369
+TEST_CASE("[Files] Note and octave offsets", "[file]") // ed7d5369
 {
     api::Synth synth { R"(
         <control> note_offset=1
@@ -521,7 +525,7 @@ TEST_CASE("[Files] Note and octave offsets") // ed7d5369
     REQUIRE( keycenter(6) == 50 );
 }
 
-TEST_CASE("[Files] Off modes") // 92aaa2a1
+TEST_CASE("[Files] Off modes", "[file]") // 92aaa2a1
 {
     api::Synth synth;
     synth.setSamplesPerBlock(256);
@@ -552,7 +556,7 @@ TEST_CASE("[Files] Off modes") // 92aaa2a1
     REQUIRE( soundingRegions() == std::vector<int> { 2 } );
 }
 
-TEST_CASE("[Files] Looped regions taken from files and possibly overriden") // 3608b314
+TEST_CASE("[Files] Looped regions taken from files and possibly overriden", "[file][loop]") // 3608b314
 {
     api::Synth synth;
     synth.addTestFile("looped_flute.wav");
@@ -570,7 +574,7 @@ TEST_CASE("[Files] Looped regions taken from files and possibly overriden") // 3
     REQUIRE( synth.readAll<int64_t>("/region2/loop_range") == Frames { 4, 124 } );
 }
 
-TEST_CASE("[Files] Looped regions can start at 0") // #378
+TEST_CASE("[Files] Looped regions can start at 0", "[file][loop]") // #378
 {
     api::Synth synth;
     synth.addTestFile("wavetable_with_loop_at_endings.wav");
@@ -579,7 +583,7 @@ TEST_CASE("[Files] Looped regions can start at 0") // #378
     REQUIRE( synth.readAll<int64_t>("/region0/loop_range") == std::vector<int64_t> { 0, synth.read<int64_t>("/region0/end") } );
 }
 
-TEST_CASE("[Files] Release triggers automatically sets the loop mode") // #379
+TEST_CASE("[Files] Release triggers automatically sets the loop mode", "[file][release][loop]") // #379
 {
     api::Synth synth;
     synth.addConstantSample("kick.wav", 0.1f);
@@ -601,7 +605,7 @@ TEST_CASE("[Files] Release triggers automatically sets the loop mode") // #379
         "loop_continuous", "one_shot", "one_shot" } );
 }
 
-TEST_CASE("[Files] Labels") // #174
+TEST_CASE("[Files] Labels", "[file]") // #174
 {
     api::Synth synth;
     synth.load(R"(
@@ -630,7 +634,7 @@ TEST_CASE("[Files] Labels") // #174
     REQUIRE( synth.read<OSC>("/key12/label") == OSC::None );
 }
 
-TEST_CASE("[Files] Key center from audio file") // #362
+TEST_CASE("[Files] Key center from audio file", "[file]") // #362
 {
     api::Synth synth;
 
@@ -663,7 +667,7 @@ TEST_CASE("[Files] Key center from audio file") // #362
     REQUIRE( keycenters == std::vector<int> { 38, 62, 38, 62, 10, 62 } );
 }
 
-TEST_CASE("[Files] Unused samples are cleared on reloading") // #1007
+TEST_CASE("[Files] Unused samples are cleared on reloading", "[file]") // #1007
 {
     api::Synth synth;
     synth.addConstantSample("kick.wav", 0.1f);
@@ -676,7 +680,7 @@ TEST_CASE("[Files] Unused samples are cleared on reloading") // #1007
     REQUIRE( synth.numPreloadedSamples() == 0 );
 }
 
-TEST_CASE("[Files] Lists the files that a load did not find") // #1472
+TEST_CASE("[Files] Lists the files that a load did not find", "[file]") // #1472
 {
     api::Synth synth;
 
@@ -719,7 +723,7 @@ TEST_CASE("[Files] Lists the files that a load did not find") // #1472
     }
 }
 
-TEST_CASE("[Files] NewDrums: disappearing CCs (#1077)") // #1181
+TEST_CASE("[Files] NewDrums: disappearing CCs (#1077)", "[file][cc]") // #1181
 {
     api::Synth synth;
     synth.addTestFile("newdrums_flat.sfz");
@@ -736,7 +740,7 @@ TEST_CASE("[Files] NewDrums: disappearing CCs (#1077)") // #1181
     } );
 }
 
-TEST_CASE("[Files] Regions of sample files without frames never play") // #1487
+TEST_CASE("[Files] Regions of sample files without frames never play", "[file]") // #1487
 {
     api::Synth synth;
 
@@ -767,7 +771,7 @@ TEST_CASE("[Files] Regions of sample files without frames never play") // #1487
     REQUIRE( synth.playingSamples() == Samples { "*sine" } );
 }
 
-TEST_CASE("[Files] A new load reads the sample files' headers again") // #1393
+TEST_CASE("[Files] A new load reads the sample files' headers again", "[file]") // #1393
 {
     api::Synth synth;
     const std::string sfz { R"(
@@ -785,18 +789,18 @@ TEST_CASE("[Files] A new load reads the sample files' headers again") // #1393
     REQUIRE( synth.read<int64_t>("/region1/end") == 1999 );
 }
 
-TEST_CASE("[Files] Embedded samples with the same name in two instruments") // #1434
+TEST_CASE("[Files] Embedded samples with the same name in two instruments", "[file]") // #1434
 {
     // 12 frames of 8 bits
     const std::string constant { "UklGRjAAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQwAAADAwMDAwMDAwMDAwMA=" };
     const std::string silence { "UklGRjAAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQwAAACAgICAgICAgICAgIA=" };
-    api::Synth synth;
-    const auto playedPeak = [&](const std::string& data) {
-        synth.loadAs(data == silence ? "silence.sfz" : "constant.sfz", "<region> key=60 sample=shared_name.wav\n<sample> name=shared_name.wav base64data=" + data);
-        synth.noteOn(0, 60, 127);
-        return api::peak(synth.render());
-    };
-    REQUIRE( playedPeak(constant) > 0.1f );
-    REQUIRE( playedPeak(silence) < 0.01f );
-    REQUIRE( playedPeak(constant) > 0.1f );
+    // Both are loaded at once, as they share the files that they decoded
+    const std::string sfz { "<region> key=60 sample=shared_name.wav\n<sample> name=shared_name.wav base64data=" };
+    api::Synth loud { sfz + constant };
+    api::Synth quiet { sfz + silence };
+    for (api::Synth* synth : { &loud, &quiet })
+        synth->noteOn(0, 60, 127);
+
+    REQUIRE( api::peak(loud.render()) > 0.1f );
+    REQUIRE( api::peak(quiet.render()) < 0.01f );
 }

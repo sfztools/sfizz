@@ -4,7 +4,7 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
-// What a load does to the notes which play, and to the state of the player
+// What a load does to the notes which play
 
 #include "ApiHelpers.h"
 #include <atomic>
@@ -35,46 +35,14 @@ int currentVoices(api::Synth& synth)
     return static_cast<int>(synth.voiceSlots().size());
 }
 
-// Play a short note and return the samples that it started
-std::vector<std::string> samplesOfNote(api::Synth& synth, int key)
-{
-    synth.noteOn(0, key, 100);
-    std::vector<std::string> samples = synth.playingSamples();
-    synth.noteOff(1, key, 0);
-    synth.allSoundOff();
-    return samples;
-}
-
-// Render 40 blocks, and call the events function before each one. Return the
-// left and the right output of each block.
-template <class F>
-std::vector<float> renderBlocks(api::Synth& synth, F&& events)
-{
-    std::vector<float> output;
-    for (int block = 0; block < 40; ++block) {
-        events(synth, block);
-        const auto [left, right] = synth.renderStereo();
-        output.insert(output.end(), left.begin(), left.end());
-        output.insert(output.end(), right.begin(), right.end());
-    }
-
-    return output;
-}
-
 std::vector<float> lastBlock(const std::vector<float>& output)
 {
     return { output.end() - 2 * blockSize, output.end() };
 }
 
-// Not with ==, which would print all the samples
-bool same(const std::vector<float>& a, const std::vector<float>& b)
-{
-    return api::maxDifference(a, b) == 0.0f;
-}
-
 } // namespace
 
-TEST_CASE("[Instrument switch] A held note plays on after loading another file") // #1439
+TEST_CASE("[Instrument switch] A held note plays on after loading another file", "[load]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -93,7 +61,7 @@ TEST_CASE("[Instrument switch] A held note plays on after loading another file")
     REQUIRE(api::peak(synth.render()) == 0.0f);
 }
 
-TEST_CASE("[Instrument switch] Reloading the same file lets the note play on") // #1439
+TEST_CASE("[Instrument switch] Reloading the same file lets the note play on", "[load]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -105,7 +73,7 @@ TEST_CASE("[Instrument switch] Reloading the same file lets the note play on") /
     REQUIRE(api::peak(synth.render()) > 0.0f);
 }
 
-TEST_CASE("[Instrument switch] New notes play on the new instrument only") // #1439
+TEST_CASE("[Instrument switch] New notes play on the new instrument only", "[load]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -126,7 +94,7 @@ TEST_CASE("[Instrument switch] New notes play on the new instrument only") // #1
     REQUIRE(currentVoices(synth) == 0);
 }
 
-TEST_CASE("[Instrument switch] The sustain pedal holds the old notes") // #1439
+TEST_CASE("[Instrument switch] The sustain pedal holds the old notes", "[load][sustain]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -144,7 +112,7 @@ TEST_CASE("[Instrument switch] The sustain pedal holds the old notes") // #1439
     REQUIRE(synth.numVoices() == 0);
 }
 
-TEST_CASE("[Instrument switch] Release triggers only come from the current instrument") // #1439
+TEST_CASE("[Instrument switch] Release triggers only come from the current instrument", "[load][release]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_release.sfz", R"(
@@ -162,7 +130,7 @@ TEST_CASE("[Instrument switch] Release triggers only come from the current instr
     REQUIRE(synth.numVoices() == 0);
 }
 
-TEST_CASE("[Instrument switch] A failed load lets the old notes play on") // #1439
+TEST_CASE("[Instrument switch] A failed load lets the old notes play on", "[load]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -175,7 +143,7 @@ TEST_CASE("[Instrument switch] A failed load lets the old notes play on") // #14
     REQUIRE(api::peak(synth.render()) > 0.0f);
 }
 
-TEST_CASE("[Instrument switch] The effects of the old instrument ring out") // #1439
+TEST_CASE("[Instrument switch] The effects of the old instrument ring out", "[load][effect]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_reverb.sfz", R"(
@@ -195,7 +163,7 @@ TEST_CASE("[Instrument switch] The effects of the old instrument ring out") // #
     REQUIRE(api::peak(synth.render()) > 0.0f);
 }
 
-TEST_CASE("[Instrument switch] An effect that never goes quiet is stopped after a while") // #1439
+TEST_CASE("[Instrument switch] An effect that never goes quiet is stopped after a while", "[load][effect]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_delay.sfz", R"(
@@ -217,7 +185,7 @@ TEST_CASE("[Instrument switch] An effect that never goes quiet is stopped after 
     REQUIRE(api::peak(synth.render()) == 0.0f);
 }
 
-TEST_CASE("[Instrument switch] A load past the last slot stops the oldest replaced instrument") // #1442
+TEST_CASE("[Instrument switch] A load past the last slot stops the oldest replaced instrument", "[load]") // #1442
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -249,14 +217,17 @@ TEST_CASE("[Instrument switch] A load past the last slot stops the oldest replac
     REQUIRE(synth.numVoices() == numVoices - 2);
 }
 
-TEST_CASE("[Instrument switch] Silent instruments take no room") // #1439
+TEST_CASE("[Instrument switch] Silent instruments take no room", "[load]") // #1439
 {
     api::Synth synth;
     for (int i = 0; i < 2 * numSlots; ++i)
         synth.loadAs("switch_" + std::to_string(i) + ".sfz", sineFile);
+
+    synth.render();
+    REQUIRE(synth.numRetiring() == 0);
 }
 
-TEST_CASE("[Instrument switch] All sound off stops the old instruments") // #1439
+TEST_CASE("[Instrument switch] All sound off stops the old instruments", "[load][choke]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -269,7 +240,7 @@ TEST_CASE("[Instrument switch] All sound off stops the old instruments") // #143
     REQUIRE(api::peak(synth.render()) == 0.0f);
 }
 
-TEST_CASE("[Instrument switch] Changing the sample rate stops the old instruments") // #1439
+TEST_CASE("[Instrument switch] Changing the sample rate stops the old instruments", "[load]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -281,7 +252,7 @@ TEST_CASE("[Instrument switch] Changing the sample rate stops the old instrument
     REQUIRE(synth.numVoices() == 0);
 }
 
-TEST_CASE("[Instrument switch] A file sounds the same if the sample rate changes before or after the load") // #1461
+TEST_CASE("[Instrument switch] A file sounds the same if the sample rate changes before or after the load", "[load]") // #1461
 {
     for (const char* opcodes : { "cutoff=800", "eq1_freq=500 eq1_gain=12", "lfo01_freq=5 lfo01_pitch=30", "pitcheg_attack=0.05 pitcheg_depth=1200" }) {
         CAPTURE(opcodes);
@@ -298,11 +269,11 @@ TEST_CASE("[Instrument switch] A file sounds the same if the sample rate changes
 
         const auto output = before.render(10);
         REQUIRE(api::peak(output) > 0.01f);
-        REQUIRE(same(output, after.render(10)));
+        REQUIRE(api::same(output, after.render(10)));
     }
 }
 
-TEST_CASE("[Instrument switch] The sample rate and the block size change while another thread loads") // #1461
+TEST_CASE("[Instrument switch] The sample rate and the block size change while another thread loads", "[load][threads]") // #1461
 {
     std::string text = R"(
         <control> hint_min_samplerate=60000
@@ -358,11 +329,11 @@ TEST_CASE("[Instrument switch] The sample rate and the block size change while a
         synth.setSamplesPerBlock(blockSize);
         loader.join();
         REQUIRE(ok);
-        REQUIRE(same(play(synth), expected));
+        REQUIRE(api::same(play(synth), expected));
     }
 }
 
-TEST_CASE("[Instrument switch] Effects that were never fed take no room") // #1439
+TEST_CASE("[Instrument switch] Effects that were never fed take no room", "[load][effect]") // #1439
 {
     api::Synth synth;
     const char* reverbFile = R"(
@@ -374,6 +345,9 @@ TEST_CASE("[Instrument switch] Effects that were never fed take no room") // #14
     for (int i = 0; i < 2 * numSlots; ++i)
         synth.loadAs("switch_" + std::to_string(i) + ".sfz", reverbFile);
 
+    synth.render();
+    REQUIRE(synth.numRetiring() == 0);
+
     // Played, then all sound off
     for (int i = 0; i < 2 * numSlots; ++i) {
         synth.noteOn(0, 60, 100);
@@ -381,9 +355,11 @@ TEST_CASE("[Instrument switch] Effects that were never fed take no room") // #14
         synth.allSoundOff();
         synth.loadAs("switch_" + std::to_string(i) + ".sfz", reverbFile);
     }
+    synth.render();
+    REQUIRE(synth.numRetiring() == 0);
 }
 
-TEST_CASE("[Instrument switch] Each instrument's voices count up to its own polyphony") // #1439
+TEST_CASE("[Instrument switch] Each instrument's voices count up to its own polyphony", "[load][polyphony]") // #1439
 {
     api::Synth synth;
     synth.setNumVoices(2);
@@ -399,7 +375,7 @@ TEST_CASE("[Instrument switch] Each instrument's voices count up to its own poly
     REQUIRE(synth.numVoices() == 4);
 }
 
-TEST_CASE("[Instrument switch] The old voices keep their oversampling") // #1439
+TEST_CASE("[Instrument switch] The old voices keep their oversampling", "[load][oversampling]") // #1439
 {
     const std::string region = R"(
         <region> sample=ramp_wave.wav oscillator=off loop_mode=loop_continuous
@@ -421,11 +397,11 @@ TEST_CASE("[Instrument switch] The old voices keep their oversampling") // #1439
 
     const auto oversampled = render(hint + region, hint + sawFile);
     REQUIRE(api::peak(oversampled) > 0.01f);
-    CHECK(same(render(hint + region, sawFile), oversampled));
-    CHECK(!same(render(region, sawFile), oversampled));
+    CHECK(api::same(render(hint + region, sawFile), oversampled));
+    CHECK(!api::same(render(region, sawFile), oversampled));
 }
 
-TEST_CASE("[Instrument switch] Releasing a key that became a keyswitch ends the note") // #1439
+TEST_CASE("[Instrument switch] Releasing a key that became a keyswitch ends the note", "[load][keyswitch]") // #1439
 {
     api::Synth synth { R"(
         <region> sample=*sine lokey=0 hikey=127 ampeg_release=0.01 ampeg_sustain=100
@@ -437,16 +413,16 @@ TEST_CASE("[Instrument switch] Releasing a key that became a keyswitch ends the 
         <region> sw_lokey=36 sw_hikey=37 sw_last=36 sample=*saw key=60
         <region> trigger=first sample=*triangle key=62
     )");
-    CHECK(samplesOfNote(synth, 62).empty());
+    CHECK(api::samplesOfNote(synth, 62).empty());
     synth.noteOn(0, 36, 100);
     synth.noteOff(0, 36, 0);
     synth.renderSeconds(0.1f);
     REQUIRE(synth.numVoices() == 0);
     // No key is held any more
-    CHECK(samplesOfNote(synth, 62) == std::vector<std::string> { "*triangle" });
+    CHECK(api::samplesOfNote(synth, 62) == std::vector<std::string> { "*triangle" });
 }
 
-TEST_CASE("[Instrument switch] The replaced instruments leave their slot when they end") // #1442
+TEST_CASE("[Instrument switch] The replaced instruments leave their slot when they end", "[load]") // #1442
 {
     api::Synth synth;
     synth.setOption("/retiring/instruments", 1.0f);
@@ -471,7 +447,7 @@ TEST_CASE("[Instrument switch] The replaced instruments leave their slot when th
     REQUIRE(synth.numRetiring() == 1);
 }
 
-TEST_CASE("[Instrument switch] The host chooses how many instruments play out") // #1439
+TEST_CASE("[Instrument switch] The host chooses how many instruments play out", "[load]") // #1439
 {
     api::Synth synth;
     synth.setOption("/retiring/instruments", 1.0f);
@@ -491,6 +467,10 @@ TEST_CASE("[Instrument switch] The host chooses how many instruments play out") 
     REQUIRE(currentVoices(synth) == 0);
 
     // None: a load stops the notes, as it used to
+    synth.noteOn(0, 64, 100);
+    synth.render();
+    REQUIRE(synth.numVoices() == 2);
+    REQUIRE(currentVoices(synth) == 1);
     synth.setOption("/retiring/instruments", 0.0f);
     synth.loadAs("switch_sine.sfz", sineFile);
     synth.render();
@@ -498,7 +478,7 @@ TEST_CASE("[Instrument switch] The host chooses how many instruments play out") 
     REQUIRE(currentVoices(synth) == 0);
 }
 
-TEST_CASE("[Instrument switch] The silence time ends an effect tail") // #1439
+TEST_CASE("[Instrument switch] The silence time ends an effect tail", "[load][effect]") // #1439
 {
     api::Synth synth;
     synth.loadAs("switch_reverb.sfz", R"(
@@ -519,7 +499,7 @@ TEST_CASE("[Instrument switch] The silence time ends an effect tail") // #1439
     REQUIRE(api::peak(synth.render()) == 0.0f);
 }
 
-TEST_CASE("[Instrument switch] The audio thread switches at its next call") // #1442
+TEST_CASE("[Instrument switch] The audio thread switches at its next call", "[load][threads]") // #1442
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -541,7 +521,7 @@ TEST_CASE("[Instrument switch] The audio thread switches at its next call") // #
     REQUIRE(currentVoices(synth) == 0);
 }
 
-TEST_CASE("[Instrument switch] Only the last of several loads between two blocks plays") // #1442
+TEST_CASE("[Instrument switch] Only the last of several loads between two blocks plays", "[load]") // #1442
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -565,7 +545,7 @@ TEST_CASE("[Instrument switch] Only the last of several loads between two blocks
     REQUIRE(currentVoices(synth) == 1);
 }
 
-TEST_CASE("[Instrument switch] Loads run while another thread renders") // #1442
+TEST_CASE("[Instrument switch] Loads run while another thread renders", "[load][threads]") // #1442
 {
     api::Synth synth { sineFile };
     std::atomic<bool> running { true };
@@ -644,7 +624,7 @@ std::vector<float> renderAcrossLoad(const std::string& file, const std::vector<s
         synth.loadAs("next.sfz", next);
 
     // The synth switches at the first block
-    return renderBlocks(synth, [&](api::Synth& s, int block) {
+    return api::renderBlocks(synth, [&](api::Synth& s, int block) {
         if (block == 1)
             REQUIRE(s.numRetiring() == 1);
 
@@ -670,7 +650,7 @@ std::string fileWithCC74(const std::string& opcodes)
 
 }
 
-TEST_CASE("[Instrument switch] The old notes keep the CC values that the next files change") // #1441
+TEST_CASE("[Instrument switch] The old notes keep the CC values that the next files change", "[load][cc]") // #1441
 {
     const auto noteOff = [](api::Synth& synth, int block) {
         if (block == 10)
@@ -681,13 +661,13 @@ TEST_CASE("[Instrument switch] The old notes keep the CC values that the next fi
         INFO(opcodes);
         const std::string file = fileWithCC74(opcodes);
         const auto expected = renderAcrossLoad(file, { silentRegion }, noteOff);
-        CHECK(same(renderAcrossLoad(file, { "<control> set_cc74=0 " + silentRegion }, noteOff), expected));
-        CHECK(same(renderAcrossLoad(file, { "<control> set_cc74=10 " + silentRegion,
+        CHECK(api::same(renderAcrossLoad(file, { "<control> set_cc74=0 " + silentRegion }, noteOff), expected));
+        CHECK(api::same(renderAcrossLoad(file, { "<control> set_cc74=10 " + silentRegion,
             "<control> set_cc74=20 " + silentRegion }, noteOff), expected));
     }
 }
 
-TEST_CASE("[Instrument switch] The old notes follow the CCs that the host sends, from the value they had") // #1441
+TEST_CASE("[Instrument switch] The old notes follow the CCs that the host sends, from the value they had", "[load][cc]") // #1441
 {
     // The second CC comes during the ramp of the first, and both ramps go on
     // past the end of their block
@@ -704,11 +684,11 @@ TEST_CASE("[Instrument switch] The old notes follow the CCs that the host sends,
         INFO(opcodes);
         const std::string file = fileWithCC74(opcodes);
         const auto expected = renderAcrossLoad(file, { silentRegion }, sendCCs);
-        CHECK(same(renderAcrossLoad(file, { "<control> set_cc74=0 " + silentRegion }, sendCCs), expected));
+        CHECK(api::same(renderAcrossLoad(file, { "<control> set_cc74=0 " + silentRegion }, sendCCs), expected));
     }
 }
 
-TEST_CASE("[Instrument switch] Resetting the controllers does not give the next file's defaults to the old notes") // #1441
+TEST_CASE("[Instrument switch] Resetting the controllers does not give the next file's defaults to the old notes", "[load][cc]") // #1441
 {
     const std::string file = fileWithCC74("amplitude_oncc74=100");
     const std::string next = "<control> set_cc74=0 " + silentRegion;
@@ -736,7 +716,7 @@ TEST_CASE("[Instrument switch] Resetting the controllers does not give the next 
     CHECK(api::peak(lastBlock(output)) < 1e-5f);
 }
 
-TEST_CASE("[Instrument switch] Resetting the controllers does not release the old notes held by their file's pedal") // #1441
+TEST_CASE("[Instrument switch] Resetting the controllers does not release the old notes held by their file's pedal", "[load][cc]") // #1441
 {
     api::Synth synth;
     const std::string file = "<control> set_cc64=127 <region> sample=*sine ampeg_release=0.01";
@@ -758,7 +738,7 @@ TEST_CASE("[Instrument switch] Resetting the controllers does not release the ol
     REQUIRE(synth.numVoices() == 0);
 }
 
-TEST_CASE("[Instrument switch] Each old instrument keeps its own value of a CC") // #1441
+TEST_CASE("[Instrument switch] Each old instrument keeps its own value of a CC", "[load][cc]") // #1441
 {
     // The notes have the same values whether their files use the same CC,
     // which each load changes, or different ones, which no load changes
@@ -776,7 +756,7 @@ TEST_CASE("[Instrument switch] Each old instrument keeps its own value of a CC")
         synth.noteOn(0, 67, 100);
         synth.renderSeconds(0.1f);
         synth.loadAs("last.sfz", lastControl + silentRegion);
-        return renderBlocks(synth, [&](api::Synth&, int block) {
+        return api::renderBlocks(synth, [&](api::Synth&, int block) {
             if (block == 1)
                 REQUIRE(synth.numRetiring() == 2);
 
@@ -789,10 +769,10 @@ TEST_CASE("[Instrument switch] Each old instrument keeps its own value of a CC")
         });
     };
 
-    CHECK(same(render(74, 74, "<control> set_cc74=0 "), render(74, 75, "")));
+    CHECK(api::same(render(74, 74, "<control> set_cc74=0 "), render(74, 75, "")));
 }
 
-TEST_CASE("[Instrument switch] The new notes and the host see the CC values of the new file") // #1441
+TEST_CASE("[Instrument switch] The new notes and the host see the CC values of the new file", "[load][cc]") // #1441
 {
     api::Synth synth;
     synth.loadAs("first.sfz", fileWithCC74("amplitude_oncc74=100 key=60"));
@@ -812,7 +792,7 @@ TEST_CASE("[Instrument switch] The new notes and the host see the CC values of t
     REQUIRE(synth.read<float>("/cc74/value") == 0.0f);
 }
 
-TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan") // #1441
+TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan", "[load]") // #1441
 {
     // CC7 and CC10 start at 0 in the next file, which only mentions them
     const std::string file = "<region> sample=*saw";
@@ -820,7 +800,7 @@ TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan"
     const auto nothing = [](api::Synth&, int) {};
     const auto expected = renderAcrossLoad(file, { silentRegion }, nothing);
     REQUIRE(api::peak(lastBlock(expected)) > 0.01f);
-    CHECK(same(renderAcrossLoad(file, { next }, nothing), expected));
+    CHECK(api::same(renderAcrossLoad(file, { next }, nothing), expected));
 
     const auto sendCCs = [](api::Synth& synth, int block) {
         if (block == 5)
@@ -828,10 +808,10 @@ TEST_CASE("[Instrument switch] The old notes keep their implicit volume and pan"
         if (block == 10)
             synth.cc(20, 10, 100);
     };
-    CHECK(same(renderAcrossLoad(file, { next }, sendCCs), renderAcrossLoad(file, { silentRegion }, sendCCs)));
+    CHECK(api::same(renderAcrossLoad(file, { next }, sendCCs), renderAcrossLoad(file, { silentRegion }, sendCCs)));
 }
 
-TEST_CASE("[Instrument switch] Another file starts from its own CC values") // #1442
+TEST_CASE("[Instrument switch] Another file starts from its own CC values", "[load][cc]") // #1442
 {
     api::Synth synth;
     const std::string first = "<control> set_cc20=127 set_cc21=64 <region> sample=*sine amplitude_oncc20=100 cutoff_oncc21=100";
@@ -879,7 +859,7 @@ TEST_CASE("[Instrument switch] Another file starts from its own CC values") // #
     // The next note sounds as if the second file was the first one
     const auto noteOf = [](api::Synth& other) {
         other.noteOn(0, 60, 100);
-        return renderBlocks(other, [](api::Synth&, int) {});
+        return api::renderBlocks(other, [](api::Synth&, int) {});
     };
     const auto isAsNew = [&](const std::string& text) {
         api::Synth other;
@@ -887,7 +867,7 @@ TEST_CASE("[Instrument switch] Another file starts from its own CC values") // #
         synth.loadAs("second.sfz", text);
         const auto expected = noteOf(other);
         REQUIRE(api::peak(expected) > 0.01f);
-        return same(noteOf(synth), expected);
+        return api::same(noteOf(synth), expected);
     };
 
     SECTION("A CC with events in progress is set at once")
@@ -995,7 +975,7 @@ TEST_CASE("[Instrument switch] Another file starts from its own CC values") // #
     }
 }
 
-TEST_CASE("[Instrument switch] The old notes keep the CC values that the host sent") // #1442
+TEST_CASE("[Instrument switch] The old notes keep the CC values that the host sent", "[load][cc]") // #1442
 {
     // The CCs still ramp when the next file is loaded. Loading the same path
     // keeps them; another one sets them to its defaults.
@@ -1007,7 +987,7 @@ TEST_CASE("[Instrument switch] The old notes keep the CC values that the host se
         synth.cc(blockSize - 20, 74, 50);
         synth.cc(blockSize - 20, 7, 127);
         synth.loadAs(nextPath, silentRegion);
-        return renderBlocks(synth, [&](api::Synth& s, int block) {
+        return api::renderBlocks(synth, [&](api::Synth& s, int block) {
             if (block == 1)
                 REQUIRE(s.numRetiring() == 1);
 
@@ -1022,11 +1002,11 @@ TEST_CASE("[Instrument switch] The old notes keep the CC values that the host se
     for (const std::string& opcodes : regionsWithCC74) {
         INFO(opcodes);
         for (bool sendAfter : { false, true })
-            CHECK(same(render(opcodes, "next.sfz", sendAfter), render(opcodes, "first.sfz", sendAfter)));
+            CHECK(api::same(render(opcodes, "next.sfz", sendAfter), render(opcodes, "first.sfz", sendAfter)));
     }
 }
 
-TEST_CASE("[Instrument switch] The host's pedal holds the old notes across a load") // #1442
+TEST_CASE("[Instrument switch] The host's pedal holds the old notes across a load", "[load]") // #1442
 {
     api::Synth synth;
     synth.loadAs("first.sfz", sineFile);
@@ -1045,7 +1025,7 @@ TEST_CASE("[Instrument switch] The host's pedal holds the old notes across a loa
     REQUIRE(synth.numVoices() == 0);
 }
 
-TEST_CASE("[Instrument switch] All sound off frees the slots at once") // #1442
+TEST_CASE("[Instrument switch] All sound off frees the slots at once", "[load][choke]") // #1442
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -1070,7 +1050,7 @@ TEST_CASE("[Instrument switch] All sound off frees the slots at once") // #1442
     REQUIRE(synth.numRetiring() == 0);
 }
 
-TEST_CASE("[Instrument switch] The old notes keep their CC values across a failed load") // #1442
+TEST_CASE("[Instrument switch] The old notes keep their CC values across a failed load", "[load][cc]") // #1442
 {
     // The first file mentions CC10, which starts at 0; the empty instrument
     // of a failed load brings back its default
@@ -1095,7 +1075,7 @@ TEST_CASE("[Instrument switch] The old notes keep their CC values across a faile
     REQUIRE(after[1] == Approx(before[1]).epsilon(0.05));
 }
 
-TEST_CASE("[Instrument switch] Host settings apply without another load") // #1442
+TEST_CASE("[Instrument switch] Host settings apply without another load", "[load]") // #1442
 {
     // The width of a stereo sample has another law
     const std::string file = "<region> sample=stereo_sample.wav width=50";
@@ -1113,12 +1093,12 @@ TEST_CASE("[Instrument switch] Host settings apply without another load") // #14
     const auto legacy = render(true, true);
     const auto current = render(false, false);
     REQUIRE(api::peak(current) > 0.01f);
-    CHECK(!same(legacy, current));
-    CHECK(same(render(false, true), legacy));
-    CHECK(same(render(true, false), current));
+    CHECK(!api::same(legacy, current));
+    CHECK(api::same(render(false, true), legacy));
+    CHECK(api::same(render(true, false), current));
 }
 
-TEST_CASE("[Instrument switch] A host setting leaves the hint of the file") // #1442
+TEST_CASE("[Instrument switch] A host setting leaves the hint of the file", "[load]") // #1442
 {
     api::Synth synth { R"(
         <control> hint_sustain_cancels_release=1
@@ -1143,7 +1123,7 @@ TEST_CASE("[Instrument switch] A host setting leaves the hint of the file") // #
     REQUIRE(pedalHolds());
 }
 
-TEST_CASE("[Instrument switch] Lowering the slot count stops the oldest instruments at the next load") // #1442
+TEST_CASE("[Instrument switch] Lowering the slot count stops the oldest instruments at the next load", "[load]") // #1442
 {
     api::Synth synth;
     synth.loadAs("switch_sine.sfz", sineFile);
@@ -1166,312 +1146,4 @@ TEST_CASE("[Instrument switch] Lowering the slot count stops the oldest instrume
     synth.noteOff(0, 70, 0);
     synth.renderSeconds(0.1f);
     REQUIRE(synth.numVoices() == 0);
-}
-
-namespace {
-
-void setPreloadSize(api::Synth& synth, unsigned size)
-{
-    sfizz_set_preload_size(synth.get(), size);
-}
-
-// Render a note, call `change` in the middle of it, and return the whole output
-template <class F>
-std::vector<float> renderAcrossChange(const std::string& file, F&& change)
-{
-    api::Synth synth;
-    synth.addTestFile("looped_flute.wav");
-    sfizz_enable_freewheeling(synth.get()); // Waits for the samples, so that the output is the same each time
-    setPreloadSize(synth, 1024);
-    synth.load(file);
-    return renderBlocks(synth, [&](api::Synth& s, int block) {
-        if (block == 0)
-            s.noteOn(0, 60, 100);
-
-        if (block == 10)
-            change(s);
-
-        if (block == 20)
-            s.noteOff(30, 60, 0);
-    });
-}
-
-const std::vector<std::string> liveChangeFiles = {
-    "<region> sample=*saw ampeg_release=0.05 cutoff=500 lfo1_freq=5 lfo1_cutoff=1200",
-    "<region> sample=looped_flute.wav ampeg_release=0.05 eg1_time1=0.1 eg1_level1=1 eg1_pitch=100",
-    // The release trigger and the effect carry on in the same instrument
-    "<region> sample=looped_flute.wav ampeg_release=0.05 <region> sample=*sine trigger=release ampeg_decay=0.05 ampeg_sustain=0"
-    " <effect> type=fverb reverb_wet=100 reverb_input=100",
-};
-
-} // namespace
-
-TEST_CASE("[Live settings] Changing the number of voices or the preload size does not change the playing notes") // #1452
-{
-    for (const std::string& file : liveChangeFiles) {
-        INFO(file);
-        const auto expected = renderAcrossChange(file, [](api::Synth&) {});
-        REQUIRE(api::peak(expected) > 0.01f);
-        CHECK(same(renderAcrossChange(file, [](api::Synth& s) { s.setNumVoices(100); }), expected));
-        CHECK(same(renderAcrossChange(file, [](api::Synth& s) { s.setNumVoices(8); }), expected));
-        CHECK(same(renderAcrossChange(file, [](api::Synth& s) { setPreloadSize(s, 4096); }), expected));
-        CHECK(same(renderAcrossChange(file, [](api::Synth& s) { setPreloadSize(s, 256); }), expected));
-        CHECK(same(renderAcrossChange(file, [](api::Synth& s) {
-            for (int i = 1; i < 100; ++i) {
-                s.setNumVoices(i);
-                setPreloadSize(s, static_cast<unsigned>(100 * i));
-            }
-        }), expected));
-    }
-}
-
-TEST_CASE("[Live settings] New notes follow the new number of voices") // #1452
-{
-    api::Synth synth;
-    synth.setNumVoices(4);
-    synth.loadAs("switch_sine.sfz", sineFile);
-    const auto playNotes = [&synth](int first, int last) {
-        for (int key = first; key < last; ++key)
-            synth.noteOn(0, key, 100);
-    };
-
-    playNotes(20, 30);
-    REQUIRE(synth.numPlayingVoices() == 4);
-    synth.renderSeconds(0.1f);
-
-    // Several changes before the audio thread sees one
-    synth.setNumVoices(8);
-    synth.setNumVoices(2);
-    synth.setNumVoices(20);
-    playNotes(30, 60);
-    REQUIRE(synth.numPlayingVoices() == 20);
-    synth.renderSeconds(0.1f);
-    REQUIRE(synth.numPlayingVoices() == 20);
-
-    // With less, the notes stay, and each new one takes the place of another
-    synth.setNumVoices(2);
-    synth.renderSeconds(0.1f);
-    REQUIRE(synth.numPlayingVoices() == 20);
-    playNotes(60, 70);
-    REQUIRE(synth.numPlayingVoices() == 20);
-    synth.renderSeconds(0.1f);
-
-    // Once they have ended, the limit is the new one
-    for (int key = 0; key < 128; ++key)
-        synth.noteOff(0, key, 0);
-
-    synth.renderSeconds(0.1f);
-    REQUIRE(synth.numVoices() == 0);
-    playNotes(60, 70);
-    REQUIRE(synth.numPlayingVoices() == 2);
-    // The choked voices take no more than the overflow voices
-    REQUIRE(currentVoices(synth) <= 6);
-}
-
-TEST_CASE("[Live settings] A load before the audio thread runs has the new number of voices") // #1452
-{
-    api::Synth synth { sineFile };
-    synth.render();
-    constexpr int numVoices = 90;
-
-    SECTION("The change comes before the load")
-    {
-        synth.setNumVoices(numVoices);
-        synth.loadAs("next.sfz", sineFile);
-    }
-
-    SECTION("The change comes after the load")
-    {
-        synth.loadAs("next.sfz", sineFile);
-        synth.setNumVoices(numVoices);
-    }
-
-    SECTION("The changes come before and after the load")
-    {
-        synth.setNumVoices(80);
-        synth.loadAs("next.sfz", sineFile);
-        synth.setNumVoices(numVoices);
-    }
-
-    SECTION("The sample rate changes before the audio thread runs")
-    {
-        synth.setNumVoices(numVoices);
-        synth.setSampleRate(96000);
-    }
-
-    synth.render();
-    CHECK(synth.read<int32_t>("/num_voices") == numVoices);
-    for (int key = 0; key < numVoices + 10; ++key)
-        synth.noteOn(0, key, 100);
-
-    CHECK(synth.numPlayingVoices() == numVoices);
-}
-
-TEST_CASE("[Live settings] The keyswitch and the changes made to the regions stay") // #1452
-{
-    api::Synth synth;
-    synth.addTestFile("looped_flute.wav");
-    synth.loadAs("live_keyswitch.sfz", R"(
-        <global> sw_lokey=36 sw_hikey=37 sw_default=36 key=60
-        <region> sw_last=36 sample=*sine
-        <region> sw_last=37 sample=looped_flute.wav
-    )");
-    synth.noteOn(0, 37, 100);
-    synth.noteOff(0, 37, 0);
-    synth.send("/region1/pan", 50.0f);
-    synth.render();
-    REQUIRE(synth.read<float>("/region1/pan") == 50.0f);
-
-    synth.setNumVoices(100);
-    setPreloadSize(synth, 1024);
-    synth.noteOn(0, 60, 100);
-    REQUIRE(synth.playingSamples() == std::vector<std::string> { "looped_flute.wav" });
-    REQUIRE(synth.read<float>("/region1/pan") == 50.0f);
-}
-
-TEST_CASE("[Reload] The keyswitch that the player chose stays") // #1481
-{
-    using Samples = std::vector<std::string>;
-    const std::string path = "reload_keyswitch.sfz";
-    const std::string regions = R"(
-        <region> sw_last=36 key=60 sample=*sine
-        <region> sw_last=37 key=60 sample=*saw
-        <region> sw_last=38 key=60 sample=*triangle
-    )";
-    const std::string from36 = "<global> sw_default=36 " + regions;
-    const std::string from38 = "<global> sw_default=38 " + regions;
-
-    api::Synth synth;
-    synth.loadAs(path, from36);
-    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-
-    SECTION("Without a choice, the new default applies")
-    {
-        synth.loadAs(path, from38);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*triangle" });
-    }
-
-    SECTION("The choice wins over the default, over several reloads")
-    {
-        synth.noteOn(0, 37, 100);
-        synth.noteOff(1, 37, 0);
-        synth.loadAs(path, from36);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
-        // The audio thread never sees the first of these
-        synth.loadAs(path, from36);
-        synth.loadAs(path, from38);
-
-        CHECK(synth.read<int32_t>("/sw/last/current") == 37);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
-
-        // The next keyswitch replaces it
-        synth.noteOn(0, 36, 100);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-    }
-
-    SECTION("Choosing the default counts as a choice")
-    {
-        synth.noteOn(0, 36, 100);
-        synth.loadAs(path, from38);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-    }
-
-    SECTION("A version without the keyswitch uses its default")
-    {
-        synth.noteOn(0, 37, 100);
-        synth.loadAs(path, R"(
-            <global> sw_default=36
-            <region> sw_last=36 key=60 sample=*sine
-            <region> sw_last=38 key=60 sample=*triangle
-        )");
-        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-
-        // The keyswitch is back
-        synth.loadAs(path, from36);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
-    }
-
-    SECTION("A version which fails to load does not lose it")
-    {
-        synth.noteOn(0, 37, 100);
-        REQUIRE(!synth.tryLoad(path, "<regoin> sample=*sine"));
-        synth.render();
-        synth.loadAs(path, from36);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
-    }
-
-    SECTION("Another file starts from its default")
-    {
-        synth.noteOn(0, 37, 100);
-        synth.loadAs("other_keyswitch.sfz", from38);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*triangle" });
-        synth.loadAs(path, from36);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-    }
-}
-
-TEST_CASE("[Reload] The regions follow the held keys and the previous note") // #1481
-{
-    using Samples = std::vector<std::string>;
-    const std::string path = "reload_held_keys.sfz";
-    const std::string text = R"(
-        <region> sw_down=36 key=60 sample=*sine
-        <region> sw_up=36 key=60 sample=*saw
-        <region> sw_previous=62 key=61 sample=*triangle
-    )";
-
-    api::Synth synth;
-    synth.loadAs(path, text);
-    synth.noteOn(0, 36, 100);
-    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-
-    synth.loadAs(path, text);
-    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-    synth.loadAs("other_held_keys.sfz", text);
-    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-    synth.noteOff(0, 36, 0);
-    CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
-
-    synth.noteOn(0, 62, 100);
-    synth.loadAs("other_held_keys.sfz", text);
-    CHECK(samplesOfNote(synth, 61) == Samples { "*triangle" });
-}
-
-TEST_CASE("[Reload] The round robins carry on") // #1481
-{
-    using Samples = std::vector<std::string>;
-    const std::string path = "reload_round_robin.sfz";
-    const std::string regions = R"(
-        <group> lokey=60 hikey=61 seq_length=3
-        <region> seq_position=1 sample=*sine
-        <region> seq_position=2 sample=*saw
-        <region> seq_position=3 sample=*triangle
-    )";
-
-    api::Synth synth;
-    synth.loadAs(path, regions);
-    CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-
-    SECTION("Same regions")
-    {
-        synth.loadAs(path, regions);
-        CHECK(samplesOfNote(synth, 61) == Samples { "*saw" });
-        synth.loadAs(path, regions);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*triangle" });
-        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-    }
-
-    SECTION("More regions before, and notes out of the range")
-    {
-        samplesOfNote(synth, 59);
-        samplesOfNote(synth, 62);
-        synth.loadAs(path, "<region> key=20 sample=*noise " + regions);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*saw" });
-    }
-
-    SECTION("Another file starts from the first position")
-    {
-        synth.loadAs("other_round_robin.sfz", regions);
-        CHECK(samplesOfNote(synth, 60) == Samples { "*sine" });
-    }
 }

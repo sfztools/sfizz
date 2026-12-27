@@ -41,12 +41,10 @@ using Starts = std::vector<Start>;
 
 } // namespace
 
-TEST_CASE("[CC] Extended CCs on offset and delay") // #854
+TEST_CASE("[CC] Extended CCs on offset and delay", "[cc][extended]") // #854
 {
     api::Synth synth;
     synth.addConstantSample("sample.wav", 1.0f);
-    const auto noteOn = [&synth](int delay, int key, float velocity) { sfizz_send_hd_note_on(synth.get(), delay, key, velocity); };
-    const auto noteOff = [&synth](int delay, int key, float velocity) { sfizz_send_hd_note_off(synth.get(), delay, key, velocity); };
 
     SECTION("CC131 - Note on velocity")
     {
@@ -54,10 +52,10 @@ TEST_CASE("[CC] Extended CCs on offset and delay") // #854
             <region> key=60 delay_cc131=1 sample=sample.wav
             <region> key=61 offset_cc131=100 sample=sample.wav
         )");
-        noteOn(0, 60, 0.0f);
-        noteOn(0, 60, 0.5f);
-        noteOn(0, 61, 0.0f);
-        noteOn(0, 61, 0.5f);
+        synth.hdNoteOn(0, 60, 0.0f);
+        synth.hdNoteOn(0, 60, 0.5f);
+        synth.hdNoteOn(0, 61, 0.0f);
+        synth.hdNoteOn(0, 61, 0.5f);
         REQUIRE( starts(synth) == Starts { { 0, 0 }, { 24000, 0 }, { 0, 0 }, { 0, 50 } } );
     }
 
@@ -73,8 +71,8 @@ TEST_CASE("[CC] Extended CCs on offset and delay") // #854
         for (int key : { 60, 61 }) {
             for (float velocity : { 0.0f, 0.5f }) {
                 synth.allSoundOff();
-                noteOn(delay, key, 1.0f);
-                noteOff(delay + 1, key, velocity);
+                synth.hdNoteOn(delay, key, 1.0f);
+                synth.hdNoteOff(delay + 1, key, velocity);
                 releases.push_back(starts(synth).at(1));
                 delay += 2;
             }
@@ -86,28 +84,31 @@ TEST_CASE("[CC] Extended CCs on offset and delay") // #854
     SECTION("CC133 - Note number")
     {
         synth.load("<region> delay_cc133=1 offset_cc133=100 sample=sample.wav");
-        noteOn(0, 0, 1.0f);
-        noteOn(0, 127, 1.0f);
+        synth.hdNoteOn(0, 0, 1.0f);
+        synth.hdNoteOn(0, 127, 1.0f);
         REQUIRE( starts(synth) == Starts { { 0, 0 }, { 48000, 100 } } );
     }
 
     SECTION("CC134 - Note gate")
     {
         synth.load("<region> delay_cc134=1 offset_cc134=100 sample=sample.wav");
-        noteOn(0, 60, 1.0f);
-        noteOn(0, 127, 1.0f);
-        noteOff(1, 60, 1.0f);
-        noteOff(1, 127, 1.0f);
-        noteOn(2, 60, 1.0f);
-        noteOn(2, 127, 1.0f);
-        REQUIRE( starts(synth) == Starts { { 0, 0 }, { 48000, 100 }, { 2, 0 }, { 48002, 100 } } );
+        synth.hdNoteOn(0, 60, 1.0f);
+        synth.hdNoteOn(0, 127, 1.0f);
+        REQUIRE( starts(synth) == Starts { { 0, 0 }, { 48000, 100 } } );
+
+        // The second note is released before its start, so it never plays
+        synth.hdNoteOff(1, 60, 1.0f);
+        synth.hdNoteOff(1, 127, 1.0f);
+        synth.hdNoteOn(2, 60, 1.0f);
+        synth.hdNoteOn(2, 127, 1.0f);
+        REQUIRE( starts(synth) == Starts { { 0, 0 }, { 2, 0 }, { 48002, 100 } } );
     }
 
     SECTION("CC137 - Alternate")
     {
         synth.load("<region> delay_cc137=1 offset_cc137=100 sample=sample.wav");
         for (int key : { 60, 127, 54, 12 })
-            noteOn(0, key, 1.0f);
+            synth.hdNoteOn(0, key, 1.0f);
 
         REQUIRE( starts(synth) == Starts { { 48000, 100 }, { 0, 0 }, { 48000, 100 }, { 0, 0 } } );
     }
@@ -116,7 +117,7 @@ TEST_CASE("[CC] Extended CCs on offset and delay") // #854
     {
         synth.load("<region> delay=2 offset=200 delay_cc140=1 offset_cc140=100 sample=sample.wav");
         for (int key : { 60, 61, 59 })
-            noteOn(0, key, 1.0f);
+            synth.hdNoteOn(0, key, 1.0f);
 
         REQUIRE( starts(synth) == Starts { { 96000, 200 }, { 144000, 300 }, { 0, 0 } } );
     }
@@ -125,7 +126,7 @@ TEST_CASE("[CC] Extended CCs on offset and delay") // #854
     {
         synth.load("<region> delay=2 offset=200 delay_cc141=1 offset_cc141=100 sample=sample.wav");
         for (int key : { 60, 61, 59 })
-            noteOn(0, key, 1.0f);
+            synth.hdNoteOn(0, key, 1.0f);
 
         REQUIRE( starts(synth) == Starts { { 96000, 200 }, { 144000, 300 }, { 192000, 400 } } );
     }

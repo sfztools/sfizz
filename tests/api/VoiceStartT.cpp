@@ -11,7 +11,7 @@
 
 using Catch::Approx;
 
-TEST_CASE("[Voice] A voice begins on its sample's first frame") // #1387
+TEST_CASE("[Voice] A voice begins on its sample's first frame", "[sample]") // #1387
 {
     // Also when it starts later in the block it was triggered in, or in a later
     // block because of a region delay.
@@ -47,6 +47,7 @@ TEST_CASE("[Voice] A voice begins on its sample's first frame") // #1387
 
     REQUIRE(first >= start - 1);
     REQUIRE(first <= start);
+    REQUIRE(output[first] > 0.0f);
     for (int i = 1; i < 2 * blockSize; ++i) {
         CAPTURE(i);
         REQUIRE(output[first + i] == Approx(output[first] * (i + 1)).epsilon(1e-3));
