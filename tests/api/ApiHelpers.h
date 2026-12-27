@@ -119,9 +119,12 @@ public:
 
     void allSoundOff() { sfizz_all_sound_off(get()); }
     void setNumVoices(int num) { sfizz_set_num_voices(get(), num); }
-    void setOption(const std::string& path, float value) { REQUIRE( sfizz_set_option(get(), path.c_str(), value) ); }
-    int numPreloadedSamples() { return static_cast<int>(sfizz_get_num_preloaded_samples(get())); }
-    int numRegions() { return sfizz_get_num_regions(get()); }
+    // Each option has one of these types
+    void setOption(const std::string& path, float value) { setOption(path, sfizz_value_float(value)); }
+    void setOption(const std::string& path, int value) { setOption(path, sfizz_value_int(value)); }
+    void setOption(const std::string& path, bool value) { setOption(path, sfizz_value_bool(value)); }
+    int numPreloadedSamples() { return static_cast<int>(query<int64_t>("/num_samples")); }
+    int numRegions() { return static_cast<int>(query<int64_t>("/num_regions")); }
 
     void setSampleRate(int rate);
     void setSamplesPerBlock(int size);
@@ -194,6 +197,16 @@ public:
 
     bool replied(const std::string& path) { return ask(path); }
 
+    /// Reads what a load fixes, on the control thread
+    template <class T>
+    T query(const std::string& path)
+    {
+        INFO( path );
+        const Argument value = queryInstrument(path);
+        REQUIRE( std::holds_alternative<T>(value) );
+        return std::get<T>(value);
+    }
+
     void sendAll(const std::string& path, const std::vector<Argument>& arguments);
     void send(const std::string& path, const Argument& argument) { sendAll(path, { argument }); }
 
@@ -222,6 +235,8 @@ private:
     static void receive(void* data, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
     /// Sends a message without arguments, and returns whether there is an answer
     bool ask(const std::string& path);
+    Argument queryInstrument(const std::string& path);
+    void setOption(const std::string& path, sfizz_value_t value) { REQUIRE( sfizz_set_option(get(), path.c_str(), value) ); }
 
     int sampleRate_ { sampleRate };
     int blockSize_ { blockSize };

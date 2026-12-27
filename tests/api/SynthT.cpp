@@ -174,7 +174,7 @@ TEST_CASE("[Synth] Failed load clears half-parsed instrument state", "[synth]") 
     REQUIRE(synth.read<int32_t>("/num_masters") == 0);
     REQUIRE(synth.read<OSC>("/cc42/label") == OSC::None);
     REQUIRE(synth.read<std::string>("/cc7/label") == "Volume");
-    REQUIRE(sfizz_get_unknown_opcodes(synth.get()) == nullptr);
+    REQUIRE(synth.query<int32_t>("/num_unknown_opcodes") == 0);
 }
 
 TEST_CASE("[Synth] The buffer pool does not run dry with crossfades and an amplitude LFO", "[synth][crossfade][lfo]") // #1404
