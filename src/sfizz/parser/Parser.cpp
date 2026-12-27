@@ -87,7 +87,7 @@ void Parser::includeNewFile(const fs::path& path, absl::optional<absl::string_vi
 
     if (_pathsIncluded.empty())
         _originalDirectory = fullPath.parent_path();
-    else if (_pathsIncluded.find(fullPath.string()) != _pathsIncluded.end()) {
+    else if (_pathsIncluded.find(fullPath) != _pathsIncluded.end()) {
         if (_recursiveIncludeGuardEnabled)
             return;
     }
@@ -113,14 +113,14 @@ void Parser::includeNewFile(const fs::path& path, absl::optional<absl::string_vi
         : SourceStream::fromFile(*_fileSource, fullPath);
 
     if (!stream) {
-        includeError("Cannot open file for reading: " + fullPath.string());
+        includeError("Cannot open file for reading: " + u8EncodedString(fullPath));
         if (std::find(_missingFiles.begin(), _missingFiles.end(), fullPath) == _missingFiles.end())
             _missingFiles.push_back(fullPath);
 
         return;
     }
 
-    _pathsIncluded.insert(fullPath.string());
+    _pathsIncluded.insert(fullPath);
     _included.push_back(std::move(stream));
 }
 

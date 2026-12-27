@@ -74,11 +74,13 @@ class FileSourceTest {
     @Test
     fun reportsMissingFiles() {
         assertTrue(File(documents, "kick.flac").delete())
-        assertThrows(IllegalStateException::class.java) {
+        val missingSample = assertThrows(IllegalStateException::class.java) {
             Renderer.renderDocument(openFolder(), INSTRUMENT, WAV_NOTE)
         }
-        assertThrows(IllegalStateException::class.java) {
+        assertTrue("Message: ${missingSample.message}", missingSample.message!!.contains("kick.flac"))
+        val missingInstrument = assertThrows(IllegalStateException::class.java) {
             Renderer.renderAsset(context.assets, "missing.sfz", WAV_NOTE)
         }
+        assertTrue("Message: ${missingInstrument.message}", missingInstrument.message!!.contains("missing.sfz"))
     }
 }

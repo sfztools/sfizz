@@ -192,7 +192,10 @@ MemoryFileSource::~MemoryFileSource() = default;
 
 void MemoryFileSource::addFile(const std::string& path, const void* data, size_t size)
 {
-    auto contents = std::make_shared<const std::string>(static_cast<const char*>(data), size);
+    // The data can be null for an empty file
+    auto contents = data
+        ? std::make_shared<const std::string>(static_cast<const char*>(data), size)
+        : std::make_shared<const std::string>();
     const std::string key = hostPath(u8Path(path));
 
     std::lock_guard<std::mutex> lock { impl_->mutex };
