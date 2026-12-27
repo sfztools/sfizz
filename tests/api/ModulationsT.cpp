@@ -31,19 +31,28 @@ api::Synth::Stereo renderNote(const std::string& opcodes, Prepare prepare)
     INFO( opcodes );
     api::Synth synth;
     synth.addTestFile("stereo_sample.wav");
-    synth.load("<control> set_hdcc1=1 set_hdcc2=0 set_hdcc3=0.6 <region> key=60 " + opcodes);
+    synth.load("<control> set_hdcc1=1 set_hdcc2=0 set_hdcc3=0.6 set_hdcc425=1 <region> key=60 " + opcodes);
     prepare(synth);
     synth.render();
     synth.noteOn(0, 60, 127);
     const api::Synth::Stereo output = synth.renderStereo(8);
-    REQUIRE( api::allFinite(output.left) );
-    REQUIRE( api::peak(output.left) + api::peak(output.right) > 0.01f );
+    REQUIRE( api::allFinite(output) );
+    REQUIRE( api::peak(output) > 0.01f );
     return output;
 }
 
-float difference(const api::Synth::Stereo& a, const api::Synth::Stereo& b)
+/// The sound of a note while CC3 goes from 0 to 1 at once
+api::Synth::Stereo renderStep(const std::string& opcodes)
 {
-    return std::max(api::maxDifference(a.left, b.left), api::maxDifference(a.right, b.right));
+    INFO( opcodes );
+    api::Synth synth { "<region> key=60 " + opcodes };
+    synth.noteOn(0, 60, 127);
+    synth.render();
+    synth.hdcc(0, 3, 1.0f);
+    const api::Synth::Stereo output = synth.renderStereo(4);
+    REQUIRE( api::allFinite(output) );
+    REQUIRE( api::peak(output) > 0.01f );
+    return output;
 }
 
 /// The modulations sound the same as the fixed opcodes, and otherwise than the
@@ -51,12 +60,12 @@ float difference(const api::Synth::Stereo& a, const api::Synth::Stereo& b)
 void requireSameSounds(const std::string& region, const std::vector<Pair>& pairs, Prepare prepare = [](api::Synth&) {})
 {
     const api::Synth::Stereo plain = renderNote(region, prepare);
-    const float level = std::max(api::peak(plain.left), api::peak(plain.right));
+    const float level = api::peak(plain);
     for (const Pair& pair : pairs) {
         CAPTURE( pair.modulated, pair.fixed );
         const api::Synth::Stereo modulated = renderNote(region + " " + pair.modulated, prepare);
-        CHECK( difference(modulated, plain) > 0.01f * level );
-        CHECK( difference(modulated, renderNote(region + " " + pair.fixed, prepare)) < 0.002f * level );
+        CHECK( api::maxDifference(modulated, plain) > 0.01f * level );
+        CHECK( api::maxDifference(modulated, renderNote(region + " " + pair.fixed, prepare)) < 0.002f * level );
     }
 }
 
@@ -80,8 +89,9 @@ TEST_CASE("[Modulations] Controllers") // #335
         { "pan_oncc3=100 pan_stepcc3=50", "pan=50" },
         // The curve 2 goes from 1 to 0
         { "pan_oncc2=50 pan_curvecc2=2", "pan=50" },
-        // The smoothing has nothing to do with a value which does not change
+        // A value which does not change is not smoothed
         { "pan_oncc1=50 pan_smoothcc1=100", "pan=50" },
+        { "width_oncc425=-50", "width=50" }, // Above the CCs of MIDI
     });
 }
 
@@ -93,12 +103,31 @@ TEST_CASE("[Modulations] smoothcc/stepcc/curvecc without oncc create no modulati
     const api::Synth::Stereo plain = renderNote(region, nothing);
     for (const char* opcode : { "amplitude_smoothcc4=100", "amplitude_stepcc4=10", "amplitude_curvecc4=1", "pan_curvecc4=1" }) {
         CAPTURE( opcode );
-        REQUIRE( difference(renderNote(region + " " + opcode, nothing), plain) == 0.0f );
+        REQUIRE( api::maxDifference(renderNote(region + " " + opcode, nothing), plain) == 0.0f );
+        api::Synth synth { "<region> " + region + " " + opcode };
+        REQUIRE( !synth.usesCC(4) );
     }
+}
 
-    // The order of the opcodes does not matter
-    REQUIRE( difference(renderNote(region + " pan_smoothcc3=32 pan_oncc3=50", nothing),
-        renderNote(region + " pan_oncc3=50 pan_smoothcc3=32", nothing)) == 0.0f );
+TEST_CASE("[Modulations] smoothcc, before or after oncc") // #1342
+{
+    const struct {
+        const char* region;
+        const char* oncc;
+        const char* smoothcc;
+    } modulations[] {
+        { "sample=*saw", "pan_oncc3=50", "pan_smoothcc3=32" },
+        { "sample=*saw cutoff=1000", "resonance_oncc3=20", "resonance_smoothcc3=32" },
+        { "sample=*saw eq3_gain=12 eq3_freq=1000 eq3_bw=0.5", "eq3_bw_oncc3=3", "eq3_bw_smoothcc3=32" },
+        { "sample=*saw lfo1_volume=6 lfo1_freq=20", "lfo1_freq_oncc3=100", "lfo1_freq_smoothcc3=32" },
+    };
+    for (const auto& [region, oncc, smoothcc] : modulations) {
+        const std::string start = std::string(region) + " ";
+        const api::Synth::Stereo smoothed = renderStep(start + oncc + " " + smoothcc);
+        CAPTURE( oncc );
+        CHECK( api::maxDifference(smoothed, renderStep(start + oncc)) > 0.01f );
+        CHECK( api::maxDifference(smoothed, renderStep(start + smoothcc + " " + oncc)) == 0.0f );
+    }
 }
 
 TEST_CASE("[Modulations] Controllers of the filters") // #424
@@ -258,6 +287,18 @@ TEST_CASE("[Modulations] The controllers which follow the notes and the wheels")
         synth.pitchWheel(0, 8191);
     });
 
+    // The velocity of the note off, for the regions that it starts
+    const auto renderRelease = [](const std::string& opcodes) {
+        api::Synth synth { "<global> key=60 <region> sample=*silence <region> trigger=release sample=*sine " + opcodes };
+        synth.noteOn(0, 60, 127);
+        synth.noteOff(1, 60, 127);
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*sine" } );
+        return synth.renderStereo(4);
+    };
+    const api::Synth::Stereo release = renderRelease("pitch_oncc132=1200");
+    CHECK( api::maxDifference(release, renderRelease("")) > 0.01f );
+    CHECK( api::maxDifference(release, renderRelease("tune=1200")) < 1e-3f );
+
     // These are random or alternate from a note to the next: at least one of
     // the notes sounds otherwise
     for (int number : { 134, 135, 136, 137 }) {
@@ -349,6 +390,15 @@ TEST_CASE("[Modulations] CC11 is the expression only with the legacy levels") //
         synth.render(20);
         REQUIRE( api::peak(synth.render()) < 1e-3f );
     }
+
+    // Until it changes
+    synth.setOption("/legacy_levels", 0.0f);
+    synth.loadAs("without.sfz", sfz);
+    synth.allSoundOff();
+    synth.cc(0, 11, 0);
+    synth.noteOn(0, 60, 127);
+    synth.render(20);
+    REQUIRE( api::peak(synth.render()) > 0.01f );
 }
 
 TEST_CASE("[Modulations] CC7 and CC10 have an implicit target unless the file mentions them") // #1438
@@ -442,5 +492,5 @@ TEST_CASE("[Modulations] Regions with different modulations do not mix them up")
     }
 
     REQUIRE( api::peak(sum.left) > 0.1f );
-    REQUIRE( difference(render({ 60, 62, 64 }), sum) < 1e-5f );
+    REQUIRE( api::maxDifference(render({ 60, 62, 64 }), sum) < 1e-5f );
 }

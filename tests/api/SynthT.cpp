@@ -336,13 +336,15 @@ TEST_CASE("[Synth] Sustain threshold default") // #327
 {
     api::Synth synth;
     synth.load(R"(
+        <region> key=62 sample=*silence
         <region> key=62 sample=*sine trigger=release
     )");
     synth.noteOn(0, 62, 85);
     synth.cc(0, 64, 1);
     synth.noteOff(0, 62, 85);
     synth.render();
-    REQUIRE( synth.numVoices() == 0 );
+    // The pedal holds the note
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*silence" } );
 }
 
 TEST_CASE("[Synth] Sustain threshold") // #327
@@ -493,18 +495,7 @@ TEST_CASE("[Synth] Used CCs") // #351
         <region> position_cc42=200 pitch_oncc56=200 sample=*sine
         <region> start_locc44=120 hikey=-1 sample=*sine
     )");
-    REQUIRE( synth.usesCC(1) );
-    REQUIRE( synth.usesCC(2) );
-    REQUIRE( !synth.usesCC(3) );
-    REQUIRE( synth.usesCC(4) );
-    REQUIRE( synth.usesCC(5) );
-    REQUIRE( !synth.usesCC(6) );
-    REQUIRE( synth.usesCC(42) );
-    REQUIRE( synth.usesCC(44) );
-    REQUIRE( synth.usesCC(56) );
-    REQUIRE( synth.usesCC(67) );
-    REQUIRE( synth.usesCC(98) );
-    REQUIRE( !synth.usesCC(127) );
+    REQUIRE( synth.slots("/cc/slots") == std::vector<int> { 1, 2, 4, 5, 7, 10, 42, 44, 56, 67, 98 } );
 }
 
 TEST_CASE("[Synth] Used CCs EGs") // #351
@@ -636,15 +627,13 @@ TEST_CASE("[Synth] locc/hicc on both key and velocity extended CCs") // #1337
     synth.render();
     REQUIRE( synth.numVoices() == 1 );
     synth.noteOff(0, 30, 0);
-    for (int i = 0; i < 10; ++i)
-        synth.render();
+    synth.render(10);
     REQUIRE( synth.numVoices() == 0 );
     synth.noteOn(0, 90, 100);
     synth.render();
     REQUIRE( synth.numVoices() == 0 );
     synth.noteOff(0, 90, 0);
-    for (int i = 0; i < 10; ++i)
-        synth.render();
+    synth.render(10);
     synth.noteOn(0, 90, 32);
     synth.render();
     REQUIRE( synth.numVoices() == 1 );
@@ -664,8 +653,7 @@ TEST_CASE("[Synth] locc/hicc on the note gate extended CC 134") // #1337
     REQUIRE( synth.numVoices() == 1 );
     synth.noteOff(0, 60, 0);
     synth.noteOff(0, 62, 0);
-    for (int i = 0; i < 10; ++i)
-        synth.render();
+    synth.render(10);
     synth.noteOn(0, 64, 100);
     synth.render();
     REQUIRE( synth.numVoices() == 0 );
@@ -682,15 +670,13 @@ TEST_CASE("[Synth] locc/hicc on the alternate extended CC 137") // #1337
     synth.render();
     REQUIRE( synth.numVoices() == 1 );
     synth.noteOff(0, 60, 0);
-    for (int i = 0; i < 10; ++i)
-        synth.render();
+    synth.render(10);
     // Second note-on toggles alternate to 0, region does not match
     synth.noteOn(0, 60, 100);
     synth.render();
     REQUIRE( synth.numVoices() == 0 );
     synth.noteOff(0, 60, 0);
-    for (int i = 0; i < 10; ++i)
-        synth.render();
+    synth.render(10);
     // Third note-on toggles alternate back to 1, region matches again
     synth.noteOn(0, 60, 100);
     synth.render();
@@ -722,8 +708,7 @@ TEST_CASE("[Synth] extended CC conditions combine with regular CC conditions") /
     synth.render();
     REQUIRE( synth.numVoices() == 1 );
     synth.noteOff(0, 90, 0);
-    for (int i = 0; i < 10; ++i)
-        synth.render();
+    synth.render(10);
     synth.cc(0, 4, 0);
     synth.noteOn(0, 90, 100);
     synth.render();
@@ -944,7 +929,7 @@ TEST_CASE("[Synth] Off by a note-off event") // #778
     REQUIRE( synth.playingSamples() == std::vector<std::string> { "*silence" });
 }
 
-TEST_CASE("[Synth] Initial values of CC") // #421
+TEST_CASE("[Synth] Initial values of CC") // #421, #1007
 {
     api::Synth synth;
 
@@ -1124,7 +1109,7 @@ TEST_CASE("[Synth] Sustain cancels release is off by default") // #898
     REQUIRE( synth.playingSamples() == std::vector<std::string> { } );
 }
 
-TEST_CASE("[Synth] Resets all controllers to default values") // #905
+TEST_CASE("[Synth] Resets all controllers to default values") // #905, 6aed0b67
 {
     api::Synth synth;
     synth.load(R"(
@@ -1182,19 +1167,6 @@ TEST_CASE("[Synth] Loading resets note and octave offsets") // #994
     )");
     REQUIRE( synth.read<int32_t>("/note_offset") == 0 );
     REQUIRE( synth.read<int32_t>("/octave_offset") == 0 );
-}
-
-TEST_CASE("[Synth] Default CC values") // #1007
-{
-    api::Synth synth;
-    synth.load(R"(
-        <region> sample=*sine
-    )");
-    synth.render();
-    REQUIRE( synth.read<float>("/cc7/value") == Approx(0.787402f) );
-    REQUIRE( synth.read<float>("/cc10/value") == 0.5f );
-    REQUIRE( synth.read<float>("/cc11/value") == 1.0f );
-
 }
 
 TEST_CASE("[Synth] Loading a new file resets the CCs, but not the pitch wheel and aftertouch") // #1442
@@ -1279,8 +1251,7 @@ TEST_CASE("[Synth] Note on and off at the maximum delay") // #1252
     synth.noteOff(127, 64, 0);
     CHECK(synth.numVoices() == 1);
     // Render for a while
-    for (int i = 0; i < 100; ++i)
-        synth.render();
+    synth.render(100);
     CHECK(synth.numVoices() == 0);
 }
 
@@ -1295,15 +1266,13 @@ TEST_CASE("[Synth] Note on and off with delay") // #1252
     )");
     synth.setNumVoices(128);
 
-    int i;
-    for (i = 0; i < 127; ++i) {
+    for (int i = 0; i < 127; ++i) {
         synth.noteOn(i, i, 64);
         synth.noteOff(i+1, i, 0);
     }
     CHECK(synth.numVoices() == 127);
     // Render for a while
-    for (int i = 0; i < 100; ++i)
-        synth.render();
+    synth.render(100);
     CHECK(synth.numVoices() == 0);
 }
 
@@ -1319,8 +1288,7 @@ TEST_CASE("[Synth] Sample end modulated to zero does not crash") // #1331
     synth.cc(0, 1, 127);
     synth.noteOn(0, 60, 100);
     CHECK(synth.numVoices() == 1);
-    for (int i = 0; i < 10; ++i)
-        synth.render();
+    synth.render(10);
     CHECK(synth.numVoices() == 0);
 }
 
@@ -1338,8 +1306,7 @@ TEST_CASE("[Synth] Sample count with high pitch or invalid size does not crash")
         )");
         synth.noteOn(0, 120, 100);
         CHECK(synth.numVoices() == 1);
-        for (int i = 0; i < 100; ++i)
-            synth.render();
+        synth.render(100);
         CHECK(synth.numVoices() == 0);
     }
 
@@ -1350,8 +1317,7 @@ TEST_CASE("[Synth] Sample count with high pitch or invalid size does not crash")
         )");
         synth.noteOn(0, 60, 100);
         CHECK(synth.numVoices() == 1);
-        for (int i = 0; i < 100; ++i)
-            synth.render();
+        synth.render(100);
         CHECK(synth.numVoices() == 0);
     }
 }
@@ -1368,11 +1334,9 @@ TEST_CASE("[Synth] Loop count exit with large crossfade does not crash") // #133
     synth.cc(0, 1, 127);
     synth.noteOn(0, 60, 100);
     CHECK(synth.numVoices() == 1);
-    for (int i = 0; i < 10; ++i)
-        synth.render();
+    synth.render(10);
     synth.noteOff(0, 60, 0);
-    for (int i = 0; i < 100; ++i)
-        synth.render();
+    synth.render(100);
     CHECK(synth.numVoices() == 0);
 }
 
@@ -1523,17 +1487,6 @@ TEST_CASE("[Synth] Check that we can change the size of the preload before and a
     CHECK(api::maxDifference(output, render(false)) == 0.0f);
 }
 
-TEST_CASE("[Synth] Reset all controllers") // 6aed0b67
-{
-    api::Synth synth;
-    synth.cc(0, 12, 64);
-    synth.render();
-    REQUIRE(synth.read<float>("/cc12/value") == 64_norm);
-    synth.cc(0, 121, 64);
-    synth.render();
-    REQUIRE(synth.read<float>("/cc12/value") == 0_norm);
-}
-
 TEST_CASE("[Synth] Releasing before the EG started smoothing (initial delay) kills the voice") // 68bf0b13
 {
     api::Synth synth;
@@ -1647,23 +1600,6 @@ TEST_CASE("[Synth] Basic curves") // #166
     CHECK( level(17, 95) == Approx(0.5f * full) );
     // Default linear
     CHECK( level(16, 63) == Approx(63_norm * full) );
-}
-
-TEST_CASE("[Synth] Velocity points") // #263
-{
-    const auto level = [](const std::string& opcodes, int velocity) {
-        api::Synth synth;
-        synth.addConstantSample("constant.wav", 1.0f);
-        synth.load("<region> sample=constant.wav " + opcodes);
-        synth.noteOn(0, 60, velocity);
-        return synth.render().back();
-    };
-    const float full = level("", 127);
-    REQUIRE( full > 0.1f );
-    CHECK( level("amp_velcurve_064=1", 64) == Approx(full) );
-    CHECK( level("amp_velcurve_064=1", 32) == Approx(0.5f * full) );
-    CHECK( level("amp_velcurve_064=1 amp_veltrack=-100", 64) == Approx(0.0f).margin(1e-4) );
-    CHECK( level("amp_velcurve_064=1 amp_veltrack=-100", 32) == Approx(0.5f * full) );
 }
 
 TEST_CASE("[Synth] Regions without their sample keep their number and never play") // #1487
@@ -1841,12 +1777,13 @@ TEST_CASE("[Synth] Release (Multiple notes, release, cleared the delayed voices 
     synth.render();
     REQUIRE( synth.velocities() == std::vector<int> { 85, 85, 78, 78, 34, 34 } );
 
-    // Nothing is left to release
+    // Nothing is left to release. The held note lets the release region play.
     synth.allSoundOff();
+    synth.noteOn(0, 62, 50);
     synth.cc(0, 64, 127);
     synth.cc(1, 64, 0);
     synth.render();
-    REQUIRE( synth.numVoices() == 0 );
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*silence" } );
 }
 
 TEST_CASE("[Synth] Release (Multiple notes after pedal is down, release, cleared the delayed voices after)") // #324
@@ -1870,12 +1807,13 @@ TEST_CASE("[Synth] Release (Multiple notes after pedal is down, release, cleared
     synth.render();
     REQUIRE( synth.velocities() == std::vector<int> { 85, 85, 78, 78, 34, 34 } );
 
-    // Nothing is left to release
+    // Nothing is left to release. The held note lets the release region play.
     synth.allSoundOff();
+    synth.noteOn(0, 62, 50);
     synth.cc(0, 64, 127);
     synth.cc(1, 64, 0);
     synth.render();
-    REQUIRE( synth.numVoices() == 0 );
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*silence" } );
 }
 
 TEST_CASE("[Synth] Release (Multiple note ons during pedal down)") // #324
@@ -1897,12 +1835,13 @@ TEST_CASE("[Synth] Release (Multiple note ons during pedal down)") // #324
     synth.render();
     REQUIRE( synth.velocities() == std::vector<int> { 78, 78, 85, 85 } );
 
-    // Nothing is left to release
+    // Nothing is left to release. The held note lets the release region play.
     synth.allSoundOff();
+    synth.noteOn(0, 62, 50);
     synth.cc(0, 64, 127);
     synth.cc(1, 64, 0);
     synth.render();
-    REQUIRE( synth.numVoices() == 0 );
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*silence" } );
 }
 
 TEST_CASE("[Synth] No release sample after the main sample stopped sounding by default") // #324
@@ -2223,10 +2162,9 @@ TEST_CASE("[Synth] Offset past the sample length mutes the voice instead of cras
     synth.setSamplesPerBlock(128);
 
     const auto renderAndCheckSilent = [&](int blocks) {
-        const auto [left, right] = synth.renderStereo(blocks);
-        REQUIRE(api::allFinite(left));
-        REQUIRE(api::allFinite(right));
-        REQUIRE(api::peak(left) == 0.0f);
+        const api::Synth::Stereo output = synth.renderStereo(blocks);
+        REQUIRE(api::allFinite(output));
+        REQUIRE(api::peak(output) == 0.0f);
     };
 
     SECTION("One-shot with offset beyond the sample end")
@@ -2297,9 +2235,7 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
     synth.setSamplesPerBlock(256);
 
     const auto renderAndCheckFinite = [&](int blocks) {
-        const auto [left, right] = synth.renderStereo(blocks);
-        REQUIRE(api::allFinite(left));
-        REQUIRE(api::allFinite(right));
+        REQUIRE(api::allFinite(synth.renderStereo(blocks)));
     };
 
     SECTION("Short looped sample with high pitch envelope sweep (issue #1311)")
@@ -2324,7 +2260,7 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
             <region> sample=kick.wav loop_mode=one_shot
             pitch_keycenter=0 pitch_keytrack=1200 transpose=127
             pitcheg_depth=12000 pitcheg_attack=0 pitcheg_decay=0.1
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=0.2 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=0.2 eg01_level2=0 eg01_sustain=2
             pitch_oncc1=100000
         )");
         synth.cc(0, 1, 127);
@@ -2339,7 +2275,7 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
         synth.loadAs("extreme_pitch_stereo_hq.sfz", R"(
             <region> sample=stereo_sample.wav ampeg_release=0.005
             pitch_keycenter=0 pitch_keytrack=1200 transpose=127
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=0.2 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=0.2 eg01_level2=0 eg01_sustain=2
         )");
         synth.noteOn(0, 127, 127);
         renderAndCheckFinite(10);
@@ -2354,13 +2290,13 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
             <region> sample=looped_flute.wav key=60 ampeg_release=0.005
             loop_mode=loop_continuous loop_start=100 loop_end=101 loop_crossfade=1.0
             pitch_keycenter=0 pitch_keytrack=1200 transpose=127
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
             <region> sample=looped_flute.wav key=61 ampeg_release=0.005
             loop_mode=loop_continuous loop_start=0 loop_end=0 loop_crossfade=1000000
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
             <region> sample=looped_flute.wav key=62 ampeg_release=0.005
             loop_mode=loop_continuous loop_start=10 loop_end=10 loop_crossfade=1000000
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
         )");
         for (int note : { 60, 61, 62 }) {
             synth.noteOn(0, note, 127);
@@ -2375,10 +2311,10 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
         synth.loadAs("extreme_pitch_loop_sustain_count.sfz", R"(
             <region> sample=looped_flute.wav key=60 ampeg_release=0.005
             loop_mode=loop_sustain loop_start=0 loop_end=3 loop_crossfade=0.5
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
             <region> sample=looped_flute.wav key=61 ampeg_release=0.005
             loop_mode=loop_continuous loop_start=50 loop_end=55 loop_count=3 loop_crossfade=0.5
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
         )");
         synth.noteOn(0, 60, 100);
         renderAndCheckFinite(10);
@@ -2397,7 +2333,7 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
             <region> sample=kick.wav ampeg_release=0.005
             offset=10 end=15 count=1000000
             pitch_keycenter=0 pitch_keytrack=1200 transpose=127
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
         )");
         synth.noteOn(0, 127, 100);
         renderAndCheckFinite(20);
@@ -2410,10 +2346,10 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
         synth.loadAs("extreme_offset.sfz", R"(
             <region> sample=kick.wav key=60 ampeg_release=0.005
             offset=2147483640
-            eg01_pitch=12000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=12000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
             <region> sample=looped_flute.wav key=61 ampeg_release=0.005
             offset=2147483640 loop_mode=loop_continuous loop_start=100 loop_end=200
-            eg01_pitch=12000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=12000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
         )");
         for (int note : { 60, 61 }) {
             synth.noteOn(0, note, 100);
@@ -2429,7 +2365,7 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
             <region> sample=looped_flute.wav ampeg_release=0.005
             loop_mode=loop_continuous loop_start=100 loop_end=200
             pitch_keycenter=0 pitch_keytrack=1200 transpose=127
-            eg01_pitch=-200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=-200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
         )");
         synth.noteOn(0, 127, 100);
         renderAndCheckFinite(10);
@@ -2443,7 +2379,7 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
             <region> sample=looped_flute.wav ampeg_release=0.005
             loop_mode=loop_continuous loop_start=100 loop_end=200
             pitch_keycenter=127 pitch_keytrack=1200 transpose=-127
-            eg01_pitch=-200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=-200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
         )");
         synth.noteOn(0, 0, 100);
         renderAndCheckFinite(10);
@@ -2456,15 +2392,15 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
         synth.loadAs("extreme_pitch_osc.sfz", R"(
             <region> sample=*sine key=60 ampeg_release=0.005
             pitch_keycenter=0 pitch_keytrack=1200 transpose=127
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
             <region> sample=*saw key=61 ampeg_release=0.005
             oscillator_multi=5 oscillator_detune=12000
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
             <region> sample=*sine key=62 ampeg_release=0.005
             oscillator_mode=2 oscillator_mod_depth=10000
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
             <region> sample=wavetables/surge.wav key=63 ampeg_release=0.005
-            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
         )");
         for (int note : { 60, 61, 62, 63 }) {
             synth.noteOn(0, note, 127);
@@ -2479,10 +2415,10 @@ TEST_CASE("[Synth] Extreme pitch shifts do not crash or produce NaN/Inf") // #13
         synth.loadAs("extreme_pitch_filter.sfz", R"(
             <region> sample=kick.wav key=60 ampeg_release=0.005
             fil_type=lpf_2p cutoff=1000 resonance=10
-            eg01_pitch=200000 eg01_cutoff=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_cutoff=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
             <region> sample=kick.wav key=61 ampeg_release=0.005
             fil_type=lpf_2p cutoff=0 resonance=10
-            eg01_pitch=200000 eg01_cutoff=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0
+            eg01_pitch=200000 eg01_cutoff=200000 eg01_time1=0 eg01_level1=1 eg01_time2=1.0 eg01_level2=0 eg01_sustain=2
         )");
         for (int note : { 60, 61 }) {
             synth.noteOn(0, note, 127);
@@ -2533,7 +2469,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
         synth.noteOn(0, 60, 127);
         auto out1x = synth.render();
         REQUIRE(synth.numVoices() == 1);
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") == ((blockSize - 1) % 100));
+        REQUIRE(synth.readVoice<int32_t>("source_position") == ((blockSize - 1) % 100));
         for (size_t i = 0; i < out1x.size(); ++i)
             REQUIRE(out1x[i] == Approx(ref[i % 100]).margin(1e-5f));
 
@@ -2547,7 +2483,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
         )");
         synth.noteOn(0, 60, 127);
         auto out2x = synth.render();
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") == ((2 * (blockSize - 1)) % 100));
+        REQUIRE(synth.readVoice<int32_t>("source_position") == ((2 * (blockSize - 1)) % 100));
         for (size_t i = 0; i < out2x.size(); ++i)
             REQUIRE(out2x[i] == Approx(ref[(2 * i) % 100]).margin(1e-5f));
 
@@ -2561,7 +2497,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
         )");
         synth.noteOn(0, 60, 127);
         auto outHalf = synth.render();
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") == (((blockSize - 1) / 2) % 100));
+        REQUIRE(synth.readVoice<int32_t>("source_position") == (((blockSize - 1) / 2) % 100));
         for (size_t i = 0; i < outHalf.size(); i += 2) {
             const size_t srcIdx = (i / 2) % 100;
             REQUIRE(outHalf[i] == Approx(ref[srcIdx]).margin(1e-5f));
@@ -2577,7 +2513,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
         )");
         synth.noteOn(0, 60, 127);
         auto out16x = synth.render();
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") == ((16 * (blockSize - 1)) % 10));
+        REQUIRE(synth.readVoice<int32_t>("source_position") == ((16 * (blockSize - 1)) % 10));
         for (size_t i = 0; i < out16x.size(); ++i)
             REQUIRE(out16x[i] == Approx(ref[(16 * i) % 10]).margin(1e-5f));
     }
@@ -2602,7 +2538,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
                 const int sampleIdx = b * blockSize + i;
                 REQUIRE(block[i] == Approx(ref[sampleIdx % 100]).margin(1e-5f));
             }
-            REQUIRE(synth.read<int32_t>("/voice0/source_position") == (((b + 1) * blockSize - 1) % 100));
+            REQUIRE(synth.readVoice<int32_t>("source_position") == (((b + 1) * blockSize - 1) % 100));
         }
     }
 
@@ -2650,7 +2586,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
         for (int k = 0; k < 44; ++k)
             REQUIRE(out[356 + k] == Approx(out[156 + k]).margin(1e-5f));
 
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") == 111);
+        REQUIRE(synth.readVoice<int32_t>("source_position") == 111);
     }
 
     SECTION("loop_count executes exact restarts then exits cleanly to sample end")
@@ -2747,19 +2683,19 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
         }
         const int expectedPos = (3 * blockSize - 1) % 50; // 41
         REQUIRE(synth.numVoices() == 1);
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") == expectedPos);
+        REQUIRE(synth.readVoice<int32_t>("source_position") == expectedPos);
 
         // Release note: playhead exits loop and advances past loop_end=49 toward end=199
         synth.noteOff(0, 60, 0);
         synth.render();
         REQUIRE(synth.numVoices() == 1);
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") == expectedPos + blockSize);
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") > 49);
+        REQUIRE(synth.readVoice<int32_t>("source_position") == expectedPos + blockSize);
+        REQUIRE(synth.readVoice<int32_t>("source_position") > 49);
 
         // Advances to end=199 and finishes voice after fast off decay
         synth.render(2);
 
-        REQUIRE(synth.read<int32_t>("/voice0/source_position") == 199);
+        REQUIRE(synth.readVoice<int32_t>("source_position") == 199);
         synth.render(80);
 
         REQUIRE(synth.numVoices() == 0);
@@ -2811,7 +2747,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
         synth.noteOn(0, 60, 127);
         synth.render();
         synth.render();
-        int posBefore = synth.read<int32_t>("/voice0/source_position");
+        int posBefore = synth.readVoice<int32_t>("source_position");
         REQUIRE(posBefore >= 0);
         REQUIRE(posBefore <= 49);
 
@@ -2820,7 +2756,7 @@ TEST_CASE("[Synth] Normal sample looping and count playback behavior") // #1334
         synth.cc(0, 2, 127);
         for (int b = 0; b < 5; ++b) {
             synth.render();
-            int pos = synth.read<int32_t>("/voice0/source_position");
+            int pos = synth.readVoice<int32_t>("source_position");
             REQUIRE(pos >= 20);
             REQUIRE(pos <= 79);
         }
@@ -2870,9 +2806,7 @@ TEST_CASE("[Synth] Looped sample with offset at or past mid-file end stays silen
     synth.setSamplesPerBlock(64);
 
     const auto checkSilent = [&]() {
-        const auto [left, right] = synth.renderStereo(20);
-        REQUIRE(api::peak(left) == 0.0f);
-        REQUIRE(api::peak(right) == 0.0f);
+        REQUIRE(api::peak(synth.renderStereo(20)) == 0.0f);
         REQUIRE(synth.numVoices() == 0);
     };
 

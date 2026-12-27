@@ -19,16 +19,14 @@ api::Synth::Stereo renderNote(const std::string& opcodes, int numBlocks = 4)
     synth.cc(0, 20, 64);
     synth.noteOn(0, 60, 100);
     api::Synth::Stereo output = synth.renderStereo(numBlocks);
-    REQUIRE( api::allFinite(output.left) );
-    REQUIRE( api::allFinite(output.right) );
-    REQUIRE( api::rms(output.left) + api::rms(output.right) > 0.0 );
+    REQUIRE( api::allFinite(output) );
+    REQUIRE( api::peak(output) > 0.0f );
     return output;
 }
 
 void requireSame(const api::Synth::Stereo& a, const api::Synth::Stereo& b)
 {
-    REQUIRE( api::maxDifference(a.left, b.left) <= 1e-6f );
-    REQUIRE( api::maxDifference(a.right, b.right) <= 1e-6f );
+    REQUIRE( api::maxDifference(a, b) <= 1e-6f );
 }
 
 } // namespace

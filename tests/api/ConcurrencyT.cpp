@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "ApiHelpers.h"
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -16,18 +17,21 @@
 
 using SynthPtr = std::unique_ptr<sfizz_synth_t, api::Deleter>;
 
-/// Renders some blocks, and returns whether every frame is finite
-static bool render(const SynthPtr& synth, int numBlocks)
+/// Renders some blocks, and returns whether they sound, with finite frames
+static bool sounds(const SynthPtr& synth, int numBlocks)
 {
+    float peak = 0.0f;
     std::vector<float> left(1024), right(1024);
     float* channels[] { left.data(), right.data() };
     for (int i = 0; i < numBlocks; ++i) {
         sfizz_render_block(synth.get(), channels, 2, 1024);
         if (!api::allFinite(left) || !api::allFinite(right))
             return false;
+
+        peak = std::max({ peak, api::peak(left), api::peak(right) });
     }
 
-    return true;
+    return peak > 0.01f;
 }
 
 template <class F>
@@ -55,14 +59,14 @@ TEST_CASE("[Concurrency] Multiple synths render concurrently without interferenc
     REQUIRE( numFailures(4, [](int thread) {
         const SynthPtr synth { sfizz_create_synth() };
         const bool loaded = sfizz_load_string(synth.get(), "concurrent.sfz", R"(
-            <region> sample=*saw key=60
+            <region> sample=*saw lokey=60 hikey=63
             fil_type=lpf_2p cutoff=2000 resonance=5
             ampeg_attack=0.001 ampeg_sustain=100 ampeg_release=0.01
         )");
         sfizz_send_note_on(synth.get(), 0, 60 + thread, 100);
-        const bool played = render(synth, 50);
+        const bool played = sounds(synth, 50);
         sfizz_send_note_off(synth.get(), 0, 60 + thread, 0);
-        return loaded && played && render(synth, 10);
+        return loaded && played && sounds(synth, 10);
     }) == 0 );
 }
 
@@ -74,7 +78,7 @@ TEST_CASE("[Concurrency] Synths constructed and destroyed concurrently") // #140
             const SynthPtr synth { sfizz_create_synth() };
             const bool loaded = sfizz_load_string(synth.get(), "concurrent_init.sfz", "<region> sample=*sine key=60");
             sfizz_send_note_on(synth.get(), 0, 60, 100);
-            if (!loaded || !render(synth, 1))
+            if (!loaded || !sounds(synth, 1))
                 return false;
         }
         return true;

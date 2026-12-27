@@ -201,7 +201,7 @@ TEST_CASE("[Keyswitches] sw_up, out of range") // #526
 {
     api::Synth synth;
     synth.load(R"(
-        <global> sw_lokey=1 sw_hikey=127 sw_default=40
+        <global> sw_lokey=1 sw_hikey=10 sw_default=40
         <region> sw_up=40 key=60 sample=*sine
     )");
     synth.noteOn(0, 60, 64);
@@ -592,7 +592,7 @@ TEST_CASE("[Region activation] Polyphonic aftertouch") // #764
         REQUIRE( synth.numVoices() == 1);
         synth.polyAftertouch(2, 50, 80);
         synth.noteOff(3, 50, 0);
-        REQUIRE( synth.numVoices() == 2); // no note off playing
+        REQUIRE( synth.numVoices() == 2);
     }
 }
 

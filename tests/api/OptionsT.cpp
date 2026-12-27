@@ -4,8 +4,7 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
-#include "../Catch.h"
-#include <sfizz.h>
+#include "ApiHelpers.h"
 #include <atomic>
 #include <algorithm>
 #include <cmath>
@@ -18,11 +17,7 @@
 
 namespace {
 
-struct Deleter {
-    void operator()(sfizz_synth_t* synth) const { sfizz_free(synth); }
-    void operator()(sfizz_client_t* client) const { sfizz_delete_client(client); }
-};
-using SynthPtr = std::unique_ptr<sfizz_synth_t, Deleter>;
+using SynthPtr = std::unique_ptr<sfizz_synth_t, api::Deleter>;
 
 constexpr int blockSize = 256;
 
@@ -69,7 +64,7 @@ struct Receiver {
     bool query(const SynthPtr& synth, const char* path) { return sfizz_query_instrument(synth.get(), client.get(), path); }
     bool hasBit(unsigned i) const { return blob.size() > i / 8 && (blob[i / 8] >> (i % 8)) & 1; }
 
-    std::unique_ptr<sfizz_client_t, Deleter> client { sfizz_create_client(this) };
+    std::unique_ptr<sfizz_client_t, api::Deleter> client { sfizz_create_client(this) };
     int count = 0;
     std::string path, sig, text;
     std::vector<uint8_t> blob;

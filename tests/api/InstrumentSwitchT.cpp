@@ -254,6 +254,9 @@ TEST_CASE("[Instrument switch] Silent instruments take no room") // #1439
     api::Synth synth;
     for (int i = 0; i < 2 * numSlots; ++i)
         synth.loadAs("switch_" + std::to_string(i) + ".sfz", sineFile);
+
+    synth.render();
+    REQUIRE(synth.numRetiring() == 0);
 }
 
 TEST_CASE("[Instrument switch] All sound off stops the old instruments") // #1439
@@ -374,6 +377,9 @@ TEST_CASE("[Instrument switch] Effects that were never fed take no room") // #14
     for (int i = 0; i < 2 * numSlots; ++i)
         synth.loadAs("switch_" + std::to_string(i) + ".sfz", reverbFile);
 
+    synth.render();
+    REQUIRE(synth.numRetiring() == 0);
+
     // Played, then all sound off
     for (int i = 0; i < 2 * numSlots; ++i) {
         synth.noteOn(0, 60, 100);
@@ -381,6 +387,8 @@ TEST_CASE("[Instrument switch] Effects that were never fed take no room") // #14
         synth.allSoundOff();
         synth.loadAs("switch_" + std::to_string(i) + ".sfz", reverbFile);
     }
+    synth.render();
+    REQUIRE(synth.numRetiring() == 0);
 }
 
 TEST_CASE("[Instrument switch] Each instrument's voices count up to its own polyphony") // #1439
@@ -491,6 +499,10 @@ TEST_CASE("[Instrument switch] The host chooses how many instruments play out") 
     REQUIRE(currentVoices(synth) == 0);
 
     // None: a load stops the notes, as it used to
+    synth.noteOn(0, 64, 100);
+    synth.render();
+    REQUIRE(synth.numVoices() == 2);
+    REQUIRE(currentVoices(synth) == 1);
     synth.setOption("/retiring/instruments", 0.0f);
     synth.loadAs("switch_sine.sfz", sineFile);
     synth.render();

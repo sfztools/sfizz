@@ -9,6 +9,7 @@
 #include "ApiHelpers.h"
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -99,6 +100,8 @@ TEST_CASE("[Logging] Voice events are emitted by the synth") // #1348
     REQUIRE(!params.empty());
     REQUIRE(params[0].arguments.size() == 4);
     CHECK(params[0].get<int32_t>(0) == started[0].voice);
+    CHECK(std::isfinite(params[0].get<float>(1))); // gain
+    CHECK(std::isfinite(params[0].get<float>(2))); // pan
     CHECK(params[0].get<float>(3) == Approx(261.6256f).epsilon(1e-4)); // base frequency of note 60
 
     // The end is emitted exactly once
@@ -131,6 +134,7 @@ TEST_CASE("[Logging] Voice releases are emitted once, and when cancelled by the 
         REQUIRE(messages.size() == 1);
         REQUIRE(messages[0].path == SFIZZ_PATH_TRACE_VOICE_RELEASED);
         REQUIRE(messages[0].arguments.size() == 1);
+        REQUIRE(messages[0].get<int32_t>(0) == synth.voiceSlots().front());
         REQUIRE(messages[0].delay == 5);
 
         synth.noteOn(6, 62, 100);

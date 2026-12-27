@@ -47,6 +47,7 @@ TEST_CASE("[Voice] A voice begins on its sample's first frame") // #1387
 
     REQUIRE(first >= start - 1);
     REQUIRE(first <= start);
+    REQUIRE(output[first] > 0.0f);
     for (int i = 1; i < 2 * blockSize; ++i) {
         CAPTURE(i);
         REQUIRE(output[first + i] == Approx(output[first] * (i + 1)).epsilon(1e-3));

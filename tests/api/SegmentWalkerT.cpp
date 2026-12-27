@@ -16,8 +16,7 @@ namespace {
 // Requires that both channels sound
 void requireSound(const api::Synth::Stereo& output)
 {
-    REQUIRE( api::allFinite(output.left) );
-    REQUIRE( api::allFinite(output.right) );
+    REQUIRE( api::allFinite(output) );
     REQUIRE( api::rms(output.left) > 0.0 );
     REQUIRE( api::rms(output.right) > 0.0 );
 }
@@ -30,9 +29,9 @@ TEST_CASE("[SegmentWalker] A sample plays at any speed")
     CAPTURE(pitch);
     api::Synth synth;
     synth.addTestFile("ramp_wave.wav");
-    synth.load(std::string(pitch).insert(0, R"(
+    synth.load(std::string(R"(
         <region> sample=ramp_wave.wav key=60 oscillator=off sample_quality=0
-        pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100 )"));
+        pitch_keycenter=60 amp_veltrack=0 ampeg_attack=0 ampeg_sustain=100 )") + pitch);
     synth.noteOn(0, 60, 127);
     requireSound(synth.renderStereo(4));
 }
@@ -52,9 +51,9 @@ TEST_CASE("[SegmentWalker] A continuous loop plays on, until its loop_count")
     CAPTURE(loop);
     api::Synth synth;
     synth.addTestFile("looped_flute.wav");
-    synth.load(std::string(loop).insert(0, R"(
+    synth.load(std::string(R"(
         <region> sample=looped_flute.wav key=60 loop_mode=loop_continuous loop_start=100 loop_end=200
-        ampeg_attack=0 ampeg_sustain=100 ampeg_release=0.001 )"));
+        ampeg_attack=0 ampeg_sustain=100 ampeg_release=0.001 )") + loop);
     synth.noteOn(0, 60, 100);
     requireSound(synth.renderStereo(16));
     synth.render(284);

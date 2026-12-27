@@ -7,12 +7,10 @@
 
 #include "sfizz/Synth.h"
 #include "sfizz/Instrument.h"
-#include "sfizz/AudioBuffer.h"
 #include "sfizz/FlexEnvelope.h"
-#include "sfizz/modulations/ModMatrix.h"
-#include "Catch.h"
 #include "TestHelpers.h"
-#include <array>
+#include "Catch.h"
+#include <vector>
 using namespace Catch::literals;
 using namespace sfz::literals;
 

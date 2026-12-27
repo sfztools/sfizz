@@ -7,6 +7,7 @@
 #include "ApiHelpers.h"
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -327,9 +328,15 @@ TEST_CASE("[Files] Generators and wavetables") // #1041
 
 TEST_CASE("[Files] Embedded wavetables") // #1041
 {
-    api::Synth synth;
-    synth.addTestFile("wavetables_embedded.sfz");
-    synth.addFile("main.sfz", R"(
+    // Keep the data of the samples, for other regions
+    std::istringstream file { api::readTestFile("wavetables_embedded.sfz") };
+    std::string samples;
+    for (std::string line; std::getline(file, line);) {
+        if (line.rfind("<region>", 0) != 0)
+            samples += line + "\n";
+    }
+
+    api::Synth synth { R"(
         <global> pitch_keytrack=0
         <region> key=0 sample=ramp_wave.wav oscillator=on
         <region> key=1 sample=ramp_wave.wav oscillator=on oscillator_multi=3 oscillator_detune=50
@@ -338,11 +345,8 @@ TEST_CASE("[Files] Embedded wavetables") // #1041
         <region> key=4 sample=wavetables/surge.wav
         <region> key=5 oscillator=auto sample=wavetables/surge.wav
         <region> key=6 sample=short_non_wavetable.wav
-        <global> key=127
-        // Its regions are the same, and then come the data
-    )" "#include \"wavetables_embedded.sfz\"\n");
-    synth.loadFile("main.sfz");
-    REQUIRE( synth.numRegions() == 14 );
+    )" + samples };
+    REQUIRE( synth.numRegions() == 7 );
     REQUIRE( sounds(synth, 7) == std::vector<Sound> {
         Sound::MonoOscillator, Sound::StereoOscillator, Sound::Sample, Sound::Sample,
         Sound::MonoOscillator, Sound::MonoOscillator, Sound::Sample
@@ -462,15 +466,15 @@ TEST_CASE("[Files] Default path overridden for each included mapping with absolu
 TEST_CASE("[Files] The initial values of the controllers") // 8e39ffc1
 {
     api::Synth synth;
-    const auto requireValues = [&synth](const std::string& sfz, float cc61, float cc142) {
-        synth.loadAs(sfz, sfz);
+    const auto requireValues = [&synth](const std::string& path, const std::string& sfz, float cc61, float cc142) {
+        synth.loadAs(path, sfz);
         synth.render();
         REQUIRE( synth.read<float>("/cc61/value") == Approx(cc61) );
         REQUIRE( synth.read<float>("/cc142/value") == Approx(cc142) );
     };
-    requireValues("<control> set_cc61=122 <control> set_cc142=63 <region> sample=*sine", 122_norm, 63_norm);
-    requireValues("<control> set_hdcc61=0.1234 <control> set_hdcc142=0.5678 <region> sample=*sine", 0.1234f, 0.5678f);
-    requireValues("<control> set_realcc61=0.4321 <control> set_realcc142=0.8765 <region> sample=*sine", 0.4321f, 0.8765f);
+    requireValues("cc.sfz", "<control> set_cc61=122 <control> set_cc142=63 <region> sample=*sine", 122_norm, 63_norm);
+    requireValues("hdcc.sfz", "<control> set_hdcc61=0.1234 <control> set_hdcc142=0.5678 <region> sample=*sine", 0.1234f, 0.5678f);
+    requireValues("realcc.sfz", "<control> set_realcc61=0.4321 <control> set_realcc142=0.8765 <region> sample=*sine", 0.4321f, 0.8765f);
 }
 
 TEST_CASE("[Files] Note and octave offsets") // ed7d5369
@@ -790,13 +794,13 @@ TEST_CASE("[Files] Embedded samples with the same name in two instruments") // #
     // 12 frames of 8 bits
     const std::string constant { "UklGRjAAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQwAAADAwMDAwMDAwMDAwMA=" };
     const std::string silence { "UklGRjAAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQwAAACAgICAgICAgICAgIA=" };
-    api::Synth synth;
-    const auto playedPeak = [&](const std::string& data) {
-        synth.loadAs(data == silence ? "silence.sfz" : "constant.sfz", "<region> key=60 sample=shared_name.wav\n<sample> name=shared_name.wav base64data=" + data);
-        synth.noteOn(0, 60, 127);
-        return api::peak(synth.render());
-    };
-    REQUIRE( playedPeak(constant) > 0.1f );
-    REQUIRE( playedPeak(silence) < 0.01f );
-    REQUIRE( playedPeak(constant) > 0.1f );
+    // Both are loaded at once, as they share the files that they decoded
+    const std::string sfz { "<region> key=60 sample=shared_name.wav\n<sample> name=shared_name.wav base64data=" };
+    api::Synth loud { sfz + constant };
+    api::Synth quiet { sfz + silence };
+    for (api::Synth* synth : { &loud, &quiet })
+        synth->noteOn(0, 60, 127);
+
+    REQUIRE( api::peak(loud.render()) > 0.1f );
+    REQUIRE( api::peak(quiet.render()) < 0.01f );
 }

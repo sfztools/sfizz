@@ -232,7 +232,7 @@ TEST_CASE("[Region] Pitch variation with veltrack") // #461
         Player player { opcodes };
         player.synth.noteOn(0, 60, velocity);
         player.synth.render(10);
-        const auto position = static_cast<float>(player.synth.read<int32_t>("/voice0/source_position"));
+        const auto position = static_cast<float>(player.synth.readVoice<int32_t>("source_position"));
         return 1200.0f * std::log2(position / (10.0f * api::Synth::blockSize));
     };
     for (int velocity : { 1, 64, 127 })

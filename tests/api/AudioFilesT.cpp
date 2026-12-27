@@ -19,9 +19,8 @@ static api::Synth::Stereo play(api::Synth& synth, const std::string& sample, int
 
 static void requireSameSound(const api::Synth::Stereo& a, const api::Synth::Stereo& b)
 {
-    REQUIRE( api::peak(a.left) > 0.01f );
-    REQUIRE( api::maxDifference(a.left, b.left) < 1e-6f );
-    REQUIRE( api::maxDifference(a.right, b.right) < 1e-6f );
+    REQUIRE( api::peak(a) > 0.01f );
+    REQUIRE( api::maxDifference(a, b) < 1e-6f );
 }
 
 TEST_CASE("[AudioFiles] The formats sound the same") // #1379
@@ -77,6 +76,27 @@ TEST_CASE("[AudioFiles] ARIA raw PCM files in regions") // #1380
     }
 }
 #endif
+
+TEST_CASE("[AudioFiles] The formats sound the same when they stream")
+{
+    // When freewheeling, the voices wait for the rest of their file
+    const auto playFile = [](const std::string& sample, int preloadSize) {
+        api::Synth synth;
+        sfizz_set_preload_size(synth.get(), preloadSize);
+        sfizz_enable_freewheeling(synth.get());
+        synth.addTestFile(sample);
+        return play(synth, sample, 44100);
+    };
+    const api::Synth::Stereo reference = playFile("kick.wav", 10 * api::Synth::sampleRate);
+    for (const char* sample : { "kick.wav", "kick.flac",
+#if !defined(SFIZZ_USE_SNDFILE)
+             "kick.wv",
+#endif
+         }) {
+        CAPTURE( sample );
+        requireSameSound(playFile(sample, 1024), reference);
+    }
+}
 
 TEST_CASE("[AudioFiles] Embedded sample data") // #1041
 {

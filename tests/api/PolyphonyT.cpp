@@ -77,7 +77,7 @@ TEST_CASE("[Polyphony] The limit of a master applies to all its groups, until an
         REQUIRE( synth.numVoices() == 3 );
         synth.settle();
         const int numVoices = synth.numVoices();
-        sfizz_all_sound_off(synth.get());
+        synth.allSoundOff();
         synth.render();
         REQUIRE( synth.numVoices() == 0 );
         return numVoices;
@@ -377,7 +377,7 @@ TEST_CASE("[Polyphony] A region sets the limit of its polyphony group") // #142
 
         synth.settle();
         const int numVoices = synth.numVoices();
-        sfizz_all_sound_off(synth.get());
+        synth.allSoundOff();
         synth.render();
         return numVoices;
     };
@@ -414,7 +414,7 @@ TEST_CASE("[Polyphony] Release voices yield to held notes at the engine polyphon
     const YieldHint& hint = GENERATE(from_range(yieldHints));
     CAPTURE(hint.text);
     api::Synth synth;
-    sfizz_set_num_voices(synth.get(), 8);
+    synth.setNumVoices(8);
     loadWithHint(synth, hint, R"(
         <region> lokey=60 hikey=80 sample=*sine
         <region> lokey=60 hikey=80 sample=*saw trigger=release
@@ -441,7 +441,7 @@ TEST_CASE("[Polyphony] A release voice which finds only held notes does not star
     CAPTURE(hint.text);
     api::Synth synth;
     synth.addConstantSample("long.wav", 4.0f);
-    sfizz_set_num_voices(synth.get(), 4);
+    synth.setNumVoices(4);
     loadWithHint(synth, hint, R"(
         <region> lokey=60 hikey=70 sample=*sine
         <region> key=71 sample=long.wav loop_mode=one_shot
@@ -464,7 +464,7 @@ TEST_CASE("[Polyphony] A new note takes a released note before a held one, unles
     const YieldHint& hint = GENERATE(from_range(yieldHints));
     CAPTURE(hint.text);
     api::Synth synth;
-    sfizz_set_num_voices(synth.get(), 4);
+    synth.setNumVoices(4);
     loadWithHint(synth, hint, R"(<region> lokey=60 hikey=80 sample=*sine ampeg_release=5)");
     for (int key = 60; key < 64; ++key)
         synth.noteOn(0, key, 100);

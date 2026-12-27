@@ -8,6 +8,7 @@
 // of 6 dB on a constant sample shows which effects the sound goes through.
 
 #include "ApiHelpers.h"
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -69,13 +70,8 @@ const std::vector<std::string> mdaTypes = {
     "Transient",
 };
 
-void append(std::vector<float>& output, const std::vector<float>& signal)
-{
-    output.insert(output.end(), signal.begin(), signal.end());
-}
-
-// The left and then the right output of a note with some effects
-std::vector<float> render(const std::string& effects, int cc = -1, float value = 0.0f)
+// The output of a note with some effects
+api::Synth::Stereo render(const std::string& effects, int cc = -1, float value = 0.0f)
 {
     api::Synth synth { "<region> sample=*saw " + effects };
     synth.render();
@@ -83,9 +79,7 @@ std::vector<float> render(const std::string& effects, int cc = -1, float value =
         synth.hdcc(0, cc, value);
 
     synth.noteOn(0, 60, 100);
-    auto [output, right] = synth.renderStereo(5);
-    append(output, right);
-    return output;
+    return synth.renderStereo(5);
 }
 
 } // namespace
@@ -123,7 +117,8 @@ TEST_CASE("[Effects] Effect on another bus") // #84
 TEST_CASE("[Effects] Gain to mix") // #84
 {
     Routing routing;
-    // The effects of the main bus don't change what goes to the mix
+    // The mix goes to the main output of the bus, without the effects of the
+    // main bus: nothing distinguishes it from fx1tomain for now
     const std::string main = " <effect>" + quadrupled;
     routing.check("<region> effect1=100 <effect> fx1tomix=50 bus=fx1" + doubled + main, { 5.0f });
     routing.check("<region> effect1=100 <effect> fx1tomain=50 bus=fx1" + doubled + main, { 5.0f });
@@ -140,7 +135,6 @@ TEST_CASE("[Effects] Effect with two outputs") // #1002
 
 TEST_CASE("[Effects] All com.mda effect types load and render") // #1419
 {
-    const auto dry = render("");
     for (const std::string& type : mdaTypes) {
         CAPTURE(type);
         api::Synth synth;
@@ -150,20 +144,18 @@ TEST_CASE("[Effects] All com.mda effect types load and render") // #1419
             CHECK(line.level != SFIZZ_LOG_WARNING);
 
         // Render with a few CC variations to exercise the param_offset mapping
+        // Change the first parameters one after the other
+        api::Synth dry { "<region> lokey=0 hikey=127 sample=*saw" };
         synth.noteOn(0, 60, 100);
-        api::Synth::Stereo output;
-        for (int block = 0; block < 5; ++block) {
-            if (block > 0)
-                synth.hdcc(0, 300 + block, 0.25f * static_cast<float>(block)); // sweep first few params
-
-            const auto [left, right] = synth.renderStereo();
-            CHECK(api::allFinite(left));
-            CHECK(api::allFinite(right));
-            append(output.left, left);
-            append(output.right, right);
+        dry.noteOn(0, 60, 100);
+        float difference = 0.0f;
+        for (int parameter = 0; parameter < 5; ++parameter) {
+            synth.hdcc(0, 300 + parameter, 0.25f * static_cast<float>(parameter));
+            const auto output = synth.renderStereo();
+            CHECK(api::allFinite(output));
+            difference = std::max(difference, api::maxDifference(output, dry.renderStereo()));
         }
-        append(output.left, output.right);
-        CHECK(api::maxDifference(output.left, dry) > 0.0f);
+        CHECK(difference > 0.0f);
     }
 }
 

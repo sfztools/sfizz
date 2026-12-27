@@ -26,41 +26,13 @@ constexpr int blockSize { 256 };
 constexpr bool useThreads { SFIZZ_THREADS != 0 };
 constexpr uint32_t sampleFrames { sampleRate };
 
-struct SynthDeleter {
-    void operator()(sfizz_synth_t* synth) const { sfizz_free(synth); }
-};
-using SynthPtr = std::unique_ptr<sfizz_synth_t, SynthDeleter>;
+using SynthPtr = std::unique_ptr<sfizz_synth_t, api::Deleter>;
+using SourcePtr = std::unique_ptr<sfizz_file_source_t, api::Deleter>;
 
-struct SourceDeleter {
-    void operator()(sfizz_file_source_t* source) const { sfizz_free_file_source(source); }
-};
-using SourcePtr = std::unique_ptr<sfizz_file_source_t, SourceDeleter>;
-
-// A mono 16-bit WAV file with a constant level, so that any gap can be seen in the output
-std::string makeConstantWav(int16_t level, uint32_t numFrames = sampleFrames)
+// A constant level, so that any gap can be seen in the output
+std::string makeConstantWav(float level, uint32_t numFrames = sampleFrames)
 {
-    std::string wav;
-    const auto append = [&wav](uint32_t value, int numBytes) {
-        for (int i = 0; i < numBytes; ++i)
-            wav.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
-    };
-    const uint32_t dataSize = 2 * numFrames;
-    wav += "RIFF";
-    append(36 + dataSize, 4);
-    wav += "WAVEfmt ";
-    append(16, 4); // Size of the format chunk
-    append(1, 2); // PCM
-    append(1, 2); // Channels
-    append(sampleRate, 4);
-    append(2 * sampleRate, 4); // Bytes per second
-    append(2, 2); // Bytes per frame
-    append(16, 2); // Bits per sample
-    wav += "data";
-    append(dataSize, 4);
-    for (uint32_t i = 0; i < numFrames; ++i)
-        append(static_cast<uint16_t>(level), 2);
-
-    return wav;
+    return api::wavFile(std::vector<float>(numFrames, level));
 }
 
 /**
@@ -216,7 +188,7 @@ TEST_CASE("[HostFileSource] Loads and plays an instrument through the functions 
     TestHost host;
     host.files["Piano/main.sfz"] = "#include \"parts/region.sfzh\"\n" + region + "missing.wav\n";
     host.files["Piano/parts/region.sfzh"] = region + "..\\Samples\\long.wav\n";
-    host.files["Samples/long.wav"] = makeConstantWav(16384);
+    host.files["Samples/long.wav"] = makeConstantWav(0.5f);
 
     SynthPtr synth = makeSynth();
     {
@@ -250,7 +222,7 @@ TEST_CASE("[HostFileSource] Streams from the host in the background")
         SKIP("Nothing streams without threads");
 
     TestHost host;
-    host.files["long.wav"] = makeConstantWav(16384);
+    host.files["long.wav"] = makeConstantWav(0.5f);
     SynthPtr synth = makeSynth();
     REQUIRE( sfizz_load_string_from_source(synth.get(), "main.sfz", (region + "long.wav").c_str(), host.makeSource().get()) );
     REQUIRE( host.found == std::set<std::string> { "long.wav" } );
@@ -269,10 +241,10 @@ TEST_CASE("[HostFileSource] A replaced instrument plays out from its own source"
     // The same paths, with other files
     TestHost loud;
     loud.files["main.sfz"] = region + "a.wav";
-    loud.files["a.wav"] = makeConstantWav(16384);
+    loud.files["a.wav"] = makeConstantWav(0.5f);
     TestHost negative;
     negative.files["main.sfz"] = region + "a.wav";
-    negative.files["a.wav"] = makeConstantWav(-16384);
+    negative.files["a.wav"] = makeConstantWav(-0.5f);
 
     SynthPtr synth = makeSynth();
     sfizz_enable_freewheeling(synth.get());
@@ -333,7 +305,7 @@ TEST_CASE("[HostFileSource] Reloading shares the samples which did not change")
 {
     TestHost host;
     host.files["main.sfz"] = region + "a.wav";
-    host.files["a.wav"] = makeConstantWav(16384);
+    host.files["a.wav"] = makeConstantWav(0.5f);
     const SourcePtr source = host.makeSource();
     SynthPtr synth = makeSynth();
     REQUIRE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
@@ -352,8 +324,8 @@ TEST_CASE("[HostFileSource] A host downloads what a load did not find")
     server.files["Kit/main.sfz"] = "#include \"regions.sfzh\"";
     server.files["Kit/regions.sfzh"] = "<control> default_path=../Samples/ <global> sample=a.wav\n"
         "<region> key=60 <region> key=61 <group> sample=b.wav <region> key=62";
-    server.files["Samples/a.wav"] = makeConstantWav(16384, 1000);
-    server.files["Samples/b.wav"] = makeConstantWav(16384, 1000);
+    server.files["Samples/a.wav"] = makeConstantWav(0.5f, 1000);
+    server.files["Samples/b.wav"] = makeConstantWav(0.5f, 1000);
 
     TestHost host;
     const SourcePtr source = host.makeSource();
@@ -394,7 +366,7 @@ TEST_CASE("[HostFileSource] The missing files have the paths of the source")
     // Files added under these paths are found
     const SourcePtr memory { sfizz_create_memory_file_source() };
     for (const std::string& path : missing)
-        add(memory.get(), path, path == "Kit/other.sfzh" ? "" : makeConstantWav(16384, 1000));
+        add(memory.get(), path, path == "Kit/other.sfzh" ? "" : makeConstantWav(0.5f, 1000));
 
     REQUIRE( sfizz_load_string_from_source(synth.get(), "Kit/main.sfz", sfz.c_str(), memory.get()) );
     REQUIRE( sfizz_get_num_missing_files(synth.get()) == 0 );
@@ -405,7 +377,7 @@ TEST_CASE("[HostFileSource] A host which fails")
 {
     TestHost host;
     host.files["main.sfz"] = region + "a.wav";
-    host.files["a.wav"] = makeConstantWav(16384);
+    host.files["a.wav"] = makeConstantWav(0.5f);
     SynthPtr synth = makeSynth();
 
     SECTION("Required functions")
@@ -456,7 +428,7 @@ TEST_CASE("[HostFileSource] Files in memory")
     const SourcePtr source { sfizz_create_memory_file_source() };
     add(source.get(), "Piano/main.sfz", "#include \"REGION.sfzh\"");
     add(source.get(), "Piano/region.sfzh", region + "../samples/LONG.wav");
-    add(source.get(), "./Piano/../Samples/long.wav", makeConstantWav(16384));
+    add(source.get(), "./Piano/../Samples/long.wav", makeConstantWav(0.5f));
 
     SynthPtr synth = makeSynth();
     REQUIRE_FALSE( sfizz_load_file_from_source(synth.get(), "main.sfz", source.get()) );
@@ -465,7 +437,7 @@ TEST_CASE("[HostFileSource] Files in memory")
     requireWholeSample(synth.get());
 
     // The next load reads the new file
-    add(source.get(), "Samples/long.wav", makeConstantWav(-16384));
+    add(source.get(), "Samples/long.wav", makeConstantWav(-0.5f));
     REQUIRE( sfizz_load_file_from_source(synth.get(), "Piano/main.sfz", source.get()) );
     sfizz_enable_freewheeling(synth.get());
     sfizz_send_note_on(synth.get(), 0, 60, 127);
@@ -482,8 +454,8 @@ TEST_CASE("[HostFileSource] Paths from the root, and names in UTF-8")
 {
     const SourcePtr source { sfizz_create_memory_file_source() };
     add(source.get(), "/Kits/\xC3\xA9t\xC3\xA9/main.sfz", region + "\xE9\x9F\xB3.wav\n" + region + "/shared.wav");
-    add(source.get(), "/Kits/\xC3\xA9t\xC3\xA9/\xE9\x9F\xB3.wav", makeConstantWav(16384));
-    add(source.get(), "/shared.wav", makeConstantWav(16384));
+    add(source.get(), "/Kits/\xC3\xA9t\xC3\xA9/\xE9\x9F\xB3.wav", makeConstantWav(0.5f));
+    add(source.get(), "/shared.wav", makeConstantWav(0.5f));
     SynthPtr synth = makeSynth();
     REQUIRE( sfizz_load_file_from_source(synth.get(), "/Kits/\xC3\xA9t\xC3\xA9/main.sfz", source.get()) );
     REQUIRE( sfizz_get_num_regions(synth.get()) == 2 );
@@ -494,7 +466,7 @@ TEST_CASE("[HostFileSource] Text and exports use the paths of the source")
     const SourcePtr source { sfizz_create_memory_file_source() };
     const std::string sfz = region + "../Samples/long.wav";
     add(source.get(), "Piano/main.sfz", sfz);
-    add(source.get(), "Samples/long.wav", makeConstantWav(16384));
+    add(source.get(), "Samples/long.wav", makeConstantWav(0.5f));
 
     const SynthPtr synth = makeSynth();
     const auto exportText = [&synth](const char* path) {
@@ -524,7 +496,7 @@ TEST_CASE("[HostFileSource] Text and exports use the paths of the source")
 TEST_CASE("[HostFileSource] A relative path does not depend on the previous load")
 {
     TestHost host;
-    host.files["Kit/a.wav"] = makeConstantWav(16384, 1000);
+    host.files["Kit/a.wav"] = makeConstantWav(0.5f, 1000);
     const SourcePtr source = host.makeSource();
     SynthPtr synth = makeSynth();
     for (int i = 0; i < 2; ++i) {
