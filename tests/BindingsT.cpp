@@ -31,12 +31,14 @@ TEST_CASE("[Bindings] Save")
     REQUIRE(numRegions(reloaded) == numRegions(synth));
     REQUIRE_FALSE(sfizz_save_file(synth, nullptr, SFIZZ_EXPORT_FLAT));
 
-    char* text = sfizz_export_string(synth, saved.c_str(), SFIZZ_EXPORT_GROUPS_ONLY);
+    const char* text = sfizz_export_string(synth, saved.c_str(), SFIZZ_EXPORT_GROUPS_ONLY);
     REQUIRE(text != nullptr);
     sfizz_synth_t* fromString = sfizz_create_synth();
     REQUIRE(sfizz_load_string(fromString, saved.c_str(), text));
     REQUIRE(numRegions(fromString) == numRegions(synth));
-    sfizz_free_memory(text);
+    // The text stays valid while the same synth loads it
+    REQUIRE(sfizz_load_string(synth, saved.c_str(), text));
+    REQUIRE(numRegions(fromString) == numRegions(synth));
     sfizz_free(fromString);
     REQUIRE(sfizz_export_string(synth, nullptr, SFIZZ_EXPORT_FLAT) == nullptr);
     fs::remove(saved);
