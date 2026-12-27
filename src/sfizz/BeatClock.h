@@ -88,7 +88,8 @@ public:
      */
     void clear();
     /**
-     * @brief Start a new cycle of clock processing.
+     * @brief Start a new cycle of clock processing. The events of the cycle
+     *        come before it, with their delay in the cycle.
      */
     void beginCycle(unsigned numFrames);
     /**
@@ -142,11 +143,10 @@ public:
     absl::Span<const int> getRunningBeatsPerBar();
 
     /**
-     * @brief Get the last BeatPosition
-     *
-     * @return float
+     * @brief Get the position in beats at a frame of the next cycle, as known
+     *        from the events received so far.
      */
-    double getLastBeatPosition() const;
+    double getBeatPositionAt(int delay) const;
     /**
      * @brief Get the Beats Per Frame object
      *
@@ -193,7 +193,6 @@ private:
     // status of current cycle
     unsigned currentCycleFrames_ = 0;
     unsigned currentCycleFill_ = 0;
-    BBT currentCycleStartPos_;
 
     // musical time information from host
     double beatsPerSecond_ = 2.0;
