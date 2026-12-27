@@ -226,6 +226,7 @@ This project tries to adhere to [Semantic Versioning][2].
   includes from the directory of the previous one, and dropped the regions
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
   header (sfztools/sfizz-ui#160)
+- The modulations by CC132 used the velocity of the note-on instead of the note-off
 - Filters and EQs ran at 48 kHz in files loaded after setting another sample rate,
   so their frequencies were off: 8% too low at 44.1 kHz, twice too high at 96 kHz
 - Tweak SynthMessaging (#1241)
@@ -283,7 +284,6 @@ This project tries to adhere to [Semantic Versioning][2].
 - WAV and AIFF files with a wrong chunk size could be read in an endless loop
   where `long` has 32 bits (Windows, WebAssembly), or have their audio data
   taken for chunks
-- The modulations by CC132 used the velocity of the note-on instead of the note-off
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
 - Every OSC message allocated memory on the audio thread
