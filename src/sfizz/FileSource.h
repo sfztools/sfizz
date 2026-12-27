@@ -92,12 +92,6 @@ public:
     virtual std::string publicPath(const fs::path& path) const;
 
     /**
-     * @brief What tells the sources apart. Two objects which read the same
-     * files can have the same identity, and then share the loaded samples.
-     */
-    virtual const void* identity() const { return this; }
-
-    /**
      * @brief Whether the paths are those of ordinary files, that a library can
      * open by itself. The other paths are only names for the source.
      */

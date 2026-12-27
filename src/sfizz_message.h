@@ -50,6 +50,87 @@ typedef union {
     uint8_t m[4]; /**< 4-byte midi message union value */
 } sfizz_arg_t;
 
+//! @cond Doxygen_Suppress
+// The unnamed unions are standard in C11 and C++, and an extension in C99
+#if defined __GNUC__
+  #define SFIZZ_ANONYMOUS_UNION __extension__
+#else
+  #define SFIZZ_ANONYMOUS_UNION
+#endif
+//! @endcond
+
+/**
+ * @brief A typed value exchanged with sfizz_set_option(), sfizz_get_option()
+ *        and sfizz_query_instrument().
+ * @since 2.0.0
+ *
+ * The @c type field uses the same OSC type tags as sfizz_receive_t:
+ * - @c 'i': 32-bit signed integer (@c i)
+ * - @c 'h': 64-bit signed integer (@c h)
+ * - @c 'f': 32-bit floating point (@c f)
+ * - @c 's': null-terminated UTF-8 string (@c s)
+ * - @c 'b': binary blob (@c b)
+ * - @c 'T': boolean true (no union member)
+ * - @c 'F': boolean false (no union member)
+ * - @c 'N': nil / no value (no union member)
+ */
+typedef struct {
+    char type;
+    SFIZZ_ANONYMOUS_UNION union {
+        int32_t i;
+        int64_t h;
+        float f;
+        const char* s;
+        sfizz_blob_t b;
+    };
+} sfizz_value_t;
+#undef SFIZZ_ANONYMOUS_UNION
+
+/** @brief Construct a 32-bit integer sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_int(int32_t value)
+{
+    sfizz_value_t v;
+    v.type = 'i';
+    v.i = value;
+    return v;
+}
+
+/** @brief Construct a 64-bit integer sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_int64(int64_t value)
+{
+    sfizz_value_t v;
+    v.type = 'h';
+    v.h = value;
+    return v;
+}
+
+/** @brief Construct a floating-point sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_float(float value)
+{
+    sfizz_value_t v;
+    v.type = 'f';
+    v.f = value;
+    return v;
+}
+
+/** @brief Construct a boolean sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_bool(bool value)
+{
+    sfizz_value_t v;
+    v.type = value ? 'T' : 'F';
+    v.h = 0;
+    return v;
+}
+
+/** @brief Construct a string sfizz_value_t. @since 2.0.0 */
+static inline sfizz_value_t sfizz_value_string(const char* value)
+{
+    sfizz_value_t v;
+    v.type = 's';
+    v.s = value;
+    return v;
+}
+
 /**
  * @brief Generic message receiving function
  * @since 1.0.0

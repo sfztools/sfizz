@@ -18,7 +18,6 @@
 #include "FilePool.h"
 #include "Curve.h"
 #include "MidiState.h"
-#include "SynthConfig.h"
 #include "TriggerEvent.h"
 #include "utility/Size.h"
 #include <array>
@@ -128,6 +127,21 @@ public:
     {
         sfizz_blob_t blob { array.data(), static_cast<uint32_t>(array.byte_size()) };
         client.receive<'b'>(delay, path, &blob);
+    }
+
+    void reply(const sfizz_value_t& value)
+    {
+        switch (value.type) {
+        case 'i': client.receive<'i'>(delay, path, value.i); break;
+        case 'h': client.receive<'h'>(delay, path, value.h); break;
+        case 'f': client.receive<'f'>(delay, path, value.f); break;
+        case 's': client.receive<'s'>(delay, path, value.s); break;
+        case 'b': client.receive<'b'>(delay, path, &value.b); break;
+        case 'T': client.receive<'T'>(delay, path, {}); break;
+        case 'F': client.receive<'F'>(delay, path, {}); break;
+        case 'N': client.receive<'N'>(delay, path, {}); break;
+        default: break;
+        }
     }
 
     // Call reply but denormalizes the input if needed by the opcode spec
@@ -430,12 +444,6 @@ public:
         if (auto region = getRegion())
             if (auto filter = getFilter(*region))
                 std::invoke(std::forward<F>(f), this, (*filter).*member, std::forward<Args>(args)...);
-    }
-
-    template <class T, class F, class... Args>
-    void dispatch(F&& f, T SynthConfig::*member, Args&&... args)
-    {
-        std::invoke(std::forward<F>(f), this, (synth.resources_.getSynthConfig()).*member, std::forward<Args>(args)...);
     }
 
     template <class T, class F, class... Args>

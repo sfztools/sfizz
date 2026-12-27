@@ -214,7 +214,7 @@ int main(int argc, char** argv)
     auto setupSynth = [&](sfizz_synth_t* synth) {
         sfizz_set_samples_per_block(synth, blockSize);
         sfizz_set_sample_rate(synth, sampleRate);
-        sfizz_set_option(synth, "/freewheeling_sample_quality", quality);
+        sfizz_set_option(synth, "/freewheeling_sample_quality", sfizz_value_int(quality));
         sfizz_set_num_voices(synth, polyphony);
         sfizz_enable_freewheeling(synth);
         // Opt-in text logging: buffer the synth's log messages and pump them
@@ -237,7 +237,7 @@ int main(int argc, char** argv)
     const bool defaultLoaded = sfizz_load_file(defaultSynth.get(), utf8String(sfzPath).c_str());
     pumpSynthLogs(defaultSynth.get());
     ERROR_IF(!defaultLoaded, "There was an error loading the SFZ file " << sfzPath.string());
-    LOG_INFO(sfizz_get_num_regions(defaultSynth.get()) << " regions in the default SFZ.");
+    LOG_INFO(queryInstrumentCount(defaultSynth.get(), "/num_regions") << " regions in the default SFZ.");
 
     std::array<SynthPtr, numMidiChannels> channelSynths;
     std::array<sfizz_synth_t*, numMidiChannels> synthTable;
@@ -257,7 +257,7 @@ int main(int argc, char** argv)
         ERROR_IF(!channelLoaded,
             "There was an error loading the SFZ file " << channelPath.string()
             << " for MIDI channel " << (channel + 1));
-        LOG_INFO(sfizz_get_num_regions(synth.get()) << " regions in the SFZ for MIDI channel " << (channel + 1)
+        LOG_INFO(queryInstrumentCount(synth.get(), "/num_regions") << " regions in the SFZ for MIDI channel " << (channel + 1)
                 << " (" << channelPath.string() << ")");
         synthTable[channel] = synth.get();
         activeSynths.push_back(synth.get());

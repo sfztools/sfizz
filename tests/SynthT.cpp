@@ -568,6 +568,7 @@ TEST_CASE("[Synth] Regions without their sample are not in the slots of the keys
     REQUIRE(synth.loadSfzString(testFile("missing_samples.sfz"), R"(
         <region> key=60 sample=*sine sw_last=24
         <region> lokey=70 hikey=127 sample=*sine sw_lolast=26 sw_hilast=27
+        <region> key=60 sample=*sine sw_last=30 sw_lolast=26 sw_hilast=27
         <region> key=61 sample=doesNotExist.wav sw_last=25
         <region> key=62 sample=doesNotExist.wav sw_lolast=28 sw_hilast=29
     )"));

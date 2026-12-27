@@ -216,14 +216,16 @@ public:
     /**
      * @brief Set an engine option, moved into its range, on any thread. The
      * audio thread applies it at its next call.
+     *
+     * @return @false if the value is not a number, in which case nothing changes.
      */
-    void setOption(HostOption option, float value) noexcept { options_.set(option, value); }
+    bool setOption(HostOption option, float value) noexcept { return options_.set(option, value); }
     /**
      * @brief Get the last value that the host gave to an option, or its
      * default, on any thread. A keyboard mapping also changes the root key and
      * the tuning frequency.
      */
-    float getOption(HostOption option) const noexcept { return options_.get(option); }
+    float getOption(HostOption option) const noexcept;
 
     // Shorter names for some options
     void setScalaRootKey(int rootKey) noexcept { setOption(HostOption::ScalaRootKey, static_cast<float>(rootKey)); }
@@ -231,13 +233,11 @@ public:
     void setTuningFrequency(float frequency) noexcept { setOption(HostOption::TuningFrequency, frequency); }
     float getTuningFrequency() const noexcept { return getOption(HostOption::TuningFrequency); }
     void loadStretchTuningByRatio(float ratio) noexcept { setOption(HostOption::StretchTuning, ratio); }
-    void setSustainCancelsRelease(bool value) noexcept { setOption(HostOption::SustainCancelsRelease, value); }
-    void setLegacyLevels(bool value) noexcept { setOption(HostOption::LegacyLevels, value); }
+    void setSustainCancelsRelease(bool value) noexcept { setOption(HostOption::SustainCancelsRelease, value ? 1.0f : 0.0f); }
+    void setLegacyLevels(bool value) noexcept { setOption(HostOption::LegacyLevels, value ? 1.0f : 0.0f); }
     bool getLegacyLevels() const noexcept { return getOption(HostOption::LegacyLevels) != 0.0f; }
     void setMinimumNoteDuration(float duration) noexcept { setOption(HostOption::MinimumNoteDuration, duration); }
     float getMinimumNoteDuration() const noexcept { return getOption(HostOption::MinimumNoteDuration); }
-    void setVolume(float volume) noexcept { setOption(HostOption::Volume, volume); }
-    float getVolume() const noexcept { return getOption(HostOption::Volume); }
     void setSampleQuality(ProcessMode mode, int quality) noexcept { setOption(sampleQualityOption(mode), static_cast<float>(quality)); }
     int getSampleQuality(ProcessMode mode) const noexcept { return static_cast<int>(getOption(sampleQualityOption(mode))); }
     void setOscillatorQuality(ProcessMode mode, int quality) noexcept { setOption(oscillatorQualityOption(mode), static_cast<float>(quality)); }
@@ -771,12 +771,12 @@ public:
     void dispatchMessage(Client& client, int delay, const char* path, const char* sig, const sfizz_arg_t* args);
 
     /**
-     * @brief Reply to the client about what the last load fixed, on the control
+     * @brief Read what the last load fixed into @p value, on the control
      * thread. The audio thread can render meanwhile.
      *
      * @return false for any other path, or for an index out of range
      */
-    bool queryInstrument(Client& client, const char* path);
+    bool queryInstrument(const char* path, sfizz_value_t& value) const noexcept;
 
     /// @brief Subscribe a client to a log, trace or event path (e.g. "/trace/voice/started",
     /// "/trace/voice/*" for direct children, or "/trace//*" for the whole subtree).
@@ -900,7 +900,6 @@ private:
      */
     void resetInstruments() noexcept;
 
-
     /**
      * @brief Apply the options that the host changed, on the audio thread.
      */
@@ -923,12 +922,18 @@ private:
     bool loadMapping(absl::FunctionRef<bool(Tuning&)> load);
 
     /**
-     * @brief Reply to a message about what a load fixes: it reads nothing that
-     * the audio thread changes, so that the control thread can call it too.
+     * @brief Get the tuning on the control thread, without the mapping if the
+     * host replaced it by an option that the audio thread did not apply yet.
+     */
+    Tuning& controlTuning();
+
+    /**
+     * @brief Read what a load fixes into @p value: it reads nothing that the
+     * audio thread changes, so that the control thread can call it too.
      *
      * @return false if this is another path, or an index out of range
      */
-    static bool replyInstrumentInfo(const Instrument& instrument, MessagingHelper& m);
+    static bool queryInstrumentValue(const Instrument& instrument, absl::string_view path, sfizz_value_t& value) noexcept;
 
     /**
      * @brief Read or set an option by message, on the audio thread.

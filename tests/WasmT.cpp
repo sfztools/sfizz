@@ -80,11 +80,14 @@ void loadInstrument(sfizz_synth_t* synth)
     writeFile("main.sfz", "#include \"region.sfzh\"\n");
 
     REQUIRE(sfizz_load_file(synth, "main.sfz"));
-    REQUIRE(sfizz_get_num_regions(synth) == 1);
-    REQUIRE(sfizz_get_num_preloaded_samples(synth) == 1);
-    float preloadSize = 0.0f;
-    REQUIRE(sfizz_get_option(synth, "/preload_size", &preloadSize));
-    REQUIRE(preloadSize < static_cast<float>(sampleFrames / 2));
+    sfizz_value_t value {};
+    REQUIRE(sfizz_query_instrument(synth, "/num_regions", &value));
+    REQUIRE(value.i == 1);
+    REQUIRE(sfizz_query_instrument(synth, "/num_samples", &value));
+    REQUIRE(value.i == 1);
+    REQUIRE(sfizz_get_option(synth, "/preload_size", &value));
+    REQUIRE(value.type == 'h');
+    REQUIRE(value.h < static_cast<int64_t>(sampleFrames / 2));
 }
 
 // The lowest level of the left channel over some blocks
@@ -166,7 +169,9 @@ TEST_CASE("[Wasm] Plays a whole sample from files in memory")
     const bool loaded = sfizz_load_file_from_source(synth.get(), "Memory/main.sfz", source);
     sfizz_free_file_source(source);
     REQUIRE(loaded);
-    REQUIRE(sfizz_get_num_regions(synth.get()) == 1);
+    sfizz_value_t numRegions {};
+    REQUIRE(sfizz_query_instrument(synth.get(), "/num_regions", &numRegions));
+    REQUIRE(numRegions.i == 1);
 
     sfizz_enable_freewheeling(synth.get());
     sfizz_send_note_on(synth.get(), 0, 60, 127);

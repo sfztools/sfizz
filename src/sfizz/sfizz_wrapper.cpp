@@ -9,14 +9,11 @@
 #include "HostOptions.h"
 #include "Synth.h"
 #include "Messaging.h"
-#include "utility/Macros.h"
 #include "utility/U8Strings.h"
 #include "sfizz.h"
 #include "sfizz_private.hpp"
 #include <absl/memory/memory.h>
 #include <absl/types/optional.h>
-#include <cmath>
-#include <limits>
 #include <memory>
 #include <string>
 
@@ -36,7 +33,7 @@ absl::optional<sfz::SfzExportMode> synthExportMode(sfizz_export_mode_t mode)
     return absl::nullopt;
 }
 
-class CallbackFile : public sfz::HostFile {
+class CallbackFile : public sfz::OpenFile {
 public:
     CallbackFile(const sfizz_file_callbacks_t& callbacks, void* data, void* file)
         : callbacks_(callbacks)
@@ -51,7 +48,9 @@ public:
 
     int64_t read(uint64_t offset, void* buffer, size_t count) override
     {
-        return callbacks_.read(data_, file_, offset, buffer, count);
+        const int64_t got = callbacks_.read(data_, file_, offset, buffer, count);
+        // The callers trust the count to stay in their buffers
+        return (got < 0 || static_cast<uint64_t>(got) > count) ? -1 : got;
     }
 
     int64_t size() override { return callbacks_.size(data_, file_); }
@@ -79,7 +78,7 @@ public:
             callbacks_.release(data_);
     }
 
-    bool resolve(const std::string& path, std::string& id, int64_t& version) override
+    bool resolvePath(const std::string& path, std::string& id, int64_t& version) const override
     {
         const char* foundId = path.c_str();
         if (!callbacks_.resolve(data_, path.c_str(), &foundId, &version) || !foundId)
@@ -89,7 +88,7 @@ public:
         return true;
     }
 
-    std::unique_ptr<sfz::HostFile> open(const std::string& id) override
+    std::unique_ptr<sfz::OpenFile> openId(const std::string& id) const override
     {
         void* file = callbacks_.open(data_, id.c_str());
         if (!file)
@@ -106,7 +105,7 @@ private:
 } // namespace
 
 struct sfizz_file_source_t {
-    std::shared_ptr<sfz::HostFileSource> source;
+    std::shared_ptr<const sfz::FileSource> source;
     // The same source if it is one in memory, or null
     sfz::MemoryFileSource* memory { nullptr };
 };
@@ -179,7 +178,7 @@ bool sfizz_load_file_from_source(sfizz_synth_t* synth, const char* path, sfizz_f
     if (synth == nullptr || source == nullptr || path == nullptr)
         return false;
 
-    return synth->synth.loadSfzFile(u8Path(path), sfz::makeFileSource(source->source));
+    return synth->synth.loadSfzFile(u8Path(path), source->source);
 }
 
 bool sfizz_load_string_from_source(sfizz_synth_t* synth, const char* path, const char* text, sfizz_file_source_t* source)
@@ -187,7 +186,7 @@ bool sfizz_load_string_from_source(sfizz_synth_t* synth, const char* path, const
     if (synth == nullptr || source == nullptr || path == nullptr || text == nullptr)
         return false;
 
-    return synth->synth.loadSfzString(u8Path(path), text, sfz::makeFileSource(source->source));
+    return synth->synth.loadSfzString(u8Path(path), text, source->source);
 }
 
 bool sfizz_save_file(sfizz_synth_t* synth, const char* path, sfizz_export_mode_t mode)
@@ -242,15 +241,6 @@ void sfizz_free(sfizz_synth_t* synth)
     delete synth;
 }
 
-int sfizz_get_num_regions(sfizz_synth_t* synth)
-{
-    return synth->synth.getNumRegions();
-}
-
-size_t sfizz_get_num_preloaded_samples(sfizz_synth_t* synth)
-{
-    return synth->synth.getNumPreloadedSamples();
-}
 int sfizz_get_num_active_voices(sfizz_synth_t* synth)
 {
     return synth->synth.getNumActiveVoices();
@@ -349,40 +339,35 @@ void sfizz_set_preload_size(sfizz_synth_t* synth, unsigned int preload_size)
     synth->synth.setPreloadSize(preload_size);
 }
 
-bool sfizz_set_option(sfizz_synth_t* synth, const char* path, float value)
+bool sfizz_set_option(sfizz_synth_t* synth, const char* path, sfizz_value_t value)
 {
-    if (synth == nullptr || path == nullptr || std::isnan(value))
+    if (synth == nullptr || path == nullptr)
         return false;
 
     const absl::optional<sfz::HostOption> option = sfz::findHostOption(path);
     if (!option)
         return false;
 
-    synth->synth.setOption(*option, value);
-    return true;
+    const absl::optional<float> numeric = sfz::hostOptionSpec(*option).fromValue(value);
+    return numeric && synth->synth.setOption(*option, *numeric);
 }
 
-bool sfizz_get_option(sfizz_synth_t* synth, const char* path, float* value)
+bool sfizz_get_option(sfizz_synth_t* synth, const char* path, sfizz_value_t* value)
 {
     if (synth == nullptr || path == nullptr || value == nullptr)
         return false;
 
     const absl::string_view name { path };
     if (const absl::optional<sfz::HostOption> option = sfz::findHostOption(name))
-        *value = synth->synth.getOption(*option);
+        *value = sfz::hostOptionSpec(*option).toValue(synth->synth.getOption(*option));
     else if (name == "/num_voices")
-        *value = static_cast<float>(synth->synth.getNumVoices());
+        *value = sfizz_value_int(synth->synth.getNumVoices());
     else if (name == "/preload_size")
-        *value = static_cast<float>(synth->synth.getPreloadSize());
+        *value = sfizz_value_int64(static_cast<int64_t>(synth->synth.getPreloadSize()));
     else
         return false;
 
     return true;
-}
-
-void sfizz_set_volume(sfizz_synth_t* synth, float volume)
-{
-    synth->synth.setVolume(volume);
 }
 
 void sfizz_set_num_voices(sfizz_synth_t* synth, int num_voices)
@@ -398,27 +383,6 @@ void sfizz_enable_freewheeling(sfizz_synth_t* synth)
 void sfizz_disable_freewheeling(sfizz_synth_t* synth)
 {
     synth->synth.disableFreeWheeling();
-}
-
-char* sfizz_get_unknown_opcodes(sfizz_synth_t* synth)
-{
-    const auto& unknownOpcodes = synth->synth.getUnknownOpcodes();
-    size_t totalLength = 0;
-    for (auto& opcode: unknownOpcodes)
-        totalLength += opcode.length() + 1;
-
-    if (totalLength == 0)
-        return nullptr;
-
-    auto opcodeList = (char *)std::malloc(totalLength);
-
-    auto listIterator = opcodeList;
-    for (auto& opcode : unknownOpcodes) {
-        std::copy(opcode.begin(), opcode.end(), listIterator);
-        listIterator += opcode.length();
-        *listIterator++ = (opcode == *unknownOpcodes.rbegin()) ? '\0' : ',';
-    }
-    return opcodeList;
 }
 
 bool sfizz_should_reload_file(sfizz_synth_t* synth)
@@ -439,23 +403,6 @@ bool sfizz_should_reload_kbm(sfizz_synth_t* synth)
 void sfizz_all_sound_off(sfizz_synth_t* synth)
 {
     return synth->synth.allSoundOff();
-}
-
-unsigned int sfizz_get_num_missing_files(sfizz_synth_t* synth)
-{
-    return synth->synth.getMissingFiles().size();
-}
-
-const char * sfizz_get_missing_file(sfizz_synth_t* synth, int file_index)
-{
-    const auto& missingFiles = synth->synth.getMissingFiles();
-    if (file_index < 0)
-        return NULL;
-
-    if (static_cast<unsigned int>(file_index) >= missingFiles.size())
-        return NULL;
-
-    return missingFiles[file_index].c_str();
 }
 
 void sfizz_free_memory(void* ptr)
@@ -483,12 +430,12 @@ void sfizz_send_message(sfizz_synth_t* synth, sfizz_client_t* client, int delay,
     synth->synth.dispatchMessage(*reinterpret_cast<sfz::Client*>(client), delay, path, sig, args);
 }
 
-bool sfizz_query_instrument(sfizz_synth_t* synth, sfizz_client_t* client, const char* path)
+bool sfizz_query_instrument(sfizz_synth_t* synth, const char* path, sfizz_value_t* value)
 {
-    if (synth == nullptr || client == nullptr || path == nullptr)
+    if (synth == nullptr || path == nullptr || value == nullptr)
         return false;
 
-    return synth->synth.queryInstrument(*reinterpret_cast<sfz::Client*>(client), path);
+    return synth->synth.queryInstrument(path, *value);
 }
 
 void sfizz_subscribe(sfizz_synth_t* synth, const char* path, sfizz_client_t* client)

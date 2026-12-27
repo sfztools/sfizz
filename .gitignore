@@ -16,7 +16,6 @@ compile_commands.json
 *.user*
 *.autosave
 *.diff
-/Doxyfile
 .DS_Store
 .cache/
 .cmake/

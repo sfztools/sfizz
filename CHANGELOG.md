@@ -9,10 +9,13 @@ This project tries to adhere to [Semantic Versioning][2].
 ### Added
 
 - `sfizz_set_option` and `sfizz_get_option` set and read the engine options by
-  path, such as `/tuning_frequency`, from any thread. The audio thread applies a
-  new value at its next call. The same paths work as messages.
-- `sfizz_query_instrument` reads what a load fixes, such as the labels and the
-  used keys and CCs, on the control thread while the audio thread plays.
+  path, such as `/tuning_frequency`, from any thread, using typed `sfizz_value_t`
+  values (`sfizz_value_float`, `sfizz_value_int`, `sfizz_value_bool`). The audio
+  thread applies a new value at its next call. The same paths work as messages.
+- `sfizz_query_instrument` reads what a load fixes into a `sfizz_value_t` (such
+  as region/sample counts, labels, used keys and CCs, unknown opcodes, and
+  missing files) on the control thread while the audio thread plays, without
+  needing a `sfizz_client_t` or allocating.
 - Opt-in, real-time safe logging and tracing: clients can subscribe to log/trace
   OSC paths (`sfizz_subscribe`, e.g. `/trace/voice/started`, `/trace/voice/released`,
   or OSC `/*` and `//*` wildcards), and text log messages can be buffered and pumped
@@ -30,7 +33,8 @@ This project tries to adhere to [Semantic Versioning][2].
   `sfizz_load_file_from_source` and `sfizz_load_string_from_source`, with a source
   made of functions of the host (`sfizz_create_file_source`) or of files in memory
   (`sfizz_create_memory_file_source`). Each load has its own source.
-- `sfizz_get_num_missing_files` and `sfizz_get_missing_file`, for the paths of the included files and samples that a load did not find.
+- `/num_missing_files` and `/missing_file&` via `sfizz_query_instrument`, for the
+  paths of the included files and samples that a load did not find.
 - [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,
@@ -70,11 +74,12 @@ This project tries to adhere to [Semantic Versioning][2].
 - An option set by message, such as `/sustain_cancels_release`, now lasts after
   the next load, like the ones set by function. A value out of range moves to the
   closest bound instead of the default.
-- `sfizz_set_volume` can be called on any thread.
+- The messages `/num_regions` and `/num_samples` reply with the type `i`, like the
+  other counts, instead of `h`.
 - A region whose sample is missing or unreadable keeps its number, instead of
   shifting the ones after it: `/regionN` is now always the Nth `<region>` of the
   file, starting at 0. It never plays, `/regionN/enabled` replies false for it,
-  `sfizz_get_num_regions()` counts it and `sfizz_save_file()` writes it back.
+  `/num_regions` counts it and `sfizz_save_file()` writes it back.
 - The modulations need less memory, especially with large blocks: the regions
   now share their buffers.
 - Loading a file, or reloading the current one, no longer cuts the notes that
@@ -196,18 +201,21 @@ This project tries to adhere to [Semantic Versioning][2].
   | `sfizz_set_sustain_cancels_release` | `/sustain_cancels_release` |
   | `sfizz_set_legacy_levels`, `sfizz_get_legacy_levels` | `/legacy_levels` |
   | `sfizz_set_minimum_note_duration`, `sfizz_get_minimum_note_duration` | `/minimum_note_duration` |
-  | `sfizz_get_volume` | `/volume` |
+  | `sfizz_set_volume`, `sfizz_get_volume` | `/volume` |
   | `sfizz_get_num_voices` | `/num_voices` |
   | `sfizz_get_preload_size` | `/preload_size` |
 
   The type `sfizz_process_mode_t` goes with them.
 - The functions of the instrument information, replaced by
-  `sfizz_query_instrument` with a path: `sfizz_get_num_groups`
-  (`/num_groups`), `sfizz_get_num_masters` (`/num_masters`),
-  `sfizz_get_num_curves` (`/num_curves`), `sfizz_get_num_key_labels`,
-  `sfizz_get_key_label_number` and `sfizz_get_key_label_text` (`/key&/label`),
-  `sfizz_get_num_cc_labels`, `sfizz_get_cc_label_number` and
-  `sfizz_get_cc_label_text` (`/cc&/label`).
+  `sfizz_query_instrument` with a path: `sfizz_get_num_regions`
+  (`/num_regions`), `sfizz_get_num_preloaded_samples` (`/num_samples`),
+  `sfizz_get_num_groups` (`/num_groups`), `sfizz_get_num_masters`
+  (`/num_masters`), `sfizz_get_num_curves` (`/num_curves`),
+  `sfizz_get_unknown_opcodes` (`/num_unknown_opcodes`, `/unknown_opcode&`),
+  `sfizz_get_num_key_labels`, `sfizz_get_key_label_number` and
+  `sfizz_get_key_label_text` (`/key&/label`), `sfizz_get_num_cc_labels`,
+  `sfizz_get_cc_label_number` and `sfizz_get_cc_label_text` (`/cc&/label`). The
+  macro `SFIZZ_OUT_OF_BOUNDS_LABEL_INDEX` goes with them.
 - The unused file `Oversampler` class and the JACK client's `--oversampling`
   flag and `set_oversampling` command.
 - The timings of the engine: the `--log` option of `sfizz_render`, which wrote

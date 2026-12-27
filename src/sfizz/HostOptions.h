@@ -5,6 +5,7 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #pragma once
+#include "sfizz_message.h"
 #include <absl/strings/string_view.h>
 #include <absl/types/optional.h>
 #include <array>
@@ -53,6 +54,10 @@ struct HostOptionSpec {
 
     //! The closest value that the option can have.
     float adjust(float value) const noexcept;
+
+    //! Convert between an option's stored float and a typed sfizz_value_t.
+    sfizz_value_t toValue(float value) const noexcept;
+    absl::optional<float> fromValue(sfizz_value_t value) const noexcept;
 };
 
 const HostOptionSpec& hostOptionSpec(HostOption option) noexcept;
@@ -73,14 +78,19 @@ public:
 
     /**
      * @brief Set the value, moved into the range of the option.
+     *
+     * @return @false if it is not a number, in which case nothing changes
      */
-    void set(HostOption option, float value) noexcept;
+    bool set(HostOption option, float value) noexcept;
 
     /**
-     * @brief Set the value without telling the audio thread, when it follows
-     * something that the engine did by itself.
+     * @brief Check if one of these options has a change that the audio thread
+     * did not see yet.
      */
-    void follow(HostOption option, float value) noexcept;
+    bool hasChanges(std::initializer_list<HostOption> options) const noexcept
+    {
+        return (changed_.load(std::memory_order_acquire) & bits(options)) != 0;
+    }
 
     /**
      * @brief Call a function with each option that changed, on the audio thread.
@@ -110,6 +120,7 @@ public:
 
 private:
     static constexpr unsigned bit(HostOption option) noexcept { return 1u << static_cast<unsigned>(option); }
+    static unsigned bits(std::initializer_list<HostOption> options) noexcept;
     static_assert(numHostOptions <= 32, "One bit for each option");
 
     std::array<std::atomic<float>, numHostOptions> values_;

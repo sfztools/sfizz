@@ -6,7 +6,6 @@
 
 #include "TestHelpers.h"
 #include "sfizz.h"
-#include "sfizz.h"
 #include "sfizz/Synth.h"
 #include "sfizz/Voice.h"
 #include "sfizz/SfzHelpers.h"
@@ -730,10 +729,16 @@ TEST_CASE("[Files] Case sentitiveness")
 TEST_CASE("[Files] Non-ASCII path through the UTF-8 string API")
 {
     sfizz_synth_t* cSynth = sfizz_create_synth();
+    const auto queryCount = [cSynth](const char* path) {
+        sfizz_value_t value {};
+        REQUIRE(sfizz_query_instrument(cSynth, path, &value));
+        REQUIRE(value.type == 'i');
+        return value.i;
+    };
     const fs::path sfzPath = testFile("Unicode/pàth-é/instrument.sfz");
     REQUIRE(sfizz_load_file(cSynth, u8EncodedString(sfzPath).c_str()));
-    REQUIRE(sfizz_get_num_regions(cSynth) == 1);
-    REQUIRE(sfizz_get_num_preloaded_samples(cSynth) == 1);
+    REQUIRE(queryCount("/num_regions") == 1);
+    REQUIRE(queryCount("/num_samples") == 1);
 
     // Also verify a non-ASCII sample= filename
     TempDir dir("sfizz_utf8_sample");
@@ -748,8 +753,8 @@ TEST_CASE("[Files] Non-ASCII path through the UTF-8 string API")
     }
 
     REQUIRE(sfizz_load_file(cSynth, u8EncodedString(utf8Sfz).c_str()));
-    REQUIRE(sfizz_get_num_regions(cSynth) == 1);
-    REQUIRE(sfizz_get_num_preloaded_samples(cSynth) == 1);
+    REQUIRE(queryCount("/num_regions") == 1);
+    REQUIRE(queryCount("/num_samples") == 1);
     sfizz_free(cSynth);
 }
 

@@ -6,10 +6,11 @@
 
 #include "HostOptions.h"
 #include "Defaults.h"
+#include "MathHelpers.h"
 #include "Tuning.h"
-#include "utility/Debug.h"
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 
 namespace sfz {
 
@@ -67,30 +68,63 @@ float HostOptionSpec::adjust(float value) const noexcept
     return type == Type::Int ? std::round(value) : value;
 }
 
+sfizz_value_t HostOptionSpec::toValue(float value) const noexcept
+{
+    switch (type) {
+    case Type::Bool:
+        return sfizz_value_bool(value != 0.0f);
+    case Type::Int:
+        return sfizz_value_int(static_cast<int32_t>(value));
+    case Type::Float:
+        return sfizz_value_float(value);
+    }
+
+    return sfizz_value_float(value);
+}
+
+absl::optional<float> HostOptionSpec::fromValue(sfizz_value_t value) const noexcept
+{
+    if (type == Type::Float && value.type == 'f')
+        return value.f;
+
+    if (type == Type::Int && value.type == 'i')
+        return static_cast<float>(value.i);
+
+    if (type == Type::Bool && (value.type == 'T' || value.type == 'F'))
+        return value.type == 'T' ? 1.0f : 0.0f;
+
+    return absl::nullopt;
+}
+
 HostOptions::HostOptions() noexcept
 {
     for (size_t i = 0; i < numHostOptions; ++i)
         values_[i].store(hostOptionSpec(static_cast<HostOption>(i)).defaultValue, std::memory_order_relaxed);
 }
 
-void HostOptions::set(HostOption option, float value) noexcept
+bool HostOptions::set(HostOption option, float value) noexcept
 {
-    follow(option, hostOptionSpec(option).adjust(value));
+    if (fp_isnan(value))
+        return false;
+
+    values_[static_cast<size_t>(option)].store(hostOptionSpec(option).adjust(value), std::memory_order_relaxed);
     changed_.fetch_or(bit(option), std::memory_order_release);
+    return true;
 }
 
-void HostOptions::follow(HostOption option, float value) noexcept
-{
-    values_[static_cast<size_t>(option)].store(value, std::memory_order_relaxed);
-}
-
-unsigned HostOptions::withdrawChanges(std::initializer_list<HostOption> options) noexcept
+unsigned HostOptions::bits(std::initializer_list<HostOption> options) noexcept
 {
     unsigned bits = 0;
     for (HostOption option : options)
         bits |= bit(option);
 
-    return changed_.fetch_and(~bits, std::memory_order_acq_rel) & bits;
+    return bits;
+}
+
+unsigned HostOptions::withdrawChanges(std::initializer_list<HostOption> options) noexcept
+{
+    const unsigned withdrawn = bits(options);
+    return changed_.fetch_and(~withdrawn, std::memory_order_acq_rel) & withdrawn;
 }
 
 } // namespace sfz
