@@ -299,11 +299,9 @@ std::vector<LogLine> Synth::log()
 
 std::string Synth::exportSfz(sfizz_export_mode_t mode, const std::string& path)
 {
-    char* text = sfizz_export_string(get(), path.c_str(), mode);
+    const char* text = sfizz_export_string(get(), path.c_str(), mode);
     REQUIRE( text != nullptr );
-    std::string sfz { text };
-    sfizz_free_memory(text);
-    return sfz;
+    return text;
 }
 
 Listener::Listener()
