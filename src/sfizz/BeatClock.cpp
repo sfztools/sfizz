@@ -99,16 +99,16 @@ void BeatClock::setSamplesPerBlock(unsigned samplesPerBlock)
     runningBeatsPerBar_.resize(samplesPerBlock);
 }
 
-void BeatClock::setTempo(unsigned delay, double secondsPerBeat)
+void BeatClock::setTempo(int delay, double secondsPerBeat)
 {
-    fillBufferUpTo(delay);
+    fillBufferUpTo(clampDelay(delay));
 
     beatsPerSecond_ = 1.0 / secondsPerBeat;
 }
 
-void BeatClock::setTimeSignature(unsigned delay, TimeSignature newSig)
+void BeatClock::setTimeSignature(int delay, TimeSignature newSig)
 {
-    fillBufferUpTo(delay);
+    fillBufferUpTo(clampDelay(delay));
 
     if (!newSig.valid()) {
         CHECKFALSE;
@@ -126,9 +126,9 @@ void BeatClock::setTimeSignature(unsigned delay, TimeSignature newSig)
     lastClientPos_ = lastClientPos_.toSignature(oldSig, newSig);
 }
 
-void BeatClock::setTimePosition(unsigned delay, BBT newPos)
+void BeatClock::setTimePosition(int delay, BBT newPos)
 {
-    fillBufferUpTo(delay);
+    fillBufferUpTo(clampDelay(delay));
 
     lastHostPos_ = newPos;
 
@@ -136,9 +136,9 @@ void BeatClock::setTimePosition(unsigned delay, BBT newPos)
     mustApplyHostPos_ = true;
 }
 
-void BeatClock::setPlaying(unsigned delay, bool playing)
+void BeatClock::setPlaying(int delay, bool playing)
 {
-    fillBufferUpTo(delay);
+    fillBufferUpTo(clampDelay(delay));
 
     isPlaying_ = playing;
 }
@@ -167,6 +167,14 @@ absl::Span<const int> BeatClock::getRunningBeatsPerBar()
     fillBufferUpTo(currentCycleFrames_);
 
     return absl::MakeConstSpan(runningBeatsPerBar_.data(), currentCycleFrames_);
+}
+
+unsigned BeatClock::clampDelay(int delay) const noexcept
+{
+    // The buffers hold one block: a delay past it, which a host should not
+    // send, takes effect on its last frame, as for the MIDI events
+    const int lastFrame = static_cast<int>(runningBeatNumber_.size()) - 1;
+    return static_cast<unsigned>(clamp(delay, 0, max(lastFrame, 0)));
 }
 
 void BeatClock::fillBufferUpTo(unsigned delay)

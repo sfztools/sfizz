@@ -9,6 +9,7 @@
 #include "Catch.h"
 #include "sfizz/Filesystem.h"
 #include <absl/strings/match.h>
+#include <array>
 
 static int numRegions(sfizz_synth_t* synth)
 {
@@ -93,4 +94,30 @@ TEST_CASE("[Bindings] Unknown opcodes in C")
     REQUIRE(std::string(value.s) == "bar");
     REQUIRE_FALSE(sfizz_query_instrument(synth, "/unknown_opcode2", &value));
     sfizz_free(synth);
+}
+
+TEST_CASE("[Bindings] Time events with a delay out of the block")
+{
+    constexpr int blockSize = 256;
+    std::array<float, blockSize> left;
+    std::array<float, blockSize> right;
+    float* channels[] { left.data(), right.data() };
+
+    for (int delay : { -1, blockSize, blockSize + 1, 100000 }) {
+        INFO("Delay " << delay);
+        sfizz_synth_t* synth = sfizz_create_synth();
+        sfizz_set_samples_per_block(synth, blockSize);
+        REQUIRE(sfizz_load_string(synth, "time.sfz", "<region> sample=*sine"));
+        // The clock starts the first block empty, and the next ones full
+        for (int block = 0; block < 2; ++block) {
+            sfizz_send_playback_state(synth, delay, 1);
+            sfizz_send_bpm_tempo(synth, delay, 90.0f);
+            sfizz_send_time_signature(synth, delay, 3, 4);
+            sfizz_send_time_position(synth, delay, 1, 0.5);
+            sfizz_send_note_on(synth, 0, 60, 100);
+            sfizz_render_block(synth, channels, 2, blockSize);
+            REQUIRE(sfizz_get_num_active_voices(synth) == block + 1);
+        }
+        sfizz_free(synth);
+    }
 }
