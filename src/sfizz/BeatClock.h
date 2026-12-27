@@ -98,11 +98,11 @@ public:
     /**
      * @brief Set the tempo.
      */
-    void setTempo(unsigned delay, double secondsPerBeat);
+    void setTempo(int delay, double secondsPerBeat);
     /**
      * @brief Set the time signature.
      */
-    void setTimeSignature(unsigned delay, TimeSignature newSig);
+    void setTimeSignature(int delay, TimeSignature newSig);
     /**
      * @brief Get the time signature
      *
@@ -111,11 +111,11 @@ public:
     /**
      * @brief Set the time position.
      */
-    void setTimePosition(unsigned delay, BBT newPos);
+    void setTimePosition(int delay, BBT newPos);
     /**
      * @brief Set whether the clock is ticking or stopped.
      */
-    void setPlaying(unsigned delay, bool playing);
+    void setPlaying(int delay, bool playing);
     /**
      * Check whether the clock is currently ticking.
      */
@@ -177,6 +177,7 @@ public:
     void calculatePhaseModulated(const float* beatPeriodData, float* phaseOut);
 
 private:
+    unsigned clampDelay(int delay) const noexcept;
     void fillBufferUpTo(unsigned delay);
 
 private:
