@@ -109,8 +109,14 @@ TEST_CASE("Set values", "[message]")
     }
 
     SECTION("Output") {
-        d.load(R"( <region> sample=kick.wav )");
+        d.load(R"(
+            <region> sample=kick.wav
+            <region> sample=kick.wav output=3
+        )");
         REQUIRE( d.sendAndRead<int32_t>("/region0/output", 3) == 3);
+        // The file has nothing on this output, where the region would be silent
+        REQUIRE( d.sendAndRead<int32_t>("/region0/output", 4) == 3);
+        REQUIRE( d.sendAndRead<int32_t>("/region0/output", 0) == 0);
     }
 
     SECTION("Off by") {

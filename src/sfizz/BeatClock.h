@@ -7,6 +7,7 @@
 #pragma once
 #include "Buffer.h"
 #include <absl/types/span.h>
+#include <cmath>
 #include <vector>
 #include <iosfwd>
 
@@ -158,6 +159,12 @@ public:
      * @return float
      */
     double getBeatsPerSecond() const { return beatsPerSecond_; }
+    /**
+     * @brief Get the tempo in beats per minute, to compare it with the bounds of
+     * the regions. The hosts give the duration of a beat as a float: this
+     * rounds off its error, so that a tempo of 50 is not a bit below 50.
+     */
+    double getBeatsPerMinute() const { return std::round(60000.0 * beatsPerSecond_) / 1000.0; }
     /**
      * @brief Create a normalized phase signal for LFO which completes a
      *        period every N-th beat.

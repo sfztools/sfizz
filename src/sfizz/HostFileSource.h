@@ -8,31 +8,12 @@
 #include "FileSource.h"
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace sfz {
-
-/**
- * @brief An open file of a HostFileSource. Used by one thread at a time.
- */
-class HostFile {
-public:
-    virtual ~HostFile() = default;
-
-    /**
-     * @brief Read up to @p count bytes from @p offset, which may be past the end.
-     *
-     * @return The number of bytes read, which can be less than asked for, 0 at
-     *         the end of the file, or -1 on error.
-     */
-    virtual int64_t read(uint64_t offset, void* buffer, size_t count) = 0;
-
-    /**
-     * @brief Get the size in bytes, or -1 on error.
-     */
-    virtual int64_t size() = 0;
-};
 
 /**
  * @brief Files that the host gives to the synth, where the synth cannot open
@@ -45,13 +26,13 @@ public:
  * UTF-8 and separated by slashes, and they are not URLs. The current directory
  * plays no part.
  *
- * The synth calls resolve() on the control thread, in the functions which load
- * an SFZ file and in sfizz_set_preload_size(). It calls open() and uses the files
+ * The synth calls resolvePath() on the control thread, in the functions which load
+ * an SFZ file and in sfizz_set_preload_size(). It calls openId() and uses the files
  * there and on its background threads too, possibly several at once, as long as
  * an instrument loaded from the source plays: the samples stream from their
  * files, which are opened again when needed. When freewheeling, the thread which
  * renders can also do it. The audio thread never does it in live mode. If synths
- * with different control threads share a source, they can also call resolve() at
+ * with different control threads share a source, they can also call resolvePath() at
  * the same time.
  *
  * These functions must not throw, nor call the synth.
@@ -60,16 +41,14 @@ public:
  * its background threads, some time after the instrument was replaced. Two loads
  * from the same source share the samples that they have in common.
  */
-class HostFileSource {
+class HostFileSource : public FileSource {
 public:
-    virtual ~HostFileSource() = default;
-
     /**
      * @brief Find a file from its path. It is called several times for the same
      * file, so it should be fast.
      *
      * @param path    The path of the file, as described above.
-     * @param id      What to give to open() for this file, which is the path
+     * @param id      What to give to openId() for this file, which is the path
      *                unless this function changes it. It must be the same each
      *                time, and tell the files apart. For samples it should end
      *                with the file name: the headerless formats are only known
@@ -82,14 +61,24 @@ public:
      *
      * @return @false if there is no such file.
      */
-    virtual bool resolve(const std::string& path, std::string& id, int64_t& version) = 0;
+    virtual bool resolvePath(const std::string& path, std::string& id, int64_t& version) const = 0;
 
     /**
      * @brief Open a file, or return null if it cannot be read.
      *
-     * @param id The identifier given by resolve().
+     * @param id The identifier given by resolvePath().
      */
-    virtual std::unique_ptr<HostFile> open(const std::string& id) = 0;
+    virtual std::unique_ptr<OpenFile> openId(const std::string& id) const = 0;
+
+    // What the synth calls, with the paths as the host sees them
+    bool findName(const fs::path& directory, std::string& name, std::string& error) const final;
+    absl::optional<ResolvedFile> resolve(const fs::path& directory, const std::string& name) const final;
+    std::unique_ptr<OpenFile> open(const fs::path& path) const final;
+    std::unique_ptr<OpenFile> openDocument(const fs::path& path) const final;
+    std::string publicPath(const fs::path& path) const final;
+
+private:
+    absl::optional<ResolvedFile> resolve(const fs::path& path) const;
 };
 
 /**
@@ -103,11 +92,6 @@ public:
  */
 class MemoryFileSource : public HostFileSource {
 public:
-    MemoryFileSource();
-    ~MemoryFileSource() override;
-    MemoryFileSource(const MemoryFileSource&) = delete;
-    MemoryFileSource& operator=(const MemoryFileSource&) = delete;
-
     /**
      * @brief Add a file, or replace the one with the same path. Load the
      * instrument again after replacing one of its files: until then, its
@@ -127,19 +111,32 @@ public:
      */
     bool removeFile(const std::string& path);
 
-    bool resolve(const std::string& path, std::string& id, int64_t& version) override;
-    std::unique_ptr<HostFile> open(const std::string& id) override;
+    bool resolvePath(const std::string& path, std::string& id, int64_t& version) const override;
+    std::unique_ptr<OpenFile> openId(const std::string& id) const override;
 
 private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
+    /// A path to find whatever its casing
+    struct AnyCase {
+        const std::string& path;
+    };
 
-/**
- * @brief Make the synth read the files that the host gives through the public
- * API. Each call makes another object, with the same identity for the same
- * @p source, which must not be null.
- */
-std::shared_ptr<const FileSource> makeFileSource(std::shared_ptr<HostFileSource> source);
+    /// Sorts the paths without their casing, and those which only differ by it with
+    /// it, to find both an exact path and one in another casing
+    struct PathLess {
+        using is_transparent = void;
+        bool operator()(const std::string& a, const std::string& b) const noexcept;
+        bool operator()(const std::string& a, AnyCase b) const noexcept;
+        bool operator()(AnyCase a, const std::string& b) const noexcept;
+    };
+
+    struct Entry {
+        std::shared_ptr<const std::string> contents;
+        int64_t version { 0 };
+    };
+
+    mutable std::mutex mutex_;
+    std::map<std::string, Entry, PathLess> files_;
+    int64_t lastVersion_ { 0 };
+};
 
 } // namespace sfz
