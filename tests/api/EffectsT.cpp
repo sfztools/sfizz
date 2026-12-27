@@ -199,7 +199,7 @@ TEST_CASE("[Effects] An effect with a param_offset out of range follows no CC", 
     }
 }
 
-TEST_CASE("[Effects] The used CCs include the ones that the effects follow")
+TEST_CASE("[Effects] The used CCs include the ones that the effects follow", "[effect][cc]")
 {
     api::Synth synth { R"(
         <region> sample=*sine cutoff=500 cutoff_oncc20=100
