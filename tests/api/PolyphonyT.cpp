@@ -31,7 +31,7 @@ void playThree(api::Synth& synth, int key)
 
 } // namespace
 
-TEST_CASE("[Polyphony] The limit of a header applies to the regions below it") // #142, #275
+TEST_CASE("[Polyphony] The limit of a header applies to the regions below it", "[polyphony]") // #142, #275
 {
     const char* sfz = GENERATE(
         R"(<group> group=1 polyphony=2 <region> sample=*sine key=65)",
@@ -46,7 +46,7 @@ TEST_CASE("[Polyphony] The limit of a header applies to the regions below it") /
     REQUIRE( synth.velocities() == Velocities { 63, 64 } );
 }
 
-TEST_CASE("[Polyphony] The limit of a master does not apply to the next one") // #275
+TEST_CASE("[Polyphony] The limit of a master does not apply to the next one", "[polyphony]") // #275
 {
     api::Synth synth { R"(
         <master> polyphony=2
@@ -61,7 +61,7 @@ TEST_CASE("[Polyphony] The limit of a master does not apply to the next one") //
     REQUIRE( synth.keys() == Keys { 65, 65, 66, 66, 66 } );
 }
 
-TEST_CASE("[Polyphony] The limit of a master applies to all its groups, until an empty master") // #171
+TEST_CASE("[Polyphony] The limit of a master applies to all its groups, until an empty master", "[polyphony]") // #171
 {
     api::Synth synth { R"(
         <master> polyphony=2
@@ -77,7 +77,7 @@ TEST_CASE("[Polyphony] The limit of a master applies to all its groups, until an
         REQUIRE( synth.numVoices() == 3 );
         synth.settle();
         const int numVoices = synth.numVoices();
-        sfizz_all_sound_off(synth.get());
+        synth.allSoundOff();
         synth.render();
         REQUIRE( synth.numVoices() == 0 );
         return numVoices;
@@ -94,7 +94,7 @@ TEST_CASE("[Polyphony] The limit of a master applies to all its groups, until an
     REQUIRE( synth.keys() == Keys { 63, 63 } );
 }
 
-TEST_CASE("[Polyphony] The limit of a polyphony group applies to all its regions, in any header") // #142
+TEST_CASE("[Polyphony] The limit of a polyphony group applies to all its regions, in any header", "[polyphony]") // #142
 {
     api::Synth synth { R"(
         <group>
@@ -110,7 +110,7 @@ TEST_CASE("[Polyphony] The limit of a polyphony group applies to all its regions
     REQUIRE( synth.keys() == Keys { 66, 66, 67, 67, 67 } );
 }
 
-TEST_CASE("[Polyphony] note_polyphony stops the softest note, unless note_selfmask is off") // #142
+TEST_CASE("[Polyphony] note_polyphony stops the softest note, unless note_selfmask is off", "[polyphony]") // #142
 {
     const bool selfMask = GENERATE(true, false);
     CAPTURE(selfMask);
@@ -126,7 +126,7 @@ TEST_CASE("[Polyphony] note_polyphony stops the softest note, unless note_selfma
     REQUIRE( synth.velocities() == (selfMask ? Velocities { 63, 64 } : Velocities { 62, 64 }) );
 }
 
-TEST_CASE("[Polyphony] note_polyphony also stops a note as loud as the new one") // #349
+TEST_CASE("[Polyphony] note_polyphony also stops a note as loud as the new one", "[polyphony]") // #349
 {
     api::Synth synth { R"(<region> sample=*sine key=64 note_polyphony=2)" };
     synth.noteOn(0, 64, 64);
@@ -138,7 +138,7 @@ TEST_CASE("[Polyphony] note_polyphony also stops a note as loud as the new one")
     REQUIRE( synth.velocities() == Velocities { 63, 64 } );
 }
 
-TEST_CASE("[Polyphony] note_polyphony keeps a note louder than the new one") // #352
+TEST_CASE("[Polyphony] note_polyphony keeps a note louder than the new one", "[polyphony]") // #352
 {
     api::Synth synth { R"(<region> sample=*sine key=64 note_polyphony=1)" };
     synth.noteOn(0, 64, 63);
@@ -147,7 +147,7 @@ TEST_CASE("[Polyphony] note_polyphony keeps a note louder than the new one") // 
     REQUIRE( synth.velocities() == Velocities { 62, 63 } );
 }
 
-TEST_CASE("[Polyphony] note_polyphony counts the regions of the same polyphony group together") // #352
+TEST_CASE("[Polyphony] note_polyphony counts the regions of the same polyphony group together", "[polyphony]") // #352
 {
     const bool sameGroup = GENERATE(true, false);
     CAPTURE(sameGroup);
@@ -162,7 +162,7 @@ TEST_CASE("[Polyphony] note_polyphony counts the regions of the same polyphony g
     REQUIRE( synth.velocities() == (sameGroup ? Velocities { 63 } : Velocities { 63, 63 }) );
 }
 
-TEST_CASE("[Polyphony] note_polyphony counts the regions of other keyswitches, in the same polyphony group") // #352
+TEST_CASE("[Polyphony] note_polyphony counts the regions of other keyswitches, in the same polyphony group", "[polyphony][keyswitch]") // #352
 {
     const bool sameGroup = GENERATE(true, false);
     CAPTURE(sameGroup);
@@ -183,7 +183,7 @@ TEST_CASE("[Polyphony] note_polyphony counts the regions of other keyswitches, i
     REQUIRE( synth.velocities() == (sameGroup ? Velocities { 64 } : Velocities { 63, 64 }) );
 }
 
-TEST_CASE("[Polyphony] note_polyphony applies to release voices, by the velocity of their note-on") // #393
+TEST_CASE("[Polyphony] note_polyphony applies to release voices, by the velocity of their note-on", "[polyphony][velocity]") // #393
 {
     api::Synth synth { R"(<region> key=48 note_polyphony=1 sample=*saw trigger=release_key ampeg_attack=1 ampeg_decay=1)" };
     const int second = GENERATE(65, 61);
@@ -200,7 +200,7 @@ TEST_CASE("[Polyphony] note_polyphony applies to release voices, by the velocity
     REQUIRE( synth.velocities() == (second > 63 ? Velocities { 65 } : Velocities { 61, 63 }) );
 }
 
-TEST_CASE("[Polyphony] note_polyphony applies to the release voices that the sustain pedal starts together") // #393
+TEST_CASE("[Polyphony] note_polyphony applies to the release voices that the sustain pedal starts together", "[polyphony][sustain]") // #393
 {
     api::Synth synth { R"(
         <region> key=48 sample=*sine
@@ -225,7 +225,7 @@ TEST_CASE("[Polyphony] note_polyphony applies to the release voices that the sus
         : Voices { { "note_off", 48, 61 }, { "note_off", 48, 62 }, { "note_off", 48, 63 } }) );
 }
 
-TEST_CASE("[Polyphony] A note and its release voice choke each other") // #634
+TEST_CASE("[Polyphony] A note and its release voice choke each other", "[polyphony][choke]") // #634
 {
     const char* limit = GENERATE("polyphony=1", "note_polyphony=1");
     CAPTURE(limit);
@@ -247,7 +247,7 @@ TEST_CASE("[Polyphony] A note and its release voice choke each other") // #634
     REQUIRE( synth.voices() == Voices { { "note_on", 60, 63 } } );
 }
 
-TEST_CASE("[Polyphony] A new note chokes a long release tail") // #929
+TEST_CASE("[Polyphony] A new note chokes a long release tail", "[polyphony][choke]") // #929
 {
     const char* limit = GENERATE("polyphony=1", "note_polyphony=1");
     CAPTURE(limit);
@@ -262,7 +262,7 @@ TEST_CASE("[Polyphony] A new note chokes a long release tail") // #929
     REQUIRE( synth.velocities() == Velocities { 64 } );
 }
 
-TEST_CASE("[Polyphony] A note chokes the same one of a region which is switched off since") // #1024
+TEST_CASE("[Polyphony] A note chokes the same one of a region which is switched off since", "[polyphony][choke]") // #1024
 {
     const bool cakewalk = GENERATE(false, true);
     CAPTURE(cakewalk);
@@ -280,7 +280,7 @@ TEST_CASE("[Polyphony] A note chokes the same one of a region which is switched 
     REQUIRE( synth.velocities() == Velocities { 64 } );
 }
 
-TEST_CASE("[Polyphony] A repeated note chokes the previous one in a self-choke group, unless cakewalk") // #1421
+TEST_CASE("[Polyphony] A repeated note chokes the previous one in a self-choke group, unless cakewalk", "[polyphony][choke]") // #1421
 {
     const bool cakewalk = GENERATE(false, true);
     CAPTURE(cakewalk);
@@ -296,7 +296,7 @@ TEST_CASE("[Polyphony] A repeated note chokes the previous one in a self-choke g
     REQUIRE( synth.velocities() == (cakewalk ? Velocities { 98, 99, 100 } : Velocities { 100 }) );
 }
 
-TEST_CASE("[Polyphony] Choking by polyphonic aftertouch only applies to its key") // #1077
+TEST_CASE("[Polyphony] Choking by polyphonic aftertouch only applies to its key", "[polyphony]") // #1077
 {
     api::Synth synth { R"(
         <region> key=55 group=1 off_by=2 sample=*saw
@@ -315,7 +315,7 @@ TEST_CASE("[Polyphony] Choking by polyphonic aftertouch only applies to its key"
     REQUIRE( synth.voices() == Voices { { "cc", 55, 127 } } );
 }
 
-TEST_CASE("[Polyphony] A note chokes the ones which start before it or with it") // #1225
+TEST_CASE("[Polyphony] A note chokes the ones which start before it or with it", "[polyphony][choke]") // #1225
 {
     api::Synth synth;
     synth.addConstantSample("kick.wav", 4.0f);
@@ -339,7 +339,7 @@ TEST_CASE("[Polyphony] A note chokes the ones which start before it or with it")
     REQUIRE( synth.keys() == (chokeDelay < 2 ? Keys { 69, 81 } : Keys { 81 }) );
 }
 
-TEST_CASE("[Polyphony] A region takes the limit of the closest header, unless it has its own") // #275
+TEST_CASE("[Polyphony] A region takes the limit of the closest header, unless it has its own", "[polyphony]") // #275
 {
     api::Synth synth { R"(
         <region> key=61 sample=*sine polyphony=2
@@ -358,7 +358,7 @@ TEST_CASE("[Polyphony] A region takes the limit of the closest header, unless it
     REQUIRE( limits == std::vector<int> { 2, 2, 3, 5, 4 } );
 }
 
-TEST_CASE("[Polyphony] A region sets the limit of its polyphony group") // #142
+TEST_CASE("[Polyphony] A region sets the limit of its polyphony group", "[polyphony]") // #142
 {
     api::Synth synth { R"(
         <group> polyphony=2
@@ -377,7 +377,7 @@ TEST_CASE("[Polyphony] A region sets the limit of its polyphony group") // #142
 
         synth.settle();
         const int numVoices = synth.numVoices();
-        sfizz_all_sound_off(synth.get());
+        synth.allSoundOff();
         synth.render();
         return numVoices;
     };
@@ -405,7 +405,7 @@ void loadWithHint(api::Synth& synth, const YieldHint& hint, const std::string& s
 
 } // namespace
 
-TEST_CASE("[Polyphony] Release voices yield to held notes at the engine polyphony") // #1398
+TEST_CASE("[Polyphony] Release voices yield to held notes at the engine polyphony", "[polyphony][release]") // #1398
 {
     // A chord at the polyphony limit, three of its notes let go: each starts
     // a release voice, which takes the oldest voice, a held note, when
@@ -414,7 +414,7 @@ TEST_CASE("[Polyphony] Release voices yield to held notes at the engine polyphon
     const YieldHint& hint = GENERATE(from_range(yieldHints));
     CAPTURE(hint.text);
     api::Synth synth;
-    sfizz_set_num_voices(synth.get(), 8);
+    synth.setNumVoices(8);
     loadWithHint(synth, hint, R"(
         <region> lokey=60 hikey=80 sample=*sine
         <region> lokey=60 hikey=80 sample=*saw trigger=release
@@ -435,13 +435,13 @@ TEST_CASE("[Polyphony] Release voices yield to held notes at the engine polyphon
             { "note_off", 65, 100 }, { "note_off", 66, 100 }, { "note_off", 67, 100 } } );
 }
 
-TEST_CASE("[Polyphony] A release voice which finds only held notes does not start when release voices yield") // #1398
+TEST_CASE("[Polyphony] A release voice which finds only held notes does not start when release voices yield", "[polyphony]") // #1398
 {
     const YieldHint& hint = GENERATE(from_range(yieldHints));
     CAPTURE(hint.text);
     api::Synth synth;
     synth.addConstantSample("long.wav", 4.0f);
-    sfizz_set_num_voices(synth.get(), 4);
+    synth.setNumVoices(4);
     loadWithHint(synth, hint, R"(
         <region> lokey=60 hikey=70 sample=*sine
         <region> key=71 sample=long.wav loop_mode=one_shot
@@ -459,12 +459,12 @@ TEST_CASE("[Polyphony] A release voice which finds only held notes does not star
     REQUIRE( synth.keys() == (hint.yields ? Keys { 60, 61, 62, 71 } : Keys { 61, 62, 71, 71 }) );
 }
 
-TEST_CASE("[Polyphony] A new note takes a released note before a held one, unless release voices don't yield") // #1398
+TEST_CASE("[Polyphony] A new note takes a released note before a held one, unless release voices don't yield", "[polyphony]") // #1398
 {
     const YieldHint& hint = GENERATE(from_range(yieldHints));
     CAPTURE(hint.text);
     api::Synth synth;
-    sfizz_set_num_voices(synth.get(), 4);
+    synth.setNumVoices(4);
     loadWithHint(synth, hint, R"(<region> lokey=60 hikey=80 sample=*sine ampeg_release=5)");
     for (int key = 60; key < 64; ++key)
         synth.noteOn(0, key, 100);

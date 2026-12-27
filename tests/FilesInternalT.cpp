@@ -7,7 +7,6 @@
 #include "TestHelpers.h"
 #include "sfizz.h"
 #include "sfizz/Synth.h"
-#include "sfizz/Voice.h"
 #include "sfizz/FilePool.h"
 #include "sfizz/Wavetables.h"
 #include "sfizz/parser/Parser.h"
@@ -142,6 +141,38 @@ TEST_CASE("[Files] Lists the files on disk that a load did not find")
     REQUIRE(synth.getMissingFiles() == std::vector<std::string> { pathOf("absent.sfz") });
     synth.loadSfzString(dir / "main.sfz", "<region> sample=late.wav");
     REQUIRE(synth.getMissingFiles() == std::vector<std::string> { pathOf("late.wav") });
+    REQUIRE_FALSE(synth.loadSfzString(dir / "main.sfz", "#include \"regions.sfzh\""));
+    REQUIRE(synth.getMissingFiles() == std::vector<std::string> { pathOf("regions.sfzh") });
+}
+
+TEST_CASE("[Files] Absolute paths and parent directories on disk") // #1351
+{
+    TempDir tempDir { "sfizz_paths" };
+    const fs::path& dir = tempDir.path;
+    const std::string root = dir.generic_u8string();
+    const std::vector<float> samples(100, 0.5f);
+    for (const char* name : { "Programs", "Samples", "Includes" })
+        fs::create_directories(dir / name);
+
+    REQUIRE(writeMonoFloatWav(dir / "Samples" / "a.wav", samples, 44100));
+    fs::ofstream(dir / "Includes" / "map.sfzh") << "<region> sample=a.wav\n";
+    sfz::Synth synth;
+
+    SECTION("An absolute default_path and include")
+    {
+        REQUIRE(synth.loadSfzString(dir / "Programs" / "main.sfz",
+            "#define $ROOT " + root + "\n<control> default_path=$ROOT/Samples/\n#include \"$ROOT/Includes/map.sfzh\"\n"));
+    }
+
+    SECTION("Parents with backslashes")
+    {
+        REQUIRE(synth.loadSfzString(dir / "Programs" / "main.sfz", "<control> default_path=..\\Samples\\\n"
+            "#include \"..\\Includes\\map.sfzh\"\n"));
+    }
+
+    REQUIRE(synth.getMissingFiles().empty());
+    REQUIRE(synth.getNumRegions() == 1);
+    REQUIRE(synth.getNumPreloadedSamples() == 1);
 }
 
 TEST_CASE("[Files] FileDataHolder move assignment releases previous file")

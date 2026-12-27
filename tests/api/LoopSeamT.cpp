@@ -84,7 +84,7 @@ std::vector<float> renderNote(api::Synth& synth, const std::string& sfz, int blo
 
 } // namespace
 
-TEST_CASE("[Loop seam] Interpolation reads across the loop seam (issue #1091)") // #1354
+TEST_CASE("[Loop seam] Interpolation reads across the loop seam (issue #1091)", "[sample][loop]") // #1354
 {
     const int quality = GENERATE(Catch::Generators::range(0, 11));
     // Pitch ratios of about 1.02, 0.51 and 2.04: none land on integer positions

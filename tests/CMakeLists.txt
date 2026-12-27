@@ -26,7 +26,7 @@ endif()
 
 set(SFIZZ_TEST_SOURCES
     RegionWriteT.cpp
-    SfzExportT.cpp
+    SfzExportInternalT.cpp
     RoundTripHelpers.cpp
     TestHelpers.h
     TestHelpers.cpp
@@ -41,23 +41,23 @@ set(SFIZZ_TEST_SOURCES
     BufferT.cpp
     SIMDHelpersT.cpp
     ScopedFTZT.cpp
-    FilesT.cpp
+    FilesInternalT.cpp
     FileSourceT.cpp
     MidiStateT.cpp
     InterpolatorsT.cpp
-    LoopSeamT.cpp
+    LoopSeamInternalT.cpp
     SmoothersT.cpp
-    PolyphonyT.cpp
+    PolyphonyInternalT.cpp
     ActivationsT.cpp
-    RegionActivationT.cpp
+    RegionActivationInternalT.cpp
     SfzHelpersT.cpp
-    FlexEGT.cpp
+    FlexEGInternalT.cpp
     EventEnvelopesT.cpp
     MainT.cpp
-    SynthT.cpp
-    InstrumentSwitchT.cpp
+    SynthInternalT.cpp
+    LiveSettingsInternalT.cpp
     CurveT.cpp
-    RegionTriggersT.cpp
+    RegionTriggersInternalT.cpp
     FloatHelpersT.cpp
     RandomHelpersT.cpp
     WavetablesT.cpp
@@ -65,14 +65,14 @@ set(SFIZZ_TEST_SOURCES
     SwapAndPopT.cpp
     HandoffT.cpp
     TuningT.cpp
-    ConcurrencyT.cpp
-    ModulationsT.cpp
+    ConcurrencyInternalT.cpp
+    ModulationsInternalT.cpp
     LFOT.cpp
     MessagingT.cpp
-    LoggingT.cpp
+    LoggingInternalT.cpp
     OversamplerT.cpp
     MemoryT.cpp
-    AudioFilesT.cpp
+    AudioFilesInternalT.cpp
     MdaEffectsT.cpp
     StringsT.cpp
     DataHelpers.h
@@ -127,14 +127,19 @@ add_executable(sfizz_api_tests
     api/ApiHelpers.h
     api/ApiHelpers.cpp
     api/AudioFilesT.cpp
+    api/ChokingT.cpp
     api/ConcurrencyT.cpp
+    api/ControllersT.cpp
+    api/CurvesAndTuningT.cpp
     api/EffectsT.cpp
+    api/EnvelopesAndDelayT.cpp
     api/ExtendedCCsT.cpp
     api/FilesT.cpp
     api/FilterEqT.cpp
     api/FlexEGT.cpp
     api/HostFileSourceT.cpp
     api/InstrumentSwitchT.cpp
+    api/LiveSettingsT.cpp
     api/LoggingT.cpp
     api/LoopSeamT.cpp
     api/MinSampleRateT.cpp
@@ -148,8 +153,11 @@ add_executable(sfizz_api_tests
     api/RegionUpdateT.cpp
     api/RegionValuesSetT.cpp
     api/RegionValuesT.cpp
+    api/ReloadT.cpp
+    api/SamplePlaybackT.cpp
     api/SegmentWalkerT.cpp
     api/SfzExportT.cpp
+    api/SustainAndReleaseT.cpp
     api/SynthT.cpp
     api/VoiceGainStageT.cpp
     api/VoiceMessagesT.cpp

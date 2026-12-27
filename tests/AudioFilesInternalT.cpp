@@ -4,9 +4,6 @@
 // license. You should have receive a LICENSE.md file along with the code.
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
-#include "AudioSpan.h"
-#include "absl/types/span.h"
-#include "sfizz/Synth.h"
 #include "TestHelpers.h"
 #include "Catch.h"
 #include "st_audiofile.hpp"

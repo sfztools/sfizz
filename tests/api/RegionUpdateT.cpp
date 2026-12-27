@@ -25,7 +25,7 @@ int voicesOn(api::Synth& synth, int key)
 
 } // namespace
 
-TEST_CASE("[Region update] CC triggers and conditions changed by a message apply") // #1453
+TEST_CASE("[Region update] CC triggers and conditions changed by a message apply", "[message][cc]") // #1453
 {
     api::Synth synth { R"(
         <region> sample=*sine key=60 locc30=0 hicc30=64
@@ -53,7 +53,7 @@ TEST_CASE("[Region update] CC triggers and conditions changed by a message apply
     }
 }
 
-TEST_CASE("[Region update] Conditions changed by a message follow the current state") // #1482
+TEST_CASE("[Region update] Conditions changed by a message follow the current state", "[message]") // #1482
 {
     api::Synth synth { "<region> sample=*sine key=60" };
 
@@ -74,7 +74,7 @@ TEST_CASE("[Region update] Conditions changed by a message follow the current st
     }
 }
 
-TEST_CASE("[Region update] A message ignores what the region doesn't have, with a warning") // #1482
+TEST_CASE("[Region update] A message ignores what the region doesn't have, with a warning", "[message]") // #1482
 {
     api::Synth synth { "<region> sample=*sine key=60 ampeg_attack_oncc20=1" };
     synth.log();
@@ -100,7 +100,7 @@ TEST_CASE("[Region update] A message ignores what the region doesn't have, with 
     CHECK(synth.exportSfz() != before);
 }
 
-TEST_CASE("[Region update] Messages don't change the structure of a region") // #1482
+TEST_CASE("[Region update] Messages don't change the structure of a region", "[message]") // #1482
 {
     api::Synth synth { R"(
         <region> sample=*sine key=60 sw_last=24 sw_label=low cutoff=500 eg1_time1=1 eg1_level1=1

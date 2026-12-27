@@ -32,37 +32,37 @@ const std::string eq { R"(<region> sample=*saw key=60 eq1_type=peak eq1_frequenc
 
 } // namespace
 
-TEST_CASE("[FilterEq] A modulation with a depth of zero does not change the filter")
+TEST_CASE("[FilterEq] A modulation with a depth of zero does not change the filter", "[filter]")
 {
     const auto modulated = renderNote(filter + "cutoff_oncc20=0 resonance_oncc21=0 fil_gain_oncc22=0", 64, 100, 32);
     REQUIRE( api::maxDifference(renderNote(filter), modulated) <= 1e-6f );
 }
 
-TEST_CASE("[FilterEq] A controller changes the filter")
+TEST_CASE("[FilterEq] A controller changes the filter", "[filter][cc]")
 {
     const std::string sfz = filter + "cutoff_oncc20=2000";
     REQUIRE( api::maxDifference(renderNote(sfz, 0), renderNote(sfz, 127)) > 1e-4f );
 }
 
-TEST_CASE("[FilterEq] An envelope changes the filter within a block")
+TEST_CASE("[FilterEq] An envelope changes the filter within a block", "[filter]")
 {
     const auto modulated = renderNote(filter + "eg1_cutoff=5000 eg1_time1=0.001 eg1_level1=1 eg1_time2=0.1 eg1_level2=0 eg1_sustain=2");
     REQUIRE( api::maxDifference(renderNote(filter), modulated) > 1e-4f );
 }
 
-TEST_CASE("[FilterEq] A modulation with a depth of zero does not change the equalizer")
+TEST_CASE("[FilterEq] A modulation with a depth of zero does not change the equalizer", "[filter]")
 {
     const auto modulated = renderNote(eq + "eq1_frequency_oncc20=0 eq1_bandwidth_oncc21=0 eq1_gain_oncc22=0", 64, 100, 32);
     REQUIRE( api::maxDifference(renderNote(eq), modulated) <= 1e-6f );
 }
 
-TEST_CASE("[FilterEq] A controller changes the equalizer")
+TEST_CASE("[FilterEq] A controller changes the equalizer", "[filter][cc]")
 {
     const std::string sfz = eq + "eq1_gain_oncc20=12";
     REQUIRE( api::maxDifference(renderNote(sfz, 0), renderNote(sfz, 127)) > 1e-4f );
 }
 
-TEST_CASE("[FilterEq] An envelope changes the equalizer within a block")
+TEST_CASE("[FilterEq] An envelope changes the equalizer within a block", "[filter]")
 {
     const auto modulated = renderNote(eq + "eg1_eq1gain=12 eg1_time1=0.001 eg1_level1=1 eg1_time2=0.1 eg1_level2=0 eg1_sustain=2");
     REQUIRE( api::maxDifference(renderNote(eq), modulated) > 1e-4f );

@@ -72,36 +72,12 @@ void Synth::addConstantSample(const std::string& path, float seconds, float leve
 
 void Synth::addSample(const std::string& path, const std::vector<float>& frames)
 {
-    std::string wav;
-    const auto append = [&wav](uint32_t value, int numBytes) {
-        for (int i = 0; i < numBytes; ++i)
-            wav.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
-    };
-    const auto dataSize = static_cast<uint32_t>(2 * frames.size());
-    wav += "RIFF";
-    append(36 + dataSize, 4);
-    wav += "WAVEfmt ";
-    append(16, 4); // Size of the format chunk
-    append(1, 2); // PCM
-    append(1, 2); // Channels
-    append(sampleRate, 4);
-    append(2 * sampleRate, 4); // Bytes per second
-    append(2, 2); // Bytes per frame
-    append(16, 2); // Bits per sample
-    wav += "data";
-    append(dataSize, 4);
-    for (float frame : frames)
-        append(static_cast<uint16_t>(std::lround(frame * 32767.0f)), 2);
-
-    addFile(path, wav);
+    addFile(path, wavFile(frames));
 }
 
 void Synth::addTestFile(const std::string& path, const std::string& pathInSynth)
 {
-    std::ifstream stream { testFilesDirectory() + "/" + path, std::ios::binary };
-    INFO( path );
-    REQUIRE( stream.good() );
-    addFile(pathInSynth, { std::istreambuf_iterator<char> { stream }, {} });
+    addFile(pathInSynth, readTestFile(path));
 }
 
 void Synth::addFile(const std::string& path, const std::string& contents)
@@ -186,9 +162,10 @@ std::vector<int> Synth::voiceSlots()
 {
     const std::vector<int> voices = slots("/voice/slots");
     // The messages only reach the voices of the current instrument, while the
-    // number of voices counts those of the replaced ones too
+    // number of voices counts those of the replaced ones too. It also counts
+    // the voices which ended since the last render.
     if (numRetiring() == 0)
-        REQUIRE( std::min(static_cast<int>(voices.size()), read<int32_t>("/num_voices")) == numVoices() );
+        REQUIRE( std::min(static_cast<int>(voices.size()), read<int32_t>("/num_voices")) <= numVoices() );
 
     return voices;
 }
@@ -334,6 +311,40 @@ std::string testFilesDirectory()
     return directory && directory[0] != '\0' ? directory : SFIZZ_TEST_FILES;
 }
 
+std::string readTestFile(const std::string& path)
+{
+    std::ifstream stream { testFilesDirectory() + "/" + path, std::ios::binary };
+    INFO( path );
+    REQUIRE( stream.good() );
+    return { std::istreambuf_iterator<char> { stream }, {} };
+}
+
+std::string wavFile(const std::vector<float>& frames)
+{
+    std::string wav;
+    const auto append = [&wav](uint32_t value, int numBytes) {
+        for (int i = 0; i < numBytes; ++i)
+            wav.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
+    };
+    const auto dataSize = static_cast<uint32_t>(2 * frames.size());
+    wav += "RIFF";
+    append(36 + dataSize, 4);
+    wav += "WAVEfmt ";
+    append(16, 4); // Size of the format chunk
+    append(1, 2); // PCM
+    append(1, 2); // Channels
+    append(Synth::sampleRate, 4);
+    append(2 * Synth::sampleRate, 4); // Bytes per second
+    append(2, 2); // Bytes per frame
+    append(16, 2); // Bits per sample
+    wav += "data";
+    append(dataSize, 4);
+    for (float frame : frames)
+        append(static_cast<uint16_t>(std::lround(frame * 32767.0f)), 2);
+
+    return wav;
+}
+
 bool allFinite(const std::vector<float>& signal)
 {
     return std::all_of(signal.begin(), signal.end(), [](float x) { return std::isfinite(x); });
@@ -365,6 +376,35 @@ float maxDifference(const std::vector<float>& a, const std::vector<float>& b)
         difference = std::max(difference, std::abs(a[i] - b[i]));
 
     return difference;
+}
+
+bool allFinite(const Synth::Stereo& output)
+{
+    return allFinite(output.left) && allFinite(output.right);
+}
+
+float peak(const Synth::Stereo& output)
+{
+    return std::max(peak(output.left), peak(output.right));
+}
+
+float maxDifference(const Synth::Stereo& a, const Synth::Stereo& b)
+{
+    return std::max(maxDifference(a.left, b.left), maxDifference(a.right, b.right));
+}
+
+bool same(const std::vector<float>& a, const std::vector<float>& b)
+{
+    return maxDifference(a, b) == 0.0f;
+}
+
+std::vector<std::string> samplesOfNote(Synth& synth, int key)
+{
+    synth.noteOn(0, key, 100);
+    std::vector<std::string> samples = synth.playingSamples();
+    synth.noteOff(1, key, 0);
+    synth.allSoundOff();
+    return samples;
 }
 
 } // namespace api
