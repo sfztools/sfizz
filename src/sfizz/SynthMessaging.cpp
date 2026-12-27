@@ -597,10 +597,9 @@ bool sfz::Synth::queryInstrument(const char* path, sfizz_value_t& value) const n
 bool sfz::Synth::queryInstrumentValue(const Instrument& instrument, absl::string_view path, sfizz_value_t& value) noexcept
 {
     // Only what a load fixes: a path in this list can be read on the control
-    // thread while the audio thread plays the instrument. The sizes have the
-    // same type on every platform.
+    // thread while the audio thread plays the instrument
     if (path == "/num_regions")
-        value = sfizz_value_int64(static_cast<int64_t>(instrument.layers.size()));
+        value = sfizz_value_int(static_cast<int32_t>(instrument.layers.size()));
     else if (path == "/num_groups")
         value = sfizz_value_int(instrument.numGroups);
     else if (path == "/num_masters")
@@ -608,7 +607,7 @@ bool sfz::Synth::queryInstrumentValue(const Instrument& instrument, absl::string
     else if (path == "/num_curves")
         value = sfizz_value_int(static_cast<int32_t>(instrument.curves.getNumCurves()));
     else if (path == "/num_samples")
-        value = sfizz_value_int64(static_cast<int64_t>(instrument.numPreloadedSamples));
+        value = sfizz_value_int(static_cast<int32_t>(instrument.numPreloadedSamples));
     else if (path == "/num_outputs")
         value = sfizz_value_int(instrument.numOutputs);
     else if (path == "/octave_offset")

@@ -715,10 +715,3 @@ add_library(sfizz-git-build-id STATIC EXCLUDE_FROM_ALL
     "${PROJECT_BINARY_DIR}/git-build-id/GitBuildId.c")
 target_include_directories(sfizz-git-build-id PUBLIC "sfizz/git-build-id")
 add_dependencies(sfizz-git-build-id sfizz-generate-git-build-id)
-
-# Doxygen (generated in binary dir, never polluting source tree)
-configure_file(
-    "${PROJECT_SOURCE_DIR}/scripts/doxygen/Doxyfile.in"
-    "${PROJECT_BINARY_DIR}/Doxyfile"
-    @ONLY
-)
