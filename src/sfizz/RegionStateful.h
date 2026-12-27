@@ -23,16 +23,6 @@ namespace sfz {
 float noteGain(const Region& region, int noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet) noexcept;
 
 /**
- * @brief Get the additional crossfade gain of the region depending on the
- * CC values
- *
- * @param region
- * @param midiState
- * @return float
- */
-float crossfadeGain(const Region& region, const MidiState& midiState) noexcept;
-
-/**
  * @brief Get the base volume of the region depending on which note has been
  * pressed to trigger the region.
  *

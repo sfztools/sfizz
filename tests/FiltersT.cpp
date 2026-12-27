@@ -5,14 +5,11 @@
 // If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
 
 #include "sfizz/SfzFilter.h"
-#include "sfizz/Synth.h"
-#include "sfizz/AudioBuffer.h"
 #include "Catch.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
-#include <string>
 #include <vector>
 
 using namespace Catch::literals;
@@ -540,26 +537,6 @@ TEST_CASE("[Filters] Equalizers remain finite and bounded when modulated")
             REQUIRE(std::abs(sample) < 1e6f);
         }
     }
-}
-
-TEST_CASE("[Filters] A cutoff opcode over 20 kHz has an effect at 96 kHz")
-{
-    const auto render = [](const std::string& cutoff) {
-        sfz::Synth synth;
-        synth.setSampleRate(96000.0f);
-        synth.setSamplesPerBlock(1024);
-        synth.loadSfzString("/filters.sfz",
-            "<region> sample=*saw key=60 fil_type=lpf_2p cutoff=" + cutoff);
-        sfz::AudioBuffer<float> buffer { 2, 1024 };
-        synth.noteOn(0, 60, 127);
-        synth.renderBlock(buffer);
-        const auto left = buffer.getConstSpan(0);
-        return std::vector<float>(left.begin(), left.end());
-    };
-
-    const auto at20k = render("20000");
-    REQUIRE(std::any_of(at20k.begin(), at20k.end(), [](float x) { return x != 0.0f; }));
-    REQUIRE(at20k != render("30000"));
 }
 
 TEST_CASE("[Filters] lpf_2p stays stable when cutoff moves quickly")

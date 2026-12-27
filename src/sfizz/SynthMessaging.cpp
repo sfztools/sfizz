@@ -73,6 +73,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/num_voices", "") { m.reply(getNumVoices()); } break;
         MATCH("/preload_size", "") { m.reply(sfizz_value_int64(static_cast<int64_t>(getPreloadSize()))); } break;
         MATCH("/num_active_voices", "") { m.reply(uint32_t(getNumActiveVoices())); } break;
+        MATCH("/retiring/count", "") { m.reply(getNumRetiringInstruments()); } break;
         //----------------------------------------------------------------------
         MATCH("/sw/last/current", "") { m.reply(instrument.activations.getCurrentSwitch()); } break;
         //----------------------------------------------------------------------
@@ -444,6 +445,7 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/pitcheg_dynamic", "T") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
         MATCH("/region&/pitcheg_dynamic", "F") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
         MATCH("/region&/pitcheg_dynamic", "s") { m.set(&Region::pitchEG, &EGDescription::dynamic, Default::egDynamic); } break;
+        MATCH("/region&/polyphony", "") { m.reply(&Region::polyphony); } break;
         MATCH("/region&/note_polyphony", "") { m.reply(&Region::notePolyphony); } break;
         MATCH("/region&/note_polyphony", "i") { m.set(&Region::notePolyphony, Default::notePolyphony); } break;
         MATCH("/region&/rt_dead", "") { m.reply(&Region::rtDead); } break;
@@ -549,6 +551,9 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/eg&/point&/curve", "i") { m.set(&FlexEGPoint::curveIndex, Default::curveCC); } break;
         MATCH("/region&/eg&/point&/shape", "") { if (auto point = m.getEGPoint()) m.reply(point->shape()); } break;
         //----------------------------------------------------------------------
+        MATCH("/voice/slots", "") { m.replyVoiceSlots(); } break;
+        MATCH("/voice&/region", "") { if (auto voice = m.getVoice()) m.reply(voice->getRegion()->getId().number()); } break;
+        MATCH("/voice&/state", "") { m.replyVoiceState(); } break;
         MATCH("/voice&/trigger_value", "") { m.reply(&TriggerEvent::value); } break;
         MATCH("/voice&/trigger_number", "") { m.reply(&TriggerEvent::number); } break;
         MATCH("/voice&/trigger_type", "") { m.reply(&TriggerEvent::type); } break;

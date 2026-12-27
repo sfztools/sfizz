@@ -106,12 +106,6 @@ public:
      */
     std::vector<Voice*>& getActiveVoices() noexcept { return voices; }
     /**
-     * @brief Get the regions in the set
-     *
-     * @return const std::vector<Region*>&
-     */
-    const std::vector<Region*>& getRegions() const noexcept { return regions; }
-    /**
      * @brief Get the region subsets in this set
      *
      * @return const std::vector<RegionSet*>&

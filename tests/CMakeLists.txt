@@ -25,12 +25,9 @@ if(EMSCRIPTEN)
 endif()
 
 set(SFIZZ_TEST_SOURCES
-    DirectRegionT.cpp
-    RegionValuesT.cpp
     RegionWriteT.cpp
-    SfzExportT.cpp
+    SfzExportInternalT.cpp
     RoundTripHelpers.cpp
-    RegionValuesSetT.cpp
     TestHelpers.h
     TestHelpers.cpp
     ParsingT.cpp
@@ -41,38 +38,28 @@ set(SFIZZ_TEST_SOURCES
     EGDescriptionT.cpp
     RangeT.cpp
     OpcodeT.cpp
-    OptionsT.cpp
     BufferT.cpp
     SIMDHelpersT.cpp
     ScopedFTZT.cpp
-    FilesT.cpp
+    FilesInternalT.cpp
     FileSourceT.cpp
-    HostFileSourceT.cpp
-    FilterEqT.cpp
     FilterT.cpp
     FiltersT.cpp
     MidiStateT.cpp
-    ModConstantT.cpp
-    SegmentWalkerT.cpp
-    VoiceGainStageT.cpp
     InterpolatorsT.cpp
-    LoopSeamT.cpp
-    VoiceStartT.cpp
-    MinSampleRateT.cpp
+    LoopSeamInternalT.cpp
     SmoothersT.cpp
-    PolyphonyT.cpp
+    PolyphonyInternalT.cpp
     ActivationsT.cpp
-    RegionActivationT.cpp
-    RegionValueComputationsT.cpp
+    RegionActivationInternalT.cpp
     SfzHelpersT.cpp
-    FlexEGT.cpp
+    FlexEGInternalT.cpp
     EventEnvelopesT.cpp
     MainT.cpp
-    SynthT.cpp
-    InstrumentSwitchT.cpp
+    SynthInternalT.cpp
+    LiveSettingsInternalT.cpp
     CurveT.cpp
-    RegionTriggersT.cpp
-    RegionUpdateT.cpp
+    RegionTriggersInternalT.cpp
     FloatHelpersT.cpp
     RandomHelpersT.cpp
     WavetablesT.cpp
@@ -80,14 +67,14 @@ set(SFIZZ_TEST_SOURCES
     SwapAndPopT.cpp
     HandoffT.cpp
     TuningT.cpp
-    ConcurrencyT.cpp
-    ModulationsT.cpp
+    ConcurrencyInternalT.cpp
+    ModulationsInternalT.cpp
     LFOT.cpp
     MessagingT.cpp
-    LoggingT.cpp
+    LoggingInternalT.cpp
     OversamplerT.cpp
     MemoryT.cpp
-    AudioFilesT.cpp
+    AudioFilesInternalT.cpp
     MdaEffectsT.cpp
     StringsT.cpp
     DataHelpers.h
@@ -137,6 +124,61 @@ target_link_libraries(sfizz_tests PRIVATE
 sfizz_enable_lto_if_needed(sfizz_tests)
 sfizz_enable_fast_math(sfizz_tests)
 catch_discover_tests(sfizz_tests)
+
+# The tests which only use the public API, without the internal headers
+add_executable(sfizz_api_tests
+    api/ApiHelpers.h
+    api/ApiHelpers.cpp
+    api/AudioFilesT.cpp
+    api/ChokingT.cpp
+    api/ConcurrencyT.cpp
+    api/ControllersT.cpp
+    api/CurvesAndTuningT.cpp
+    api/EffectsT.cpp
+    api/EnvelopesAndDelayT.cpp
+    api/ExtendedCCsT.cpp
+    api/FilesT.cpp
+    api/FilterEqT.cpp
+    api/FlexEGT.cpp
+    api/HostFileSourceT.cpp
+    api/InstrumentSwitchT.cpp
+    api/LiveSettingsT.cpp
+    api/LoggingT.cpp
+    api/LoopSeamT.cpp
+    api/MinSampleRateT.cpp
+    api/ModConstantT.cpp
+    api/ModulationsT.cpp
+    api/OptionsT.cpp
+    api/PolyphonyT.cpp
+    api/RegionActivationT.cpp
+    api/RegionGainsT.cpp
+    api/RegionTriggersT.cpp
+    api/RegionUpdateT.cpp
+    api/RegionValuesSetT.cpp
+    api/RegionValuesT.cpp
+    api/ReloadT.cpp
+    api/SamplePlaybackT.cpp
+    api/SegmentWalkerT.cpp
+    api/SfzExportT.cpp
+    api/SustainAndReleaseT.cpp
+    api/SynthT.cpp
+    api/VoiceGainStageT.cpp
+    api/VoiceMessagesT.cpp
+    api/VoiceStartT.cpp
+    Catch.h
+)
+target_link_libraries(sfizz_api_tests PRIVATE
+    Catch2::Catch2WithMain
+    sfizz::static
+    sfizz_compile_options
+)
+target_compile_definitions(sfizz_api_tests PRIVATE
+    "SFIZZ_TEST_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/TestFiles\""
+    $<$<BOOL:${SFIZZ_USE_SNDFILE}>:SFIZZ_USE_SNDFILE=1>
+)
+sfizz_enable_lto_if_needed(sfizz_api_tests)
+add_dependencies(sfizz_tests sfizz_api_tests)
+catch_discover_tests(sfizz_api_tests)
 
 if(NOT SFIZZ_ASAN AND NOT SFIZZ_TSAN)
     add_executable(sfizz_rt_tests
