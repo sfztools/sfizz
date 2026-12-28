@@ -46,7 +46,7 @@ void sfz::FilterHolder::setup(ModMatrix& modMatrix, const CurveSet& curves, cons
     for (const auto& mod : description->veltrackCC) {
         const auto& curve = curves.getCurve(mod.data.curve);
         const float value = resources.getMidiState().getCCValue(mod.cc);
-        veltrack += curve.evalNormalized(value) * mod.data.modifier;
+        veltrack += curve.evalCC(mod.cc, value) * mod.data.modifier;
     }
     baseCutoff *= centsFactor(veltrack * velocity);
     baseCutoff = Default::filterCutoff.bounds.clamp(baseCutoff);

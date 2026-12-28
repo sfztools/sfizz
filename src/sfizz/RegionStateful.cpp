@@ -110,7 +110,7 @@ float velocityCurve(const Region& region, float velocity, const MidiState& midiS
     for (const auto& mod : region.ampVeltrackCC) {
         const auto& curve = curveSet.getCurve(mod.data.curve);
         const float value = midiState.getCCValue(mod.cc);
-        veltrack += curve.evalNormalized(value) * mod.data.modifier;
+        veltrack += curve.evalCC(mod.cc, value) * mod.data.modifier;
     }
 
     gain = std::fabs(veltrack) * (1.0f - gain);
@@ -133,7 +133,7 @@ float basePitchVariation(const Region& region, float noteNumber, float velocity,
     for (const auto& mod : region.pitchVeltrackCC) {
         const auto& curve = curveSet.getCurve(mod.data.curve);
         const float value = midiState.getCCValue(mod.cc);
-        veltrack += curve.evalNormalized(value) * mod.data.modifier;
+        veltrack += curve.evalCC(mod.cc, value) * mod.data.modifier;
     }
 
     pitchVariationInCents += velocity * veltrack; // track velocity
