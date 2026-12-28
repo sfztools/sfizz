@@ -301,6 +301,7 @@ This project tries to adhere to [Semantic Versioning][2].
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
 - Every OSC message allocated memory on the audio thread
+- `/cc/slots` did not have the CCs that the effects follow through `param_offset`
 - The loop points and wavetable information after 2 GB in a sample file were
   lost where `long` has 32 bits (Windows, WebAssembly)
 - On Windows, an SFZ file whose path is not in the system code page could throw
