@@ -37,7 +37,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -76,7 +76,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -118,7 +118,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -162,7 +162,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -218,7 +218,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -257,7 +257,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -295,7 +295,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -339,7 +339,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -392,7 +392,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Linux-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -429,7 +429,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}/cpm-cache" >> "$GITHUB_ENV"
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-macOS-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
@@ -497,7 +497,7 @@ jobs:
         run: echo "CPM_SOURCE_CACHE=${{ runner.temp }}\cpm-cache" >> $env:GITHUB_ENV
       - name: Cache CPM dependencies
         id: cpm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Windows-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}

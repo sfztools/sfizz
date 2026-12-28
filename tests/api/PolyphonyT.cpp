@@ -220,9 +220,10 @@ TEST_CASE("[Polyphony] note_polyphony applies to the release voices that the sus
     synth.cc(20, 64, 0);
     synth.settle();
     // A note only stops the softer ones
-    REQUIRE( synth.voices() == (louder
-        ? Voices { { "note_off", 48, 63 } }
-        : Voices { { "note_off", 48, 61 }, { "note_off", 48, 62 }, { "note_off", 48, 63 } }) );
+    if (louder)
+        REQUIRE( synth.voices() == Voices { { "note_off", 48, 63 } } );
+    else
+        REQUIRE( synth.voices() == Voices { { "note_off", 48, 61 }, { "note_off", 48, 62 }, { "note_off", 48, 63 } } );
 }
 
 TEST_CASE("[Polyphony] A note and its release voice choke each other", "[polyphony][choke]") // #634

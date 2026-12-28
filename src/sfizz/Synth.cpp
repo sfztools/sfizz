@@ -246,6 +246,9 @@ void Synth::playOut(Instrument* previous) noexcept
                 oldest = &retiring;
         }
 
+        if (!oldest)
+            break;
+
         resources_.getLogger().log(LogMessage::Warning,
             "Too many replaced instruments play out; stopping the notes of the oldest");
         (*oldest)->forEachActiveVoice([](Voice& voice) { voice.reset(); });
