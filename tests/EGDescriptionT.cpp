@@ -6,6 +6,7 @@
 
 
 #include "sfizz/EGDescription.h"
+#include "sfizz/RandomGenerators.h"
 #include "sfizz/SfzHelpers.h"
 #include "Catch.h"
 using namespace Catch::literals;
@@ -14,7 +15,8 @@ using namespace sfz::literals;
 TEST_CASE("[EGDescription] Attack range")
 {
     sfz::EGDescription eg;
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     eg.attack = 1;
     eg.vel2attack = -1.27f;
@@ -38,7 +40,8 @@ TEST_CASE("[EGDescription] Attack range")
 TEST_CASE("[EGDescription] Delay range")
 {
     sfz::EGDescription eg;
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     eg.delay = 1;
     eg.vel2delay = -1.27f;
@@ -62,7 +65,8 @@ TEST_CASE("[EGDescription] Delay range")
 TEST_CASE("[EGDescription] Decay range")
 {
     sfz::EGDescription eg;
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     eg.decay = 1.0f;
     eg.vel2decay = -1.27f;
@@ -86,7 +90,8 @@ TEST_CASE("[EGDescription] Decay range")
 TEST_CASE("[EGDescription] Release range")
 {
     sfz::EGDescription eg;
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     eg.release = 1;
     eg.vel2release = -1.27f;
@@ -110,7 +115,8 @@ TEST_CASE("[EGDescription] Release range")
 TEST_CASE("[EGDescription] Hold range")
 {
     sfz::EGDescription eg;
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     eg.hold = 1;
     eg.vel2hold = -1.27f;
@@ -134,7 +140,8 @@ TEST_CASE("[EGDescription] Hold range")
 TEST_CASE("[EGDescription] Sustain level")
 {
     sfz::EGDescription eg;
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     eg.sustain = 50;
     eg.vel2sustain = -100;
@@ -158,7 +165,8 @@ TEST_CASE("[EGDescription] Sustain level")
 TEST_CASE("[EGDescription] Start level")
 {
     sfz::EGDescription eg;
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     eg.start = 0;
     eg.ccStart[63].modifier = 127.0f;

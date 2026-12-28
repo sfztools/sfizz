@@ -31,6 +31,7 @@ If a test of `api/` needs a value that no message gives, propose the message fir
 | Audio files and wavetables | `AudioFilesT` | `AudioFilesInternalT`, `WavetablesT` |
 | Files that the host gives | `HostFileSourceT` | `FileSourceT` |
 | Loading a file while notes play | `InstrumentSwitchT`, `ReloadT` | `HandoffT` |
+| Random values and their seed | `RandomT` | `RandomHelpersT` |
 | Settings of the host | `OptionsT`, `LiveSettingsT` | `LiveSettingsInternalT` |
 | Messages to the regions and the voices | `RegionValuesT`, `RegionValuesSetT`, `RegionUpdateT`, `VoiceMessagesT` | `MessagingT` |
 | Saving SFZ files | `SfzExportT` | `SfzExportInternalT`, `RegionWriteT` |

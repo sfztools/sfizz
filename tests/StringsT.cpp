@@ -28,6 +28,7 @@ std::vector<float> makeImpulse()
     return input;
 }
 
+#if SFIZZ_CPU_FAMILY_X86_64 || SFIZZ_CPU_FAMILY_I386
 std::vector<float> renderArray(sfz::fx::ResonantArray& array, unsigned numStrings)
 {
     // The unused entries hold values that would be heard if they were read
@@ -69,6 +70,7 @@ void checkAgainstScalar()
         CHECK(countDifferences(renderArray(array, numStrings), renderArray(scalar, numStrings)) == 0);
     }
 }
+#endif
 
 } // namespace
 

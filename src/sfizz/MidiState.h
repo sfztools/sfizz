@@ -14,6 +14,8 @@
 
 namespace sfz
 {
+class RandomGenerators;
+
 /**
  * @brief Holds the current "MIDI state", meaning the known state of all CCs
  * currently, as well as the note velocities that triggered the currently
@@ -23,7 +25,10 @@ namespace sfz
 class MidiState
 {
 public:
-    MidiState();
+    /**
+     * @param random the generators of the synth, which have to outlive this
+     */
+    explicit MidiState(RandomGenerators& random);
 
     /**
      * @brief Set the pitch of a note, before its note on event
@@ -95,6 +100,14 @@ public:
      * @return float
      */
     float getNoteVelocity(int noteNumber) const noexcept;
+
+    /**
+     * @brief Get the velocity of the last note off for a given note
+     *
+     * @param noteNumber
+     * @return float
+     */
+    float getNoteOffVelocity(int noteNumber) const noexcept;
 
     /**
      * @brief Get the velocity override value (sw_vel in SFZ)
@@ -418,6 +431,11 @@ private:
     MidiNoteArray<float> lastNoteVelocities;
 
     /**
+     * @brief Stores the velocity of the last note off for each note.
+     */
+    MidiNoteArray<float> lastNoteOffVelocities {};
+
+    /**
      * @brief Velocity override value (sw_vel in SFZ)
      */
     float velocityOverride;
@@ -492,8 +510,7 @@ private:
     int samplesPerBlock { config::defaultSamplesPerBlock };
     float alternate { 1.0f };
     unsigned internalClock { 0 };
-    fast_real_distribution<float> unipolarDist { 0.0f, 1.0f };
-    fast_real_distribution<float> bipolarDist { -1.0f, 1.0f };
+    RandomGenerators& random;
 };
 
 /**

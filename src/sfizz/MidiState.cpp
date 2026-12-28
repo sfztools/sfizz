@@ -8,9 +8,11 @@
 #include "utility/Macros.h"
 #include "utility/Debug.h"
 #include "MathHelpers.h"
+#include "RandomGenerators.h"
 #include <iterator>
 
-sfz::MidiState::MidiState()
+sfz::MidiState::MidiState(RandomGenerators& random)
+    : random(random)
 {
     for (PerNoteState& note : perNoteStates) {
         // Room for the current value and the end of a ramp too
@@ -60,8 +62,8 @@ void sfz::MidiState::noteOnEvent(int delay, int noteNumber, float velocity) noex
         noteStates[noteNumber] = true;
         ccEvent(delay, ExtendedCCs::noteOnVelocity, velocity);
         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(key));
-        ccEvent(delay, ExtendedCCs::unipolarRandom, unipolarDist(Random::randomGenerator));
-        ccEvent(delay, ExtendedCCs::bipolarRandom, bipolarDist(Random::randomGenerator));
+        ccEvent(delay, ExtendedCCs::unipolarRandom, random.ccValue(0.0f, 1.0f));
+        ccEvent(delay, ExtendedCCs::bipolarRandom, random.ccValue(-1.0f, 1.0f));
         ccEvent(delay, ExtendedCCs::keyboardNoteGate, activeNotes > 0 ? 1.0f : 0.0f);
         ccEvent(delay, AriaExtendedCCs::keydelta, keydelta);
         ccEvent(delay, AriaExtendedCCs::absoluteKeydelta, std::abs(keydelta));
@@ -78,13 +80,13 @@ void sfz::MidiState::noteOffEvent(int delay, int noteNumber, float velocity) noe
     ASSERT(delay >= 0);
     ASSERT(noteNumber >= 0 && noteNumber <= 127);
     ASSERT(velocity >= 0.0 && velocity <= 1.0);
-    UNUSED(velocity);
     if (noteNumber >= 0 && noteNumber < 128) {
+        lastNoteOffVelocities[noteNumber] = velocity;
         noteOffTimes[noteNumber] = internalClock + static_cast<unsigned>(delay);
         ccEvent(delay, ExtendedCCs::noteOffVelocity, velocity);
         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(getNoteKey(noteNumber)));
-        ccEvent(delay, ExtendedCCs::unipolarRandom, unipolarDist(Random::randomGenerator));
-        ccEvent(delay, ExtendedCCs::bipolarRandom, bipolarDist(Random::randomGenerator));
+        ccEvent(delay, ExtendedCCs::unipolarRandom, random.ccValue(0.0f, 1.0f));
+        ccEvent(delay, ExtendedCCs::bipolarRandom, random.ccValue(-1.0f, 1.0f));
         if (activeNotes > 0)
             activeNotes--;
         noteStates[noteNumber] = false;
@@ -296,6 +298,13 @@ float sfz::MidiState::getNoteVelocity(int noteNumber) const noexcept
     return lastNoteVelocities[noteNumber];
 }
 
+float sfz::MidiState::getNoteOffVelocity(int noteNumber) const noexcept
+{
+    ASSERT(noteNumber >= 0 && noteNumber <= 127);
+
+    return lastNoteOffVelocities[noteNumber];
+}
+
 float sfz::MidiState::getVelocityOverride() const noexcept
 {
     return velocityOverride;
@@ -440,6 +449,7 @@ void sfz::MidiState::resetNoteStates() noexcept
     for (auto& velocity: lastNoteVelocities)
         velocity = 0.0f;
 
+    absl::c_fill(lastNoteOffVelocities, 0.0f);
     velocityOverride = 0.0f;
     activeNotes = 0;
     internalClock = 0;

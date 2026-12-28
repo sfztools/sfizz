@@ -6,7 +6,6 @@
 
 #include "Config.h"
 #include "HostFileSource.h"
-#include "HostOptions.h"
 #include "Synth.h"
 #include "Messaging.h"
 #include "utility/U8Strings.h"
@@ -367,12 +366,7 @@ bool sfizz_set_option(sfizz_synth_t* synth, const char* path, sfizz_value_t valu
     if (synth == nullptr || path == nullptr)
         return false;
 
-    const absl::optional<sfz::HostOption> option = sfz::findHostOption(path);
-    if (!option)
-        return false;
-
-    const absl::optional<float> numeric = sfz::hostOptionSpec(*option).fromValue(value);
-    return numeric && synth->synth.setOption(*option, *numeric);
+    return synth->synth.setOption(path, value);
 }
 
 bool sfizz_get_option(sfizz_synth_t* synth, const char* path, sfizz_value_t* value)
@@ -381,8 +375,8 @@ bool sfizz_get_option(sfizz_synth_t* synth, const char* path, sfizz_value_t* val
         return false;
 
     const absl::string_view name { path };
-    if (const absl::optional<sfz::HostOption> option = sfz::findHostOption(name))
-        *value = sfz::hostOptionSpec(*option).toValue(synth->synth.getOption(*option));
+    if (const absl::optional<sfizz_value_t> option = synth->synth.getOption(name))
+        *value = *option;
     else if (name == "/num_voices")
         *value = sfizz_value_int(synth->synth.getNumVoices());
     else if (name == "/preload_size")

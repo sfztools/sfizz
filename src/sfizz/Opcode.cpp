@@ -28,11 +28,9 @@ Opcode::Opcode(absl::string_view inputOpcode, absl::string_view inputValue)
     , category(identifyCategory(inputOpcode))
 {
     size_t nextCharIndex { 0 };
-    int parameterPosition { 0 };
     auto nextNumIndex = name.find_first_of("1234567890");
     while (nextNumIndex != name.npos) {
         const auto numLetters = nextNumIndex - nextCharIndex;
-        parameterPosition += numLetters;
         lettersOnlyHash = hashNoAmpersand(name.substr(nextCharIndex, numLetters), lettersOnlyHash);
         nextCharIndex = name.find_first_not_of("1234567890", nextNumIndex);
 

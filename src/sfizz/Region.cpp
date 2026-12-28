@@ -8,6 +8,7 @@
 #include "Defaults.h"
 #include "Opcode.h"
 #include "MathHelpers.h"
+#include "RandomGenerators.h"
 #include "utility/SwapAndPop.h"
 #include "utility/StringViewHelpers.h"
 #include "utility/Macros.h"
@@ -17,7 +18,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/match.h"
 #include "absl/algorithm/container.h"
-#include <random>
 #include <cassert>
 
 #include <utility>
@@ -1949,15 +1949,14 @@ float sfz::Region::getBaseGain() const noexcept
     return baseGain;
 }
 
-float sfz::Region::getPhase() const noexcept
+float sfz::Region::getPhase(RandomGenerators& random) const noexcept
 {
     float phase;
     if (oscillatorPhase >= 0)
         phase = oscillatorPhase;
-    else {
-        fast_real_distribution<float> phaseDist { 0.0001f, 0.9999f };
-        phase = phaseDist(Random::randomGenerator);
-    }
+    else
+        phase = random.eventValue(0.0001f, 0.9999f);
+
     return phase;
 }
 

@@ -7,6 +7,7 @@
 #include "sfizz/Activations.h"
 #include "sfizz/Layer.h"
 #include "sfizz/MidiState.h"
+#include "sfizz/RandomGenerators.h"
 #include "sfizz/Region.h"
 #include "Catch.h"
 #include <vector>
@@ -24,7 +25,8 @@ Layers list(absl::Span<sfz::Layer* const> layers)
 
 TEST_CASE("[Activations] The layers are listed for the events of their regions")
 {
-    sfz::MidiState midiState;
+    sfz::RandomGenerators random;
+    sfz::MidiState midiState { random };
     sfz::Layer first { 0, "", midiState };
     sfz::Layer second { 1, "", midiState };
     sfz::Layer third { 2, "", midiState };
@@ -57,7 +59,8 @@ TEST_CASE("[Activations] The layers are listed for the events of their regions")
 
 TEST_CASE("[Activations] The keyswitches follow the notes")
 {
-    sfz::MidiState midiState;
+    sfz::RandomGenerators random;
+    sfz::MidiState midiState { random };
     sfz::Layer layer { 0, "", midiState };
     sfz::Region& region = layer.getRegion();
     sfz::Activations activations;
@@ -151,7 +154,8 @@ TEST_CASE("[Activations] The keyswitches follow the notes")
 
 TEST_CASE("[Activations] The keyswitches of the previous version of a file")
 {
-    sfz::MidiState midiState;
+    sfz::RandomGenerators random;
+    sfz::MidiState midiState { random };
     sfz::Layer layer { 0, "", midiState };
     layer.getRegion().lastKeyswitchRange = { 30, 33 };
     sfz::Activations previous;

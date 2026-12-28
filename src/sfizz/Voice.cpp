@@ -29,6 +29,7 @@
 #include "OversamplerHelpers.h"
 #include "Panning.h"
 #include "PowerFollower.h"
+#include "RandomGenerators.h"
 #include "SfzHelpers.h"
 #include "SIMDHelpers.h"
 #include "Smoothers.h"
@@ -461,6 +462,8 @@ struct Voice::Impl
     float waveLeftGain_[config::oscillatorsPerVoice] {};
     float waveRightGain_[config::oscillatorsPerVoice] {};
 
+    // Seeded when a voice starts
+    fast_rand noiseGenerator_;
     fast_real_distribution<float> uniformNoiseDist_ { -config::uniformNoiseBounds, config::uniformNoiseBounds };
     fast_gaussian_generator<float> gaussianNoiseDist_ { 0.0f, config::noiseVariance };
 
@@ -570,6 +573,9 @@ const ExtendedCCValues& Voice::getExtendedCCValues() const noexcept
 void Voice::Impl::updateExtendedCCValues() noexcept
 {
     MidiState& midiState = resources_.getMidiState();
+    // The value of the trigger event is the velocity of the note on
+    extendedCCValues_.noteOffVelocity = triggerEvent_.type == TriggerEventType::NoteOff ?
+        midiState.getNoteOffVelocity(triggerEvent_.number) : 0.0f;
     extendedCCValues_.unipolar = midiState.getCCValue(ExtendedCCs::unipolarRandom);
     extendedCCValues_.bipolar = midiState.getCCValue(ExtendedCCs::bipolarRandom);
     extendedCCValues_.alternate = midiState.getCCValue(ExtendedCCs::alternate);
@@ -585,6 +591,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     Resources& resources = impl.resources_;
     MidiState& midiState = resources.getMidiState();
     CurveSet& curveSet = instrument.curves;
+    RandomGenerators& random = resources.getRandom();
 
     impl.instrument_ = &instrument;
     impl.layer_ = &layer;
@@ -614,7 +621,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
 
     impl.triggerDelay_ = delay;
     impl.firstFill_ = true;
-    impl.initialDelay_ = delay + static_cast<int>(regionDelay(region, ccs) * impl.sampleRate_);
+    impl.initialDelay_ = delay + static_cast<int>(regionDelay(region, ccs, random) * impl.sampleRate_);
     if (region.syncBeats > 0.0f) {
         const BeatClock& beatClock = resources.getBeatClock();
         if (beatClock.isPlaying()) {
@@ -641,6 +648,12 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
             default:
             case hash("*silence"):
                 break;
+            case hash("*noise"):
+                impl.noiseGenerator_.seed(random.nextNoiseSeed());
+                break;
+            case hash("*gnoise"):
+                impl.gaussianNoiseDist_.seed(random.nextNoiseSeed());
+                break;
             case hash("*sine"):
                 wave = WavetablePool::getWaveSin();
                 break;
@@ -656,7 +669,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
                 break;
             }
         }
-        const float phase = region.getPhase();
+        const float phase = region.getPhase(random);
         const int quality =
             region.oscillatorQuality.value_or(Default::oscillatorQuality);
         for (WavetableOscillator& osc : impl.waveOscillators_) {
@@ -677,7 +690,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
         }
         impl.updateLoopInformation();
         impl.speedRatio_ = static_cast<float>(impl.currentPromise_->information.sampleRate / impl.sampleRate_);
-        impl.sourcePosition_ = sampleOffset(region, ccs);
+        impl.sourcePosition_ = sampleOffset(region, ccs, random);
         if (instrument.oversampling > 1) {
             for (Downsampler& downsampler : impl.downsamplers_)
                 downsampler.clear();
@@ -693,7 +706,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.noteOnCount_ = midiState.getNoteOnCount(perNoteNumber);
     impl.glideInCents_ = 0.0f;
 
-    impl.pitchRatio_ = basePitchVariation(region, numberRetuned, impl.triggerEvent_.value, ccs, curveSet);
+    impl.pitchRatio_ = basePitchVariation(region, numberRetuned, impl.triggerEvent_.value, ccs, curveSet, random);
 
     // apply stretch tuning if set
     absl::optional<StretchTuning>& stretch = resources.getStretch();
@@ -701,7 +714,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
         impl.pitchRatio_ *= stretch->getRatioForFractionalKey(numberRetuned);
 
     impl.pitchKeycenter_ = region.pitchKeycenter;
-    impl.baseVolumedB_ = baseVolumedB(region, midiState, impl.triggerEvent_.number);
+    impl.baseVolumedB_ = baseVolumedB(region, midiState, impl.triggerEvent_.number, random);
     impl.baseGain_ = region.getBaseGain();
     if (impl.triggerEvent_.type != TriggerEventType::CC || region.velocityOverride == VelocityOverride::previous)
         impl.baseGain_ *= noteGain(region, impl.triggerEvent_.key, impl.triggerEvent_.value, ccs, curveSet);
@@ -1826,7 +1839,7 @@ void Voice::Impl::readSegment(const ReadSegment& segment)
     // Near the loop seam, copy what the voice plays around the seam into
     // windows, and interpolate from there.
     float windows[NumChannels][windowSize];
-    const float* bases[NumChannels];
+    const float* bases[NumChannels] {};
     int64_t baseFirst = 0; // source frame at bases[c][0]
     switch (segment.zone) {
     case ReadSegment::kPlain:
@@ -2018,9 +2031,8 @@ void Voice::Impl::fillWithGenerator(AudioSpan<float> buffer) noexcept
     const auto rightSpan  = buffer.getSpan(1);
 
     if (region_->sampleId.filename() == "*noise") {
-        auto& rng = Random::randomGenerator;
         auto gen = [&]() {
-            return uniformNoiseDist_(rng);
+            return uniformNoiseDist_(noiseGenerator_);
         };
         absl::c_generate(leftSpan, gen);
         absl::c_generate(rightSpan, gen);

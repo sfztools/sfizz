@@ -9,10 +9,9 @@
 
 namespace sfz {
 
-float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber) noexcept
+float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber, RandomGenerators& random) noexcept
 {
-    fast_real_distribution<float> volumeDistribution { 0.0f, region.ampRandom };
-    auto baseVolumedB = region.volume + volumeDistribution(Random::randomGenerator);
+    auto baseVolumedB = region.volume + random.eventValue(0.0f, region.ampRandom);
     baseVolumedB += region.globalVolume;
     baseVolumedB += region.masterVolume;
     baseVolumedB += region.groupVolume;
@@ -22,20 +21,18 @@ float baseVolumedB(const Region& region, const MidiState& midiState, int noteNum
 }
 
 
-uint64_t sampleOffset(const Region& region, const VoiceCCs& ccs) noexcept
+uint64_t sampleOffset(const Region& region, const VoiceCCs& ccs, RandomGenerators& random) noexcept
 {
-    std::uniform_int_distribution<int64_t> offsetDistribution { 0, region.offsetRandom };
-    int64_t finalOffset = region.offset + offsetDistribution(Random::randomGenerator);
+    int64_t finalOffset = region.offset + random.eventInteger(0, region.offsetRandom);
     for (const auto& mod: region.offsetCC)
         finalOffset += static_cast<int64_t>(mod.data * ccs.getCCValue(mod.cc));
     return Default::offset.bounds.clamp(finalOffset);
 }
 
-float regionDelay(const Region& region, const VoiceCCs& ccs) noexcept
+float regionDelay(const Region& region, const VoiceCCs& ccs, RandomGenerators& random) noexcept
 {
-    fast_real_distribution<float> delayDistribution { 0, region.delayRandom };
     float finalDelay { region.delay };
-    finalDelay += delayDistribution(Random::randomGenerator);
+    finalDelay += random.eventValue(0.0f, region.delayRandom);
     for (const auto& mod: region.delayCC)
         finalDelay += mod.data * ccs.getCCValue(mod.cc);
 
@@ -119,11 +116,10 @@ float velocityCurve(const Region& region, float velocity, const VoiceCCs& ccs, c
     return gain;
 }
 
-float basePitchVariation(const Region& region, float noteNumber, float velocity, const VoiceCCs& ccs, const CurveSet& curveSet) noexcept
+float basePitchVariation(const Region& region, float noteNumber, float velocity, const VoiceCCs& ccs, const CurveSet& curveSet, RandomGenerators& random) noexcept
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
 
-    fast_real_distribution<float> pitchDistribution { 0.0f, region.pitchRandom };
     float pitchVariationInCents = region.pitchKeytrack * (noteNumber - float(region.pitchKeycenter)); // note difference with pitch center
     pitchVariationInCents += region.pitch; // sample tuning
     pitchVariationInCents += config::centPerSemitone * region.transpose; // sample transpose
@@ -137,7 +133,7 @@ float basePitchVariation(const Region& region, float noteNumber, float velocity,
     }
 
     pitchVariationInCents += velocity * veltrack; // track velocity
-    pitchVariationInCents += pitchDistribution(Random::randomGenerator); // random pitch changes
+    pitchVariationInCents += random.eventValue(0.0f, region.pitchRandom); // random pitch changes
     return centsFactor(pitchVariationInCents);
 }
 

@@ -33,7 +33,6 @@
 #include <algorithm>
 #include <array>
 #include <memory>
-#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -464,7 +463,6 @@ private:
     std::array<int, 128> noteCounts_ {};
 
     // Distribution used to generate random value for the *rand opcodes
-    std::uniform_real_distribution<float> randNoteDistribution_ { 0, 1 };
 };
 
 } // namespace sfz

@@ -99,6 +99,7 @@ set(SFIZZ_HEADERS
     sfizz/railsback/2-1.h
     sfizz/railsback/4-1.h
     sfizz/railsback/4-2.h
+    sfizz/RandomGenerators.h
     sfizz/Region.h
     sfizz/RegionStateful.h
     sfizz/RegionSet.h

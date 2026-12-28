@@ -151,6 +151,7 @@ add_executable(sfizz_api_tests
     api/OptionsT.cpp
     api/PerNoteT.cpp
     api/PolyphonyT.cpp
+    api/RandomT.cpp
     api/RegionActivationT.cpp
     api/RegionGainsT.cpp
     api/RegionTriggersT.cpp

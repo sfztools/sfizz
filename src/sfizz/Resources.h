@@ -19,6 +19,7 @@ class StretchTuning;
 class BeatClock;
 class Metronome;
 class Logger;
+class RandomGenerators;
 
 class Resources
 {
@@ -61,6 +62,7 @@ public:
     ACCESSOR_RW(getBeatClock, BeatClock);
     ACCESSOR_RW(getMetronome, Metronome);
     ACCESSOR_RW(getLogger, Logger);
+    ACCESSOR_RW(getRandom, RandomGenerators);
 
     const std::shared_ptr<FilePool>& getFilePoolPtr() const noexcept;
     const std::shared_ptr<Logger>& getLoggerPtr() const noexcept;

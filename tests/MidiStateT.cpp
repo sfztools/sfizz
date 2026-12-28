@@ -11,6 +11,7 @@
  */
 
 #include "sfizz/MidiState.h"
+#include "sfizz/RandomGenerators.h"
 #include "sfizz/ModifierHelpers.h"
 #include "sfizz/Synth.h"
 #include "sfizz/SfzHelpers.h"
@@ -22,7 +23,8 @@ using namespace sfz::literals;
 
 TEST_CASE("[MidiState] Initial values")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     for (unsigned cc = 0; cc < sfz::config::numCCs; cc++)
         REQUIRE(state.getCCValue(cc) == 0_norm);
     REQUIRE( state.getPitchBend() == 0 );
@@ -30,7 +32,8 @@ TEST_CASE("[MidiState] Initial values")
 
 TEST_CASE("[MidiState] Set and get CCs")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.ccEvent(0, 24, 23_norm);
     state.ccEvent(0, 123, 124_norm);
     REQUIRE(state.getCCValue(24) == 23_norm);
@@ -39,7 +42,8 @@ TEST_CASE("[MidiState] Set and get CCs")
 
 TEST_CASE("[MidiState] Set and get pitch bends")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.pitchBendEvent(0, 0.5f);
     REQUIRE(state.getPitchBend() == 0.5f);
     state.pitchBendEvent(0, 0.0f);
@@ -48,7 +52,8 @@ TEST_CASE("[MidiState] Set and get pitch bends")
 
 TEST_CASE("[MidiState] Resetting things")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.pitchBendEvent(0, 0.7f);
     state.noteOnEvent(0, 64, 24_norm);
     state.ccEvent(0, 123, 124_norm);
@@ -86,7 +91,8 @@ TEST_CASE("[MidiState] Resetting things")
 
 TEST_CASE("[MidiState] Flushing state")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.pitchBendEvent(40, 0.7f);
     state.ccEvent(100, 123, 124_norm);
     state.channelAftertouchEvent(20, 56_norm);
@@ -114,7 +120,8 @@ TEST_CASE("[MidiState] Flushing state after resetNoteStates")
     // resetNoteStates() resets some extended CC vectors to a single event,
     // but they may still be on the dirty list. flushEvents() must handle
     // both those stale entries and the vectors that still hold multiple events.
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
 
     // These extended CCs are reset by resetNoteStates()
     state.ccEvent(10, sfz::ExtendedCCs::noteOnVelocity, 0.5f, false);
@@ -164,7 +171,8 @@ TEST_CASE("[MidiState] Flushing state after resetNoteStates")
 
 TEST_CASE("[MidiState] CCs hold until the event, then ramp")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.setSampleRate(48000.0f);
     const int ramp = static_cast<int>(sfz::config::ccRampTime * 48000.0f + 0.5f);
     std::vector<float> env(256);
@@ -215,7 +223,8 @@ TEST_CASE("[MidiState] Flushing every event vector")
 {
     // flushEvents() only flushes the vectors which got events; check that it
     // still reaches all of them, carries ramps over, and survives resets
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.setSampleRate(48000.0f);
     state.setSamplesPerBlock(64);
     const int ramp = static_cast<int>(sfz::config::ccRampTime * 48000.0f + 0.5f);
@@ -287,7 +296,8 @@ TEST_CASE("[MidiState] Flushing every event vector")
 
 TEST_CASE("[MidiState] Set and get note velocities")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.noteOnEvent(0, 64, 24_norm);
     REQUIRE(+state.getNoteVelocity(64) == 24_norm);
     state.noteOnEvent(0, 64, 123_norm);
@@ -296,13 +306,15 @@ TEST_CASE("[MidiState] Set and get note velocities")
 
 TEST_CASE("[MidiState] Extended CCs")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.ccEvent(0, 142, 64_norm); // should not trap
 }
 
 TEST_CASE("[MidiState] Last note velocity")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.noteOnEvent(0, 62, 64_norm);
     state.noteOnEvent(0, 60, 10_norm);
     REQUIRE(state.getVelocityOverride() == 64_norm);
@@ -315,7 +327,8 @@ TEST_CASE("[MidiState] Event vectors do not grow past their reserved capacity")
     // never allocates on the audio thread. Fill a block with one event per
     // frame, in every way events are inserted.
     constexpr int blockSize = 256;
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.setSampleRate(48000.0f);
     state.setSamplesPerBlock(blockSize);
 
@@ -339,7 +352,8 @@ TEST_CASE("[MidiState] Event vectors do not grow past their reserved capacity")
 
 TEST_CASE("[MidiState] Per-note events add to the common ones")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     state.setSampleRate(48000.0f);
     state.resetCC(74, 0.25f);
     REQUIRE( &state.getCCEvents(74, 60) == &state.getCCEvents(74) );

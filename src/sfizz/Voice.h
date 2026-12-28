@@ -22,6 +22,7 @@ struct Layer;
 struct Instrument;
 
 struct ExtendedCCValues {
+    float noteOffVelocity {}; // 0 unless a note off started the voice
     float unipolar {};
     float bipolar {};
     float noteGate {};
