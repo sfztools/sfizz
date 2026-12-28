@@ -44,8 +44,10 @@ public:
      * @param delay
      * @param noteNumber
      * @param velocity
+     * @param oldestOnly if the key was struck again before its note-off, whether
+     *      this releases only the oldest note, rather than all the notes of the key
      */
-    void noteOffEvent(int delay, int noteNumber, float velocity) noexcept;
+    void noteOffEvent(int delay, int noteNumber, float velocity, bool oldestOnly = false) noexcept;
 
     /**
      * @brief Set all notes off
@@ -55,7 +57,8 @@ public:
     void allNotesOff(int delay) noexcept;
 
     /**
-     * @brief Get the number of active notes
+     * @brief Get the number of active notes. A key struck again before its
+     * note-off counts several times.
      */
     int getActiveNotes() const noexcept { return activeNotes; }
 
@@ -239,7 +242,7 @@ public:
      * @return true
      * @return false
      */
-    bool isNotePressed(int noteNumber) const noexcept { return noteStates[noteNumber]; }
+    bool isNotePressed(int noteNumber) const noexcept { return heldNotes[noteNumber] > 0; }
 
     /**
      * @brief Get the last CC value for CC number
@@ -324,10 +327,10 @@ private:
     MidiNoteArray<unsigned> noteOffTimes { {} };
 
     /**
-     * @brief Store the note states
-     *
+     * @brief Stores how many notes each key holds: several if it was struck
+     * again before its note-off.
      */
-    std::bitset<128> noteStates;
+    MidiNoteArray<int> heldNotes { {} };
 
     /**
      * @brief Stores the velocity of the note ons for currently

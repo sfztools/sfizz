@@ -589,6 +589,41 @@ TEST_CASE("[Triggers] First and legato notes", "[trigger]") // 31c8c1b6
     REQUIRE( starts("trigger=legato") == std::vector<bool> { false, true, false } );
 }
 
+TEST_CASE("[Triggers] First and legato notes after a key struck twice", "[trigger]") // #1503
+{
+    using Samples = std::vector<std::string>;
+    const bool releasesOldest = GENERATE(false, true);
+    CAPTURE( releasesOldest );
+    api::Synth synth { R"(
+        <global> key=62 ampeg_release=0.01
+        <region> trigger=first sample=*sine
+        <region> trigger=legato sample=*saw
+        <region> locc134=127 hicc134=127 sample=*triangle
+    )" };
+    synth.setOption("/note_off_releases_oldest", releasesOldest);
+    const auto starts = [&synth]() {
+        synth.noteOn(0, 62, 100);
+        synth.render();
+        const Samples samples = synth.playingSamples();
+        synth.noteOff(0, 62);
+        synth.settle();
+        return samples;
+    };
+    const Samples first { "*sine" };
+    const Samples legato { "*saw", "*triangle" };
+    REQUIRE( starts() == first );
+
+    synth.noteOn(0, 60, 100);
+    synth.noteOn(1, 60, 100);
+    REQUIRE( starts() == legato );
+
+    // This releases both notes, or only the first one
+    synth.noteOff(0, 60);
+    REQUIRE( starts() == (releasesOldest ? legato : first) );
+    synth.noteOff(0, 60);
+    REQUIRE( starts() == first );
+}
+
 TEST_CASE("[Triggers] Releases with the sustain pedal", "[trigger][release][sustain]") // #555
 {
     // A silent attack, for the releases to have something to end

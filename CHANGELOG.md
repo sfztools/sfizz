@@ -242,6 +242,9 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- After a key was struck again before its note-off, the regions with
+  `trigger=first`, `trigger=legato` or a condition on CC134 played as if a note
+  was still held.
 - The note-off of a choked note postponed its end, by up to
   `/minimum_note_duration` (#1503).
 - A CC that moves by one step of a `_stepccN` opcode could crash, with a division by
