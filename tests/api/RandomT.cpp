@@ -137,6 +137,35 @@ TEST_CASE("[Random] The length of a noise does not change the values after it", 
     }
 }
 
+TEST_CASE("[Random] A sample-and-hold LFO does not change the values after it", "[random][lfo]")
+{
+    const char* const file = R"(
+        <region> key=60 sample=*sine amp_random=24
+        <region> key=61 sample=*sine lfo1_freq=100 lfo1_wave=12 lfo1_wave2=12 lfo1_ratio2=1.7 lfo1_volume=6
+    )";
+    const auto notesAfter = [&](int blockSize, int numFrames) {
+        api::Synth synth { file };
+        synth.setSamplesPerBlock(blockSize);
+        synth.noteOn(0, 61, 100);
+        synth.render(numFrames / blockSize);
+        synth.allSoundOff();
+        synth.setSamplesPerBlock(api::Synth::blockSize);
+        // A second LFO takes the same values too
+        auto output = play(synth, { 60 }).left;
+        const auto nextLFO = play(synth, { 61 }).left;
+        output.insert(output.end(), nextLFO.begin(), nextLFO.end());
+        return output;
+    };
+    const auto expected = notesAfter(1024, 8192);
+    REQUIRE( api::same(notesAfter(1024, 1024), expected) );
+    REQUIRE( api::same(notesAfter(128, 8192), expected) );
+
+    // The LFO itself has other values in each note
+    api::Synth synth { file };
+    const auto first = play(synth, { 61 });
+    REQUIRE( api::maxDifference(first, play(synth, { 61 })) > 0.01f );
+}
+
 TEST_CASE("[Random] Two notes have unrelated noises", "[random]")
 {
     // The generators follow the same cycle: without mixed seeds, a noise would

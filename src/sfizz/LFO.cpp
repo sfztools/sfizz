@@ -48,6 +48,8 @@ struct LFO::Impl {
     std::array<float, config::maxLFOSubs> subPhases_ {{}};
     std::array<float, config::maxLFOSubs> sampleHoldMem_ {{}};
     std::array<int, config::maxLFOSubs> sampleHoldState_ {{}};
+    // One for each subwaveform, or their order would depend on the block size
+    std::array<fast_rand, config::maxLFOSubs> sampleHoldRandom_ {{}};
 };
 
 LFO::LFO(Resources& resources)
@@ -97,6 +99,14 @@ void LFO::start(unsigned triggerDelay)
     impl.subPhases_.fill(0.0f);
     impl.sampleHoldMem_.fill(0.0f);
     impl.sampleHoldState_.fill(0);
+
+    const bool sampleAndHold = std::any_of(desc.sub.begin(), desc.sub.end(),
+        [](const LFODescription::Sub& sub) { return sub.wave == LFOWave::RandomSH; });
+    if (sampleAndHold) {
+        const uint32_t seed = impl.resources_.getRandom().nextLFOSeed();
+        for (unsigned i = 0; i < config::maxLFOSubs; ++i)
+            impl.sampleHoldRandom_[i].seed(mixSeed(seed, i));
+    }
 
     float delay = desc.delay;
     for (const auto& mod: desc.delayCC)
@@ -198,7 +208,7 @@ void LFO::processSH(unsigned nth, absl::Span<float> out, const float* phaseIn)
     const float scale = sub.scale;
     float sampleHoldValue = impl.sampleHoldMem_[nth];
     int sampleHoldState = impl.sampleHoldState_[nth];
-    fast_rand& random = impl.resources_.getRandom().main;
+    fast_rand& random = impl.sampleHoldRandom_[nth];
 
     for (size_t i = 0; i < numFrames; ++i) {
         out[i] += offset + scale * sampleHoldValue;

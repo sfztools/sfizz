@@ -37,6 +37,8 @@ public:
     {
         main.seed(mixSeed(seed, 0));
         noise_.seed(mixSeed(seed, 1));
+        // Resources::setRandomSeed() uses the sequence 2 for the random CCs
+        lfo_.seed(mixSeed(seed, 3));
     }
 
     /**
@@ -47,11 +49,18 @@ public:
      */
     uint32_t nextNoiseSeed() noexcept { return mixSeed(noise_()); }
 
-    //! For everything but the noise
+    /**
+     * @brief Get the seed of the values that a sample-and-hold LFO takes, which
+     * has its own sequence for the same reason.
+     */
+    uint32_t nextLFOSeed() noexcept { return mixSeed(lfo_()); }
+
+    //! For the values that an event or a new voice takes once
     fast_rand main;
 
 private:
     fast_rand noise_;
+    fast_rand lfo_;
 };
 
 } // namespace sfz

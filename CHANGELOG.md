@@ -81,8 +81,8 @@ This project tries to adhere to [Semantic Versioning][2].
 ### Changed
 
 - Each synth has its own random values, from a new seed, instead of the same ones
-  in each run. The length of a `*noise` no longer changes the random values that
-  come after it.
+  in each run. The length of a `*noise` or of a sample-and-hold LFO no longer
+  changes the random values that come after it.
 - An option set by message, such as `/sustain_cancels_release`, now lasts after
   the next load, like the ones set by function. A value out of range moves to the
   closest bound instead of the default.
