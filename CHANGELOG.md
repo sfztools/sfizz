@@ -242,6 +242,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- The note-off of a choked note postponed its end, by up to
+  `/minimum_note_duration` (#1503).
 - A CC that moves by one step of a `_stepccN` opcode could crash, with a division by
   zero.
 - A `/voice&` message with an index above 2147483647 no longer reads out of
