@@ -8,6 +8,7 @@
 #include "Region.h"
 #include "MidiState.h"
 #include "utility/LeakDetector.h"
+#include <absl/types/optional.h>
 #include <absl/types/span.h>
 namespace sfz {
 /**
@@ -44,11 +45,14 @@ public:
      */
     bool getBlock(absl::Span<Float> output) noexcept;
     /**
-     * @brief Set the release time for the envelope
+     * @brief Set the release time for the envelope, optionally overriding the release shape.
+     *        The override is deferred until the release actually starts (enterRelease).
      *
      * @param timeInSeconds
+     * @param shape if provided, overrides the release shape for this transition;
+     *              if nullopt, the release uses exponential decay (no shape)
      */
-    void setReleaseTime(Float timeInSeconds) noexcept;
+    void setReleaseTime(Float timeInSeconds, absl::optional<Float> shape = absl::nullopt) noexcept;
     /**
      * @brief Start the envelope release after a delay.
      *
@@ -91,7 +95,6 @@ public:
 private:
     struct SegmentShape {
         bool enabled { false };
-        Float shape { 0 };
         double duration { 1 };
         double rate { 1 };
         double offset { 0 };
@@ -100,11 +103,16 @@ private:
         int position { 0 };
     };
 
+    struct PendingRelease {
+        Float timeInSeconds;
+        absl::optional<Float> shape;
+    };
+
     float sampleRate { config::defaultSampleRate };
     int secondsToSamples(Float timeInSeconds) const noexcept;
     Float secondsToLinRate(Float timeInSeconds) const noexcept;
     Float secondsToExpRate(Float timeInSeconds) const noexcept;
-    void configureSegment(SegmentShape& segment, bool enabled, Float shape, Float timeInSeconds) noexcept;
+    void configureSegment(SegmentShape& segment, absl::optional<Float> shape, Float timeInSeconds) noexcept;
     static void resetSegment(SegmentShape& segment, Float start) noexcept;
     static bool advanceSegment(SegmentShape& segment) noexcept;
     void updateValues(int delay = 0) noexcept;
@@ -140,6 +148,7 @@ private:
     Float sustainThreshold { config::virtuallyZero };
     int releaseDelay { 0 };
     bool shouldRelease { false };
+    absl::optional<PendingRelease> pendingRelease_ {};
     bool freeRunning { false };
     Float transitionDelta {};
     LEAK_DETECTOR(ADSREnvelope);
