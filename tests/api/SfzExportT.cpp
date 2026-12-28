@@ -99,6 +99,30 @@ TEST_CASE("[SfzExport] Control hints", "[export]") // #1383
     }
 }
 
+TEST_CASE("[SfzExport] CC11 defaults round-trip in both levels modes", "[export]")
+{
+    for (bool legacyLevels : { false, true }) {
+        CAPTURE(legacyLevels);
+        api::Synth synth;
+        synth.setOption("/legacy_levels", legacyLevels);
+        synth.load("<region> sample=*sine");
+        REQUIRE(synth.exportSfz(SFIZZ_EXPORT_FLAT) == "<region> sample=*sine\n");
+
+        for (int value : { 0, 64, 127 }) {
+            CAPTURE(value);
+            api::Synth original;
+            original.setOption("/legacy_levels", legacyLevels);
+            original.load("<control> set_cc11=" + std::to_string(value) + " <region> sample=*sine");
+            api::Synth reloaded;
+            reloaded.setOption("/legacy_levels", legacyLevels);
+            reloaded.load(original.exportSfz(SFIZZ_EXPORT_FLAT));
+            reloaded.render();
+            REQUIRE(reloaded.read<float>("/cc11/value") == Approx(value / 127.0f));
+            REQUIRE(reloaded.read<float>("/cc11/default") == Approx(value / 127.0f));
+        }
+    }
+}
+
 TEST_CASE("[SfzExport] Sample paths are relative to the saved file", "[export]") // #1383
 {
     api::Synth synth;

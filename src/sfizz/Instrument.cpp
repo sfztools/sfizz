@@ -577,7 +577,6 @@ void Instrument::resetDefaultCCValues()
     fill(absl::MakeSpan(defaultCCValues), 0.0f);
     setDefaultHdcc(7, normalizeCC(100));
     setDefaultHdcc(10, 0.5f);
-    setDefaultHdcc(11, 1.0f);
 
     ccLabels.set(7, "Volume");
     ccLabels.set(10, "Pan");

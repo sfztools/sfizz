@@ -816,7 +816,7 @@ TEST_CASE("[Instrument switch] Another file starts from its own CC values", "[lo
     api::Synth synth;
     const std::string first = "<control> set_cc20=127 set_cc21=64 <region> sample=*sine amplitude_oncc20=100 cutoff_oncc21=100";
     const std::string second = "<control> set_cc22=127 <region> sample=*sine pan_oncc20=100 cutoff=500 cutoff_oncc22=100";
-    const float expression = 1.0f; // CC11 starts at 1
+    const float expression = 0.0f;
     const auto load = [&synth](const char* path, const std::string& text) {
         const bool loaded = synth.tryLoad(path, text);
         synth.render();

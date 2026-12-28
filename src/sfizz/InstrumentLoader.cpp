@@ -565,6 +565,9 @@ void InstrumentLoader::finalize(const Settings& settings)
             building_->setDefaultHdcc(cc, 0.0f);
     }
 
+    if (legacyLevels && !building_->ccDefinedInFile.test(11))
+        building_->setDefaultHdcc(11, 1.0f);
+
     // The set_ccN values, the MIDI state the layers start from and the
     // synth-wide hints are applied when the audio thread switches to the
     // instrument (activateInstrument()), since they touch what it reads.
