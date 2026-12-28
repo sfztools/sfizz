@@ -424,5 +424,6 @@ TEST_CASE("[sfizz_render] The seed fixes the random values", "[sfizz_render]")
     const std::string base = "--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid")
         + " --wav " + quote(dir.path / "out.wav");
     REQUIRE(runRender(base + " --seed -1") != 0);
-    REQUIRE(runRender(base + " --seed 16777216") != 0);
+    REQUIRE(runRender(base + " --seed 2147483648") != 0);
+    REQUIRE(runRender(base + " --seed 2147483647 --percussion-sfz " + quote(dir.path / "main.sfz")) == 0);
 }

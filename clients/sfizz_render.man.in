@@ -31,7 +31,7 @@ A value of 1 will use a linear interpolation of source samples, while higher val
 .IP "\fB-p\fR, \fB--polyphony\fR \fINUMBER\fP"
 Maximum polyphony
 .IP "\fB--seed\fR \fINUMBER\fP"
-Seed of the random values and of the noise, from 0 to 16777215.
+Seed of the random values and of the noise, from 0 to 2147483647.
 The same seed gives the same output.
 The default is 0.
 .IP "\fB-v\fR, \fB--verbose\fR"

@@ -185,9 +185,8 @@ TEST_CASE("[Random] Each new synth has its own seed", "[random][host]")
 TEST_CASE("[Random] Range of the seed", "[random][host]")
 {
     api::Synth synth;
-    REQUIRE( synth.sendAndRead("/random_seed", 16777215) == 16777215 );
-    REQUIRE( synth.sendAndRead("/random_seed", 16777214) == 16777214 );
-    REQUIRE( synth.sendAndRead("/random_seed", 16777216) == 16777215 );
+    REQUIRE( synth.sendAndRead("/random_seed", 2147483647) == 2147483647 );
+    REQUIRE( synth.sendAndRead("/random_seed", 2147483646) == 2147483646 );
     REQUIRE( synth.sendAndRead("/random_seed", -1) == 0 );
     REQUIRE_FALSE( sfizz_set_option(synth.get(), "/random_seed", sfizz_value_float(1.0f)) );
 }

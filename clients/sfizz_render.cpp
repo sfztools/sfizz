@@ -9,8 +9,10 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,7 +25,7 @@ namespace fs = std::filesystem;
 #define ERROR_IF(check, ostream) if ((check)) { LOG_ERROR(ostream); std::exit(-1); }
 
 constexpr unsigned numMidiChannels { 16 };
-constexpr int numSeeds { 1 << 24 }; // The range of /random_seed
+constexpr int maxSeed { std::numeric_limits<int32_t>::max() }; // Of /random_seed
 
 struct CallbackData {
     const std::array<sfizz_synth_t*, numMidiChannels>* synths;
@@ -130,7 +132,7 @@ int main(int argc, char** argv)
         ("s,samplerate", "Output sample rate", cxxopts::value(sampleRate))
         ("q,quality", "Resampling quality", cxxopts::value(quality))
         ("p,polyphony", "Polyphony max", cxxopts::value(polyphony))
-        ("seed", "Seed of the random values, from 0 to 16777215; the same one gives the same output", cxxopts::value(seed)->default_value("0"))
+        ("seed", "Seed of the random values, from 0 to 2147483647; the same one gives the same output", cxxopts::value(seed)->default_value("0"))
         ("v,verbose", "Verbose output", cxxopts::value(verbose))
         ("use-eot", "End the rendering at the last End of Track Midi message", cxxopts::value(useEOT))
         ("float", "Write 32-bit float WAV instead of 16-bit PCM", cxxopts::value(useFloat))
@@ -153,7 +155,7 @@ int main(int argc, char** argv)
     ERROR_IF(params.count("wav") != 1, "Please specify a single WAV file using --wav");
     ERROR_IF(params.count("midi") != 1, "Please specify a single MIDI file using --midi");
 
-    ERROR_IF(seed < 0 || seed >= numSeeds, "The seed must be from 0 to " << numSeeds - 1);
+    ERROR_IF(seed < 0, "The seed must be from 0 to " << maxSeed);
 
     fs::path sfzPath  = fs::current_path() / params["sfz"].as<std::string>();
     fs::path outputPath  = fs::current_path() / params["wav"].as<std::string>();
@@ -222,7 +224,7 @@ int main(int argc, char** argv)
         sfizz_set_sample_rate(synth, sampleRate);
         sfizz_set_option(synth, "/freewheeling_sample_quality", sfizz_value_int(quality));
         // Other values for each synth, or two channels would play the same noise
-        sfizz_set_option(synth, "/random_seed", sfizz_value_int((seed + index) % numSeeds));
+        sfizz_set_option(synth, "/random_seed", sfizz_value_int(seed <= maxSeed - index ? seed + index : seed - (maxSeed - index) - 1));
         sfizz_set_num_voices(synth, polyphony);
         sfizz_enable_freewheeling(synth);
         // Opt-in text logging: buffer the synth's log messages and pump them
