@@ -52,7 +52,8 @@ This project tries to adhere to [Semantic Versioning][2].
   later), macOS and Windows, and publishes them in the releases and in a
   nightly prerelease.
 - WebAssembly builds with Emscripten, with threads: `wasm` and `wasm-test` CMake
-  presets, and a CI job which runs smoke tests under Node.
+  presets, and a CI job which runs smoke tests under Node (partly based on work in
+  the geraintluff fork, #1425).
 - `SFIZZ_THREADS` CMake option: when `OFF`, the library starts no threads and
   loads every sample in full. The `wasm-nothreads` and `wasm-nothreads-test`
   presets use it, for web pages which cannot be cross-origin isolated.
@@ -65,7 +66,14 @@ This project tries to adhere to [Semantic Versioning][2].
   flat regions, one `<group>` per loaded group (the default), or the loaded
   `<global>`/`<master>`/`<group>` headers. The text is also available as a
   string (`sfizz_export_string`) for hosts that
-  store it themselves. Based on work by Jesse Chappell.
+  store it themselves. Based on work by Jesse Chappell, in the essej fork.
+- `egN_curveX`: a segment of a flex envelope can follow a curve from a `<curve>`
+  header. `egN_shapeX` wins if both are set (#1376, from the KKQ-KKQ fork).
+- ARIA raw audio files, without a header, whose name gives the format:
+  `<name>_CCCCBBRR.audio` (#1380, from the KKQ-KKQ fork).
+- `/minimum_note_duration` option: a note released earlier than this lasts until
+  then, so that very short notes can be heard. 0 by default (#1378, from the
+  sfizz-kqmod fork of @KKQ-KKQ).
 - `hint_release_voices_yield` (`<control>`): at the engine polyphony, the voices
   started by a note-off make room first, then the released notes, before any
   held note. A voice started by a note-off never takes a held note, and does
@@ -174,6 +182,18 @@ This project tries to adhere to [Semantic Versioning][2].
   in some templated and overloaded code blocks.
 - Truncate MIDI values when denormalizing (by @essej).
 - Improved note-on performance (#1232 by @KKQ-KKQ)
+- Each block only goes through the voices in use, and only resets the MIDI events
+  which it received (#1397, #1394, from the oscairn fork).
+- NEON versions of the functions which mix and scale the audio, for ARM (#1400,
+  from the oscairn fork).
+- LFOs are computed with SIMD, and skipped while their depth is 0. Their phase no
+  longer drifts over time (#1399, from the txhiago fork).
+- The header of a sample file is read once per load, instead of once for each
+  region which uses it (#1393, from the oscairn fork).
+- The decoder which matches the extension of a sample file is tried first (#1379,
+  from the KKQ-KKQ fork).
+- The vendored tuning library has its own namespace, so that sfizz can be linked
+  in the same program as Surge (#1424, from the michiel-dewilde fork).
 - Updated abseil-cpp to 20240116.0.
 - Usual little CI improvements.
 
@@ -288,6 +308,14 @@ This project tries to adhere to [Semantic Versioning][2].
 - Freewheeling renders (e.g. `sfizz_render`) could play only the preloaded part
   of a sample when the background loading thread was not scheduled in time,
   such as when many renders run in parallel.
+- Notes were lost when many of them asked for the same file at once, as the
+  loading queue was full (#1388, from the i-gsard-i fork). When freewheeling, the
+  files which do not fit in the queue load on the rendering thread (#1396, after a
+  look at the novel2430 and oscairn forks).
+- A voice could read frames of its sample which were not loaded yet (#1389, from
+  the oscairn fork)
+- A note that a `delay` starts in a later block skipped the first frame of its
+  sample (#1387, from an idea in the txhiago fork)
 - Interpolation reads across loop boundaries: taps past the loop end come from
   the loop start, and after a wrap taps before the loop start come from the
   loop end (#1091)
@@ -311,7 +339,7 @@ This project tries to adhere to [Semantic Versioning][2].
 - Regions whose sample file holds no frames are dropped at load time instead
   of playing a sample whose end frame wrapped to 4294967295, and embedded
   sample data that cannot be read no longer dereferences missing file
-  information
+  information (found from the Android port of @atsushieno)
 - The `strings` effect output NaN when `strings_number` was not a multiple of
   8, or of 4 on processors without AVX
 - WAV and AIFF files with a wrong chunk size could be read in an endless loop
@@ -322,6 +350,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
 - Every OSC message allocated memory on the audio thread
+- Many MIDI events in a block could allocate memory on the audio thread (#1390, from
+  an idea in the geraintluff fork)
 - `/cc/slots` did not have the CCs that the effects follow through `param_offset`
 - The loop points and wavetable information after 2 GB in a sample file were
   lost where `long` has 32 bits (Windows, WebAssembly)
