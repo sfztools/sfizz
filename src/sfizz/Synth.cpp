@@ -58,7 +58,7 @@ InstrumentLoader::Settings Synth::getLoadSettings()
     InstrumentLoader::Settings settings;
     settings.numVoices = numVoices_;
     settings.preloadSize = preloadSize_;
-    settings.legacyLevels = getLegacyLevels();
+    settings.legacyLevels = options_.legacyLevels.get();
 
     std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
     settings.sampleRate = sampleRate_;
@@ -168,27 +168,17 @@ absl::optional<sfizz_value_t> Synth::getOption(absl::string_view path) const noe
     if (option == nullptr)
         return absl::nullopt;
 
-    if (option == &options_.tuningFrequency)
-        return sfizz_value_float(getTuningFrequency());
+    // A keyboard mapping changes these two, so the tuning has the last value
+    // unless the audio thread still has to apply the option
+    if (!options_.hasChanges(option->bit())) {
+        if (option == &options_.tuningFrequency)
+            return sfizz_value_float(resources_.getTuning().getTuningFrequency());
 
-    if (option == &options_.scalaRootKey)
-        return sfizz_value_int(getScalaRootKey());
+        if (option == &options_.scalaRootKey)
+            return sfizz_value_int(resources_.getTuning().getScalaRootKey());
+    }
 
     return option->getValue();
-}
-
-// A keyboard mapping changes these two, so the tuning has the last value unless
-// the audio thread still has to apply the option
-float Synth::getTuningFrequency() const noexcept
-{
-    const HostOption<float>& option = options_.tuningFrequency;
-    return options_.hasChanges(option.bit()) ? option.get() : resources_.getTuning().getTuningFrequency();
-}
-
-int Synth::getScalaRootKey() const noexcept
-{
-    const HostOption<int32_t>& option = options_.scalaRootKey;
-    return options_.hasChanges(option.bit()) ? option.get() : resources_.getTuning().getScalaRootKey();
 }
 
 void Synth::applyHostOptions() noexcept

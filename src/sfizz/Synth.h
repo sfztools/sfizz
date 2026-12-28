@@ -230,30 +230,6 @@ public:
      * @return nothing if there is no such option
      */
     absl::optional<sfizz_value_t> getOption(absl::string_view path) const noexcept;
-
-    // The same for some options, without their path
-    void setScalaRootKey(int rootKey) noexcept { options_.scalaRootKey.set(rootKey); }
-    int getScalaRootKey() const noexcept;
-    void setTuningFrequency(float frequency) noexcept { options_.tuningFrequency.set(frequency); }
-    float getTuningFrequency() const noexcept;
-    void loadStretchTuningByRatio(float ratio) noexcept { options_.stretchTuning.set(ratio); }
-    bool getLegacyLevels() const noexcept { return options_.legacyLevels.get(); }
-    void setSampleQuality(ProcessMode mode, int quality) noexcept
-    {
-        (mode == ProcessFreewheeling ? options_.freewheelingSampleQuality : options_.sampleQuality).set(quality);
-    }
-    int getSampleQuality(ProcessMode mode) const noexcept
-    {
-        return (mode == ProcessFreewheeling ? options_.freewheelingSampleQuality : options_.sampleQuality).get();
-    }
-    void setOscillatorQuality(ProcessMode mode, int quality) noexcept
-    {
-        (mode == ProcessFreewheeling ? options_.freewheelingOscillatorQuality : options_.oscillatorQuality).set(quality);
-    }
-    int getOscillatorQuality(ProcessMode mode) const noexcept
-    {
-        return (mode == ProcessFreewheeling ? options_.freewheelingOscillatorQuality : options_.oscillatorQuality).get();
-    }
     /**
      * @brief Get the current number of regions loaded
      *
