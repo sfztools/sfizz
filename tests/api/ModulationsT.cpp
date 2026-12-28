@@ -335,6 +335,33 @@ TEST_CASE("[Modulations] The controllers which follow the notes and the wheels",
     }
 }
 
+TEST_CASE("[Modulations] CC132 is the velocity of the note off", "[modulation][cc][release]")
+{
+    // A pedal can start the release voices later, and together
+    const int pedal = GENERATE(0, 64, 66);
+    CAPTURE( pedal );
+    const auto render = [pedal](const std::string& key60, const std::string& key62) {
+        api::Synth synth { "<global> sample=*sine trigger=release rt_dead=on"
+            " <region> key=60 " + key60 + " <region> key=62 " + key62 };
+        synth.hdNoteOn(0, 60, 0.75f);
+        synth.hdNoteOn(0, 62, 0.75f);
+        if (pedal != 0)
+            synth.cc(1, pedal, 127);
+
+        synth.hdNoteOff(2, 60, 0.25f);
+        synth.hdNoteOff(3, 62, 0.5f);
+        if (pedal != 0)
+            synth.cc(4, pedal, 0);
+
+        REQUIRE( synth.numVoices() == 2 );
+        return synth.renderStereo(4);
+    };
+
+    const auto output = render("pitch_oncc132=1200", "pitch_oncc132=1200");
+    REQUIRE( api::peak(output) > 0.01f );
+    CHECK( api::maxDifference(output, render("tune=300", "tune=600")) < 1e-3f );
+}
+
 namespace {
 
 /// Whether CC7 and CC11 change the volume, and CC10 the pan
