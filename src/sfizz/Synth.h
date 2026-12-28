@@ -1082,6 +1082,8 @@ private:
 
     // Counts the instruments that started to play out, to find the oldest
     uint64_t retirementCount_ { 0 };
+    // TriggerEvent::noteOnId of the last note-on
+    uint64_t lastNoteOnId_ { 0 };
     HostOptions options_;
 
     // The host can change the sample rate and the block size on one thread

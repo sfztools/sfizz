@@ -38,6 +38,13 @@ struct SynthConfig
 
     bool sustainCancelsRelease { Default::sustainCancelsRelease };
     /**
+     * Whether a note-off releases only the oldest held note of its key, when
+     * the key was struck again before it, rather than all of them. The held
+     * notes are found from their voices: once a note has ended by itself or
+     * was stolen, its note-off releases the next one.
+     */
+    bool noteOffReleasesOldest { Default::noteOffReleasesOldest };
+    /**
      * Levels of sfizz 1.2 and earlier: +3dB make-up gain per pan stage,
      * equal-power width, CC11 connected to amplitude by default, and CC7 and
      * CC10 controlling the volume and the pan unless a region uses them.

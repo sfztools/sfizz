@@ -119,6 +119,7 @@ TEST_CASE("[Options] Defaults, ranges and values", "[host]")
     };
     const char* const boolOptions[] {
         "/sustain_cancels_release",
+        "/note_off_releases_oldest",
         "/legacy_levels",
     };
 

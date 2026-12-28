@@ -297,3 +297,23 @@ TEST_CASE("[Choke] Reuse offed voices in the last case scenario for new notes", 
         REQUIRE( playing == std::vector<int> { i - 1, i } );
     }
 }
+
+TEST_CASE("[Choke] A note-off does not postpone the end of a choked note", "[choke]") // #1503
+{
+    const auto play = [](bool noteOff) {
+        api::Synth synth { R"(
+            <region> key=60 sample=*sine oscillator_phase=0 group=1 off_by=2
+            <region> key=61 sample=*silence group=2
+        )" };
+        synth.noteOn(0, 60, 100);
+        synth.render();
+        synth.noteOn(0, 61, 100);
+        if (noteOff)
+            synth.noteOff(900, 60);
+
+        return synth.render(2);
+    };
+    const std::vector<float> output = play(false);
+    REQUIRE( api::peak(output) > 0.01f );
+    REQUIRE( api::same(output, play(true)) );
+}

@@ -651,9 +651,11 @@ void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const 
     const bool isSustainCancelsRelease = options_.sustainCancelsRelease.path() == path;
     const absl::string_view type { sig };
     if (type.empty()) {
-        // The file can replace this one with a hint
+        // The file can replace these with a hint
         if (isSustainCancelsRelease)
             m.reply(sfizz_value_bool(resources_.getSynthConfig().sustainCancelsRelease));
+        else if (options_.noteOffReleasesOldest.path() == path)
+            m.reply(sfizz_value_bool(resources_.getSynthConfig().noteOffReleasesOldest));
         else if (const absl::optional<sfizz_value_t> value = getOption(path))
             m.reply(*value);
 

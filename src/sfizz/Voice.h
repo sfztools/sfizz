@@ -218,6 +218,11 @@ public:
      */
     bool offedOrFree() const noexcept;
     /**
+     * @brief Did the voice get the note-off of its note? It can still be held by
+     * a pedal, or play to its end with loop_mode=one_shot.
+     */
+    bool noteIsOff() const noexcept;
+    /**
      * @brief Get the event that triggered the voice
      *
      * @return int

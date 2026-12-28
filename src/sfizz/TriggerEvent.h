@@ -7,6 +7,8 @@
 #pragma once
 #include <absl/types/optional.h>
 
+#include <cstdint>
+
 namespace sfz
 {
 // The values are sent in SFIZZ_PATH_TRACE_VOICE_STARTED: do not change them
@@ -27,6 +29,9 @@ struct TriggerEvent
     int key { number };
     // The pitch in fractional MIDI keys, for the notes which have their own
     absl::optional<float> pitch {};
+
+    // For a note-on: its serial number, so that a note-off can release the oldest note of the key
+    uint64_t noteOnId { 0 };
 
     // The note whose per-note controllers apply, or -1
     int perNoteNumber() const noexcept { return type == TriggerEventType::CC ? -1 : number; }

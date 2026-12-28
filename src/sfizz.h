@@ -895,6 +895,7 @@ SFIZZ_EXPORTED_API void sfizz_render_block(sfizz_synth_t* synth, float** channel
  * | `/oscillator_quality`              | `i`       | 0 to 3        | 1       | Oscillator quality |
  * | `/freewheeling_oscillator_quality` | `i`       | 0 to 3        | 3       | Oscillator quality when freewheeling |
  * | `/sustain_cancels_release`         | `T`, `F`  | false or true | false   | Whether pressing the sustain pedal holds again the notes in their release; a file can replace it with `hint_sustain_cancels_release` |
+ * | `/note_off_releases_oldest`        | `T`, `F`  | false or true | false   | Whether a note-off releases only the oldest held note of its key, when the key was struck again before it, instead of all of them. The note-off of a note which already ended, by itself or stolen, releases the next one. A file can replace the option with `hint_note_off_releases_oldest` |
  * | `/minimum_note_duration`           | `f`       | 0 to 10       | 0       | A note released earlier than this, in seconds, is released when it has played this long |
  * | `/legacy_levels`                   | `T`, `F`  | false or true | false   | Whether to use the levels of sfizz 1.2 and earlier; reload the file for the CC connections to change |
  * | `/retiring/instruments`            | `i`       | 0 to 8        | 4       | How many replaced instruments can play out at once after a load; 0 stops the notes on a load |

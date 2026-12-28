@@ -857,6 +857,10 @@ void Voice::registerNoteOff(int delay, int noteNumber, float velocity) noexcept
     if (impl.triggerEvent_.number == noteNumber && impl.triggerEvent_.type == TriggerEventType::NoteOn) {
         impl.noteIsOff_ = true;
 
+        // Releasing a choked voice again would postpone its end
+        if (impl.offed_)
+            return;
+
         if (impl.region_->loopMode == LoopMode::one_shot)
             return;
 
@@ -2370,6 +2374,12 @@ float Voice::getAveragePower() const noexcept
         return impl.powerFollower_.getAveragePower();
     else
         return 0.0f;
+}
+
+bool Voice::noteIsOff() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.noteIsOff_;
 }
 
 bool Voice::offedOrFree() const noexcept
