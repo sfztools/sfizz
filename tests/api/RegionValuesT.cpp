@@ -376,6 +376,22 @@ TEST_CASE("Read values", "[message]")
         REQUIRE( d.read<float>("/region2/off_time") == -1.0f);
     }
 
+    SECTION("Off shape")
+    {
+        d.load(R"(
+            <region> sample=kick.wav
+            <region> sample=kick.wav off_shape=0
+            <region> sample=kick.wav off_shape=-3
+            <region> sample=kick.wav off_shape=10
+            <region> sample=kick.wav off_shape=nothing
+        )");
+        REQUIRE( d.read<OSC>("/region0/off_shape") == OSC::None );
+        REQUIRE( d.read<float>("/region1/off_shape") == 0.0f );
+        REQUIRE( d.read<float>("/region2/off_shape") == -3.0f );
+        REQUIRE( d.read<float>("/region3/off_shape") == 10.0f );
+        REQUIRE( d.read<OSC>("/region4/off_shape") == OSC::None );
+    }
+
     SECTION("Key range")
     {
         d.load(R"(

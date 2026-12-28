@@ -802,10 +802,12 @@ void Voice::off(int delay, bool fast) noexcept
 void Voice::Impl::off(int delay, bool fast) noexcept
 {
     if (!region_->flexAmpEG) {
-        if (region_->offMode == OffMode::fast || fast) {
+        if (fast) {
             egAmplitude_.setReleaseTime(Default::offTime);
-        } else if (region_->offMode == OffMode::time) {
-            egAmplitude_.setReleaseTime(region_->offTime);
+        } else if (region_->offMode != OffMode::normal) {
+            const float offTime = (region_->offMode == OffMode::time)
+                ? region_->offTime : Default::offTime;
+            egAmplitude_.setReleaseTime(offTime, region_->offShape);
         }
         egAmplitude_.stopDynamicUpdates();
     }

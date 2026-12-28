@@ -8,6 +8,7 @@
 
 #include "ApiHelpers.h"
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -316,4 +317,90 @@ TEST_CASE("[Choke] A note-off does not postpone the end of a choked note", "[cho
     const std::vector<float> output = play(false);
     REQUIRE( api::peak(output) > 0.01f );
     REQUIRE( api::same(output, play(true)) );
+}
+
+static float chokeEnergy(const std::string& regionOpcodes)
+{
+    api::Synth synth;
+    synth.addConstantSample("const.wav", 1.0f, 1.0f);
+    synth.load("<region> group=1 off_by=2 sample=const.wav key=60 "
+               + regionOpcodes + " "
+               "<region> group=2 sample=*silence key=62");
+    synth.noteOn(0, 60, 85);
+    synth.render();
+    synth.noteOn(0, 62, 85);
+    const auto output = synth.render(10);
+    float energy = 0;
+    for (float s : output)
+        energy += std::abs(s);
+
+    return energy;
+}
+
+TEST_CASE("[Choke] Off shape affects the choked release curve", "[choke][polyphony]")
+{
+    const float convex = chokeEnergy("off_mode=time off_time=0.1 off_shape=10");
+    const float linear = chokeEnergy("off_mode=time off_time=0.1 off_shape=0");
+    const float concave = chokeEnergy("off_mode=time off_time=0.1 off_shape=-10");
+
+    // Convex (positive) stays louder longer; concave (negative) drops faster
+    REQUIRE( convex > linear );
+    REQUIRE( linear > concave );
+}
+
+TEST_CASE("[Choke] Off mode normal ignores off shape", "[choke][polyphony]")
+{
+    const float withShape = chokeEnergy("off_mode=normal ampeg_release=0.05 off_shape=100");
+    const float withoutShape = chokeEnergy("off_mode=normal ampeg_release=0.05");
+
+    // off_mode=normal: off_shape has no effect on the choked release
+    REQUIRE( std::abs(withShape - withoutShape) < 0.001f );
+}
+
+TEST_CASE("[Choke] Choked release is independent of ampeg release shape", "[choke][polyphony]")
+{
+    // Baseline: no shapes at all → exponential choke
+    const float baseline = chokeEnergy("off_mode=time off_time=0.1");
+    // ampeg_release_shape set but no off_shape → still exponential on choke
+    const float withAmpegShape = chokeEnergy("off_mode=time off_time=0.1 ampeg_release_shape=5");
+    // off_shape set → shaped choke (different from baseline)
+    const float withOffShape = chokeEnergy("off_mode=time off_time=0.1 off_shape=5");
+
+    // ampeg_release_shape does NOT leak into the choked release
+    REQUIRE( std::abs(withAmpegShape - baseline) < 0.001f );
+    // off_shape DOES affect the choked release
+    REQUIRE( std::abs(withOffShape - baseline) > 0.01f );
+}
+
+TEST_CASE("[Choke] Off shape does not spike when choking a releasing voice", "[choke][polyphony]")
+{
+    api::Synth synth;
+    synth.addConstantSample("const.wav", 2.0f, 1.0f);
+    synth.load(R"(
+        <region> group=1 off_by=2 sample=const.wav key=60 ampeg_release=1.0 off_mode=time off_time=0.01 off_shape=-3
+        <region> group=2 sample=*silence key=62
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.render();
+    REQUIRE( synth.numPlayingVoices() == 1 );
+    synth.noteOff(0, 60, 0);
+    // Let the voice release for a couple blocks so its level decays significantly
+    synth.render(2);
+    const auto preChoke = synth.renderStereo();
+    REQUIRE( api::peak(preChoke.left) > 0.01f );
+    // Choke arrives mid-block (delay=512 of 1024)
+    synth.noteOn(512, 62, 85);
+    const auto chokeBlock = synth.renderStereo();
+    // With a constant sample the output equals the envelope value.
+    // The whole block must be monotonically non-increasing: during the delay
+    // period (samples 0..511) the voice continues its original exponential
+    // release, and at sample 512 the choke handoff captures the current level
+    // without discontinuity before the faster shaped release takes over.
+    // (Without the deferred override, releaseShape_.enabled flips early and
+    // currentValue jumps back up to the stale releaseShape_.start.)
+    float previous = preChoke.left.back();
+    for (int i = 0; i < 1024; ++i) {
+        REQUIRE( chokeBlock.left[i] <= previous + 1e-6f );
+        previous = chokeBlock.left[i];
+    }
 }

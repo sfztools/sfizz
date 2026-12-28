@@ -40,22 +40,22 @@ Float ADSREnvelope::secondsToExpRate(Float timeInSeconds) const noexcept
     return std::exp(Float(-10.3616) / (timeInSeconds * sampleRate));
 };
 
-void ADSREnvelope::configureSegment(SegmentShape& segment, bool enabled, Float shape, Float timeInSeconds) noexcept
+void ADSREnvelope::configureSegment(SegmentShape& segment, absl::optional<Float> shape, Float timeInSeconds) noexcept
 {
-    segment.enabled = enabled;
-    segment.shape = clamp(shape, Float(-100), Float(100));
-    segment.duration = std::max(1.0, static_cast<double>(timeInSeconds) * sampleRate);
-
+    segment.enabled = shape.has_value();
     if (!segment.enabled)
         return;
 
-    if (segment.shape == 0) {
+    segment.duration = std::max(1.0, static_cast<double>(timeInSeconds) * sampleRate);
+    const Float clamped = clamp(*shape, Float(-100), Float(100));
+
+    if (clamped == 0) {
         segment.rate = 1;
         segment.offset = 1 / segment.duration;
     } else {
-        const double shape = segment.shape;
-        segment.rate = std::exp(shape / segment.duration);
-        segment.offset = std::expm1(shape / segment.duration) / std::expm1(shape);
+        const double s = clamped;
+        segment.rate = std::exp(s / segment.duration);
+        segment.offset = std::expm1(s / segment.duration) / std::expm1(s);
     }
 }
 
@@ -88,6 +88,7 @@ void ADSREnvelope::clear() noexcept
     delay = 0;
     releaseDelay = 0;
     shouldRelease = false;
+    pendingRelease_.reset();
     freeRunning = false;
 }
 
@@ -103,6 +104,7 @@ void ADSREnvelope::reset(const EGDescription& desc, const Region& region, const 
     updateValues(delay);
     releaseDelay = 0;
     shouldRelease = false;
+    pendingRelease_.reset();
     freeRunning = (
         (this->sustain <= Float(config::sustainFreeRunningThreshold))
         || (region.loopMode == LoopMode::one_shot && region.isOscillator())
@@ -121,9 +123,9 @@ void ADSREnvelope::updateValues(int delay) noexcept
     this->attackStep = secondsToLinRate(attackTime);
     this->decayRate = secondsToExpRate(decayTime);
     this->releaseRate = secondsToExpRate(releaseTime);
-    configureSegment(attackShape_, desc_->attackShape.has_value(), desc_->attackShape.value_or(0), attackTime);
-    configureSegment(decayShape_, desc_->decayShape.has_value(), desc_->decayShape.value_or(0), decayTime);
-    configureSegment(releaseShape_, desc_->releaseShape.has_value(), desc_->releaseShape.value_or(0), releaseTime);
+    configureSegment(attackShape_, desc_->attackShape, attackTime);
+    configureSegment(decayShape_, desc_->decayShape, decayTime);
+    configureSegment(releaseShape_, desc_->releaseShape, releaseTime);
     if (currentState < State::Hold)
         this->hold = secondsToSamples(desc_->getHold(midiState_, *curveSet_, triggerVelocity_, delay));
 
@@ -179,6 +181,11 @@ bool ADSREnvelope::getBlockInternal(absl::Span<Float> output) noexcept
     };
     const auto enterRelease = [&]() {
         currentState = State::Release;
+        if (pendingRelease_) {
+            releaseRate = secondsToExpRate(pendingRelease_->timeInSeconds);
+            configureSegment(releaseShape_, pendingRelease_->shape, pendingRelease_->timeInSeconds);
+            pendingRelease_.reset();
+        }
         resetSegment(releaseShape_, currentValue);
     };
 
@@ -358,12 +365,12 @@ void ADSREnvelope::cancelRelease(int delay) noexcept
     currentState = State::Sustain;
     shouldRelease = false;
     this->releaseDelay = -1;
+    pendingRelease_.reset();
 }
 
-void ADSREnvelope::setReleaseTime(Float timeInSeconds) noexcept
+void ADSREnvelope::setReleaseTime(Float timeInSeconds, absl::optional<Float> shape) noexcept
 {
-    releaseRate = secondsToExpRate(timeInSeconds);
-    configureSegment(releaseShape_, releaseShape_.enabled, releaseShape_.shape, timeInSeconds);
+    pendingRelease_ = PendingRelease { timeInSeconds, shape };
 }
 
 }
