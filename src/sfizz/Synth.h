@@ -214,30 +214,46 @@ public:
      */
     bool loadKbmString(const std::string& text);
     /**
-     * @brief Set an engine option, moved into its range, on any thread. The
-     * audio thread applies it at its next call.
+     * @brief Set an engine option by path, moved into its range, on any thread.
+     * The audio thread applies it at its next call.
      *
-     * @return @false if the value is not a number, in which case nothing changes.
+     * @return @false if there is no such option, or if the value does not have
+     *         its type or is a float but not a number, in which cases nothing
+     *         changes.
      */
-    bool setOption(HostOption option, float value) noexcept { return options_.set(option, value); }
+    bool setOption(absl::string_view path, sfizz_value_t value) noexcept;
     /**
      * @brief Get the last value that the host gave to an option, or its
      * default, on any thread. A keyboard mapping also changes the root key and
      * the tuning frequency.
+     *
+     * @return nothing if there is no such option
      */
-    float getOption(HostOption option) const noexcept;
+    absl::optional<sfizz_value_t> getOption(absl::string_view path) const noexcept;
 
-    // Shorter names for some options
-    void setScalaRootKey(int rootKey) noexcept { setOption(HostOption::ScalaRootKey, static_cast<float>(rootKey)); }
-    int getScalaRootKey() const noexcept { return static_cast<int>(getOption(HostOption::ScalaRootKey)); }
-    void setTuningFrequency(float frequency) noexcept { setOption(HostOption::TuningFrequency, frequency); }
-    float getTuningFrequency() const noexcept { return getOption(HostOption::TuningFrequency); }
-    void loadStretchTuningByRatio(float ratio) noexcept { setOption(HostOption::StretchTuning, ratio); }
-    bool getLegacyLevels() const noexcept { return getOption(HostOption::LegacyLevels) != 0.0f; }
-    void setSampleQuality(ProcessMode mode, int quality) noexcept { setOption(sampleQualityOption(mode), static_cast<float>(quality)); }
-    int getSampleQuality(ProcessMode mode) const noexcept { return static_cast<int>(getOption(sampleQualityOption(mode))); }
-    void setOscillatorQuality(ProcessMode mode, int quality) noexcept { setOption(oscillatorQualityOption(mode), static_cast<float>(quality)); }
-    int getOscillatorQuality(ProcessMode mode) const noexcept { return static_cast<int>(getOption(oscillatorQualityOption(mode))); }
+    // The same for some options, without their path
+    void setScalaRootKey(int rootKey) noexcept { options_.scalaRootKey.set(rootKey); }
+    int getScalaRootKey() const noexcept;
+    void setTuningFrequency(float frequency) noexcept { options_.tuningFrequency.set(frequency); }
+    float getTuningFrequency() const noexcept;
+    void loadStretchTuningByRatio(float ratio) noexcept { options_.stretchTuning.set(ratio); }
+    bool getLegacyLevels() const noexcept { return options_.legacyLevels.get(); }
+    void setSampleQuality(ProcessMode mode, int quality) noexcept
+    {
+        (mode == ProcessFreewheeling ? options_.freewheelingSampleQuality : options_.sampleQuality).set(quality);
+    }
+    int getSampleQuality(ProcessMode mode) const noexcept
+    {
+        return (mode == ProcessFreewheeling ? options_.freewheelingSampleQuality : options_.sampleQuality).get();
+    }
+    void setOscillatorQuality(ProcessMode mode, int quality) noexcept
+    {
+        (mode == ProcessFreewheeling ? options_.freewheelingOscillatorQuality : options_.oscillatorQuality).set(quality);
+    }
+    int getOscillatorQuality(ProcessMode mode) const noexcept
+    {
+        return (mode == ProcessFreewheeling ? options_.freewheelingOscillatorQuality : options_.oscillatorQuality).get();
+    }
     /**
      * @brief Get the current number of regions loaded
      *
@@ -848,16 +864,6 @@ private:
      * @brief Apply the options that the host changed, on the audio thread.
      */
     void applyHostOptions() noexcept;
-    void applyHostOption(HostOption option, float value) noexcept;
-
-    static constexpr HostOption sampleQualityOption(ProcessMode mode) noexcept
-    {
-        return mode == ProcessFreewheeling ? HostOption::FreewheelingSampleQuality : HostOption::SampleQuality;
-    }
-    static constexpr HostOption oscillatorQualityOption(ProcessMode mode) noexcept
-    {
-        return mode == ProcessFreewheeling ? HostOption::FreewheelingOscillatorQuality : HostOption::OscillatorQuality;
-    }
 
     /**
      * @brief Load a keyboard mapping, which replaces the root key and the
