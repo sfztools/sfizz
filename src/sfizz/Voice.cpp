@@ -832,6 +832,10 @@ void Voice::registerNoteOff(int delay, int noteNumber, float velocity) noexcept
     if (impl.triggerEvent_.number == noteNumber && impl.triggerEvent_.type == TriggerEventType::NoteOn) {
         impl.noteIsOff_ = true;
 
+        // Releasing a choked voice again would postpone its end
+        if (impl.offed_)
+            return;
+
         if (impl.region_->loopMode == LoopMode::one_shot)
             return;
 
