@@ -239,6 +239,9 @@ This project tries to adhere to [Semantic Versioning][2].
   includes from the directory of the previous one, and dropped the regions
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
   header (sfztools/sfizz-ui#160)
+- The modulations by CC132 used the velocity of the note-on instead of the note-off.
+  This seems to be close to the spec but there's no agreement among different
+  engines about what to do with this extended CC.
 - Filters and EQs ran at 48 kHz in files loaded after setting another sample rate,
   so their frequencies were off: 8% too low at 44.1 kHz, twice too high at 96 kHz
 - Tweak SynthMessaging (#1241)

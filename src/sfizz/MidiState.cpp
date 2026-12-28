@@ -54,8 +54,8 @@ void sfz::MidiState::noteOffEvent(int delay, int noteNumber, float velocity) noe
     ASSERT(delay >= 0);
     ASSERT(noteNumber >= 0 && noteNumber <= 127);
     ASSERT(velocity >= 0.0 && velocity <= 1.0);
-    UNUSED(velocity);
     if (noteNumber >= 0 && noteNumber < 128) {
+        lastNoteOffVelocities[noteNumber] = velocity;
         noteOffTimes[noteNumber] = internalClock + static_cast<unsigned>(delay);
         ccEvent(delay, ExtendedCCs::noteOffVelocity, velocity);
         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(noteNumber));
@@ -235,6 +235,13 @@ float sfz::MidiState::getNoteVelocity(int noteNumber) const noexcept
     return lastNoteVelocities[noteNumber];
 }
 
+float sfz::MidiState::getNoteOffVelocity(int noteNumber) const noexcept
+{
+    ASSERT(noteNumber >= 0 && noteNumber <= 127);
+
+    return lastNoteOffVelocities[noteNumber];
+}
+
 float sfz::MidiState::getVelocityOverride() const noexcept
 {
     return velocityOverride;
@@ -386,6 +393,7 @@ void sfz::MidiState::resetNoteStates() noexcept
     for (auto& velocity: lastNoteVelocities)
         velocity = 0.0f;
 
+    absl::c_fill(lastNoteOffVelocities, 0.0f);
     velocityOverride = 0.0f;
     activeNotes = 0;
     internalClock = 0;

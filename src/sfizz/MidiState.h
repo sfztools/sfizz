@@ -87,6 +87,14 @@ public:
     float getNoteVelocity(int noteNumber) const noexcept;
 
     /**
+     * @brief Get the velocity of the last note off for a given note
+     *
+     * @param noteNumber
+     * @return float
+     */
+    float getNoteOffVelocity(int noteNumber) const noexcept;
+
+    /**
      * @brief Get the velocity override value (sw_vel in SFZ)
      *
      * @return float
@@ -322,6 +330,11 @@ private:
      *
      */
     MidiNoteArray<float> lastNoteVelocities;
+
+    /**
+     * @brief Stores the velocity of the last note off for each note.
+     */
+    MidiNoteArray<float> lastNoteOffVelocities {};
 
     /**
      * @brief Velocity override value (sw_vel in SFZ)
