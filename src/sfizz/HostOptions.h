@@ -153,6 +153,7 @@ public:
     HostOptions& operator=(const HostOptions&) = delete;
 
     HostOption<bool> sustainCancelsRelease { *this, "/sustain_cancels_release", Default::sustainCancelsRelease };
+    HostOption<bool> noteOffReleasesOldest { *this, "/note_off_releases_oldest", Default::noteOffReleasesOldest };
     HostOption<bool> legacyLevels { *this, "/legacy_levels", Default::legacyLevels };
     HostOption<float> minimumNoteDuration { *this, "/minimum_note_duration", Default::minimumNoteDuration };
     HostOption<int32_t> sampleQuality { *this, "/sample_quality", Default::sampleQuality };

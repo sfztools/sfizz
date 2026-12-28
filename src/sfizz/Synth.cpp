@@ -216,6 +216,7 @@ void Synth::applyHostOptions() noexcept
 
     SynthConfig& synthConfig = resources_.getSynthConfig();
     apply(options_.sustainCancelsRelease, synthConfig.sustainCancelsRelease);
+    apply(options_.noteOffReleasesOldest, synthConfig.noteOffReleasesOldest);
     apply(options_.legacyLevels, synthConfig.legacyLevels);
     apply(options_.minimumNoteDuration, synthConfig.minimumNoteDuration);
     apply(options_.sampleQuality, synthConfig.liveSampleQuality);
@@ -319,9 +320,11 @@ void Synth::activateInstrument(bool sameFile) noexcept
 
     instrument.syncEffectCCs(midiState, ccChangedByHost_);
 
-    // A file without the hint goes back to the host's setting
+    // A file without the hints goes back to the host's settings
     synthConfig.sustainCancelsRelease = instrument.sustainCancelsRelease.value_or(
         options_.sustainCancelsRelease.get());
+    synthConfig.noteOffReleasesOldest = instrument.noteOffReleasesOldest.value_or(
+        options_.noteOffReleasesOldest.get());
 }
 
 void Synth::handBackEndedInstruments() noexcept
@@ -754,21 +757,29 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
 
-    // A note-off only names the key. If the key was struck again before it, it releases the
-    // oldest note of the key still held: releasing them all would silence the new note.
-    uint64_t oldestHeld = 0;
-    forEachActiveVoice([&](Voice& voice) {
-        const TriggerEvent& event = voice.getTriggerEvent();
-        if (!voice.isFree() && !voice.noteIsOff() && event.type == TriggerEventType::NoteOn
-            && event.number == noteNumber && (oldestHeld == 0 || event.noteOnId < oldestHeld))
-            oldestHeld = event.noteOnId;
-    });
-
     // The voices of the replaced instruments get their note-offs too
-    forEachActiveVoice([&](Voice& voice) {
-        if (oldestHeld == 0 || voice.getTriggerEvent().noteOnId == oldestHeld)
+    if (resources_.getSynthConfig().noteOffReleasesOldest) {
+        // A note-off only names the key: find the oldest note of the key still held. A voice
+        // to clean up can be choked without its note-off, but it no longer listens to it.
+        uint64_t oldestHeld = 0;
+        forEachActiveVoice([&](Voice& voice) {
+            const TriggerEvent& event = voice.getTriggerEvent();
+            if (!voice.toBeCleanedUp() && !voice.noteIsOff() && event.type == TriggerEventType::NoteOn
+                && event.number == noteNumber && (oldestHeld == 0 || event.noteOnId < oldestHeld))
+                oldestHeld = event.noteOnId;
+        });
+
+        if (oldestHeld != 0) {
+            forEachActiveVoice([&](Voice& voice) {
+                if (voice.getTriggerEvent().noteOnId == oldestHeld)
+                    voice.registerNoteOff(delay, noteNumber, replacedVelocity);
+            });
+        }
+    } else {
+        forEachActiveVoice([&](Voice& voice) {
             voice.registerNoteOff(delay, noteNumber, replacedVelocity);
-    });
+        });
+    }
 
     instrument_->noteOffDispatch(delay, noteNumber, replacedVelocity);
 }

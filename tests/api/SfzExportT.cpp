@@ -88,13 +88,13 @@ TEST_CASE("[SfzExport] Control hints", "[export]") // #1383
 {
     const std::string sfz = R"(
         <control> hint_min_samplerate=96000 hint_stealing=first hint_sustain_cancels_release=on
-        hint_release_voices_yield=off hint_self_choke=cakewalk
+        hint_note_off_releases_oldest=on hint_release_voices_yield=off hint_self_choke=cakewalk
         <region> sample=*sine
     )";
 
     for (sfizz_export_mode_t mode : { SFIZZ_EXPORT_FLAT, SFIZZ_EXPORT_GROUPS_ONLY, SFIZZ_EXPORT_ORIGINAL_STRUCTURE }) {
         REQUIRE(exportString(sfz, mode) ==
-            "<control> hint_stealing=first hint_release_voices_yield=off hint_sustain_cancels_release=on hint_self_choke=cakewalk hint_min_samplerate=96000\n"
+            "<control> hint_stealing=first hint_release_voices_yield=off hint_sustain_cancels_release=on hint_note_off_releases_oldest=on hint_self_choke=cakewalk hint_min_samplerate=96000\n"
             "<region> sample=*sine\n");
     }
 }
