@@ -112,7 +112,7 @@ void Instrument::checkOffGroups(const Region* region, int delay, int number, boo
 
 void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
 {
-    const auto randValue = randNoteDistribution_(resources_.getRandom().main);
+    const auto randValue = resources_.getRandom().eventValue(0.0f, 1.0f);
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
     const TriggerEvent triggerEvent { TriggerEventType::NoteOff, noteNumber, velocity };
@@ -145,7 +145,7 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noex
 
 void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity) noexcept
 {
-    const auto randValue = randNoteDistribution_(resources_.getRandom().main);
+    const auto randValue = resources_.getRandom().eventValue(0.0f, 1.0f);
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
 
@@ -218,7 +218,7 @@ void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedAr
 {
     SisterVoiceRingBuilder ring;
     TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
-    const auto randValue = randNoteDistribution_(resources_.getRandom().main);
+    const auto randValue = resources_.getRandom().eventValue(0.0f, 1.0f);
     MidiState& midiState = resources_.getMidiState();
     for (Layer* layer : activations.forCC(ccNumber)) {
         const Region& region = layer->getRegion();

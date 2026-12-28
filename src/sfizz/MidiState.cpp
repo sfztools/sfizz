@@ -38,8 +38,8 @@ void sfz::MidiState::noteOnEvent(int delay, int noteNumber, float velocity) noex
         noteStates[noteNumber] = true;
         ccEvent(delay, ExtendedCCs::noteOnVelocity, velocity);
         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(noteNumber));
-        ccEvent(delay, ExtendedCCs::unipolarRandom, unipolarDist(random.cc));
-        ccEvent(delay, ExtendedCCs::bipolarRandom, bipolarDist(random.cc));
+        ccEvent(delay, ExtendedCCs::unipolarRandom, random.ccValue(0.0f, 1.0f));
+        ccEvent(delay, ExtendedCCs::bipolarRandom, random.ccValue(-1.0f, 1.0f));
         ccEvent(delay, ExtendedCCs::keyboardNoteGate, activeNotes > 0 ? 1.0f : 0.0f);
         ccEvent(delay, AriaExtendedCCs::keydelta, keydelta);
         ccEvent(delay, AriaExtendedCCs::absoluteKeydelta, std::abs(keydelta));
@@ -61,8 +61,8 @@ void sfz::MidiState::noteOffEvent(int delay, int noteNumber, float velocity) noe
         noteOffTimes[noteNumber] = internalClock + static_cast<unsigned>(delay);
         ccEvent(delay, ExtendedCCs::noteOffVelocity, velocity);
         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(noteNumber));
-        ccEvent(delay, ExtendedCCs::unipolarRandom, unipolarDist(random.cc));
-        ccEvent(delay, ExtendedCCs::bipolarRandom, bipolarDist(random.cc));
+        ccEvent(delay, ExtendedCCs::unipolarRandom, random.ccValue(0.0f, 1.0f));
+        ccEvent(delay, ExtendedCCs::bipolarRandom, random.ccValue(-1.0f, 1.0f));
         if (activeNotes > 0)
             activeNotes--;
         noteStates[noteNumber] = false;

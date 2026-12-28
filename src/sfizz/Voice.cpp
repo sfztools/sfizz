@@ -601,7 +601,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
 
     impl.triggerDelay_ = delay;
     impl.firstFill_ = true;
-    impl.initialDelay_ = delay + static_cast<int>(regionDelay(region, midiState, random.main) * impl.sampleRate_);
+    impl.initialDelay_ = delay + static_cast<int>(regionDelay(region, midiState, random) * impl.sampleRate_);
     if (region.syncBeats > 0.0f) {
         const BeatClock& beatClock = resources.getBeatClock();
         if (beatClock.isPlaying()) {
@@ -649,7 +649,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
                 break;
             }
         }
-        const float phase = region.getPhase(random.main);
+        const float phase = region.getPhase(random);
         const int quality =
             region.oscillatorQuality.value_or(Default::oscillatorQuality);
         for (WavetableOscillator& osc : impl.waveOscillators_) {
@@ -670,7 +670,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
         }
         impl.updateLoopInformation();
         impl.speedRatio_ = static_cast<float>(impl.currentPromise_->information.sampleRate / impl.sampleRate_);
-        impl.sourcePosition_ = sampleOffset(region, midiState, random.main);
+        impl.sourcePosition_ = sampleOffset(region, midiState, random);
         if (instrument.oversampling > 1) {
             for (Downsampler& downsampler : impl.downsamplers_)
                 downsampler.clear();
@@ -681,14 +681,14 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     Tuning& tuning = resources.getTuning();
     const float numberRetuned = tuning.getKeyFractional12TET(impl.triggerEvent_.number);
 
-    impl.pitchRatio_ = basePitchVariation(region, numberRetuned, impl.triggerEvent_.value, midiState, curveSet, random.main);
+    impl.pitchRatio_ = basePitchVariation(region, numberRetuned, impl.triggerEvent_.value, midiState, curveSet, random);
 
     // apply stretch tuning if set
     if (absl::optional<StretchTuning>& stretch = resources.getStretch())
         impl.pitchRatio_ *= stretch->getRatioForFractionalKey(numberRetuned);
 
     impl.pitchKeycenter_ = region.pitchKeycenter;
-    impl.baseVolumedB_ = baseVolumedB(region, midiState, impl.triggerEvent_.number, random.main);
+    impl.baseVolumedB_ = baseVolumedB(region, midiState, impl.triggerEvent_.number, random);
     impl.baseGain_ = region.getBaseGain();
     if (impl.triggerEvent_.type != TriggerEventType::CC || region.velocityOverride == VelocityOverride::previous)
         impl.baseGain_ *= noteGain(region, impl.triggerEvent_.number, impl.triggerEvent_.value, midiState, curveSet);

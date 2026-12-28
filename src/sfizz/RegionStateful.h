@@ -6,7 +6,7 @@
 
 #include "Region.h"
 #include "MidiState.h"
-#include "MathHelpers.h"
+#include "RandomGenerators.h"
 #include "Curve.h"
 
 namespace sfz {
@@ -33,7 +33,7 @@ float noteGain(const Region& region, int noteNumber, float velocity, const MidiS
  * @param random   for amp_random
  * @return float
  */
-float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber, fast_rand& random) noexcept;
+float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber, RandomGenerators& random) noexcept;
 
 /**
  * @brief Get the region offset in samples
@@ -43,7 +43,7 @@ float baseVolumedB(const Region& region, const MidiState& midiState, int noteNum
  * @param random   for offset_random
  * @return uint32_t
  */
-uint64_t sampleOffset(const Region& region, const MidiState& midiState, fast_rand& random) noexcept;
+uint64_t sampleOffset(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept;
 /**
  * @brief Get the region delay in seconds
  *
@@ -52,7 +52,7 @@ uint64_t sampleOffset(const Region& region, const MidiState& midiState, fast_ran
  * @param random   for delay_random
  * @return float
  */
-float regionDelay(const Region& region, const MidiState& midiState, fast_rand& random) noexcept;
+float regionDelay(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept;
 /**
  * @brief Get the index of the sample end, either natural end or forced
  * loop.
@@ -100,6 +100,6 @@ uint32_t loopEnd(const Region& region, MidiState& midiState) noexcept;
  * @param random   for pitch_random
  * @return float
  */
-float basePitchVariation(const Region& region, float noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet, fast_rand& random) noexcept;
+float basePitchVariation(const Region& region, float noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept;
 
 }

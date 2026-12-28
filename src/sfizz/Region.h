@@ -31,6 +31,7 @@ struct FileData;
 class WavetableMulti;
 class RegionSet;
 class MidiState;
+class RandomGenerators;
 
 /**
  * @brief Regions are the basic building blocks for the SFZ parsing and handling code.
@@ -118,7 +119,7 @@ struct Region {
      *
      * @return float
      */
-    float getPhase(fast_rand& random) const noexcept;
+    float getPhase(RandomGenerators& random) const noexcept;
     /**
      * @brief Get the detuning in cents for a given bend value between -1 and 1
      *

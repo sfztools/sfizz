@@ -7,6 +7,7 @@
 #pragma once
 #include "MathHelpers.h"
 #include <cstdint>
+#include <random>
 
 namespace sfz {
 
@@ -36,10 +37,31 @@ public:
     //! Restart all the sequences from a seed
     void seed(uint32_t seed) noexcept
     {
-        main.seed(mixSeed(seed, 0));
+        event_.seed(mixSeed(seed, 0));
         noise_.seed(mixSeed(seed, 1));
         lfo_.seed(mixSeed(seed, 2));
-        cc.seed(mixSeed(seed, 3));
+        cc_.seed(mixSeed(seed, 3));
+    }
+
+    /**
+     * @brief Get a value that an event or a new voice takes once, between min
+     * and max.
+     */
+    float eventValue(float min, float max) noexcept
+    {
+        return fast_real_distribution<float> { min, max }(event_);
+    }
+
+    //! The same with whole numbers, up to max included
+    int64_t eventInteger(int64_t min, int64_t max) noexcept
+    {
+        return std::uniform_int_distribution<int64_t> { min, max }(event_);
+    }
+
+    //! Get a value for the random extended CCs (CC135 and CC136)
+    float ccValue(float min, float max) noexcept
+    {
+        return fast_real_distribution<float> { min, max }(cc_);
     }
 
     /**
@@ -56,12 +78,9 @@ public:
      */
     uint32_t nextLFOSeed() noexcept { return mixSeed(lfo_()); }
 
-    //! For the values that an event or a new voice takes once
-    fast_rand main;
-    //! For the random extended CCs (CC135 and CC136)
-    fast_rand cc;
-
 private:
+    fast_rand event_;
+    fast_rand cc_;
     fast_rand noise_;
     fast_rand lfo_;
 };

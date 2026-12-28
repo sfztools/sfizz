@@ -9,7 +9,6 @@
 #include <bitset>
 #include <limits>
 #include "CCMap.h"
-#include "MathHelpers.h"
 #include "Range.h"
 
 namespace sfz
@@ -386,7 +385,5 @@ private:
     float alternate { 1.0f };
     unsigned internalClock { 0 };
     RandomGenerators& random;
-    fast_real_distribution<float> unipolarDist { 0.0f, 1.0f };
-    fast_real_distribution<float> bipolarDist { -1.0f, 1.0f };
 };
 }

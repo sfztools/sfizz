@@ -36,10 +36,9 @@ void sfz::FilterHolder::setup(ModMatrix& modMatrix, const CurveSet& curves, cons
 
     // Setup the base values
     baseCutoff = description->cutoff;
-    if (description->random != 0) {
-        fast_real_distribution<float> dist { 0.0f, description->random };
-        baseCutoff *= centsFactor(dist(resources.getRandom().main));
-    }
+    if (description->random != 0)
+        baseCutoff *= centsFactor(resources.getRandom().eventValue(0.0f, description->random));
+
     const auto keytrack = description->keytrack * float(noteNumber - description->keycenter);
     baseCutoff *= centsFactor(keytrack);
 
