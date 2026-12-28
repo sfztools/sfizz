@@ -136,7 +136,13 @@ private:
 class HostOptions {
     // Before the options, which register themselves here
     friend class AnyHostOption;
-    static constexpr size_t maxOptions = 32; // One bit for each option
+    // One bit of changed_ for each option, which the constructor of
+    // AnyHostOption asserts. To have more, give each option an atomic flag of its
+    // own instead of a bit, and link the options in a list for find() instead of
+    // all_. The audio thread then reads every flag at each call, and
+    // Synth::loadMapping() withdraws its two changes in two steps, between which
+    // the audio thread can run.
+    static constexpr size_t maxOptions = 32;
     std::array<AnyHostOption*, maxOptions> all_ {};
     size_t count_ { 0 };
     std::atomic<unsigned> changed_ { 0 };
