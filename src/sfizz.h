@@ -807,6 +807,7 @@ SFIZZ_EXPORTED_API void sfizz_render_block(sfizz_synth_t* synth, float** channel
  * | `/retiring/silence_level`          | `f`       | -160 to 0     | -90     | Level, in dB, under which the effects of a replaced instrument count as silent |
  * | `/retiring/silence_time`           | `f`       | 0 to 60       | 1       | How long they stay silent, in seconds, before the replaced instrument stops |
  * | `/retiring/max_tail`               | `f`       | 0 to 600      | 30      | Longest time, in seconds, that the effects of a replaced instrument ring out |
+ * | `/random_seed`                     | `i`       | 0 to 16777215 | random  | Seed of the random values and of the noise; each synth picks one, and setting it, even to the same value, restarts the sequence |
  *
  * @since 2.0.0
  *

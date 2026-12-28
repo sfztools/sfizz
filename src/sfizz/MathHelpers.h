@@ -731,20 +731,6 @@ private:
 };
 
 /**
- * @brief Global random singletons
- *
- * The generator is thread-local so that synth instances rendering on
- * different threads do not race on its state. Hot loops should take a
- * reference to it once rather than accessing it per sample.
- *
- * TODO: could be moved into a per-synth holder
- *
- */
-namespace Random {
-static thread_local fast_rand randomGenerator;
-} // namespace Random
-
-/**
  * @brief Generate normally distributed noise.
  *
  * This sums the output of N uniform random generators.
@@ -755,7 +741,7 @@ class fast_gaussian_generator {
     static_assert(N > 1, "Invalid quality setting");
 
 public:
-    explicit fast_gaussian_generator(float mean, float variance, uint32_t initialSeed = Random::randomGenerator())
+    explicit fast_gaussian_generator(float mean, float variance, uint32_t initialSeed = 0)
     {
         mean_ = mean;
         gain_ = variance / std::sqrt(N / 3.0);

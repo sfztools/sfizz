@@ -1,6 +1,7 @@
 #include "FilterPool.h"
 #include "Region.h"
 #include "Resources.h"
+#include "RandomGenerators.h"
 #include "BufferPool.h"
 #include "SIMDHelpers.h"
 #include "utility/SwapAndPop.h"
@@ -37,7 +38,7 @@ void sfz::FilterHolder::setup(ModMatrix& modMatrix, const CurveSet& curves, cons
     baseCutoff = description->cutoff;
     if (description->random != 0) {
         fast_real_distribution<float> dist { 0.0f, description->random };
-        baseCutoff *= centsFactor(dist(Random::randomGenerator));
+        baseCutoff *= centsFactor(dist(resources.getRandom().main));
     }
     const auto keytrack = description->keytrack * float(noteNumber - description->keycenter);
     baseCutoff *= centsFactor(keytrack);

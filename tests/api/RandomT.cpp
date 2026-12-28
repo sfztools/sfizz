@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+// This code is part of the sfizz library and is licensed under a BSD 2-clause
+// license. You should have receive a LICENSE.md file along with the code.
+// If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
+
+#include "ApiHelpers.h"
+#include <cmath>
+#include <cstddef>
+#include <memory>
+#include <string>
+#include <vector>
+
+using SynthPtr = std::unique_ptr<sfizz_synth_t, api::Deleter>;
+
+// Key 60 uses each kind of random value, and the others one kind of noise
+static const char* const randomFile = R"(
+    <region> key=60 sample=*saw amp_random=12 pitch_random=1200 delay_random=0.01
+        oscillator_phase=-1 cutoff=1000 fil_random=1200 pan_oncc136=100
+        lfo1_freq=50 lfo1_wave=12 lfo1_volume=6
+    <region> key=61 sample=*noise
+    <region> key=62 sample=*gnoise
+)";
+
+static api::Synth::Stereo play(api::Synth& synth, const std::vector<int>& keys)
+{
+    for (int key : keys)
+        synth.noteOn(0, key, 100);
+
+    const auto output = synth.renderStereo(8);
+    for (int key : keys)
+        synth.noteOff(0, key);
+
+    synth.settle();
+    return output;
+}
+
+TEST_CASE("[Random] The same seed gives the same output", "[random]")
+{
+    for (int key : { 60, 61, 62 }) {
+        CAPTURE( key );
+        api::Synth first { randomFile };
+        api::Synth second { randomFile };
+        first.setOption("/random_seed", 1234);
+        second.setOption("/random_seed", 1234);
+        // Another synth on the same thread changes nothing
+        const auto output = play(first, { key });
+        REQUIRE( api::peak(output) > 0.01f );
+        REQUIRE( api::maxDifference(output, play(second, { key })) == 0.0f );
+
+        // The next note has other values
+        const auto next = play(first, { key });
+        REQUIRE( api::maxDifference(output, next) > 0.01f );
+        REQUIRE( api::maxDifference(next, play(second, { key })) == 0.0f );
+
+        second.setOption("/random_seed", 1235);
+        REQUIRE( api::maxDifference(output, play(second, { key })) > 0.01f );
+    }
+}
+
+TEST_CASE("[Random] Setting the seed restarts the sequence, and a load does not", "[random]")
+{
+    api::Synth synth { "<region> sample=*sine amp_random=24" };
+    const auto level = [&] { return api::peak(play(synth, { 60 })); };
+    const std::vector<float> levels { level(), level(), level() };
+    REQUIRE( levels[0] != levels[1] );
+    REQUIRE( levels[1] != levels[2] );
+
+    synth.setOption("/random_seed", 1); // As in api::Synth
+    REQUIRE( level() == levels[0] );
+    synth.load("<region> sample=*sine amp_random=24");
+    REQUIRE( level() == levels[1] );
+    synth.send("/random_seed", 1);
+    REQUIRE( level() == levels[0] );
+}
+
+TEST_CASE("[Random] Each new synth has its own seed", "[random][host]")
+{
+    const auto makeSynth = [] {
+        SynthPtr synth { sfizz_create_synth() };
+        REQUIRE( sfizz_load_string(synth.get(), "random.sfz", "<region> sample=*noise") );
+        return synth;
+    };
+    const auto seed = [](const SynthPtr& synth) {
+        sfizz_value_t value {};
+        REQUIRE( sfizz_get_option(synth.get(), "/random_seed", &value) );
+        REQUIRE( value.type == 'i' );
+        return value.i;
+    };
+    const auto noise = [](const SynthPtr& synth) {
+        std::vector<float> left(1024), right(1024);
+        float* channels[] { left.data(), right.data() };
+        sfizz_send_note_on(synth.get(), 0, 60, 127);
+        sfizz_render_block(synth.get(), channels, 2, 1024);
+        return left;
+    };
+
+    const SynthPtr first = makeSynth();
+    const SynthPtr second = makeSynth();
+    REQUIRE( seed(first) != seed(second) );
+    const std::vector<float> output = noise(first);
+    REQUIRE( api::maxDifference(output, noise(second)) > 0.01f );
+
+    // The seed that a synth picked gives the same output again
+    const SynthPtr third = makeSynth();
+    REQUIRE( sfizz_set_option(third.get(), "/random_seed", sfizz_value_int(seed(first))) );
+    REQUIRE( api::same(output, noise(third)) );
+}
+
+TEST_CASE("[Random] Range of the seed", "[random][host]")
+{
+    api::Synth synth;
+    REQUIRE( synth.sendAndRead("/random_seed", 16777215) == 16777215 );
+    REQUIRE( synth.sendAndRead("/random_seed", 16777214) == 16777214 );
+    REQUIRE( synth.sendAndRead("/random_seed", 16777216) == 16777215 );
+    REQUIRE( synth.sendAndRead("/random_seed", -1) == 0 );
+    REQUIRE_FALSE( sfizz_set_option(synth.get(), "/random_seed", sfizz_value_float(1.0f)) );
+}
+
+TEST_CASE("[Random] The length of a noise does not change the values after it", "[random]")
+{
+    for (int noise : { 61, 62 }) {
+        CAPTURE( noise );
+        const auto noteAfter = [&](int numBlocks) {
+            api::Synth synth { randomFile };
+            synth.noteOn(0, noise, 100);
+            synth.render(numBlocks);
+            synth.allSoundOff();
+            synth.render();
+            // The next noise is the same too
+            auto output = play(synth, { 60 }).left;
+            const auto nextNoise = play(synth, { noise }).left;
+            output.insert(output.end(), nextNoise.begin(), nextNoise.end());
+            return output;
+        };
+        REQUIRE( api::same(noteAfter(1), noteAfter(7)) );
+    }
+}
+
+TEST_CASE("[Random] Two notes have unrelated noises", "[random]")
+{
+    // The generators follow the same cycle: without mixed seeds, a noise would
+    // be the previous one with a few frames of delay
+    for (int key : { 61, 62 }) {
+        CAPTURE( key );
+        api::Synth synth { randomFile };
+        const auto first = play(synth, { key }).left;
+        const auto second = play(synth, { key }).left;
+        const double level = api::rms(first);
+        REQUIRE( level > 0.001 );
+
+        // After the attack
+        constexpr size_t begin = 1024, length = 4096;
+        constexpr int maxShift = 16;
+        for (int shift = -maxShift; shift <= maxShift; ++shift) {
+            CAPTURE( shift );
+            double product = 0.0;
+            for (size_t i = begin; i < begin + length; ++i)
+                product += first[i] * second[static_cast<size_t>(static_cast<int>(i) + shift)];
+
+            REQUIRE( std::abs(product / length) < 0.2 * level * level );
+        }
+    }
+}

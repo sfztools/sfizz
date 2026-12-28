@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+// This code is part of the sfizz library and is licensed under a BSD 2-clause
+// license. You should have receive a LICENSE.md file along with the code.
+// If not, contact the sfizz maintainers at https://github.com/sfztools/sfizz
+
+#pragma once
+#include "MathHelpers.h"
+#include <cstdint>
+
+namespace sfz {
+
+/**
+ * @brief Get a seed for one of several independent sequences.
+ *
+ * All the sequences of fast_rand follow the same cycle, so close seeds, or
+ * seeds that come from another fast_rand, need this to give unrelated values.
+ */
+inline uint32_t mixSeed(uint32_t seed, uint32_t sequence = 0) noexcept
+{
+    seed += (sequence + 1) * 0x9e3779b9u;
+    // Finalizer of MurmurHash3
+    seed ^= seed >> 16;
+    seed *= 0x85ebca6bu;
+    seed ^= seed >> 13;
+    seed *= 0xc2b2ae35u;
+    seed ^= seed >> 16;
+    return seed;
+}
+
+/**
+ * @brief The random generators of a synth, for its audio thread.
+ */
+class RandomGenerators {
+public:
+    void seed(uint32_t seed) noexcept
+    {
+        main.seed(mixSeed(seed, 0));
+        noise_.seed(mixSeed(seed, 1));
+    }
+
+    /**
+     * @brief Get the seed of the noise that a voice plays.
+     *
+     * Each voice has its own noise, so its length does not change the other
+     * random values.
+     */
+    uint32_t nextNoiseSeed() noexcept { return mixSeed(noise_()); }
+
+    //! For everything but the noise
+    fast_rand main;
+
+private:
+    fast_rand noise_;
+};
+
+} // namespace sfz

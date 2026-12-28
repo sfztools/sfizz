@@ -12,6 +12,9 @@ This project tries to adhere to [Semantic Versioning][2].
   path, such as `/tuning_frequency`, from any thread, using typed `sfizz_value_t`
   values (`sfizz_value_float`, `sfizz_value_int`, `sfizz_value_bool`). The audio
   thread applies a new value at its next call. The same paths work as messages.
+- The `/random_seed` option fixes the random values and the noise of a synth, for
+  the same output each time. `sfizz_render` has `--seed` for it, with a fixed
+  seed by default.
 - `sfizz_query_instrument` reads what a load fixes into a `sfizz_value_t` (such
   as region/sample counts, labels, used keys and CCs, unknown opcodes, and
   missing files) on the control thread while the audio thread plays, without
@@ -77,6 +80,9 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Changed
 
+- Each synth has its own random values, from a new seed, instead of the same ones
+  in each run. The length of a `*noise` no longer changes the random values that
+  come after it.
 - An option set by message, such as `/sustain_cancels_release`, now lasts after
   the next load, like the ones set by function. A value out of range moves to the
   closest bound instead of the default.

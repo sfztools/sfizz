@@ -39,6 +39,7 @@ enum class HostOption : unsigned {
     RetiringSilenceLevel,
     RetiringSilenceTime,
     RetiringMaxTail,
+    RandomSeed,
     Count
 };
 

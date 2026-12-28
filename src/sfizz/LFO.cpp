@@ -10,6 +10,7 @@
 #include "SIMDHelpers.h"
 #include "Config.h"
 #include "Resources.h"
+#include "RandomGenerators.h"
 #include "BufferPool.h"
 #include "BeatClock.h"
 #include "MidiState.h"
@@ -197,6 +198,7 @@ void LFO::processSH(unsigned nth, absl::Span<float> out, const float* phaseIn)
     const float scale = sub.scale;
     float sampleHoldValue = impl.sampleHoldMem_[nth];
     int sampleHoldState = impl.sampleHoldState_[nth];
+    fast_rand& random = impl.resources_.getRandom().main;
 
     for (size_t i = 0; i < numFrames; ++i) {
         out[i] += offset + scale * sampleHoldValue;
@@ -211,7 +213,7 @@ void LFO::processSH(unsigned nth, absl::Span<float> out, const float* phaseIn)
         // value updates twice every period
         if (sampleHoldState != oldState) {
             std::uniform_real_distribution<float> dist(-1.0f, +1.0f);
-            sampleHoldValue = dist(Random::randomGenerator);
+            sampleHoldValue = dist(random);
         }
     }
 

@@ -14,6 +14,7 @@
 #include "BeatClock.h"
 #include "Metronome.h"
 #include "Logger.h"
+#include "RandomGenerators.h"
 
 namespace sfz {
 
@@ -27,6 +28,7 @@ struct Resources::Impl {
     absl::optional<StretchTuning> stretch;
     BeatClock beatClock;
     Metronome metronome;
+    RandomGenerators random;
 };
 
 Resources::Resources()
@@ -82,6 +84,13 @@ bool Resources::setFreeWheeling(bool enabled) noexcept
         impl.filePool->endFreeWheeling();
 
     return true;
+}
+
+void Resources::setRandomSeed(uint32_t seed) noexcept
+{
+    Impl& impl = *impl_;
+    impl.random.seed(seed);
+    impl.midiState.seedRandomCCs(mixSeed(seed, 2));
 }
 
 void Resources::clearNonState()
@@ -142,6 +151,11 @@ const Metronome& Resources::getMetronome() const noexcept
 const Logger& Resources::getLogger() const noexcept
 {
     return *impl_->logger;
+}
+
+const RandomGenerators& Resources::getRandom() const noexcept
+{
+    return impl_->random;
 }
 
 const std::shared_ptr<FilePool>& Resources::getFilePoolPtr() const noexcept

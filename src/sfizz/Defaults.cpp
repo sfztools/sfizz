@@ -216,6 +216,8 @@ Int32Spec retiringInstruments { 4, {0, static_cast<int32_t>(config::maxRetiringI
 FloatSpec retiringSilenceLevel { -90.0f, {-160.0f, 0.0f}, kEnforceBounds };
 FloatSpec retiringSilenceTime { 1.0f, {0.0f, 60.0f}, kEnforceBounds };
 FloatSpec retiringMaxTail { 30.0f, {0.0f, 600.0f}, kEnforceBounds };
+// Each synth picks its own. The range is what a float, as the options are kept, has exactly.
+Int32Spec randomSeed { 0, {0, (1 << 24) - 1}, kEnforceBounds };
 
 ESpec<Trigger> trigger { Trigger::attack, {Trigger::attack, Trigger::release_key}, 0};
 ESpec<CrossfadeCurve> crossfadeCurve { CrossfadeCurve::power, {CrossfadeCurve::gain, CrossfadeCurve::power}, 0};

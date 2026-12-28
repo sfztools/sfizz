@@ -10,6 +10,7 @@
 #include "Logger.h"
 #include "MathHelpers.h"
 #include "MidiState.h"
+#include "RandomGenerators.h"
 #include "Region.h"
 #include "Resources.h"
 #include "SIMDHelpers.h"
@@ -111,7 +112,7 @@ void Instrument::checkOffGroups(const Region* region, int delay, int number, boo
 
 void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
 {
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
+    const auto randValue = randNoteDistribution_(resources_.getRandom().main);
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
     const TriggerEvent triggerEvent { TriggerEventType::NoteOff, noteNumber, velocity };
@@ -144,7 +145,7 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noex
 
 void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity) noexcept
 {
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
+    const auto randValue = randNoteDistribution_(resources_.getRandom().main);
     SisterVoiceRingBuilder ring;
     MidiState& midiState = resources_.getMidiState();
 
@@ -217,7 +218,7 @@ void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedAr
 {
     SisterVoiceRingBuilder ring;
     TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
-    const auto randValue = randNoteDistribution_(Random::randomGenerator);
+    const auto randValue = randNoteDistribution_(resources_.getRandom().main);
     MidiState& midiState = resources_.getMidiState();
     for (Layer* layer : activations.forCC(ccNumber)) {
         const Region& region = layer->getRegion();

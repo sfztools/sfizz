@@ -392,6 +392,7 @@ namespace Default
     extern const OpcodeSpec<float> retiringSilenceLevel;
     extern const OpcodeSpec<float> retiringSilenceTime;
     extern const OpcodeSpec<float> retiringMaxTail;
+    extern const OpcodeSpec<int32_t> randomSeed;
 
     // Default/max count for objects
     constexpr int numEQs { 3 };

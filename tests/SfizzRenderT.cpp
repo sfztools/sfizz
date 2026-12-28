@@ -385,3 +385,44 @@ TEST_CASE("[sfizz_render] enharmonic note names render like their canonical equi
         REQUIRE(peak > 0.1f);
     }
 }
+
+TEST_CASE("[sfizz_render] The seed fixes the random values", "[sfizz_render]")
+{
+    TempDir dir("sfizz_render_e2e");
+    writeSfzFile(dir.path / "main.sfz", "<region> sample=*noise amp_random=12 lokey=0 hikey=127\n");
+    writeMidiFile(dir.path / "in.mid", {
+        { 0, { 0x90, 60, 100 } },
+        { 240, { 0x80, 60, 0 } },
+        { 0, { 0xFF, 0x2F, 0 } },
+    });
+    const auto render = [&](const std::string& args) {
+        const auto wav = dir.path / "out.wav";
+        REQUIRE(runRender("--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid")
+            + " --wav " + quote(wav) + " -s 8000 --use-eot --float " + args) == 0);
+        const auto info = inspectFloatWav(wav);
+        REQUIRE(info.valid);
+        REQUIRE(info.frames > 0);
+        return info.samples;
+    };
+
+    const auto output = render("");
+    REQUIRE(render("") == output);
+    REQUIRE(render("--seed 0") == output);
+    const auto other = render("--seed 7");
+    REQUIRE(other != output);
+    REQUIRE(render("--seed 7") == other);
+
+    // A channel with its own synth does not play the noise of the others
+    writeMidiFile(dir.path / "in.mid", {
+        { 0, { 0x99, 60, 100 } },
+        { 240, { 0x89, 60, 0 } },
+        { 0, { 0xFF, 0x2F, 0 } },
+    });
+    REQUIRE(render("") == output);
+    REQUIRE(render("--percussion-sfz " + quote(dir.path / "main.sfz")) != output);
+
+    const std::string base = "--sfz " + quote(dir.path / "main.sfz") + " --midi " + quote(dir.path / "in.mid")
+        + " --wav " + quote(dir.path / "out.wav");
+    REQUIRE(runRender(base + " --seed -1") != 0);
+    REQUIRE(runRender(base + " --seed 16777216") != 0);
+}

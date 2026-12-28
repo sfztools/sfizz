@@ -9,10 +9,10 @@
 
 namespace sfz {
 
-float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber) noexcept
+float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber, fast_rand& random) noexcept
 {
     fast_real_distribution<float> volumeDistribution { 0.0f, region.ampRandom };
-    auto baseVolumedB = region.volume + volumeDistribution(Random::randomGenerator);
+    auto baseVolumedB = region.volume + volumeDistribution(random);
     baseVolumedB += region.globalVolume;
     baseVolumedB += region.masterVolume;
     baseVolumedB += region.groupVolume;
@@ -22,20 +22,20 @@ float baseVolumedB(const Region& region, const MidiState& midiState, int noteNum
 }
 
 
-uint64_t sampleOffset(const Region& region, const MidiState& midiState) noexcept
+uint64_t sampleOffset(const Region& region, const MidiState& midiState, fast_rand& random) noexcept
 {
     std::uniform_int_distribution<int64_t> offsetDistribution { 0, region.offsetRandom };
-    int64_t finalOffset = region.offset + offsetDistribution(Random::randomGenerator);
+    int64_t finalOffset = region.offset + offsetDistribution(random);
     for (const auto& mod: region.offsetCC)
         finalOffset += static_cast<int64_t>(mod.data * midiState.getCCValue(mod.cc));
     return Default::offset.bounds.clamp(finalOffset);
 }
 
-float regionDelay(const Region& region, const MidiState& midiState) noexcept
+float regionDelay(const Region& region, const MidiState& midiState, fast_rand& random) noexcept
 {
     fast_real_distribution<float> delayDistribution { 0, region.delayRandom };
     float finalDelay { region.delay };
-    finalDelay += delayDistribution(Random::randomGenerator);
+    finalDelay += delayDistribution(random);
     for (const auto& mod: region.delayCC)
         finalDelay += mod.data * midiState.getCCValue(mod.cc);
 
@@ -119,7 +119,7 @@ float velocityCurve(const Region& region, float velocity, const MidiState& midiS
     return gain;
 }
 
-float basePitchVariation(const Region& region, float noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet) noexcept
+float basePitchVariation(const Region& region, float noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet, fast_rand& random) noexcept
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
 
@@ -137,7 +137,7 @@ float basePitchVariation(const Region& region, float noteNumber, float velocity,
     }
 
     pitchVariationInCents += velocity * veltrack; // track velocity
-    pitchVariationInCents += pitchDistribution(Random::randomGenerator); // random pitch changes
+    pitchVariationInCents += pitchDistribution(random); // random pitch changes
     return centsFactor(pitchVariationInCents);
 }
 

@@ -9,6 +9,7 @@
 #include <bitset>
 #include <limits>
 #include "CCMap.h"
+#include "MathHelpers.h"
 #include "Range.h"
 
 namespace sfz
@@ -23,6 +24,12 @@ class MidiState
 {
 public:
     MidiState();
+
+    /**
+     * @brief Restart the values of the random extended CCs (CC135 and CC136)
+     * from a seed.
+     */
+    void seedRandomCCs(uint32_t seed) noexcept { randomGenerator.seed(seed); }
 
     /**
      * @brief Update the state after a note on event
@@ -379,6 +386,7 @@ private:
     int samplesPerBlock { config::defaultSamplesPerBlock };
     float alternate { 1.0f };
     unsigned internalClock { 0 };
+    fast_rand randomGenerator;
     fast_real_distribution<float> unipolarDist { 0.0f, 1.0f };
     fast_real_distribution<float> bipolarDist { -1.0f, 1.0f };
 };

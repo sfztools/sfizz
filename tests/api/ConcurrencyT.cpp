@@ -53,8 +53,8 @@ static int numFailures(int numThreads, F&& run)
 
 TEST_CASE("[Concurrency] Multiple synths render concurrently without interference", "[threads]") // #1403
 {
-    // What the synths share: the background threads, the random generator, the
-    // SIMD dispatch table, the interpolator tables and the silence wavetable.
+    // What the synths share: the background threads, the SIMD
+    // dispatch table, the interpolator tables and the silence wavetable.
     // Without TSan this only catches gross errors (crashes, deadlocks, corruption).
     REQUIRE( numFailures(4, [](int thread) {
         const SynthPtr synth { sfizz_create_synth() };

@@ -44,6 +44,7 @@ const HostOptionSpec& hostOptionSpec(HostOption option) noexcept
         makeSpec("/retiring/silence_level", Default::retiringSilenceLevel),
         makeSpec("/retiring/silence_time", Default::retiringSilenceTime),
         makeSpec("/retiring/max_tail", Default::retiringMaxTail),
+        makeSpec("/random_seed", Default::randomSeed),
     } };
     return specs[static_cast<size_t>(option)];
 }
