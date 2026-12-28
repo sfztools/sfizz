@@ -6,7 +6,7 @@
 # Set MAX_SYSTEM to also check the oldest system which they run on: a version of
 # glibc on Linux, or of macOS for the x86_64 part of universal binaries.
 #
-# This comes from the script of the same name in sfizz-ui.
+# This comes from the script of the same name in sfizz-plugins.
 set -euo pipefail
 
 if [ $# -eq 0 ]; then

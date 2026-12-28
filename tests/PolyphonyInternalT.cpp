@@ -65,7 +65,7 @@ TEST_CASE("[Polyphony] Walking the active voice slots visits the voices that are
 }
 
 // Such as in Pure Data, where the notes still come while its DSP is off
-TEST_CASE("[Polyphony] Notes without any rendering don't corrupt the sister voices (sfizz-ui issue #92)")
+TEST_CASE("[Polyphony] Notes without any rendering don't corrupt the sister voices (sfizz-plugins issue #92)")
 {
     sfz::Synth synth;
     sfz::AudioBuffer<float> buffer { 2, static_cast<unsigned>(synth.getSamplesPerBlock()) };

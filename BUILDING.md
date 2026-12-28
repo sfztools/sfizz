@@ -86,7 +86,7 @@ The CI publishes them as `sfizz-programs-<version>-<system>`:
 
 ## 3. Consuming `sfizz` in Another CMake Project
 
-Downstream CMake projects (such as `sfizz-ui`, LV2/VST3/CLAP plugins like `prelude.lv2`, Cycling '74 Max `sfizz~`, JUCE plugins, or mobile host apps) can consume `sfizz` either directly from source (`CPM.cmake`, `FetchContent`, or `add_subdirectory()`) or from an installed package (`find_package(sfizz CONFIG)`, see [Section 7](#7-installing--consuming-libsfizz-find_package--pkg-config)).
+Downstream CMake projects (such as `sfizz-plugins`, LV2/VST3/CLAP plugins like `prelude.lv2`, Cycling '74 Max `sfizz~`, JUCE plugins, or mobile host apps) can consume `sfizz` either directly from source (`CPM.cmake`, `FetchContent`, or `add_subdirectory()`) or from an installed package (`find_package(sfizz CONFIG)`, see [Section 7](#7-installing--consuming-libsfizz-find_package--pkg-config)).
 
 ### Choosing a Link Target (`sfizz::static` vs `sfizz::shared` vs `sfizz::sfizz`)
 
