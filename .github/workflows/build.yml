@@ -2,8 +2,7 @@ name: Build library
 on:
   push:
     branches:
-      - 'develop'
-      - 'master'
+      - 'main'
     tags:
       - '[0-9]*'
   pull_request:
@@ -553,6 +552,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Check the tag
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/check-release-tag.sh "$GITHUB_REF_NAME" "${{ github.event.repository.default_branch }}"
       - name: Populate bundled offline CPM cache
         run: |
           cmake -S . -B "${{ runner.temp }}/cpm-bundle-build" \
@@ -587,8 +592,15 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: write
-    needs:
+    needs: # all the jobs which run for a tag
+      - test_with_asan
+      - test_with_tsan
       - build_for_linux
+      - linux_system_deps
+      - build_with_libsndfile
+      - build_with_makefile
+      - build_for_android
+      - build_for_wasm
       - build_for_macos
       - build_for_windows
       - build_programs

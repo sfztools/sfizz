@@ -79,8 +79,8 @@ scripts/check-programs.sh /tmp/sfizz-programs/bin     # runs them, with the UI i
 On Linux, the programs need the glibc of the build machine or later. The CI builds them on AlmaLinux 8 with GCC 14, for glibc 2.28, see [`programs.yml`](.github/workflows/programs.yml). `sfizz_ui` loads the libraries for the display (X11 or Wayland), OpenGL and the audio (PulseAudio, ALSA or JACK) when it runs. `sfizz_jack` is not included, since it needs the JACK library of the system.
 
 The CI publishes them as `sfizz-programs-<version>-<system>`:
-- **Nightly builds:** each night, [`nightly.yml`](.github/workflows/nightly.yml) publishes a prerelease with a tag of its own, such as `nightly-2026-12-26-a67ec12`, if `develop` changed, and deletes the previous one. It can also be started by hand, and the tag then ends with the number of the run.
-- **Releases:** pushing a tag such as `1.3.0` publishes a release, with the library and the source code too. A tag with a `-`, such as `1.3.0-rc1`, publishes a prerelease.
+- **Nightly builds:** each night, [`nightly.yml`](.github/workflows/nightly.yml) publishes a prerelease with a tag of its own, such as `nightly-2026-12-26-a67ec12`, if `main` changed, and deletes the previous one. It can also be started by hand, and the tag then ends with the number of the run.
+- **Releases:** pushing a tag such as `1.3.0` publishes a release, with the library and the source code too. A tag with a `-`, such as `1.3.0-rc1`, publishes a prerelease. The tag must be on `main`, and match the version of `CMakeLists.txt` up to the `-`.
 
 ---
 
@@ -112,7 +112,7 @@ CPMAddPackage(
     NAME sfizz
     VERSION 1.2.3
     GITHUB_REPOSITORY sfztools/sfizz
-    GIT_TAG v1.2.3 # or a commit SHA / branch
+    GIT_TAG 1.2.3 # or a commit SHA / branch
     FIND_PACKAGE_ARGUMENTS "CONFIG"
     EXCLUDE_FROM_ALL YES
 )
@@ -136,7 +136,7 @@ include(FetchContent)
 FetchContent_Declare(
     sfizz
     GIT_REPOSITORY https://github.com/sfztools/sfizz.git
-    GIT_TAG v1.2.3
+    GIT_TAG 1.2.3
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(sfizz)

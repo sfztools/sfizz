@@ -48,7 +48,7 @@ CPMAddPackage(
     NAME sfizz
     VERSION 1.2.3
     GITHUB_REPOSITORY sfztools/sfizz
-    GIT_TAG v1.2.3 # or a commit SHA / branch
+    GIT_TAG 1.2.3 # or a commit SHA / branch
     FIND_PACKAGE_ARGUMENTS "CONFIG"
     EXCLUDE_FROM_ALL YES
 )
@@ -145,7 +145,7 @@ The sfizz library also uses in some subprojects:
 [Open Collective]:       https://opencollective.com/sfztools
 [build from source]:     https://sfztools.github.io/sfizz/development/build/
 [Discord Badge Image]:   https://img.shields.io/discord/587748534321807416?label=discord&logo=discord
-[build actions]:         https://github.com/sfztools/sfizz/actions/workflows/build.yml/badge.svg?branch=develop
+[build actions]:         https://github.com/sfztools/sfizz/actions/workflows/build.yml/badge.svg?branch=main
 [build obs]:             https://build.opensuse.org/projects/home:sfztools:sfizz:develop/packages/sfizz/badge.svg
 [OBS]:                   https://software.opensuse.org//download.html?project=home%3Asfztools%3Asfizz&package=sfizz
 [SFZv1 Status Image]:    https://sfztools.github.io/assets/img/sfizz/badge_sfzv1.svg
