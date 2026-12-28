@@ -9,6 +9,7 @@
 #include "utility/Debug.h"
 #include "MathHelpers.h"
 #include "RandomGenerators.h"
+#include <algorithm>
 #include <iterator>
 
 sfz::MidiState::MidiState(RandomGenerators& random)
@@ -59,7 +60,7 @@ void sfz::MidiState::noteOnEvent(int delay, int noteNumber, float velocity) noex
         noteOnTimes[noteNumber] = internalClock + static_cast<unsigned>(delay);
         lastNotePlayed = noteNumber;
         lastKeyPlayed = key;
-        noteStates[noteNumber] = true;
+        heldNotes[noteNumber]++;
         ccEvent(delay, ExtendedCCs::noteOnVelocity, velocity);
         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(key));
         ccEvent(delay, ExtendedCCs::unipolarRandom, random.ccValue(0.0f, 1.0f));
@@ -75,7 +76,7 @@ void sfz::MidiState::noteOnEvent(int delay, int noteNumber, float velocity) noex
 
 }
 
-void sfz::MidiState::noteOffEvent(int delay, int noteNumber, float velocity) noexcept
+void sfz::MidiState::noteOffEvent(int delay, int noteNumber, float velocity, bool oldestOnly) noexcept
 {
     ASSERT(delay >= 0);
     ASSERT(noteNumber >= 0 && noteNumber <= 127);
@@ -87,9 +88,9 @@ void sfz::MidiState::noteOffEvent(int delay, int noteNumber, float velocity) noe
         ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(getNoteKey(noteNumber)));
         ccEvent(delay, ExtendedCCs::unipolarRandom, random.ccValue(0.0f, 1.0f));
         ccEvent(delay, ExtendedCCs::bipolarRandom, random.ccValue(-1.0f, 1.0f));
-        if (activeNotes > 0)
-            activeNotes--;
-        noteStates[noteNumber] = false;
+        const int released = oldestOnly ? std::min(heldNotes[noteNumber], 1) : heldNotes[noteNumber];
+        heldNotes[noteNumber] -= released;
+        activeNotes -= released;
     }
 
 }
@@ -469,7 +470,7 @@ void sfz::MidiState::resetNoteStates() noexcept
     setEvents(ccEvents[ExtendedCCs::keyboardNoteGate], 0.0f);
     setEvents(ccEvents[ExtendedCCs::alternate], 0.0f);
 
-    noteStates.reset();
+    absl::c_fill(heldNotes, 0);
     absl::c_fill(noteOnTimes, 0);
     absl::c_fill(noteOffTimes, 0);
 

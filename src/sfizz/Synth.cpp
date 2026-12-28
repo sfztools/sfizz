@@ -794,17 +794,18 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     // way in sfz to specify that a release trigger should NOT use the note-on velocity?
     // auto replacedVelocity = (velocity == 0 ? getNoteVelocity(noteNumber) : velocity);
     MidiState& midiState = resources_.getMidiState();
+    const bool releasesOldest = resources_.getSynthConfig().noteOffReleasesOldest;
 
     // A keyswitch note was not recorded as pressed. Check the key state
     // rather than the keyswitches, which may have changed with a load
     // since the key went down.
     if (midiState.isNotePressed(noteNumber))
-        midiState.noteOffEvent(delay, noteNumber, normalizedVelocity);
+        midiState.noteOffEvent(delay, noteNumber, normalizedVelocity, releasesOldest);
 
     const TriggerEvent noteOff = midiState.getNoteOffEvent(noteNumber);
 
     // The voices of the replaced instruments get their note-offs too
-    if (resources_.getSynthConfig().noteOffReleasesOldest) {
+    if (releasesOldest) {
         // A note-off only names the key: find the oldest note of the key still held. A voice
         // to clean up can be choked without its note-off, but it no longer listens to it.
         uint64_t oldestHeld = 0;

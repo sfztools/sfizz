@@ -304,6 +304,47 @@ TEST_CASE("[MidiState] Set and get note velocities")
     REQUIRE(+state.getNoteVelocity(64) == 123_norm);
 }
 
+TEST_CASE("[MidiState] A key struck again before its note-off")
+{
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
+    state.noteOnEvent(0, 64, 1.0f);
+    state.noteOnEvent(0, 60, 1.0f);
+    state.noteOnEvent(0, 60, 1.0f);
+    REQUIRE(state.getActiveNotes() == 3);
+
+    SECTION("The note-off releases all its notes")
+    {
+        state.noteOffEvent(0, 60, 0.0f);
+        REQUIRE(!state.isNotePressed(60));
+        REQUIRE(state.getActiveNotes() == 1);
+
+        // Another one does not count
+        state.noteOffEvent(0, 60, 0.0f);
+        REQUIRE(state.getActiveNotes() == 1);
+    }
+
+    SECTION("The note-off only releases the oldest note")
+    {
+        state.noteOffEvent(0, 60, 0.0f, true);
+        REQUIRE(state.isNotePressed(60));
+        REQUIRE(state.getActiveNotes() == 2);
+        state.noteOffEvent(0, 60, 0.0f, true);
+        REQUIRE(!state.isNotePressed(60));
+        REQUIRE(state.getActiveNotes() == 1);
+        state.noteOffEvent(0, 60, 0.0f, true);
+        REQUIRE(state.getActiveNotes() == 1);
+    }
+
+    SECTION("All notes off")
+    {
+        state.allNotesOff(0);
+        REQUIRE(!state.isNotePressed(60));
+        REQUIRE(!state.isNotePressed(64));
+        REQUIRE(state.getActiveNotes() == 0);
+    }
+}
+
 TEST_CASE("[MidiState] Extended CCs")
 {
     sfz::RandomGenerators random;
