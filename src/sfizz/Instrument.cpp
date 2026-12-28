@@ -344,13 +344,6 @@ void Instrument::makeHeldCCs()
             ccs.set(cc);
     }
 
-    for (const auto& outputBuses : effectBuses) {
-        for (const auto& bus : outputBuses) {
-            if (bus)
-                bus->collectUsedCCs(ccs);
-        }
-    }
-
     heldCCs.clear();
     for (int cc = 0; cc < config::numCCs; ++cc) {
         if (ccs.test(cc))
@@ -721,6 +714,14 @@ void Instrument::collectAllUsedCCs()
         sustainOrSostenuto.set(layerPtr->region_.sostenutoCC);
     }
     collectUsedCCsFromModulations(used, *modMatrix);
+
+    for (const auto& outputBuses : effectBuses) {
+        for (const auto& bus : outputBuses) {
+            if (bus)
+                bus->collectUsedCCs(used);
+        }
+    }
+
     usedCCs = used;
 }
 

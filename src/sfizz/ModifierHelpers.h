@@ -147,7 +147,9 @@ void linearEnvelope(const EventVector& events, absl::Span<float> envelope, F&& l
             continue;
         }
 
-        const auto numSteps = static_cast<int>(difference / step);
+        // Both values are multiples of the step, so this only rounds an error off.
+        // Truncating it could give 0 for a single step.
+        const auto numSteps = static_cast<int>(std::round(difference / step));
         const auto stepLength = static_cast<int>(length / numSteps);
         for (int i = 0; i < numSteps && lastDelay < size; ++i) {
             fill(envelope.subspan(lastDelay, min(stepLength, size - lastDelay)), lastValue);

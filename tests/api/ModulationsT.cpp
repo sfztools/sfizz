@@ -130,6 +130,24 @@ TEST_CASE("[Modulations] smoothcc, before or after oncc", "[modulation]") // #13
     }
 }
 
+TEST_CASE("[Modulations] A CC which moves by one step", "[modulation][cc][crash]")
+{
+    // For some steps, such as 4.9999995 which an export writes for 5, the change
+    // over the step rounds to a bit less than 1. It was a division by zero.
+    const char* step = GENERATE("4.9999995", "3.3", "7.1", "9.7", "12.3", "14.7", "19.3", "33.3");
+    api::Synth synth { std::string("<region> sample=*sine pan_oncc36=100 pan_stepcc36=") + step };
+    synth.noteOn(0, 60, 100);
+    for (int value = 0; value < 127; ++value) {
+        CAPTURE( step, value );
+        synth.cc(0, 36, value);
+        synth.render();
+        synth.cc(100, 36, value + 1);
+        const auto output = synth.renderStereo();
+        REQUIRE( api::allFinite(output) );
+        REQUIRE( api::peak(output) > 0.01f );
+    }
+}
+
 TEST_CASE("[Modulations] Controllers of the filters", "[modulation][cc]") // #424
 {
     requireSameSounds(filters, {

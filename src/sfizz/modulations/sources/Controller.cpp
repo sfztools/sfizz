@@ -43,7 +43,7 @@ float ControllerSource::Impl::getLastTransformedValue(uint16_t cc, uint8_t curve
     ASSERT(res_);
     const Curve& curve = curves_->getCurve(curveIndex);
     const auto lastCCValue = res_->getMidiState().getCCValue(cc);
-    return curve.evalNormalized(lastCCValue);
+    return curve.evalCC(cc, lastCCValue);
 }
 
 void ControllerSource::resetSmoothers()
@@ -101,7 +101,7 @@ bool ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceI
     bool canShortcut = false;
 
     auto transformValue = [&] (float x) {
-        return curve.evalNormalized(x);
+        return curve.evalCC(p.cc, x);
     };
 
     auto quantize = [&] (float x) {
@@ -234,7 +234,7 @@ bool ControllerSource::generatePerNote(const ModKey& sourceKey, NumericId<Voice>
         linearEnvelope(*events, buffer, [](float x) { return x; }, p.step);
     } else {
         const Curve& curve = impl_->curves_->getCurve(p.curve);
-        linearEnvelope(*events, buffer, [&curve](float x) { return curve.evalNormalized(x); }, p.step);
+        linearEnvelope(*events, buffer, [&curve, &p](float x) { return curve.evalCC(p.cc, x); }, p.step);
     }
 
     constant = events->size() == 1;

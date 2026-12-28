@@ -237,6 +237,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- A CC that moves by one step of a `_stepccN` opcode could crash, with a division by
+  zero.
 - A `/voice&` message with an index above 2147483647 no longer reads out of
   bounds.
 - Loading a file or string again with a relative path looked for its samples and
@@ -302,9 +304,12 @@ This project tries to adhere to [Semantic Versioning][2].
 - WAV and AIFF files with a wrong chunk size could be read in an endless loop
   where `long` has 32 bits (Windows, WebAssembly), or have their audio data
   taken for chunks
+- The modulations by CC136 (bipolar random) lost their negative half. Its value no
+  longer goes through a curve, like the one of the pitch bend.
 - `sfizz_get_key_label_text` and `sfizz_get_cc_label_text` returned a pointer to
   freed memory
 - Every OSC message allocated memory on the audio thread
+- `/cc/slots` did not have the CCs that the effects follow through `param_offset`
 - The loop points and wavetable information after 2 GB in a sample file were
   lost where `long` has 32 bits (Windows, WebAssembly)
 - On Windows, an SFZ file whose path is not in the system code page could throw
