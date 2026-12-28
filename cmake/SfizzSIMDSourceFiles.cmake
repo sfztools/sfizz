@@ -16,7 +16,7 @@ macro(sfizz_add_simd_sources SOURCES_VAR PREFIX)
     # Enable AVX ISA only on AVX-dispatched translation units, safely supporting Apple Universal Binaries and Xcode
     if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         set_source_files_properties(${_sfizz_avx_sources}
-            PROPERTIES COMPILE_OPTIONS "-Xarch_x86_64;-mavx"
+            PROPERTIES COMPILE_OPTIONS "-Xarch_x86_64;-mavx;-Wno-unused-command-line-argument"
         )
     elseif(NOT EMSCRIPTEN AND PROJECT_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|x64|X64|i.86|x86|X86)$")
         if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

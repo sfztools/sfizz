@@ -13,8 +13,6 @@
 namespace {
 // Key colors.
 const ImU32 kWhiteValid = IM_COL32(235, 235, 235, 255);
-// Fixed geometry: the piano does not stretch with the window.
-constexpr float kKeyWidth = PianoWidget::keyWidth;
 const ImU32 kWhiteInvalid = IM_COL32(110, 110, 118, 255); // shaded
 const ImU32 kBlackValid = IM_COL32(25, 25, 30, 255);
 const ImU32 kBlackInvalid = IM_COL32(48, 48, 56, 255); // shaded

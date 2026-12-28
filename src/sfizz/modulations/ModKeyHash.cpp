@@ -8,7 +8,9 @@
 #include "ModKey.h"
 #include "ModId.h"
 #include "utility/StringViewHelpers.h"
+#include <cinttypes>
 #include <cstdint>
+#include <cstdio>
 
 void sfz::ModKey::calculateHash()
 {
@@ -20,7 +22,7 @@ void sfz::ModKey::calculateHash()
         size_t h = m.hash();
         m.calculateHash();
         if (h != m.hash()) {
-            printf("ModKey default hash is %llu\n", (uint64_t)m.hash());
+            printf("ModKey default hash is %" PRIu64 "\n", m.hash());
             assert(false && "Number of variables is wrong. Needs updating the default hash.");
         }
     }

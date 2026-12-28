@@ -1804,7 +1804,7 @@ void Voice::Impl::readSegment(const ReadSegment& segment)
     // Near the loop seam, copy what the voice plays around the seam into
     // windows, and interpolate from there.
     float windows[NumChannels][windowSize];
-    const float* bases[NumChannels];
+    const float* bases[NumChannels] {};
     int64_t baseFirst = 0; // source frame at bases[c][0]
     switch (segment.zone) {
     case ReadSegment::kPlain:
