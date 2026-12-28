@@ -265,8 +265,8 @@ This project tries to adhere to [Semantic Versioning][2].
   sostenuto pedal held all of their keys
 - Regions dropped at load time for a missing sample were left dangling in the
   keyswitch lists and region sets (use-after-free on the next note)
-- Data races between synth instances running on different threads: the random
-  generator is now thread-local, the SIMD dispatch table, sinc interpolator
+- Data races between synth instances running on different threads: each
+  synth now has its own random generators, the SIMD dispatch table, sinc interpolator
   tables and silence wavetable are initialized only once, and the file pool's
   stop flags and shared thread pool are accessed safely.
 - ARM and AArch64: the floating-point control register is restored after a

@@ -809,6 +809,10 @@ SFIZZ_EXPORTED_API void sfizz_render_block(sfizz_synth_t* synth, float** channel
  * | `/retiring/max_tail`               | `f`       | 0 to 600      | 30      | Longest time, in seconds, that the effects of a replaced instrument ring out |
  * | `/random_seed`                     | `i`       | 0 to 16777215 | random  | Seed of the random values and of the noise; each synth picks one, and setting it, even to the same value, restarts the sequence |
  *
+ * A new `/random_seed` is for what starts after it: the voices which already
+ * sound keep their random values, and their noises and sample-and-hold LFOs go
+ * on with their own sequences.
+ *
  * @since 2.0.0
  *
  * @param synth  The synth.

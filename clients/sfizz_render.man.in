@@ -30,6 +30,10 @@ has the same meaning as the SFZ sample_quality opcode.
 A value of 1 will use a linear interpolation of source samples, while higher values will use increasingly better algorithms.
 .IP "\fB-p\fR, \fB--polyphony\fR \fINUMBER\fP"
 Maximum polyphony
+.IP "\fB--seed\fR \fINUMBER\fP"
+Seed of the random values and of the noise, from 0 to 16777215.
+The same seed gives the same output.
+The default is 0.
 .IP "\fB-v\fR, \fB--verbose\fR"
 Verbose output
 .IP "\fB--use-eot\fR"

@@ -13,7 +13,7 @@
 
 using SynthPtr = std::unique_ptr<sfizz_synth_t, api::Deleter>;
 
-// Key 60 uses each kind of random value, and the others one kind of noise
+// Key 60 uses several random values, and the others one kind of noise
 static const char* const randomFile = R"(
     <region> key=60 sample=*saw amp_random=12 pitch_random=1200 delay_random=0.01
         oscillator_phase=-1 cutoff=1000 fil_random=1200 pan_oncc136=100
@@ -37,24 +37,99 @@ static api::Synth::Stereo play(api::Synth& synth, const std::vector<int>& keys)
 
 TEST_CASE("[Random] The same seed gives the same output", "[random]")
 {
-    for (int key : { 60, 61, 62 }) {
-        CAPTURE( key );
-        api::Synth first { randomFile };
-        api::Synth second { randomFile };
+    // Each opcode alone, or another one could hide that it ignores the seed
+    const struct { const char* name; const char* sfz; } cases[] {
+        { "amp_random", R"(<region> sample=*sine amp_random=24)" },
+        { "pitch_random", R"(<region> sample=*sine pitch_random=1200)" },
+        { "delay_random", R"(<region> sample=*sine delay_random=0.02)" },
+        { "offset_random", R"(<region> sample=ramp.wav offset_random=40000)" },
+        { "oscillator_phase", R"(<region> sample=*sine oscillator_phase=-1)" },
+        { "fil_random", R"(<region> sample=*saw cutoff=500 fil_random=2400)" },
+        { "unipolar random CC", R"(<region> sample=*sine volume_oncc135=-24)" },
+        { "bipolar random CC", R"(<region> sample=*sine volume_oncc136=-24)" },
+        { "sample-and-hold LFO", R"(<region> sample=*sine lfo1_freq=100 lfo1_wave=12 lfo1_volume=12)" },
+        { "noise", R"(<region> sample=*noise)" },
+        { "gnoise", R"(<region> sample=*gnoise)" },
+        { "lorand and hirand on a note on", R"(
+            <region> sample=*sine hirand=0.5
+            <region> sample=*saw lorand=0.5
+        )" },
+        { "lorand and hirand on a note off", R"(
+            <global> trigger=release_key
+            <region> sample=*sine hirand=0.5
+            <region> sample=*saw lorand=0.5
+        )" },
+        { "lorand and hirand on a CC", R"(
+            <global> hikey=-1 start_locc20=64 start_hicc20=127
+            <region> sample=*sine hirand=0.5
+            <region> sample=*saw lorand=0.5
+        )" },
+    };
+    std::vector<float> ramp(48000);
+    for (size_t i = 0; i < ramp.size(); ++i)
+        ramp[i] = static_cast<float>(i) / static_cast<float>(ramp.size());
+
+    for (const auto& c : cases) {
+        CAPTURE( c.name );
+        api::Synth first, second;
+        for (api::Synth* synth : { &first, &second }) {
+            synth->addSample("ramp.wav", ramp);
+            synth->load(c.sfz);
+        }
+
+        // Enough notes for two seeds not to choose the same regions by chance
+        const auto playNotes = [](api::Synth& synth) {
+            std::vector<float> output;
+            const auto render = [&] {
+                const auto block = synth.render(2);
+                output.insert(output.end(), block.begin(), block.end());
+            };
+            for (int note = 0; note < 16; ++note) {
+                synth.noteOn(0, 60, 100);
+                render();
+                synth.noteOff(0, 60);
+                render();
+                synth.cc(0, 20, 127);
+                render();
+                synth.cc(0, 20, 0);
+                synth.allSoundOff();
+                synth.render();
+            }
+            return output;
+        };
+
         first.setOption("/random_seed", 1234);
         second.setOption("/random_seed", 1234);
-        // Another synth on the same thread changes nothing
-        const auto output = play(first, { key });
+        const auto output = playNotes(first);
         REQUIRE( api::peak(output) > 0.01f );
-        REQUIRE( api::maxDifference(output, play(second, { key })) == 0.0f );
+        // Another synth on the same thread changes nothing
+        REQUIRE( api::same(output, playNotes(second)) );
 
-        // The next note has other values
-        const auto next = play(first, { key });
+        // The next notes have other values
+        const auto next = playNotes(first);
         REQUIRE( api::maxDifference(output, next) > 0.01f );
-        REQUIRE( api::maxDifference(next, play(second, { key })) == 0.0f );
+        REQUIRE( api::same(next, playNotes(second)) );
 
         second.setOption("/random_seed", 1235);
-        REQUIRE( api::maxDifference(output, play(second, { key })) > 0.01f );
+        REQUIRE( api::maxDifference(output, playNotes(second)) > 0.01f );
+    }
+}
+
+TEST_CASE("[Random] A new seed leaves the voices which already sound", "[random]")
+{
+    for (const char* sfz : {
+        R"(<region> sample=*noise)",
+        R"(<region> sample=*gnoise)",
+        R"(<region> sample=*sine amp_random=24 lfo1_freq=100 lfo1_wave=12 lfo1_volume=6)",
+    }) {
+        CAPTURE( sfz );
+        api::Synth expected { sfz };
+        api::Synth reseeded { sfz };
+        expected.noteOn(0, 60, 100);
+        reseeded.noteOn(0, 60, 100);
+        REQUIRE( api::same(expected.render(2), reseeded.render(2)) );
+        reseeded.setOption("/random_seed", 1234);
+        REQUIRE( api::same(expected.render(4), reseeded.render(4)) );
     }
 }
 
