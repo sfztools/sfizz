@@ -1529,9 +1529,9 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
     const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), lastReadable));
     const int64_t basePos = max(int64_t { 0 }, static_cast<int64_t>(sourcePosition_));
 
-    // An offset at or past the end of the sample mutes the voice (issue #1302)
-    const bool offsetPastEnd = basePos >= sampleEnd;
-    if (offsetPastEnd && firstFill) {
+    // An offset at or past the end of the sample mutes the voice (issue #1302).
+    // Later on, a voice can be on the last frame because its loop ends there.
+    if (firstFill && basePos >= sampleEnd) {
         switchState(State::cleanMeUp);
         return;
     }
@@ -1543,7 +1543,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
     const bool loopCountReached = region_->loopCount && loop_.restarts >= *region_->loopCount;
     const bool loopContinuous = (region_->loopMode == LoopMode::loop_continuous);
     const bool loopSustain = (region_->loopMode == LoopMode::loop_sustain) && !released();
-    const bool shouldLoop = !offsetPastEnd && hasLoopSamples && (loopSustain || loopContinuous) && !loopCountReached;
+    const bool shouldLoop = hasLoopSamples && (loopSustain || loopContinuous) && !loopCountReached;
     const bool shouldCrossfade = shouldLoop && loop.xfSize > 0;
 
     /*
