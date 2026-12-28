@@ -54,6 +54,8 @@ Synth::Synth()
 {
     setSampleRate(sampleRate);
     setSamplesPerBlock(blockSize);
+    // The same random values in each run
+    setOption("/random_seed", 1);
     // The tests render faster than the files stream, so load the first seconds whole
     sfizz_set_preload_size(get(), 10 * sampleRate);
     sfizz_set_receive_callback(client_.get(), &Synth::receive);

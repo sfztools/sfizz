@@ -11,6 +11,7 @@
 #include "utility/U8Strings.h"
 #include "modulations/ModMatrix.h"
 #include "PolyphonyGroup.h"
+#include "RandomGenerators.h"
 #include "Region.h"
 #include "RegionSet.h"
 #include "Resources.h"
@@ -28,10 +29,27 @@
 #include <absl/types/optional.h>
 #include <absl/types/span.h>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <iterator>
 #include <utility>
 
 namespace sfz {
+
+/**
+ * @brief Pick the seed of a new synth: not the same in the next process, nor
+ * for the other synths of this one.
+ */
+static int32_t newRandomSeed() noexcept
+{
+    static const uint32_t first = [] {
+        const auto time = static_cast<uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+        return mixSeed(static_cast<uint32_t>(time) ^ static_cast<uint32_t>(time >> 32));
+    }();
+    static std::atomic<uint32_t> count { 0 };
+    const auto range = static_cast<uint32_t>(Default::randomSeed.bounds.getEnd()) + 1;
+    return static_cast<int32_t>((first + count.fetch_add(1, std::memory_order_relaxed)) % range);
+}
 
 Synth::Synth()
 {
@@ -41,6 +59,8 @@ Synth::Synth()
     instrument_ = new Instrument(resources_, sampleRate_, samplesPerBlock_, numVoices_);
     controlInstrument_ = instrument_;
     controlVoiceSlots_ = VoiceManager::getNumSlots(numVoices_);
+    options_.randomSeed.set(newRandomSeed());
+    applyHostOptions();
     resetAllControllers(0);
     // Start from settled controllers rather than ramps toward the defaults
     resources_.getMidiState().flushEvents();
@@ -221,6 +241,9 @@ void Synth::applyHostOptions() noexcept
         else
             resources_.getStretch().reset();
     }
+
+    if (changed(options_.randomSeed))
+        resources_.getRandom().seed(static_cast<uint32_t>(options_.randomSeed.get()));
 }
 
 void Synth::playOut(Instrument* previous) noexcept

@@ -6,6 +6,7 @@
 
 #include "Config.h"
 #include "ADSREnvelope.h"
+#include "RandomGenerators.h"
 #include <benchmark/benchmark.h>
 #include <algorithm>
 #include <random>
@@ -34,7 +35,8 @@ public:
     {
     }
 
-    sfz::MidiState midiState;
+    sfz::RandomGenerators random;
+    sfz::MidiState midiState { random };
     sfz::CurveSet curveSet { sfz::CurveSet::createPredefined() };
     sfz::Region region { 0 };
     sfz::ADSREnvelope envelope { midiState };

@@ -167,6 +167,7 @@ public:
     HostOption<float> retiringSilenceLevel { *this, "/retiring/silence_level", Default::retiringSilenceLevel };
     HostOption<float> retiringSilenceTime { *this, "/retiring/silence_time", Default::retiringSilenceTime };
     HostOption<float> retiringMaxTail { *this, "/retiring/max_tail", Default::retiringMaxTail };
+    HostOption<int32_t> randomSeed { *this, "/random_seed", Default::randomSeed };
 
     /**
      * @brief Find an option by path.

@@ -6,6 +6,7 @@
 
 #include "Region.h"
 #include "MidiState.h"
+#include "RandomGenerators.h"
 #include "Curve.h"
 
 namespace sfz {
@@ -29,26 +30,29 @@ float noteGain(const Region& region, int noteNumber, float velocity, const MidiS
  * @param region
  * @param midiState
  * @param noteNumber
+ * @param random   for amp_random
  * @return float
  */
-float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber) noexcept;
+float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber, RandomGenerators& random) noexcept;
 
 /**
  * @brief Get the region offset in samples
  *
  * @param region
  * @param midiState
+ * @param random   for offset_random
  * @return uint32_t
  */
-uint64_t sampleOffset(const Region& region, const MidiState& midiState) noexcept;
+uint64_t sampleOffset(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept;
 /**
  * @brief Get the region delay in seconds
  *
  * @param region
  * @param midiState
+ * @param random   for delay_random
  * @return float
  */
-float regionDelay(const Region& region, const MidiState& midiState) noexcept;
+float regionDelay(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept;
 /**
  * @brief Get the index of the sample end, either natural end or forced
  * loop.
@@ -93,8 +97,9 @@ uint32_t loopEnd(const Region& region, MidiState& midiState) noexcept;
  * @param velocity
  * @param midiState
  * @param curveSet
+ * @param random   for pitch_random
  * @return float
  */
-float basePitchVariation(const Region& region, float noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet) noexcept;
+float basePitchVariation(const Region& region, float noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept;
 
 }

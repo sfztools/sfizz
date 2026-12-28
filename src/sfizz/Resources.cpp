@@ -14,6 +14,7 @@
 #include "BeatClock.h"
 #include "Metronome.h"
 #include "Logger.h"
+#include "RandomGenerators.h"
 
 namespace sfz {
 
@@ -21,7 +22,8 @@ struct Resources::Impl {
     std::shared_ptr<Logger> logger { std::make_shared<Logger>() };
     SynthConfig synthConfig;
     BufferPool bufferPool;
-    MidiState midiState;
+    RandomGenerators random; // Before the MIDI state, which draws from it
+    MidiState midiState { random };
     std::shared_ptr<FilePool> filePool;
     Tuning tuning;
     absl::optional<StretchTuning> stretch;
@@ -142,6 +144,11 @@ const Metronome& Resources::getMetronome() const noexcept
 const Logger& Resources::getLogger() const noexcept
 {
     return *impl_->logger;
+}
+
+const RandomGenerators& Resources::getRandom() const noexcept
+{
+    return impl_->random;
 }
 
 const std::shared_ptr<FilePool>& Resources::getFilePoolPtr() const noexcept
