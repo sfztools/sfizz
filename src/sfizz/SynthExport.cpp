@@ -252,6 +252,11 @@ std::string Synth::exportSfz(const fs::path& directory, SfzExportMode mode) cons
     if (sustainCancelsRelease != Default::sustainCancelsRelease)
         control.emplace_back("hint_sustain_cancels_release", Default::sustainCancelsRelease.toString(sustainCancelsRelease));
 
+    const bool noteOffReleasesOldest = instrument.noteOffReleasesOldest.value_or(
+        options_.noteOffReleasesOldest.get());
+    if (noteOffReleasesOldest != Default::noteOffReleasesOldest)
+        control.emplace_back("hint_note_off_releases_oldest", Default::noteOffReleasesOldest.toString(noteOffReleasesOldest));
+
     switch (instrument.selfChokeMode) {
     case SelfChokeMode::Aria:
         break;

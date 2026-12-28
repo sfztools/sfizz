@@ -397,6 +397,9 @@ void InstrumentLoader::handleControlOpcodes(const std::vector<Opcode>& members)
         case hash("hint_sustain_cancels_release"):
             building_->sustainCancelsRelease = readBool(member, Default::sustainCancelsRelease);
             break;
+        case hash("hint_note_off_releases_oldest"):
+            building_->noteOffReleasesOldest = readBool(member, Default::noteOffReleasesOldest);
+            break;
         case hash("hint_self_choke"):
             switch(hash(member.value)) {
             case hash("aria"):

@@ -72,6 +72,11 @@ This project tries to adhere to [Semantic Versioning][2].
   not start when there is nothing else to take. On by default: set it to 0 for
   the previous behaviour, where the `hint_stealing` algorithm alone picks the
   voice (based on work in the txhiago/sfizz fork).
+- `/note_off_releases_oldest` option, and `hint_note_off_releases_oldest`
+  (`<control>`) to set it for a file: when a key is struck again before its
+  note-off, as a MIDI file or a sequencer can do, the note-off only releases the
+  oldest held note of the key, instead of silencing the new one too. Off by
+  default (#1456 by @patwave).
 - OSC messages to change the values of a region while it plays, such as its
   volume, its filter cutoffs or its envelope times. They only change what the
   region already has: a value for a CC, a filter, an EQ or an envelope that the

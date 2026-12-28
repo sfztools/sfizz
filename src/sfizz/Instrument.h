@@ -123,6 +123,7 @@ struct Instrument {
     bool releaseVoicesYield { Default::releaseVoicesYield };
     SelfChokeMode selfChokeMode { SelfChokeMode::Aria };
     absl::optional<bool> sustainCancelsRelease;
+    absl::optional<bool> noteOffReleasesOldest;
     std::vector<std::string> unknownOpcodes;
 
     // Distinct sample files that the regions read
