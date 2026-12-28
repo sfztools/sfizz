@@ -33,12 +33,13 @@ inline uint32_t mixSeed(uint32_t seed, uint32_t sequence = 0) noexcept
  */
 class RandomGenerators {
 public:
+    //! Restart all the sequences from a seed
     void seed(uint32_t seed) noexcept
     {
         main.seed(mixSeed(seed, 0));
         noise_.seed(mixSeed(seed, 1));
-        // Resources::setRandomSeed() uses the sequence 2 for the random CCs
-        lfo_.seed(mixSeed(seed, 3));
+        lfo_.seed(mixSeed(seed, 2));
+        cc.seed(mixSeed(seed, 3));
     }
 
     /**
@@ -57,6 +58,8 @@ public:
 
     //! For the values that an event or a new voice takes once
     fast_rand main;
+    //! For the random extended CCs (CC135 and CC136)
+    fast_rand cc;
 
 private:
     fast_rand noise_;

@@ -250,7 +250,7 @@ void Synth::applyHostOption(HostOption option, float value) noexcept
         synthConfig.retiringMaxTail = value;
         break;
     case HostOption::RandomSeed:
-        resources_.setRandomSeed(static_cast<uint32_t>(value));
+        resources_.getRandom().seed(static_cast<uint32_t>(value));
         break;
     case HostOption::Count:
         break;

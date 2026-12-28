@@ -6,7 +6,6 @@
 
 #pragma once
 #include "absl/types/optional.h"
-#include <cstdint>
 #include <memory>
 
 namespace sfz {
@@ -38,10 +37,6 @@ public:
      */
     void setSamplesPerBlock(int samplesPerBlock);
     bool setFreeWheeling(bool enabled) noexcept;
-    /**
-     * @brief Restart all the random sequences of the synth from a seed.
-     */
-    void setRandomSeed(uint32_t seed) noexcept;
     /**
      * @brief Clear resources that are related to a currently loaded SFZ file
      *

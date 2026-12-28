@@ -22,13 +22,13 @@ struct Resources::Impl {
     std::shared_ptr<Logger> logger { std::make_shared<Logger>() };
     SynthConfig synthConfig;
     BufferPool bufferPool;
-    MidiState midiState;
+    RandomGenerators random; // Before the MIDI state, which draws from it
+    MidiState midiState { random };
     std::shared_ptr<FilePool> filePool;
     Tuning tuning;
     absl::optional<StretchTuning> stretch;
     BeatClock beatClock;
     Metronome metronome;
-    RandomGenerators random;
 };
 
 Resources::Resources()
@@ -84,13 +84,6 @@ bool Resources::setFreeWheeling(bool enabled) noexcept
         impl.filePool->endFreeWheeling();
 
     return true;
-}
-
-void Resources::setRandomSeed(uint32_t seed) noexcept
-{
-    Impl& impl = *impl_;
-    impl.random.seed(seed);
-    impl.midiState.seedRandomCCs(mixSeed(seed, 2));
 }
 
 void Resources::clearNonState()

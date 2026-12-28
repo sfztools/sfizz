@@ -14,6 +14,8 @@
 
 namespace sfz
 {
+class RandomGenerators;
+
 /**
  * @brief Holds the current "MIDI state", meaning the known state of all CCs
  * currently, as well as the note velocities that triggered the currently
@@ -23,13 +25,10 @@ namespace sfz
 class MidiState
 {
 public:
-    MidiState();
-
     /**
-     * @brief Restart the values of the random extended CCs (CC135 and CC136)
-     * from a seed.
+     * @param random the generators of the synth, which have to outlive this
      */
-    void seedRandomCCs(uint32_t seed) noexcept { randomGenerator.seed(seed); }
+    explicit MidiState(RandomGenerators& random);
 
     /**
      * @brief Update the state after a note on event
@@ -386,7 +385,7 @@ private:
     int samplesPerBlock { config::defaultSamplesPerBlock };
     float alternate { 1.0f };
     unsigned internalClock { 0 };
-    fast_rand randomGenerator;
+    RandomGenerators& random;
     fast_real_distribution<float> unipolarDist { 0.0f, 1.0f };
     fast_real_distribution<float> bipolarDist { -1.0f, 1.0f };
 };

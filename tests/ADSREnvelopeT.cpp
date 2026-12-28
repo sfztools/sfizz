@@ -6,6 +6,7 @@
 
 #include "sfizz/ADSREnvelope.h"
 #include "sfizz/Curve.h"
+#include "sfizz/RandomGenerators.h"
 #include "TestHelpers.h"
 #include "Catch.h"
 #include <absl/algorithm/container.h>
@@ -55,7 +56,8 @@ sfz::EGDescription& egForPrefix(sfz::Region& region, size_t index)
 
 TEST_CASE("[ADSREnvelope] Basic state")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     std::array<float, 5> output;
@@ -70,7 +72,8 @@ TEST_CASE("[ADSREnvelope] Basic state")
 
 TEST_CASE("[ADSREnvelope] Attack")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -90,7 +93,8 @@ TEST_CASE("[ADSREnvelope] Attack")
 
 TEST_CASE("[ADSREnvelope] Reports constant blocks")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     std::array<float, 5> output;
@@ -112,7 +116,8 @@ TEST_CASE("[ADSREnvelope] Reports constant blocks")
 
 TEST_CASE("[ADSREnvelope] Attack again")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -132,7 +137,8 @@ TEST_CASE("[ADSREnvelope] Attack again")
 
 TEST_CASE("[ADSREnvelope] Release")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -155,7 +161,8 @@ TEST_CASE("[ADSREnvelope] Release")
 
 TEST_CASE("[ADSREnvelope] Delay")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -178,7 +185,8 @@ TEST_CASE("[ADSREnvelope] Delay")
 
 TEST_CASE("[ADSREnvelope] Lower sustain")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -200,7 +208,8 @@ TEST_CASE("[ADSREnvelope] Lower sustain")
 
 TEST_CASE("[ADSREnvelope] Decay")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -225,7 +234,8 @@ TEST_CASE("[ADSREnvelope] Decay")
 
 TEST_CASE("[ADSREnvelope] Hold")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -249,7 +259,8 @@ TEST_CASE("[ADSREnvelope] Hold")
 
 TEST_CASE("[ADSREnvelope] Hold with release")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -275,7 +286,8 @@ TEST_CASE("[ADSREnvelope] Hold with release")
 
 TEST_CASE("[ADSREnvelope] Hold with release 2")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -300,7 +312,8 @@ TEST_CASE("[ADSREnvelope] Hold with release 2")
 
 TEST_CASE("[ADSREnvelope] Dynamic delay elapses and releases (issue #1261)")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -328,7 +341,8 @@ TEST_CASE("[ADSREnvelope] Dynamic delay elapses and releases (issue #1261)")
 
 TEST_CASE("[ADSREnvelope] Dynamic hold elapses and decays to sustain")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -376,7 +390,8 @@ TEST_CASE("[ADSREnvelope] Segment shape opcodes parse and round-trip")
 
 TEST_CASE("[ADSREnvelope] Attack shapes")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -397,7 +412,8 @@ TEST_CASE("[ADSREnvelope] Attack shapes")
 
 TEST_CASE("[ADSREnvelope] Zero attack shape remains linear over long segments")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -415,7 +431,8 @@ TEST_CASE("[ADSREnvelope] Zero attack shape remains linear over long segments")
 
 TEST_CASE("[ADSREnvelope] Decay shapes")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -440,7 +457,8 @@ TEST_CASE("[ADSREnvelope] Decay shapes")
 
 TEST_CASE("[ADSREnvelope] Release shapes")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -467,7 +485,8 @@ TEST_CASE("[ADSREnvelope] Release shapes")
 
 TEST_CASE("[ADSREnvelope] Hold and sustain shapes preserve flat segments")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope plain { state };
     sfz::ADSREnvelope shaped { state };
@@ -497,7 +516,8 @@ TEST_CASE("[ADSREnvelope] Hold and sustain shapes preserve flat segments")
 
 TEST_CASE("[ADSREnvelope] Zero-length shaped segments finish")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -516,7 +536,8 @@ TEST_CASE("[ADSREnvelope] Zero-length shaped segments finish")
 
 TEST_CASE("[ADSREnvelope] Zero release time is instant mute")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
@@ -538,7 +559,8 @@ TEST_CASE("[ADSREnvelope] Zero release time is instant mute")
 
 TEST_CASE("[ADSREnvelope] Default ampeg release matches reference engine")
 {
-    sfz::MidiState state;
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
     sfz::CurveSet curveSet;
     sfz::ADSREnvelope envelope { state };
     sfz::Region region { 0 };
