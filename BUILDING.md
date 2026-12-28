@@ -57,7 +57,7 @@ cmake --build --preset macos-release -j
 ```
 
 ### Windows (MSVC + Ninja, x64 or x86)
-Run from a Visual Studio Developer Prompt (or after `vcvarsall.bat` / `ilammy/msvc-dev-cmd`, or directly inside Visual Studio / VS Code CMake Tools):
+Run from a Visual Studio Developer Prompt (or after `vcvarsall.bat` / `scripts/setup-msvc.ps1` in GitHub Actions, or directly inside Visual Studio / VS Code CMake Tools):
 ```powershell
 cmake --preset windows-x64-test
 cmake --build --preset windows-x64-test-release --parallel

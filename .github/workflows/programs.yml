@@ -10,6 +10,9 @@ on:
         type: string
         required: true
 
+permissions:
+  contents: read
+
 env:
   VERSION: ${{ inputs.version }}
 
@@ -75,13 +78,12 @@ jobs:
       - name: Install Ninja (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja
-      - name: Configure MSVC developer prompt
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Configure MSVC developer prompt
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/setup-msvc.ps1 ${{ matrix.msvc_arch }}
       - name: Trust the checkout # which belongs to another user than the one of the container
         if: runner.os == 'Linux'
         run: git config --global --add safe.directory '*'
@@ -127,14 +129,18 @@ jobs:
 
   check:
     name: Linux on Ubuntu 22.04
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
+    container: ubuntu:22.04
     needs: build
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Install a display and an OpenGL driver
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dri libglx-mesa0 libgl1 xvfb
+        run: apt-get update && apt-get install -y libgl1-mesa-dri libglx-mesa0 libgl1 xauth xvfb
       - name: Download the programs
         uses: actions/download-artifact@v8
         with:
