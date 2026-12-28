@@ -231,6 +231,7 @@ std::string ModKey::toString() const
 ModKey ModKey::getSourceDepthKey(const ModKey& source, const ModKey& target)
 {
     const NumericId<Region> region = source.region();
+    const ModKey::Parameters& sp = source.parameters();
     const ModKey::Parameters& tp = target.parameters();
 
     switch (source.id()) {
@@ -282,29 +283,29 @@ ModKey ModKey::getSourceDepthKey(const ModKey& source, const ModKey& target)
     case ModId::LFO:
         switch (target.id()) {
         case ModId::Amplitude:
-            return ModKey::createNXYZ(ModId::LFOAmplitudeDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::LFOAmplitudeDepth, region, sp.N);
         case ModId::Pan:
-            return ModKey::createNXYZ(ModId::LFOPanDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::LFOPanDepth, region, sp.N);
         case ModId::Width:
-            return ModKey::createNXYZ(ModId::LFOWidthDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::LFOWidthDepth, region, sp.N);
         case ModId::Position:
-            return ModKey::createNXYZ(ModId::LFOPositionDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::LFOPositionDepth, region, sp.N);
         case ModId::Pitch:
-            return ModKey::createNXYZ(ModId::LFOPitchDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::LFOPitchDepth, region, sp.N);
         case ModId::Volume:
-            return ModKey::createNXYZ(ModId::LFOVolumeDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::LFOVolumeDepth, region, sp.N);
         case ModId::FilCutoff:
-            return ModKey::createNXYZ(ModId::LFOFilCutoffDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::LFOFilCutoffDepth, region, sp.N, tp.N);
         case ModId::FilResonance:
-            return ModKey::createNXYZ(ModId::LFOFilResonanceDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::LFOFilResonanceDepth, region, sp.N, tp.N);
         case ModId::FilGain:
-            return ModKey::createNXYZ(ModId::LFOFilGainDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::LFOFilGainDepth, region, sp.N, tp.N);
         case ModId::EqGain:
-            return ModKey::createNXYZ(ModId::LFOEqGainDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::LFOEqGainDepth, region, sp.N, tp.N);
         case ModId::EqFrequency:
-            return ModKey::createNXYZ(ModId::LFOEqFrequencyDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::LFOEqFrequencyDepth, region, sp.N, tp.N);
         case ModId::EqBandwidth:
-            return ModKey::createNXYZ(ModId::LFOEqBandwidthDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::LFOEqBandwidthDepth, region, sp.N, tp.N);
         default:
             break;
         }
@@ -313,31 +314,31 @@ ModKey ModKey::getSourceDepthKey(const ModKey& source, const ModKey& target)
     case ModId::Envelope:
         switch (target.id()) {
         case ModId::Amplitude:
-            return ModKey::createNXYZ(ModId::EGAmplitudeDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::EGAmplitudeDepth, region, sp.N);
         case ModId::Pan:
-            return ModKey::createNXYZ(ModId::EGPanDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::EGPanDepth, region, sp.N);
         case ModId::Width:
-            return ModKey::createNXYZ(ModId::EGWidthDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::EGWidthDepth, region, sp.N);
         case ModId::Position:
-            return ModKey::createNXYZ(ModId::EGPositionDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::EGPositionDepth, region, sp.N);
         case ModId::Pitch:
-            return ModKey::createNXYZ(ModId::EGPitchDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::EGPitchDepth, region, sp.N);
         case ModId::Volume:
-            return ModKey::createNXYZ(ModId::EGVolumeDepth, region, tp.N);
+            return ModKey::createNXYZ(ModId::EGVolumeDepth, region, sp.N);
         case ModId::FilCutoff:
-            return ModKey::createNXYZ(ModId::EGFilCutoffDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::EGFilCutoffDepth, region, sp.N, tp.N);
         case ModId::FilResonance:
-            return ModKey::createNXYZ(ModId::EGFilResonanceDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::EGFilResonanceDepth, region, sp.N, tp.N);
         case ModId::FilGain:
-            return ModKey::createNXYZ(ModId::EGFilGainDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::EGFilGainDepth, region, sp.N, tp.N);
         case ModId::EqGain:
-            return ModKey::createNXYZ(ModId::EGEqGainDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::EGEqGainDepth, region, sp.N, tp.N);
         case ModId::EqFrequency:
-            return ModKey::createNXYZ(ModId::EGEqFrequencyDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::EGEqFrequencyDepth, region, sp.N, tp.N);
         case ModId::EqBandwidth:
-            return ModKey::createNXYZ(ModId::EGEqBandwidthDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::EGEqBandwidthDepth, region, sp.N, tp.N);
         case ModId:: LFOFrequency:
-            return ModKey::createNXYZ(ModId::EGLFOFreqDepth, region, tp.N, tp.X);
+            return ModKey::createNXYZ(ModId::EGLFOFreqDepth, region, sp.N, tp.N);
         default:
             break;
         }

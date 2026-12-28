@@ -55,6 +55,23 @@ api::Synth::Stereo renderStep(const std::string& opcodes)
     return output;
 }
 
+api::Synth::Stereo renderLfoDepthNote(const std::string& opcodes, int cc117, int cc118)
+{
+    INFO( opcodes );
+    api::Synth synth;
+    synth.setSamplesPerBlock(480);
+    synth.load("<region> sample=*sine key=60 " + opcodes);
+    synth.cc(0, 117, cc117);
+    synth.cc(0, 118, cc118);
+    synth.render(50);
+    synth.noteOn(0, 60, 100);
+    const api::Synth::Stereo output = synth.renderStereo(200);
+    synth.noteOff(0, 60, 0);
+    REQUIRE( api::allFinite(output) );
+    REQUIRE( api::peak(output) > 0.01f );
+    return output;
+}
+
 /// The modulations sound the same as the fixed opcodes, and otherwise than the
 /// region with neither of them
 void requireSameSounds(const std::string& region, const std::vector<Pair>& pairs, Prepare prepare = [](api::Synth&) {})
@@ -291,6 +308,45 @@ TEST_CASE("[Modulations] Controllers of the LFOs", "[modulation][lfo][cc]") // #
         { "lfo1_phase_cc1=0.25", "lfo1_phase=0.25" },
         { "lfo1_phase_cc3=0.5 lfo1_phase_stepcc3=0.25 lfo1_phase_smoothcc3=10", "lfo1_phase=0.25" },
     });
+}
+
+TEST_CASE("[Modulations] CC-modulated LFO depths stay with their connections", "[modulation][lfo][cc]")
+{
+    const std::string sharedCC {
+        "lfo03_freq=3 lfo03_volume_oncc117=6 "
+        "lfo04_freq=5 lfo04_volume_oncc117=12"
+    };
+
+    SECTION("A shared CC matches the static depths")
+    {
+        const struct {
+            int cc;
+            const char* opcodes;
+        } controls[] {
+            { 64, "lfo03_freq=3 lfo03_volume=3.023622047 lfo04_freq=5 lfo04_volume=6.047244094" },
+            { 127, "lfo03_freq=3 lfo03_volume=6 lfo04_freq=5 lfo04_volume=12" },
+        };
+        for (const auto& control : controls) {
+            CAPTURE( control.cc );
+            const api::Synth::Stereo modulated = renderLfoDepthNote(sharedCC, control.cc, 0);
+            const api::Synth::Stereo fixed = renderLfoDepthNote(control.opcodes, control.cc, 0);
+            CHECK( api::maxDifference(modulated, fixed) < 1e-5f );
+        }
+    }
+
+    SECTION("Independent CCs match the solo LFO controls")
+    {
+        const std::string both {
+            "lfo03_freq=3 lfo03_volume_oncc117=6 "
+            "lfo04_freq=5 lfo04_volume_oncc118=12"
+        };
+        const std::string lfo3 { "lfo03_freq=3 lfo03_volume_oncc117=6" };
+        const std::string lfo4 { "lfo04_freq=5 lfo04_volume_oncc118=12" };
+        CHECK( api::maxDifference(
+            renderLfoDepthNote(both, 127, 0), renderLfoDepthNote(lfo3, 127, 0)) == 0.0f );
+        CHECK( api::maxDifference(
+            renderLfoDepthNote(both, 0, 127), renderLfoDepthNote(lfo4, 0, 127)) == 0.0f );
+    }
 }
 
 TEST_CASE("[Modulations] The controllers which follow the notes and the wheels", "[modulation][cc]") // #753

@@ -74,3 +74,55 @@ TEST_CASE("[Modulations] Display names")
         REQUIRE(!sfz::ModKey(id).toString().empty());
     });
 }
+
+TEST_CASE("[Modulations] Source depth keys identify their connections")
+{
+    const NumericId<sfz::Region> region { 4 };
+    const sfz::ModKey volume = sfz::ModKey::createNXYZ(sfz::ModId::Volume, region);
+    const sfz::ModKey lfo3 = sfz::ModKey::createNXYZ(sfz::ModId::LFO, region, 2);
+    const sfz::ModKey lfo4 = sfz::ModKey::createNXYZ(sfz::ModId::LFO, region, 3);
+
+    SECTION("LFO volume depths use the source numbers")
+    {
+        const sfz::ModKey lfo3Depth = sfz::ModKey::getSourceDepthKey(lfo3, volume);
+        const sfz::ModKey lfo4Depth = sfz::ModKey::getSourceDepthKey(lfo4, volume);
+        CHECK(lfo3Depth == sfz::ModKey::createNXYZ(sfz::ModId::LFOVolumeDepth, region, 2));
+        CHECK(lfo4Depth == sfz::ModKey::createNXYZ(sfz::ModId::LFOVolumeDepth, region, 3));
+        CHECK(lfo3Depth != lfo4Depth);
+    }
+
+    SECTION("LFO indexed targets keep their target indices")
+    {
+        const sfz::ModKey filter2 = sfz::ModKey::createNXYZ(sfz::ModId::FilCutoff, region, 1);
+        const sfz::ModKey eq3 = sfz::ModKey::createNXYZ(sfz::ModId::EqGain, region, 2);
+        CHECK(sfz::ModKey::getSourceDepthKey(lfo3, filter2)
+            == sfz::ModKey::createNXYZ(sfz::ModId::LFOFilCutoffDepth, region, 2, 1));
+        CHECK(sfz::ModKey::getSourceDepthKey(lfo4, eq3)
+            == sfz::ModKey::createNXYZ(sfz::ModId::LFOEqGainDepth, region, 3, 2));
+    }
+
+    const sfz::ModKey eg3 = sfz::ModKey::createNXYZ(sfz::ModId::Envelope, region, 2);
+    const sfz::ModKey eg4 = sfz::ModKey::createNXYZ(sfz::ModId::Envelope, region, 3);
+
+    SECTION("EG volume depths use the source numbers")
+    {
+        const sfz::ModKey eg3Depth = sfz::ModKey::getSourceDepthKey(eg3, volume);
+        const sfz::ModKey eg4Depth = sfz::ModKey::getSourceDepthKey(eg4, volume);
+        CHECK(eg3Depth == sfz::ModKey::createNXYZ(sfz::ModId::EGVolumeDepth, region, 2));
+        CHECK(eg4Depth == sfz::ModKey::createNXYZ(sfz::ModId::EGVolumeDepth, region, 3));
+        CHECK(eg3Depth != eg4Depth);
+    }
+
+    SECTION("EG indexed targets keep their target indices")
+    {
+        const sfz::ModKey filter2 = sfz::ModKey::createNXYZ(sfz::ModId::FilCutoff, region, 1);
+        const sfz::ModKey eq3 = sfz::ModKey::createNXYZ(sfz::ModId::EqGain, region, 2);
+        const sfz::ModKey lfo5 = sfz::ModKey::createNXYZ(sfz::ModId::LFOFrequency, region, 4);
+        CHECK(sfz::ModKey::getSourceDepthKey(eg3, filter2)
+            == sfz::ModKey::createNXYZ(sfz::ModId::EGFilCutoffDepth, region, 2, 1));
+        CHECK(sfz::ModKey::getSourceDepthKey(eg4, eq3)
+            == sfz::ModKey::createNXYZ(sfz::ModId::EGEqGainDepth, region, 3, 2));
+        CHECK(sfz::ModKey::getSourceDepthKey(eg3, lfo5)
+            == sfz::ModKey::createNXYZ(sfz::ModId::EGLFOFreqDepth, region, 2, 4));
+    }
+}
