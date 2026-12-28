@@ -16,12 +16,12 @@ please check [our website] for more details, or [our wiki] for further informati
 >
 > On 2023/05/08 the project was divided into 2 repositories:
 > this contains only the library required by third-party applications,
-> and [sfizz-ui] for plugins (and a future possible graphics standalone).
+> and [sfizz-plugins] (formerly `sfizz-ui`) for the plugins and the standalone application.
 
-[sfizz-ui]: https://github.com/sfztools/sfizz-ui
+[sfizz-plugins]: https://github.com/sfztools/sfizz-plugins
 
-So if you are looking for plugins, you can get both by looking for the `sfizz-ui`
-repository instead, which contains also this one in the `library` subdirectory/git submodule.
+So if you are looking for plugins, use the `sfizz-plugins` repository instead,
+which downloads this one when it is configured.
 
 ## Using sfizz
 

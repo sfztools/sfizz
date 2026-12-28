@@ -23,7 +23,7 @@ Obviously bugs that are easily reproducible are easier to solve.
 For feature requests, provide details about the expected behavior and possibly example sfz files that will benefit from the new feature.
 Note that we aim at implementing the sfz spec as a whole, and possibly some extensions by e.g. ARIA so normally all sfz features should come at some point.
 
-UI and plugin-related issues should rather go in https://github.com/sfztools/sfizz-ui.
+UI and plugin-related issues should rather go in https://github.com/sfztools/sfizz-plugins.
 
 ### Using the library
 

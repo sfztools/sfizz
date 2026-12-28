@@ -194,7 +194,7 @@ This project tries to adhere to [Semantic Versioning][2].
   - `sfizz_set_broadcast_callback`: the engine never sent broadcast messages.
     Subscribe a client to the `/event/*` paths with `sfizz_subscribe` instead.
 - `sfizz_export_midnam` (#1417): build the document from the labels, which
-  `sfizz_query_instrument` gives. The LV2 plugin of sfizz-ui has an example.
+  `sfizz_query_instrument` gives. The LV2 plugin of sfizz-plugins has an example.
 - These functions of the C API, which had few or no known callers:
   - `sfizz_get_num_bytes`: send the message `/mem/buffers` instead.
   - `sfizz_add_external_definitions` and `sfizz_clear_external_definitions`:
@@ -254,7 +254,7 @@ This project tries to adhere to [Semantic Versioning][2].
 - Loading a file or string again with a relative path looked for its samples and
   includes from the directory of the previous one, and dropped the regions
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
-  header (sfztools/sfizz-ui#160)
+  header (sfztools/sfizz-plugins#160)
 - The modulations by CC132 used the velocity of the note-on instead of the note-off.
   This seems to be close to the spec but there's no agreement among different
   engines about what to do with this extended CC.

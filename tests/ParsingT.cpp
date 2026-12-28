@@ -1267,7 +1267,7 @@ TEST_CASE("[Parsing] Edge cases of $ expansion")
     }
 }
 
-TEST_CASE("[Parsing] UTF-8 byte order mark (sfizz-ui issue #160)")
+TEST_CASE("[Parsing] UTF-8 byte order mark (sfizz-plugins issue #160)")
 {
     sfz::Parser parser;
     ParsingMocker mock;
