@@ -9,6 +9,7 @@
 #include "sfizz/Region.h"
 #include "sfizz/Layer.h"
 #include "sfizz/SfzHelpers.h"
+#include "sfizz/RandomGenerators.h"
 #include "Catch.h"
 using namespace Catch::literals;
 using namespace sfz::literals;
@@ -18,7 +19,8 @@ using namespace sfz;
 // the limits are only visible here
 TEST_CASE("Random triggers", "Region triggers")
 {
-    MidiState midiState;
+    RandomGenerators random;
+    MidiState midiState { random };
     Region region { 0 };
 
     region.parseOpcode({ "sample", "*sine" });
@@ -69,7 +71,8 @@ TEST_CASE("Random triggers", "Region triggers")
 
 TEST_CASE("[Triggers] The sostenuto pedal holds every key of a release region") // #1490
 {
-    MidiState midiState;
+    RandomGenerators random;
+    MidiState midiState { random };
     Region region { 0 };
     region.parseOpcode({ "sample", "*sine" });
     region.parseOpcode({ "trigger", "release" });

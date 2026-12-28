@@ -7,12 +7,14 @@
 #include "sfizz/Layer.h"
 #include "sfizz/Region.h"
 #include "TestHelpers.h"
+#include "sfizz/RandomGenerators.h"
 #include "Catch.h"
 using namespace sfz::literals;
 
 TEST_CASE("Region activation", "Region tests")
 {
-    sfz::MidiState midiState;
+    sfz::RandomGenerators random;
+    sfz::MidiState midiState { random };
     sfz::Region region { 0 };
 
     region.parseOpcode({ "sample", "*sine" });
