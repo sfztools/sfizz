@@ -16,7 +16,7 @@ This project tries to adhere to [Semantic Versioning][2].
   as region/sample counts, labels, used keys and CCs, unknown opcodes, and
   missing files) on the control thread while the audio thread plays, without
   needing a `sfizz_client_t` or allocating.
-- Expression per note, based on a patch by @essej: `sfizz_send_hd_note_on_with_pitch`
+- Expression per note, based on a patch by essej: `sfizz_send_hd_note_on_with_pitch`
   starts a note at any pitch, its number being only an identifier, and
   `sfizz_send_hd_note_base_pitch` changes this pitch while the note plays.
   `sfizz_send_hd_per_note_pitch_wheel` and `sfizz_send_hd_per_note_hdcc` bend and
