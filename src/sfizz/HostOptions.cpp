@@ -16,7 +16,7 @@ AnyHostOption::AnyHostOption(HostOptions& options, absl::string_view path) noexc
     options.all_[options.count_++] = this;
 }
 
-const AnyHostOption* HostOptions::find(absl::string_view path) const noexcept
+AnyHostOption* HostOptions::find(absl::string_view path) const noexcept
 {
     for (size_t i = 0; i < count_; ++i) {
         if (all_[i]->path() == path)
@@ -24,11 +24,6 @@ const AnyHostOption* HostOptions::find(absl::string_view path) const noexcept
     }
 
     return nullptr;
-}
-
-AnyHostOption* HostOptions::find(absl::string_view path) noexcept
-{
-    return const_cast<AnyHostOption*>(static_cast<const HostOptions*>(this)->find(path));
 }
 
 } // namespace sfz

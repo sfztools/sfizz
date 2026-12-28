@@ -167,8 +167,7 @@ public:
      *
      * @return null if there is no such option
      */
-    AnyHostOption* find(absl::string_view path) noexcept;
-    const AnyHostOption* find(absl::string_view path) const noexcept;
+    AnyHostOption* find(absl::string_view path) const noexcept;
 
     /**
      * @brief Check if one of these options, given by their bits, has a change
