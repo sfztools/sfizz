@@ -106,14 +106,6 @@ public:
     Synth(Synth&& other) = delete;
     Synth& operator=(Synth&& other) = delete;
     /**
-     * @brief Processing mode
-     */
-    enum ProcessMode {
-        ProcessLive,
-        ProcessFreewheeling,
-    };
-
-    /**
      * @brief Replace the current instrument with a new SFZ file.
      *
      * The notes that play keep playing on the previous instrument until they
