@@ -69,8 +69,8 @@ See **[BUILDING.md](BUILDING.md)** for full instructions covering:
 
 ### Forking and creating pull requests
 
-We do development on the git `develop` branch, and distribute using the `master` branch.
-We mostly avoid directly committing to the `develop` branch and go through pull requests and issues for development-related discussion and choices.
+We do development on the git `main` branch, and the releases are tags of this branch.
+We mostly avoid directly committing to the `main` branch and go through pull requests and issues for development-related discussion and choices.
 Try to have public and private discussion about development, and if such discussion happen on Discord, try to sum them up in a pull request or an issue that we can then refer to.
 Obviously, light technical questions can be asked freely in private, but the goal is to open the discussion for everyone to see.
 
@@ -87,8 +87,8 @@ git remote add upstream https://github.com/sfztools/sfizz.git
 
 Once done, the contribution process is as follows:
 
-1. Fetch the latest changes from the `upstream` remote, in particular the `develop` branch.
-2. Checkout the `upstream/develop` branch, and immediately checkout to a new local branch to start adding changes
+1. Fetch the latest changes from the `upstream` remote, in particular the `main` branch.
+2. Checkout the `upstream/main` branch, and immediately checkout to a new local branch to start adding changes
 3. Add commits to your local branch
 4. Push the local branch to your own fork
 5. Go back to Github web interface and create a pull request
@@ -98,8 +98,8 @@ In command language, this translates to
 ```bash
 # Fetch the latest status from upstrea
 git fetch upstream
-# Checkout the upstream develop branch
-git checkout upstream/develop
+# Checkout the upstream main branch
+git checkout upstream/main
 # Create a new local branch
 git checkout -b my-new-contribution
 # Do things as usual for git: git add, git commit
