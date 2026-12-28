@@ -17,6 +17,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+# The jobs which need more ask for it
+permissions:
+  contents: read
+
 env:
   build_type: Release
 
@@ -498,9 +502,7 @@ jobs:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-v2-Windows-${{ hashFiles('cmake/SfizzDeps.cmake', 'external/st_audiofile/CMakeLists.txt') }}
       - name: Configure MSVC developer prompt
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.msvc_arch }}
+        run: scripts/setup-msvc.ps1 ${{ matrix.msvc_arch }}
       - name: Ensure Ninja is installed
         run: |
           if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
