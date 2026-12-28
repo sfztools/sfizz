@@ -58,7 +58,7 @@ InstrumentLoader::Settings Synth::getLoadSettings()
     InstrumentLoader::Settings settings;
     settings.numVoices = numVoices_;
     settings.preloadSize = preloadSize_;
-    settings.legacyLevels = getLegacyLevels();
+    settings.legacyLevels = options_.legacyLevels.get();
 
     std::lock_guard<std::mutex> lock { audioSettingsMutex_ };
     settings.sampleRate = sampleRate_;
@@ -156,81 +156,70 @@ void Synth::resetInstruments() noexcept
     stopRetiringInstruments();
 }
 
-float Synth::getOption(HostOption option) const noexcept
+bool Synth::setOption(absl::string_view path, sfizz_value_t value) noexcept
 {
-    // A keyboard mapping changes these too, so the tuning has the last value
-    // unless the audio thread still has to apply the option
-    if (!options_.hasChanges({ option })) {
-        if (option == HostOption::TuningFrequency)
-            return resources_.getTuning().getTuningFrequency();
+    AnyHostOption* option = options_.find(path);
+    return option != nullptr && option->setValue(value);
+}
 
-        if (option == HostOption::ScalaRootKey)
-            return static_cast<float>(resources_.getTuning().getScalaRootKey());
+absl::optional<sfizz_value_t> Synth::getOption(absl::string_view path) const noexcept
+{
+    const AnyHostOption* option = options_.find(path);
+    if (option == nullptr)
+        return absl::nullopt;
+
+    // A keyboard mapping changes these two, so the tuning has the last value
+    // unless the audio thread still has to apply the option
+    if (!options_.hasChanges(option->bit())) {
+        if (option == &options_.tuningFrequency)
+            return sfizz_value_float(resources_.getTuning().getTuningFrequency());
+
+        if (option == &options_.scalaRootKey)
+            return sfizz_value_int(resources_.getTuning().getScalaRootKey());
     }
 
-    return options_.get(option);
+    return option->getValue();
 }
 
 void Synth::applyHostOptions() noexcept
 {
-    // Only the options that changed, so that a file's hint stays
-    options_.takeChanged([this](HostOption option) { applyHostOption(option, options_.get(option)); });
-}
+    const unsigned changes = options_.takeChanges();
+    if (changes == 0)
+        return;
 
-void Synth::applyHostOption(HostOption option, float value) noexcept
-{
+    // Only the options that changed, so that a file's hint stays
+    const auto changed = [changes](const AnyHostOption& option) { return (changes & option.bit()) != 0; };
+    const auto apply = [&changed](const auto& option, auto& target) {
+        if (changed(option))
+            target = option.get();
+    };
+
     SynthConfig& synthConfig = resources_.getSynthConfig();
-    switch (option) {
-    case HostOption::SustainCancelsRelease:
-        synthConfig.sustainCancelsRelease = value != 0.0f;
-        break;
-    case HostOption::LegacyLevels:
-        synthConfig.legacyLevels = value != 0.0f;
-        break;
-    case HostOption::MinimumNoteDuration:
-        synthConfig.minimumNoteDuration = value;
-        break;
-    case HostOption::SampleQuality:
-        synthConfig.liveSampleQuality = static_cast<int>(value);
-        break;
-    case HostOption::FreewheelingSampleQuality:
-        synthConfig.freeWheelingSampleQuality = static_cast<int>(value);
-        break;
-    case HostOption::OscillatorQuality:
-        synthConfig.liveOscillatorQuality = static_cast<int>(value);
-        break;
-    case HostOption::FreewheelingOscillatorQuality:
-        synthConfig.freeWheelingOscillatorQuality = static_cast<int>(value);
-        break;
-    case HostOption::Volume:
-        volume_ = value;
-        break;
-    case HostOption::TuningFrequency:
-        resources_.getTuning().setTuningFrequency(value);
-        break;
-    case HostOption::ScalaRootKey:
-        resources_.getTuning().setScalaRootKey(static_cast<int>(value));
-        break;
-    case HostOption::StretchTuning:
-        if (value > 0.0f)
-            resources_.getStretch() = StretchTuning::createRailsbackFromRatio(value);
+    apply(options_.sustainCancelsRelease, synthConfig.sustainCancelsRelease);
+    apply(options_.legacyLevels, synthConfig.legacyLevels);
+    apply(options_.minimumNoteDuration, synthConfig.minimumNoteDuration);
+    apply(options_.sampleQuality, synthConfig.liveSampleQuality);
+    apply(options_.freewheelingSampleQuality, synthConfig.freeWheelingSampleQuality);
+    apply(options_.oscillatorQuality, synthConfig.liveOscillatorQuality);
+    apply(options_.freewheelingOscillatorQuality, synthConfig.freeWheelingOscillatorQuality);
+    apply(options_.volume, volume_);
+    apply(options_.retiringInstruments, synthConfig.retiringInstruments);
+    apply(options_.retiringSilenceLevel, synthConfig.retiringSilenceLevel);
+    apply(options_.retiringSilenceTime, synthConfig.retiringSilenceTime);
+    apply(options_.retiringMaxTail, synthConfig.retiringMaxTail);
+
+    if (changed(options_.tuningFrequency))
+        resources_.getTuning().setTuningFrequency(options_.tuningFrequency.get());
+
+    if (changed(options_.scalaRootKey))
+        resources_.getTuning().setScalaRootKey(options_.scalaRootKey.get());
+
+    if (changed(options_.stretchTuning)) {
+        const float ratio = options_.stretchTuning.get();
+        if (ratio > 0.0f)
+            resources_.getStretch() = StretchTuning::createRailsbackFromRatio(ratio);
         else
             resources_.getStretch().reset();
-        break;
-    case HostOption::RetiringInstruments:
-        synthConfig.retiringInstruments = static_cast<int>(value);
-        break;
-    case HostOption::RetiringSilenceLevel:
-        synthConfig.retiringSilenceLevel = value;
-        break;
-    case HostOption::RetiringSilenceTime:
-        synthConfig.retiringSilenceTime = value;
-        break;
-    case HostOption::RetiringMaxTail:
-        synthConfig.retiringMaxTail = value;
-        break;
-    case HostOption::Count:
-        break;
     }
 }
 
@@ -306,7 +295,7 @@ void Synth::activateInstrument(bool sameFile) noexcept
 
     // A file without the hint goes back to the host's setting
     synthConfig.sustainCancelsRelease = instrument.sustainCancelsRelease.value_or(
-        options_.get(HostOption::SustainCancelsRelease) != 0.0f);
+        options_.sustainCancelsRelease.get());
 }
 
 void Synth::handBackEndedInstruments() noexcept
@@ -460,7 +449,7 @@ bool Synth::loadMapping(absl::FunctionRef<bool(Tuning&)> load)
     // The mapping has a root key and a frequency of its own, which replace the
     // ones that the host set before, even if the audio thread did not run yet.
     // The ones that the host sets from now on replace the mapping.
-    const unsigned withdrawn = options_.withdrawChanges({ HostOption::TuningFrequency, HostOption::ScalaRootKey });
+    const unsigned withdrawn = options_.withdrawChanges(options_.tuningFrequency.bit() | options_.scalaRootKey.bit());
     if (!load(resources_.getTuning())) {
         options_.restoreChanges(withdrawn);
         return false;
@@ -472,7 +461,7 @@ bool Synth::loadMapping(absl::FunctionRef<bool(Tuning&)> load)
 Tuning& Synth::controlTuning()
 {
     Tuning& tuning = resources_.getTuning();
-    if (options_.hasChanges({ HostOption::TuningFrequency, HostOption::ScalaRootKey }))
+    if (options_.hasChanges(options_.tuningFrequency.bit() | options_.scalaRootKey.bit()))
         tuning.resetMapping();
 
     return tuning;

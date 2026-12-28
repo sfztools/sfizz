@@ -648,36 +648,35 @@ bool sfz::Synth::queryInstrumentValue(const Instrument& instrument, absl::string
 
 void sfz::Synth::dispatchHostOption(MessagingHelper& m, const char* path, const char* sig, const sfizz_arg_t* args) noexcept
 {
-    const absl::optional<HostOption> option = findHostOption(path);
-    if (!option)
-        return;
-
-    const HostOptionSpec& spec = hostOptionSpec(*option);
+    const bool isSustainCancelsRelease = options_.sustainCancelsRelease.path() == path;
     const absl::string_view type { sig };
     if (type.empty()) {
         // The file can replace this one with a hint
-        const float value = *option == HostOption::SustainCancelsRelease ?
-            static_cast<float>(resources_.getSynthConfig().sustainCancelsRelease) : getOption(*option);
-        m.reply(spec.toValue(value));
+        if (isSustainCancelsRelease)
+            m.reply(sfizz_value_bool(resources_.getSynthConfig().sustainCancelsRelease));
+        else if (const absl::optional<sfizz_value_t> value = getOption(path))
+            m.reply(*value);
+
         return;
     }
 
-    // Only the type that the option has, and nothing for an unknown text
-    absl::optional<float> value;
+    // setOption() refuses the types that the option does not have
+    absl::optional<sfizz_value_t> value;
     if (type.size() == 1) {
         if (type[0] == 'f' && args != nullptr)
-            value = spec.fromValue(sfizz_value_float(args[0].f));
+            value = sfizz_value_float(args[0].f);
         else if (type[0] == 'i' && args != nullptr)
-            value = spec.fromValue(sfizz_value_int(args[0].i));
+            value = sfizz_value_int(args[0].i);
         else if (type[0] == 'T' || type[0] == 'F')
-            value = spec.fromValue(sfizz_value_bool(type[0] == 'T'));
-        else if (*option == HostOption::SustainCancelsRelease && type[0] == 's' && args != nullptr && args[0].s != nullptr) {
+            value = sfizz_value_bool(type[0] == 'T');
+        else if (isSustainCancelsRelease && type[0] == 's' && args != nullptr && args[0].s != nullptr) {
+            // Nothing for an unknown text
             if (const auto on = Opcode::readOptional(Default::sustainCancelsRelease, args[0].s))
-                value = *on ? 1.0f : 0.0f;
+                value = sfizz_value_bool(*on);
         }
     }
 
-    if (value && setOption(*option, *value))
+    if (value && setOption(path, *value))
         applyHostOptions();
 }
 

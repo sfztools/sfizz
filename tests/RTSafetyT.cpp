@@ -700,9 +700,9 @@ TEST_CASE("[RTSafety] Switching to a loaded tuning and changing it is RT-safe")
         ScopedRTGuard guard;
         synth.noteOn(0, 60, 100);
         synth.renderBlock(buffer);
-        synth.setTuningFrequency(442.0f);
-        synth.setScalaRootKey(62);
-        synth.loadStretchTuningByRatio(0.5f);
+        synth.setOption("/tuning_frequency", sfizz_value_float(442.0f));
+        synth.setOption("/scala_root_key", sfizz_value_int(62));
+        synth.setOption("/stretch_tuning", sfizz_value_float(0.5f));
         synth.noteOn(0, 64, 100);
         synth.renderBlock(buffer);
         rtViolations = ScopedRTGuard::violations();
@@ -711,7 +711,9 @@ TEST_CASE("[RTSafety] Switching to a loaded tuning and changing it is RT-safe")
 
     INFO("Last RT violation: " << rtTag);
     REQUIRE(rtViolations == 0);
-    REQUIRE(synth.getTuningFrequency() == 442.0f);
+    const absl::optional<sfizz_value_t> frequency = synth.getOption("/tuning_frequency");
+    REQUIRE(frequency);
+    REQUIRE(frequency->f == 442.0f);
 }
 
 TEST_CASE("[RTSafety] Applying a new number of voices and preload size is RT-safe")
