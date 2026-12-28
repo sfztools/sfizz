@@ -232,7 +232,7 @@ ctest --preset wasm-nothreads-test-release
 
 ## 5. Distribution Packaging & Offline / Buildroot Builds
 
-Distro build environments (Debian `sbuild`, Fedora `mock`, Arch `chroot`, Nix, Flatpak, OpenSUSE Build Service) and embedded builders (`mod-plugin-builder` Buildroot `$(eval $(cmake-package))`) build **without network access**. Two offline workflows are supported:
+Distro build environments (Debian `sbuild`, Fedora `mock`, Arch `chroot`, Nix, Flatpak) and embedded builders (`mod-plugin-builder` Buildroot `$(eval $(cmake-package))`) build **without network access**. Two offline workflows are supported:
 
 ### A. Building from Official Release Source Tarballs (`sfizz-x.y.z.tar.gz`)
 Release source tarballs ship a pre-populated `external/cpm-cache/` directory generated via `SFIZZ_DOWNLOAD_DEPENDENCIES_ONLY=ON`. CMake auto-detects `${PROJECT_SOURCE_DIR}/external/cpm-cache` when `CPM_SOURCE_CACHE` is unset, allowing completely offline builds:

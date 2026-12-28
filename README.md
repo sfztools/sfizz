@@ -1,7 +1,6 @@
 # sfizz
 
 [![build actions]](https://github.com/sfztools/sfizz/actions)
-[![build obs]](https://build.opensuse.org/package/show/home:sfztools:sfizz:develop/sfizz)
 [![Discord Badge Image]](https://discord.gg/3ArE9Mw)
 
 [![SFZv1 Status Image]](https://sfztools.github.io/sfizz/development/status/opcodes/?v=1)
@@ -31,7 +30,6 @@ It can also be integrated as a library within your own program; check out our [A
 Our [releases] are an immediate way to get a working library for Windows and Mac.
 The [nightly build] has the programs, such as `sfizz_render` and the debug UI, from
 the development version for Linux, Windows and Mac.
-Linux builds are available over at [OBS].
 On any operating system, you might prefer to [build from source] (see [BUILDING.md](BUILDING.md) for CMake presets, mobile cross-compilation, distro packaging, and embedding).
 
 ### Consuming `libsfizz` in a CMake project
@@ -146,8 +144,6 @@ The sfizz library also uses in some subprojects:
 [build from source]:     https://sfztools.github.io/sfizz/development/build/
 [Discord Badge Image]:   https://img.shields.io/discord/587748534321807416?label=discord&logo=discord
 [build actions]:         https://github.com/sfztools/sfizz/actions/workflows/build.yml/badge.svg?branch=main
-[build obs]:             https://build.opensuse.org/projects/home:sfztools:sfizz:develop/packages/sfizz/badge.svg
-[OBS]:                   https://software.opensuse.org//download.html?project=home%3Asfztools%3Asfizz&package=sfizz
 [SFZv1 Status Image]:    https://sfztools.github.io/assets/img/sfizz/badge_sfzv1.svg
 [SFZv2 Status Image]:    https://sfztools.github.io/assets/img/sfizz/badge_sfzv2.svg
 [ARIA Status Image]:     https://sfztools.github.io/assets/img/sfizz/badge_aria.svg
