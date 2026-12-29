@@ -7,6 +7,7 @@
 // The pitch, the bend and the CCs of a single note
 
 #include "ApiHelpers.h"
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <vector>
@@ -270,6 +271,23 @@ TEST_CASE("[PerNote] Release regions of a note with its own pitch", "[pernote][r
         synth.noteOff(0, 100);
         synth.render();
         CHECK( synth.playingSamples() == std::vector<std::string> { "*triangle" } );
+    }
+
+    SECTION("One for each note, even on the same key")
+    {
+        noteOnWithPitch(synth, 0, 100, 60.0f);
+        noteOnWithPitch(synth, 0, 101, 60.25f);
+        synth.render();
+        synth.noteOff(0, 100);
+        synth.render();
+        auto samples = synth.playingSamples();
+        std::sort(samples.begin(), samples.end());
+        CHECK( samples == std::vector<std::string> { "*sine", "*triangle" } );
+        synth.cc(0, 64, 127);
+        synth.noteOff(0, 101);
+        synth.cc(0, 64, 0);
+        synth.render();
+        CHECK( synth.playingSamples() == std::vector<std::string> { "*triangle", "*triangle" } );
     }
 
     for (int pedal : { 64, 66 }) {

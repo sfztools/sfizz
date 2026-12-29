@@ -387,6 +387,7 @@ struct Voice::Impl
     State state_ { State::idle };
     bool noteIsOff_ { false };
     bool offed_ { false };
+    bool fastOffed_ { false };
     bool releaseSent_ { false }; // the release event was sent for this note
     enum class SustainState { Up, Sustaining };
     SustainState sustainState_ { SustainState::Up };
@@ -841,6 +842,7 @@ void Voice::Impl::off(int delay, bool fast) noexcept
     }
 
     offed_ = true;
+    fastOffed_ = fastOffed_ || fast || region_->offMode != OffMode::normal;
     release(delay);
 }
 
@@ -2255,6 +2257,7 @@ void Voice::reset() noexcept
     impl.noteIsOff_ = false;
     impl.sostenutoState_ = Impl::SostenutoState::Up;
     impl.offed_ = false;
+    impl.fastOffed_ = false;
     impl.releaseSent_ = false;
 
     impl.resetLoopInformation();
@@ -2373,6 +2376,12 @@ float Voice::getAveragePower() const noexcept
         return impl.powerFollower_.getAveragePower();
     else
         return 0.0f;
+}
+
+bool Voice::eligibleForRelease() const noexcept
+{
+    Impl& impl = *impl_;
+    return impl.state_ == State::playing && !impl.fastOffed_;
 }
 
 bool Voice::noteIsOff() const noexcept

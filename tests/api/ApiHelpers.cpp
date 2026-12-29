@@ -228,6 +228,14 @@ int Synth::numPlayingVoices()
     return static_cast<int>(playingSamples().size());
 }
 
+int numReleaseVoices(Synth& synth)
+{
+    const auto voices = synth.voices();
+    return static_cast<int>(std::count_if(voices.begin(), voices.end(), [](const Voice& voice) {
+        return voice.trigger == "note_off";
+    }));
+}
+
 void Synth::receive(void* data, int, const char*, const char* sig, const sfizz_arg_t* args)
 {
     auto& self = *static_cast<Synth*>(data);
