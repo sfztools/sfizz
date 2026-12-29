@@ -48,24 +48,6 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
 
 
     /**
-     * @brief Check if a compatible attack voice is playing for the release region.
-     *
-     * @param releaseRegion
-     * @return true
-     * @return false
-     */
-    bool playingAttackVoice(const Region* releaseRegion) noexcept;
-
-    /**
-     * @brief Count the release voices to start for a real note-off.
-     *
-     * @param releaseRegion
-     * @param noteNumber
-     * @return the number of release voices to start
-     */
-    unsigned countReleaseVoices(const Region* releaseRegion, int noteNumber) noexcept;
-
-    /**
      * @brief Ensures that the polyphony groups are at least this size.
      * Call this each time a new `group=N` is given in an sfz file.
      *

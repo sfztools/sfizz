@@ -128,14 +128,6 @@ TEST_CASE("[Choke] Off by same note and group with hint_self_choke=cakewalk", "[
     REQUIRE( synth.numPlayingVoices() == 2 );
 }
 
-static int numReleaseVoices(api::Synth& synth)
-{
-    const auto voices = synth.voices();
-    return static_cast<int>(std::count_if(voices.begin(), voices.end(), [](const api::Voice& voice) {
-        return voice.trigger == "note_off";
-    }));
-}
-
 static int numPlayingSample(api::Synth& synth, const std::string& sample)
 {
     const auto samples = synth.playingSamples();
@@ -154,11 +146,11 @@ TEST_CASE("[Choke] Self-choke does not synthesize note-off releases", "[choke][r
         synth.noteOn(0, 60, 85);
         synth.render();
         REQUIRE( synth.playingSamples() == std::vector<std::string> { "*triangle" } );
-        REQUIRE( numReleaseVoices(synth) == 0 );
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
 
         synth.noteOff(0, 60, 85);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == 1 );
+        REQUIRE( api::numReleaseVoices(synth) == 1 );
     }
 }
 
@@ -198,11 +190,11 @@ TEST_CASE("[Choke] Cross-note choke does not synthesize releases", "[choke][rele
         synth.render();
         synth.noteOn(0, 62, 85);
         synth.settle();
-        REQUIRE( numReleaseVoices(synth) == 0 );
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
 
         synth.noteOff(0, 60, 85);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == (std::string(trigger) == "release_key" ? 1 : 0) );
+        REQUIRE( api::numReleaseVoices(synth) == (std::string(trigger) == "release_key" ? 1 : 0) );
     }
 }
 
@@ -218,11 +210,11 @@ TEST_CASE("[Choke] A choked attack tail releases on its real note-off", "[choke]
     synth.render();
     synth.noteOn(0, 62, 85);
     synth.render();
-    REQUIRE( numReleaseVoices(synth) == 0 );
+    REQUIRE( api::numReleaseVoices(synth) == 0 );
 
     synth.noteOff(0, 60, 85);
     synth.render();
-    REQUIRE( numReleaseVoices(synth) == 1 );
+    REQUIRE( api::numReleaseVoices(synth) == 1 );
 }
 
 TEST_CASE("[Choke] Retriggers do not synthesize releases", "[choke][release]")
@@ -239,22 +231,22 @@ TEST_CASE("[Choke] Retriggers do not synthesize releases", "[choke][release]")
     {
         synth.noteOn(0, 60, 85);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == 0 );
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
 
         synth.noteOff(0, 60, 85);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == 1 );
+        REQUIRE( api::numReleaseVoices(synth) == 1 );
     }
 
     SECTION("during the release tail")
     {
         synth.noteOff(0, 60, 85);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == 1 );
+        REQUIRE( api::numReleaseVoices(synth) == 1 );
 
         synth.noteOn(0, 60, 85);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == 1 );
+        REQUIRE( api::numReleaseVoices(synth) == 1 );
     }
 }
 
@@ -270,11 +262,11 @@ TEST_CASE("[Choke] Cross-note choke during a release tail does not duplicate rel
     synth.render();
     synth.noteOff(0, 60, 85);
     synth.render();
-    REQUIRE( numReleaseVoices(synth) == 1 );
+    REQUIRE( api::numReleaseVoices(synth) == 1 );
 
     synth.noteOn(0, 62, 85);
     synth.render();
-    REQUIRE( numReleaseVoices(synth) == 1 );
+    REQUIRE( api::numReleaseVoices(synth) == 1 );
 }
 
 TEST_CASE("[Choke] Multi-layer choke does not synthesize releases", "[choke][release]")
@@ -290,7 +282,7 @@ TEST_CASE("[Choke] Multi-layer choke does not synthesize releases", "[choke][rel
     synth.render();
     synth.noteOn(0, 62, 85);
     synth.render();
-    REQUIRE( numReleaseVoices(synth) == 0 );
+    REQUIRE( api::numReleaseVoices(synth) == 0 );
 }
 
 TEST_CASE("[Choke] CC-initiated choke does not synthesize a note-off", "[choke][release][cc]")
@@ -305,7 +297,7 @@ TEST_CASE("[Choke] CC-initiated choke does not synthesize a note-off", "[choke][
     synth.render();
     synth.cc(0, 67, 127);
     synth.render();
-    REQUIRE( numReleaseVoices(synth) == 0 );
+    REQUIRE( api::numReleaseVoices(synth) == 0 );
 }
 
 TEST_CASE("[Choke] Choking a held key preserves sw_down", "[choke][keyswitch]")

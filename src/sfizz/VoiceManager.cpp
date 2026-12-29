@@ -71,62 +71,6 @@ VoiceManager::VoiceManager()
     polyphonyGroups_.emplace(0, PolyphonyGroup{});
 }
 
-bool VoiceManager::playingAttackVoice(const Region* releaseRegion) noexcept
-{
-    const auto compatibleVoice = [releaseRegion](const Voice& v) -> bool {
-        const TriggerEvent& event = v.getTriggerEvent();
-        return (
-            !v.isFree()
-            && event.type == TriggerEventType::NoteOn
-            && releaseRegion->keyRange.containsWithEnd(event.number)
-            && releaseRegion->velocityRange.containsWithEnd(event.value)
-        );
-    };
-
-    for (int k = nextActiveSlot(-1); k >= 0; k = nextActiveSlot(k)) {
-        if (compatibleVoice(list_[static_cast<size_t>(k)]))
-            return true;
-    }
-
-    return false;
-}
-
-unsigned VoiceManager::countReleaseVoices(const Region* releaseRegion, int noteNumber) noexcept
-{
-    bool found = false;
-    bool multipleNoteOns = false;
-    uint64_t noteOnId = 0;
-    unsigned count = 0;
-    for (int k = nextActiveSlot(-1); k >= 0; k = nextActiveSlot(k)) {
-        const Voice& voice = list_[static_cast<size_t>(k)];
-        const TriggerEvent& event = voice.getTriggerEvent();
-        if (voice.isFree() || event.type != TriggerEventType::NoteOn
-            || event.number != noteNumber
-            || !releaseRegion->keyRange.containsWithEnd(event.number)
-            || !releaseRegion->velocityRange.containsWithEnd(event.value)) {
-            continue;
-        }
-
-        if (!found) {
-            found = true;
-            noteOnId = event.noteOnId;
-        } else if (event.noteOnId != noteOnId) {
-            multipleNoteOns = true;
-        }
-
-        if (!voice.offedOrFree())
-            ++count;
-    }
-
-    if (!found)
-        return playingAttackVoice(releaseRegion) ? 1 : 0;
-
-    if (multipleNoteOns || count == 0)
-        return 1;
-
-    return count;
-}
-
 void VoiceManager::ensureNumPolyphonyGroups(int groupIdx) noexcept
 {
     if (!polyphonyGroups_.contains(groupIdx))

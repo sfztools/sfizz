@@ -7,20 +7,19 @@
 // What a note-off does: the release regions, the sustain and sostenuto pedals
 
 #include "ApiHelpers.h"
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
-using Catch::Approx;
-
-static int numReleaseVoices(api::Synth& synth)
+static std::string repeatRegion(int count, const std::string& region)
 {
-    const auto voices = synth.voices();
-    return static_cast<int>(std::count_if(voices.begin(), voices.end(), [](const api::Voice& voice) {
-        return voice.trigger == "note_off";
-    }));
+    std::string sfz;
+    for (int i = 0; i < count; ++i) {
+        sfz += region;
+        sfz += '\n';
+    }
+
+    return sfz;
 }
 
 TEST_CASE("[Sustain] All notes offs/all sounds off", "[sustain]") // 8e39ffc1
@@ -110,53 +109,97 @@ TEST_CASE("[Sustain] Release", "[sustain][release]") // #298
 
 TEST_CASE("[Sustain] Release starts once per attack voice", "[sustain][release]")
 {
-    for (int numAttacks = 1; numAttacks <= 3; ++numAttacks) {
-        CAPTURE( numAttacks );
-        api::Synth synth;
-        std::string sfz;
-        for (int attack = 0; attack < numAttacks; ++attack)
-            sfz += "<region> sample=*sine key=60 trigger=first\n";
+    for (const char* trigger : { "attack", "first" }) {
+        for (int numAttacks = 1; numAttacks <= 3; ++numAttacks) {
+            CAPTURE( trigger );
+            CAPTURE( numAttacks );
+            api::Synth synth;
+            synth.load(repeatRegion(numAttacks,
+                              "<region> sample=*sine key=60 trigger=" + std::string(trigger) + " ampeg_release=1")
+                + "<region> sample=*saw key=60 trigger=release ampeg_release=1\n");
+            synth.noteOn(0, 60, 64);
+            synth.render();
+            REQUIRE( synth.numVoices() == numAttacks );
+            REQUIRE( api::numReleaseVoices(synth) == 0 );
 
-        sfz += "<region> sample=*saw key=60 trigger=release ampeg_release=1\n";
-        synth.load(sfz);
-        synth.noteOn(0, 60, 64);
-        synth.render();
-        REQUIRE( synth.numVoices() == numAttacks );
-        REQUIRE( numReleaseVoices(synth) == 0 );
-
-        synth.noteOff(0, 60, 64);
-        synth.render();
-        CHECK( numReleaseVoices(synth) == numAttacks );
+            synth.noteOff(0, 60, 64);
+            synth.render();
+            CHECK( api::numReleaseVoices(synth) == numAttacks );
+        }
     }
 }
 
-TEST_CASE("[Sustain] Retriggered attacks keep a single release voice", "[sustain][release]")
+TEST_CASE("[Sustain] Release includes attacks in normal tails", "[sustain][release]")
+{
+    for (const char* attack : {
+             "<region> sample=*sine key=60 ampeg_release=1",
+             "<region> sample=attack.wav key=60 loop_mode=one_shot" }) {
+        CAPTURE( attack );
+        api::Synth synth;
+        synth.addConstantSample("attack.wav", 1.0f);
+        synth.addConstantSample("release.wav", 0.05f);
+        synth.load(repeatRegion(2, attack)
+            + "<region> sample=release.wav key=60 trigger=release loop_mode=one_shot\n");
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        REQUIRE( api::numReleaseVoices(synth) == 2 );
+
+        synth.render(10);
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        REQUIRE( api::numReleaseVoices(synth) == 4 );
+    }
+}
+
+TEST_CASE("[Sustain] Overlapping retriggers release every attack once", "[sustain][release]")
 {
     api::Synth synth;
-    synth.load(R"(
-        <region> sample=*sine key=60 ampeg_release=1
-        <region> sample=*saw key=60 trigger=release ampeg_release=1
-    )");
+    synth.load(repeatRegion(2, "<region> sample=*sine key=60 ampeg_release=1")
+        + "<region> sample=*saw key=60 trigger=release ampeg_release=1\n");
     synth.noteOn(0, 60, 64);
     synth.render();
     synth.noteOn(0, 60, 64);
     synth.render();
-    REQUIRE( synth.numVoices() == 2 );
-    REQUIRE( numReleaseVoices(synth) == 0 );
+    REQUIRE( synth.numVoices() == 4 );
+    REQUIRE( api::numReleaseVoices(synth) == 0 );
 
     synth.noteOff(0, 60, 64);
     synth.render();
-    REQUIRE( numReleaseVoices(synth) == 1 );
+    REQUIRE( api::numReleaseVoices(synth) == 4 );
+    synth.noteOff(0, 60, 64);
+    synth.render();
+    REQUIRE( api::numReleaseVoices(synth) == 4 );
 }
 
-TEST_CASE("[Sustain] Other release paths keep a single voice with multiple attacks", "[sustain][release]")
+TEST_CASE("[Sustain] Duplicate note-off only triggers release_key", "[sustain][release]")
+{
+    for (const char* trigger : { "release", "release rt_dead=on", "release_key" }) {
+        CAPTURE( trigger );
+        api::Synth synth;
+        synth.load("<region> sample=*sine key=60 ampeg_release=1\n"
+                   "<region> sample=*saw key=60 trigger="
+            + std::string(trigger) + " ampeg_release=1\n");
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        REQUIRE( api::numReleaseVoices(synth) == 1 );
+
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        REQUIRE( api::numReleaseVoices(synth) == (std::string(trigger) == "release_key" ? 2 : 1) );
+    }
+}
+
+TEST_CASE("[Sustain] Other release paths keep their dispatch rules", "[sustain][release]")
 {
     const auto load = [](api::Synth& synth, const std::string& releaseRegion) {
-        std::string sfz;
-        for (int attack = 0; attack < 3; ++attack)
-            sfz += "<region> sample=*sine key=60 trigger=first ampeg_release=1\n";
-
-        synth.load(sfz + releaseRegion);
+        synth.load(repeatRegion(3, "<region> sample=*sine key=60 ampeg_release=1") + releaseRegion);
     };
 
     for (const char* trigger : { "release_key", "release rt_dead=on" }) {
@@ -166,11 +209,11 @@ TEST_CASE("[Sustain] Other release paths keep a single voice with multiple attac
         synth.noteOn(0, 60, 64);
         synth.render();
         REQUIRE( synth.numVoices() == 3 );
-        REQUIRE( numReleaseVoices(synth) == 0 );
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
 
         synth.noteOff(0, 60, 64);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == 1 );
+        REQUIRE( api::numReleaseVoices(synth) == 1 );
     }
 
     for (int ccNumber : { 64, 66 }) {
@@ -182,111 +225,177 @@ TEST_CASE("[Sustain] Other release paths keep a single voice with multiple attac
         synth.cc(0, ccNumber, 127);
         synth.noteOff(0, 60, 64);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == 0 );
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
 
         synth.cc(0, ccNumber, 0);
         synth.render();
-        REQUIRE( numReleaseVoices(synth) == 1 );
+        REQUIRE( api::numReleaseVoices(synth) == 3 );
     }
+}
+
+TEST_CASE("[Sustain] Sustain releases each attack from every note-on", "[sustain][release]")
+{
+    api::Synth synth;
+    synth.load(repeatRegion(2, "<region> sample=*sine key=60 ampeg_release=1")
+        + "<region> sample=*saw key=60 trigger=release ampeg_release=1\n");
+    synth.cc(0, 64, 127);
+    synth.noteOn(0, 60, 85);
+    synth.noteOff(1, 60, 85);
+    synth.noteOn(2, 60, 78);
+    synth.noteOff(3, 60, 78);
+    synth.render();
+    REQUIRE( api::numReleaseVoices(synth) == 0 );
+
+    synth.cc(4, 64, 0);
+    synth.render();
+    REQUIRE( api::numReleaseVoices(synth) == 4 );
+}
+
+TEST_CASE("[Sustain] Normal choke tails remain eligible for release", "[sustain][release]")
+{
+    for (bool partial : { false, true }) {
+        CAPTURE( partial );
+        api::Synth synth;
+        std::string sfz = "<region> sample=*sine key=60 group=1 off_by=2 off_mode=normal ampeg_release=1\n";
+        sfz += partial
+            ? "<region> sample=*sine key=60 group=3 off_by=4 off_mode=normal ampeg_release=1\n"
+            : "<region> sample=*sine key=60 group=1 off_by=2 off_mode=normal ampeg_release=1\n";
+        sfz += "<region> sample=*triangle key=62 group=2\n"
+               "<region> sample=*saw key=60 trigger=release ampeg_release=1\n";
+        synth.load(sfz);
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.noteOn(0, 62, 64);
+        synth.render();
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        REQUIRE( api::numReleaseVoices(synth) == 2 );
+    }
+}
+
+TEST_CASE("[Sustain] Fast and time chokes are not eligible for release", "[sustain][release]")
+{
+    for (const char* offMode : { "fast", "time off_time=1" }) {
+        CAPTURE( offMode );
+        api::Synth synth;
+        synth.load(repeatRegion(2, "<region> sample=*sine key=60 group=1 off_by=2 off_mode=" + std::string(offMode) + " ampeg_release=1")
+            + "<region> sample=*triangle key=62 group=2\n"
+              "<region> sample=*saw key=60 trigger=release ampeg_release=1\n");
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.noteOn(0, 62, 64);
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
+    }
+}
+
+TEST_CASE("[Sustain] Self-choke leaves independent attacks eligible", "[sustain][release]")
+{
+    api::Synth synth;
+    synth.load(repeatRegion(2, "<region> sample=*sine key=60 group=1 off_by=1 off_mode=fast ampeg_release=1")
+        + "<region> sample=*sine key=60 group=2 ampeg_release=1\n"
+          "<region> sample=*saw key=60 trigger=release ampeg_release=1\n");
+    synth.noteOn(0, 60, 64);
+    synth.render();
+    REQUIRE( synth.numPlayingVoices() == 2 );
+    synth.noteOff(0, 60, 64);
+    synth.render();
+    REQUIRE( api::numReleaseVoices(synth) == 2 );
+}
+
+TEST_CASE("[Sustain] Fast release layer order preserves independent attack dispatch", "[sustain][release]")
+{
+    for (bool reverse : { false, true }) {
+        CAPTURE( reverse );
+        const std::string first = "<region> sample=*saw key=60 group=2 off_by=3 trigger=release off_mode=fast ampeg_release=0.05\n";
+        const std::string second = "<region> sample=*square key=60 group=3 off_by=2 trigger=release off_mode=fast ampeg_release=0.05\n";
+        api::Synth synth;
+        synth.load(repeatRegion(2, "<region> sample=*sine key=60 group=1 off_by=2 off_mode=fast ampeg_release=0.05")
+            + (reverse ? second + first : first + second));
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.noteOff(0, 60, 64);
+        synth.settle();
+        REQUIRE( api::numReleaseVoices(synth) == 1 );
+    }
+}
+
+TEST_CASE("[Sustain] Release polyphony is independent per attack voice", "[sustain][release][polyphony]")
+{
+    for (const char* limit : { "polyphony", "note_polyphony" }) {
+        for (int cap = 1; cap <= 2; ++cap) {
+            for (int numReleaseLayers = 1; numReleaseLayers <= 2; ++numReleaseLayers) {
+                CAPTURE( limit );
+                CAPTURE( cap );
+                CAPTURE( numReleaseLayers );
+                api::Synth synth;
+                synth.load(repeatRegion(3, "<region> sample=*sine key=60 ampeg_release=1")
+                    + repeatRegion(numReleaseLayers, "<region> sample=*saw key=60 group=2 trigger=release ampeg_release=1 "
+                        + std::string(limit) + "=" + std::to_string(cap)));
+                synth.noteOn(0, 60, 64);
+                synth.render();
+                synth.noteOff(0, 60, 64);
+                synth.settle();
+                REQUIRE( api::numReleaseVoices(synth) == cap );
+            }
+        }
+    }
+}
+
+TEST_CASE("[Sustain] Release requires an attack on the exact key", "[sustain][release]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <region> sample=*sine key=62 ampeg_release=1
+        <region> sample=*saw lokey=60 hikey=62 trigger=release ampeg_release=1
+    )");
+    synth.noteOn(0, 60, 64);
+    synth.noteOn(0, 62, 64);
+    synth.render();
+    synth.noteOff(0, 60, 64);
+    synth.render();
+    REQUIRE( api::numReleaseVoices(synth) == 0 );
 }
 
 TEST_CASE("[Sustain] Release gain matches the attack voice count", "[sustain][release]")
 {
-    constexpr int sampleRate = api::Synth::sampleRate;
-    constexpr int blockSize = api::Synth::blockSize;
-    constexpr int noteOnFrame = sampleRate / 2;
-    constexpr int noteOffFrame = 3 * sampleRate / 2;
-    constexpr int fitEndFrame = 2 * sampleRate;
-    constexpr int numBlocks = fitEndFrame / blockSize + 1;
-    constexpr double pi = 3.14159265358979323846;
-
-    const auto makeSample = [](double frequency, double duration) {
-        std::vector<float> frames(static_cast<size_t>(duration * sampleRate));
-        for (size_t i = 0; i < frames.size(); ++i) {
-            const double t = static_cast<double>(i) / sampleRate;
-            const double envelope = std::min(1.0, t / 0.02) * std::min(1.0, (duration - t) / 0.10);
-            frames[i] = static_cast<float>(0.5 * std::sin(2.0 * pi * frequency * t) * envelope);
-        }
-
-        return frames;
-    };
-
-    const char* sustainNames[] { "sustain-f.wav", "sustain-p.wav", "sustain-q.wav" };
-    const std::vector<float> sustainSamples[] {
-        makeSample(660.0, 2.0),
-        makeSample(1320.0, 2.0),
-        makeSample(990.0, 2.0),
-    };
-    const std::vector<float> releaseSample = makeSample(310.0, 0.5);
-
-    const auto render = [&](int numAttacks, bool withRelease) {
+    const auto render = [](int numAttacks, bool withRelease) {
         api::Synth synth;
-        for (int i = 0; i < 3; ++i)
-            synth.addSample(sustainNames[i], sustainSamples[i]);
-
-        synth.addSample("release.wav", releaseSample);
-        std::string sfz;
-        for (int i = 0; i < numAttacks; ++i) {
-            sfz += "<region> sample=";
-            sfz += sustainNames[i];
-            sfz += " key=60 pitch_keycenter=c4 trigger=first\n";
-        }
-
+        synth.addConstantSample("attack.wav", 1.0f, 0.25f);
+        synth.addConstantSample("release.wav", 1.0f, 0.5f);
+        std::string sfz = repeatRegion(numAttacks, "<region> sample=attack.wav key=60");
         if (withRelease)
-            sfz += "<region> sample=release.wav key=60 pitch_keycenter=c4 trigger=release loop_mode=one_shot\n";
+            sfz += "<region> sample=release.wav key=60 trigger=release loop_mode=one_shot\n";
 
         synth.load(sfz);
-        std::vector<float> output;
-        output.reserve(static_cast<size_t>(numBlocks * blockSize));
-        for (int block = 0; block < numBlocks; ++block) {
-            if (block == noteOnFrame / blockSize)
-                synth.noteOn(noteOnFrame % blockSize, 60, 64);
-
-            if (block == noteOffFrame / blockSize)
-                synth.noteOff(noteOffFrame % blockSize, 60, 64);
-
-            const auto stereo = synth.renderStereo();
-            for (int frame = 0; frame < blockSize; ++frame)
-                output.push_back(0.5f * (stereo.left[frame] + stereo.right[frame]));
-        }
-
-        return output;
+        synth.noteOn(0, 60, 64);
+        auto before = synth.render();
+        synth.noteOff(0, 60, 64);
+        auto after = synth.render();
+        return std::make_pair(std::move(before), std::move(after));
     };
 
-    std::array<std::vector<float>, 3> releaseComponents;
+    std::vector<float> reference;
     for (int numAttacks = 1; numAttacks <= 3; ++numAttacks) {
-        const std::vector<float> base = render(numAttacks, false);
-        const std::vector<float> withRelease = render(numAttacks, true);
-        REQUIRE( withRelease.size() == base.size() );
-        std::vector<float>& component = releaseComponents[numAttacks - 1];
-        component.resize(base.size());
-        float earlyPeak = 0.0f;
-        for (size_t i = 0; i < base.size(); ++i) {
-            component[i] = withRelease[i] - base[i];
-            if (i < static_cast<size_t>(noteOffFrame))
-                earlyPeak = std::max(earlyPeak, std::abs(component[i]));
+        const auto base = render(numAttacks, false);
+        const auto withRelease = render(numAttacks, true);
+        CAPTURE( numAttacks );
+        REQUIRE( api::maxDifference(base.first, withRelease.first) == 0.0f );
+        std::vector<float> component(base.second.size());
+        for (size_t i = 0; i < component.size(); ++i)
+            component[i] = withRelease.second[i] - base.second[i];
+
+        if (numAttacks == 1) {
+            reference = component;
+            REQUIRE( api::peak(reference) > 0.0f );
         }
 
-        CAPTURE( numAttacks );
-        CHECK( earlyPeak == 0.0f );
-    }
+        std::vector<float> scaled(reference.size());
+        for (size_t i = 0; i < scaled.size(); ++i)
+            scaled[i] = numAttacks * reference[i];
 
-    double referenceEnergy = 0.0;
-    for (int i = noteOffFrame; i < fitEndFrame; ++i) {
-        const double sample = releaseComponents[0][i];
-        referenceEnergy += sample * sample;
-    }
-
-    REQUIRE( referenceEnergy > 0.0 );
-    for (int numAttacks = 1; numAttacks <= 3; ++numAttacks) {
-        double dot = 0.0;
-        for (int i = noteOffFrame; i < fitEndFrame; ++i) {
-            dot += static_cast<double>(releaseComponents[numAttacks - 1][i])
-                * releaseComponents[0][i];
-        }
-
-        CAPTURE( numAttacks );
-        CHECK( dot / referenceEnergy == Approx(static_cast<double>(numAttacks)).margin(1e-5) );
+        CHECK( api::maxDifference(component, scaled) < 1e-5f );
     }
 }
 

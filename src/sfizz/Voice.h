@@ -218,6 +218,10 @@ public:
      */
     bool offedOrFree() const noexcept;
     /**
+     * @brief Can this voice qualify for a release triggered by its note-off?
+     */
+    bool eligibleForRelease() const noexcept;
+    /**
      * @brief Did the voice get the note-off of its note? It can still be held by
      * a pedal, or play to its end with loop_mode=one_shot.
      */
