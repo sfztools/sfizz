@@ -124,6 +124,15 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity, bool
     activations.noteOff(noteNumber);
     releaseLayers_.clear();
 
+    const auto triggerLayer = [&](Layer* layer, SisterVoiceRingBuilder& targetRing) {
+        const Region& region = layer->getRegion();
+        if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
+            return;
+
+        checkOffGroups(&region, delay, noteNumber);
+        startVoice(layer, delay, triggerEvent, targetRing);
+    };
+
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
         for (Layer* layer : activations.forNote(noteNumber)) {
             const Region& region = layer->getRegion();
@@ -138,11 +147,7 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity, bool
                 continue;
             }
 
-            if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
-                continue;
-
-            checkOffGroups(&region, delay, noteNumber);
-            startVoice(layer, delay, triggerEvent, ring);
+            triggerLayer(layer, ring);
         }
 
         if (!releaseLayers_.empty()) {
@@ -159,11 +164,7 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity, bool
                     if (!region.velocityRange.containsWithEnd(attackEvent.value))
                         continue;
 
-                    if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
-                        continue;
-
-                    checkOffGroups(&region, delay, noteNumber);
-                    startVoice(layer, delay, triggerEvent, attackRing);
+                    triggerLayer(layer, attackRing);
                 }
             });
         }
