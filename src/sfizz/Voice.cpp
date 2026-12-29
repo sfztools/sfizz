@@ -1497,26 +1497,6 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
         return;
     }
 
-    BufferPool& bufferPool = resources_.getBufferPool();
-    const CurveSet& curves = instrument_->curves;
-
-    // Source positions of the output frames, relative to the current source
-    // position: the integral frame and the interpolation coefficient
-    auto jumpBuffer = bufferPool.getBuffer(numSamples);
-    auto indexBuffer = bufferPool.getIndexBuffer(numSamples);
-    auto coeffBuffer = bufferPool.getBuffer(numSamples);
-    if (!jumpBuffer || !indexBuffer || !coeffBuffer)
-        return;
-    const absl::Span<const int> indices = *indexBuffer;
-    const absl::Span<const float> coeffs = *coeffBuffer;
-    computePositions(*jumpBuffer, *indexBuffer, *coeffBuffer, oversampling);
-    const bool firstFill = firstFill_;
-    firstFill_ = false;
-
-    // Update loop characteristics with the current CC state
-    updateLoopInformation();
-    const auto loop = this->loop_;
-
     const InterpolatorModel model = interpolatorForQuality(getCurrentSampleQuality());
     const InterpolatorSupport support = interpolatorSupport(model);
 
@@ -1531,10 +1511,29 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
 
     // An offset at or past the end of the sample mutes the voice (issue #1302).
     // Later on, a voice can be on the last frame because its loop ends there.
-    if (firstFill && basePos >= sampleEnd) {
+    if (firstFill_ && basePos >= sampleEnd) {
         switchState(State::cleanMeUp);
         return;
     }
+
+    BufferPool& bufferPool = resources_.getBufferPool();
+    const CurveSet& curves = instrument_->curves;
+
+    // Source positions of the output frames, relative to the current source
+    // position: the integral frame and the interpolation coefficient
+    auto jumpBuffer = bufferPool.getBuffer(numSamples);
+    auto indexBuffer = bufferPool.getIndexBuffer(numSamples);
+    auto coeffBuffer = bufferPool.getBuffer(numSamples);
+    if (!jumpBuffer || !indexBuffer || !coeffBuffer)
+        return;
+    const absl::Span<const int> indices = *indexBuffer;
+    const absl::Span<const float> coeffs = *coeffBuffer;
+    computePositions(*jumpBuffer, *indexBuffer, *coeffBuffer, oversampling);
+    firstFill_ = false;
+
+    // Update loop characteristics with the current CC state
+    updateLoopInformation();
+    const auto loop = this->loop_;
 
     // Looping logic
     const bool hasLoopSamples = loop.size > 0 && loop.start >= 0
