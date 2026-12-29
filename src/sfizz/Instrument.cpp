@@ -99,14 +99,10 @@ void Instrument::startVoice(Layer* layer, int delay, const TriggerEvent& trigger
     }
 }
 
-void Instrument::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
+void Instrument::checkOffGroups(const Region* region, int delay, int number)
 {
     forEachActiveVoice([&](Voice& voice) {
-        if (voice.checkOffGroup(region, delay, number)) {
-            const TriggerEvent& event = voice.getTriggerEvent();
-            if (event.type == TriggerEventType::NoteOn && !chokedByCC)
-                noteOffDispatch(delay, event.number, event.value);
-        }
+        voice.checkOffGroup(region, delay, number);
     });
 }
 
@@ -241,7 +237,7 @@ void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedAr
             if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                 continue;
 
-            checkOffGroups(&region, delay, ccNumber, true);
+            checkOffGroups(&region, delay, ccNumber);
             startVoice(layer, delay, triggerEvent, ring);
         }
     }

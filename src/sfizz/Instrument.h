@@ -459,7 +459,7 @@ private:
      * @param delay
      * @param number
      */
-    void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false);
+    void checkOffGroups(const Region* region, int delay, int number);
 
     Resources& resources_;
 
