@@ -19,3 +19,7 @@ Follow the C++17 coding style (`.clang-format`, `.editorconfig`) and real-time a
 ## Tests
 
 Read [`tests/README.md`](tests/README.md) before adding or moving a test: it maps each subject to its files. Tests of what sfizz does go through the C API, in `tests/api/`.
+
+## Commits & Pull Requests
+
+Do not put links to agent sessions (such as `https://claude.ai/code/session_…` or a `Claude-Session` trailer) in commit messages, pull requests or comments.
