@@ -7,8 +7,21 @@
 // What a note-off does: the release regions, the sustain and sostenuto pedals
 
 #include "ApiHelpers.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <string>
 #include <vector>
+
+using Catch::Approx;
+
+static int numReleaseVoices(api::Synth& synth)
+{
+    const auto voices = synth.voices();
+    return static_cast<int>(std::count_if(voices.begin(), voices.end(), [](const api::Voice& voice) {
+        return voice.trigger == "note_off";
+    }));
+}
 
 TEST_CASE("[Sustain] All notes offs/all sounds off", "[sustain]") // 8e39ffc1
 {
@@ -93,6 +106,188 @@ TEST_CASE("[Sustain] Release", "[sustain][release]") // #298
     synth.cc(0, 64, 0);
     synth.render();
     REQUIRE( synth.numVoices() == 2 );
+}
+
+TEST_CASE("[Sustain] Release starts once per attack voice", "[sustain][release]")
+{
+    for (int numAttacks = 1; numAttacks <= 3; ++numAttacks) {
+        CAPTURE( numAttacks );
+        api::Synth synth;
+        std::string sfz;
+        for (int attack = 0; attack < numAttacks; ++attack)
+            sfz += "<region> sample=*sine key=60 trigger=first\n";
+
+        sfz += "<region> sample=*saw key=60 trigger=release ampeg_release=1\n";
+        synth.load(sfz);
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        REQUIRE( synth.numVoices() == numAttacks );
+        REQUIRE( numReleaseVoices(synth) == 0 );
+
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        CHECK( numReleaseVoices(synth) == numAttacks );
+    }
+}
+
+TEST_CASE("[Sustain] Retriggered attacks keep a single release voice", "[sustain][release]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <region> sample=*sine key=60 ampeg_release=1
+        <region> sample=*saw key=60 trigger=release ampeg_release=1
+    )");
+    synth.noteOn(0, 60, 64);
+    synth.render();
+    synth.noteOn(0, 60, 64);
+    synth.render();
+    REQUIRE( synth.numVoices() == 2 );
+    REQUIRE( numReleaseVoices(synth) == 0 );
+
+    synth.noteOff(0, 60, 64);
+    synth.render();
+    REQUIRE( numReleaseVoices(synth) == 1 );
+}
+
+TEST_CASE("[Sustain] Other release paths keep a single voice with multiple attacks", "[sustain][release]")
+{
+    const auto load = [](api::Synth& synth, const std::string& releaseRegion) {
+        std::string sfz;
+        for (int attack = 0; attack < 3; ++attack)
+            sfz += "<region> sample=*sine key=60 trigger=first ampeg_release=1\n";
+
+        synth.load(sfz + releaseRegion);
+    };
+
+    for (const char* trigger : { "release_key", "release rt_dead=on" }) {
+        CAPTURE( trigger );
+        api::Synth synth;
+        load(synth, "<region> sample=*saw key=60 trigger=" + std::string(trigger) + " ampeg_release=1\n");
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        REQUIRE( synth.numVoices() == 3 );
+        REQUIRE( numReleaseVoices(synth) == 0 );
+
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        REQUIRE( numReleaseVoices(synth) == 1 );
+    }
+
+    for (int ccNumber : { 64, 66 }) {
+        CAPTURE( ccNumber );
+        api::Synth synth;
+        load(synth, "<region> sample=*saw key=60 trigger=release ampeg_release=1\n");
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.cc(0, ccNumber, 127);
+        synth.noteOff(0, 60, 64);
+        synth.render();
+        REQUIRE( numReleaseVoices(synth) == 0 );
+
+        synth.cc(0, ccNumber, 0);
+        synth.render();
+        REQUIRE( numReleaseVoices(synth) == 1 );
+    }
+}
+
+TEST_CASE("[Sustain] Release gain matches the attack voice count", "[sustain][release]")
+{
+    constexpr int sampleRate = api::Synth::sampleRate;
+    constexpr int blockSize = api::Synth::blockSize;
+    constexpr int noteOnFrame = sampleRate / 2;
+    constexpr int noteOffFrame = 3 * sampleRate / 2;
+    constexpr int fitEndFrame = 2 * sampleRate;
+    constexpr int numBlocks = fitEndFrame / blockSize + 1;
+    constexpr double pi = 3.14159265358979323846;
+
+    const auto makeSample = [](double frequency, double duration) {
+        std::vector<float> frames(static_cast<size_t>(duration * sampleRate));
+        for (size_t i = 0; i < frames.size(); ++i) {
+            const double t = static_cast<double>(i) / sampleRate;
+            const double envelope = std::min(1.0, t / 0.02) * std::min(1.0, (duration - t) / 0.10);
+            frames[i] = static_cast<float>(0.5 * std::sin(2.0 * pi * frequency * t) * envelope);
+        }
+
+        return frames;
+    };
+
+    const char* sustainNames[] { "sustain-f.wav", "sustain-p.wav", "sustain-q.wav" };
+    const std::vector<float> sustainSamples[] {
+        makeSample(660.0, 2.0),
+        makeSample(1320.0, 2.0),
+        makeSample(990.0, 2.0),
+    };
+    const std::vector<float> releaseSample = makeSample(310.0, 0.5);
+
+    const auto render = [&](int numAttacks, bool withRelease) {
+        api::Synth synth;
+        for (int i = 0; i < 3; ++i)
+            synth.addSample(sustainNames[i], sustainSamples[i]);
+
+        synth.addSample("release.wav", releaseSample);
+        std::string sfz;
+        for (int i = 0; i < numAttacks; ++i) {
+            sfz += "<region> sample=";
+            sfz += sustainNames[i];
+            sfz += " key=60 pitch_keycenter=c4 trigger=first\n";
+        }
+
+        if (withRelease)
+            sfz += "<region> sample=release.wav key=60 pitch_keycenter=c4 trigger=release loop_mode=one_shot\n";
+
+        synth.load(sfz);
+        std::vector<float> output;
+        output.reserve(static_cast<size_t>(numBlocks * blockSize));
+        for (int block = 0; block < numBlocks; ++block) {
+            if (block == noteOnFrame / blockSize)
+                synth.noteOn(noteOnFrame % blockSize, 60, 64);
+
+            if (block == noteOffFrame / blockSize)
+                synth.noteOff(noteOffFrame % blockSize, 60, 64);
+
+            const auto stereo = synth.renderStereo();
+            for (int frame = 0; frame < blockSize; ++frame)
+                output.push_back(0.5f * (stereo.left[frame] + stereo.right[frame]));
+        }
+
+        return output;
+    };
+
+    std::array<std::vector<float>, 3> releaseComponents;
+    for (int numAttacks = 1; numAttacks <= 3; ++numAttacks) {
+        const std::vector<float> base = render(numAttacks, false);
+        const std::vector<float> withRelease = render(numAttacks, true);
+        REQUIRE( withRelease.size() == base.size() );
+        std::vector<float>& component = releaseComponents[numAttacks - 1];
+        component.resize(base.size());
+        float earlyPeak = 0.0f;
+        for (size_t i = 0; i < base.size(); ++i) {
+            component[i] = withRelease[i] - base[i];
+            if (i < static_cast<size_t>(noteOffFrame))
+                earlyPeak = std::max(earlyPeak, std::abs(component[i]));
+        }
+
+        CAPTURE( numAttacks );
+        CHECK( earlyPeak == 0.0f );
+    }
+
+    double referenceEnergy = 0.0;
+    for (int i = noteOffFrame; i < fitEndFrame; ++i) {
+        const double sample = releaseComponents[0][i];
+        referenceEnergy += sample * sample;
+    }
+
+    REQUIRE( referenceEnergy > 0.0 );
+    for (int numAttacks = 1; numAttacks <= 3; ++numAttacks) {
+        double dot = 0.0;
+        for (int i = noteOffFrame; i < fitEndFrame; ++i) {
+            dot += static_cast<double>(releaseComponents[numAttacks - 1][i])
+                * releaseComponents[0][i];
+        }
+
+        CAPTURE( numAttacks );
+        CHECK( dot / referenceEnergy == Approx(static_cast<double>(numAttacks)).margin(1e-5) );
+    }
 }
 
 TEST_CASE("[Sustain] Release (pedal was already down)", "[sustain][release]") // #324

@@ -126,14 +126,19 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noex
         for (Layer* layer : activations.forNote(noteNumber)) {
             const Region& region = layer->getRegion();
             if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
-                if (region.trigger == Trigger::release && !region.rtDead && !voiceManager.playingAttackVoice(&region))
-                    continue;
+                unsigned numReleaseVoices = 1;
+                if (region.trigger == Trigger::release && !region.rtDead) {
+                    numReleaseVoices = voiceManager.countReleaseVoices(&region, noteNumber);
+                    if (numReleaseVoices == 0)
+                        continue;
+                }
 
                 if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                     continue;
 
                 checkOffGroups(&region, delay, noteNumber);
-                startVoice(layer, delay, triggerEvent, ring);
+                for (unsigned i = 0; i < numReleaseVoices; ++i)
+                    startVoice(layer, delay, triggerEvent, ring);
             }
         }
     }
