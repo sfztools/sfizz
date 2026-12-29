@@ -7,6 +7,8 @@
 // How the voices go through a sample: its offset, its end, its loops and its count
 
 #include "ApiHelpers.h"
+#include <catch2/generators/catch_generators.hpp>
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -767,4 +769,32 @@ TEST_CASE("[Sample] Looped sample with offset at or past mid-file end stays sile
         synth.noteOn(0, 60, 100);
         checkSilent();
     }
+}
+
+TEST_CASE("[Sample] A held loop goes on when a block ends on its last frame", "[sample][loop]")
+{
+    api::Synth synth;
+    // With an odd number of frames, the transpositions by octaves also end some
+    // blocks on the last frame
+    synth.addSample("constant.wav", std::vector<float>(241, 0.5f));
+    synth.setSamplesPerBlock(64);
+
+    const char* loop = GENERATE(
+        "loop_mode=loop_continuous", // Loops over the whole file
+        "loop_mode=loop_sustain",
+        "loop_mode=loop_continuous loop_start=40 loop_end=240",
+        "loop_mode=loop_continuous end=100 loop_end=100");
+    const int key = GENERATE(60, 48, 55, 67, 72);
+    CAPTURE( loop, key );
+
+    synth.load(std::string("<region> sample=constant.wav pitch_keycenter=60 ") + loop);
+    synth.noteOn(0, key, 127);
+    synth.render();
+    const float level = api::peak(synth.render());
+    REQUIRE( level > 0.01f );
+
+    // Each case ends a block on the last frame of its loop within 400 blocks
+    const auto output = synth.render(500);
+    REQUIRE( synth.numVoices() == 1 );
+    REQUIRE( *std::min_element(output.begin(), output.end()) > 0.99f * level );
 }
