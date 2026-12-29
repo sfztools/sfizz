@@ -1,6 +1,6 @@
 # Author and contributors
 
-Contributors to `sfizz`. After the first three, they are in the order of their first contribution:
+Contributors to `sfizz`.
 
 - Paul Ferrand (maintainer)
 - Andrea Zanellato (devops, documentation and distribution)
