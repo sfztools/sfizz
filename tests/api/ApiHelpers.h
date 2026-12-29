@@ -247,6 +247,8 @@ private:
     std::unique_ptr<sfizz_client_t, Deleter> client_;
 };
 
+int numReleaseVoices(Synth& synth);
+
 /// Receives the messages of the paths which it subscribes to. The synth must not
 /// play any more once the listener is gone.
 class Listener {

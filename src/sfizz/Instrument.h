@@ -331,8 +331,9 @@ struct Instrument {
      * @param delay
      * @param noteNumber
      * @param velocity
+     * @param wasPressed whether the key was pressed before this event
      */
-    void noteOffDispatch(int delay, int noteNumber, float velocity) noexcept;
+    void noteOffDispatch(int delay, int noteNumber, float velocity, bool wasPressed) noexcept;
 
     /**
      * @brief Check all regions and start voices for cc events. This does not
@@ -434,22 +435,15 @@ private:
     void startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
-     * @brief Start all delayed sustain release voices of the region if necessary
+     * @brief Start all delayed release voices of the region if necessary
      *
      * @param layer
      * @param delay
      * @param ring
+     * @param delayedReleases
      */
-    void startDelayedSustainReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
-
-    /**
-     * @brief Start all delayed sostenuto release voices of the region if necessary
-     *
-     * @param layer
-     * @param delay
-     * @param ring
-     */
-    void startDelayedSostenutoReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring) noexcept;
+    void startDelayedReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring,
+        std::vector<std::pair<int, float>>& delayedReleases) noexcept;
 
     /**
      * @brief Check if we have to kill any voice when starting a new one
@@ -462,6 +456,8 @@ private:
     void checkOffGroups(const Region* region, int delay, int number);
 
     Resources& resources_;
+    std::vector<Layer*> releaseLayers_;
+    std::vector<TriggerEvent> releaseEvents_;
 
     // How many times each note played since the file was first loaded. The
     // layers count the notes of their key range for their round robin, so this

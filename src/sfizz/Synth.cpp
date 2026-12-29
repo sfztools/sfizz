@@ -753,7 +753,8 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
     // A keyswitch note was not recorded as pressed. Check the key state
     // rather than the keyswitches, which may have changed with a load
     // since the key went down.
-    if (midiState.isNotePressed(noteNumber))
+    const bool wasPressed = midiState.isNotePressed(noteNumber);
+    if (wasPressed)
         midiState.noteOffEvent(delay, noteNumber, normalizedVelocity, releasesOldest);
 
     const auto replacedVelocity = midiState.getNoteVelocity(noteNumber);
@@ -782,7 +783,7 @@ void Synth::hdNoteOff(int delay, int noteNumber, float normalizedVelocity) noexc
         });
     }
 
-    instrument_->noteOffDispatch(delay, noteNumber, replacedVelocity);
+    instrument_->noteOffDispatch(delay, noteNumber, replacedVelocity, wasPressed);
 }
 
 void Synth::cc(int delay, int ccNumber, int ccValue) noexcept
