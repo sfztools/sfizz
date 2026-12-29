@@ -244,7 +244,8 @@ struct Region {
     uint16_t output { Default::output }; // output
     absl::optional<int64_t> offBy {}; // off_by
     OffMode offMode { Default::offMode }; // off_mode
-    float offTime { Default::offTime }; // off_mode
+    float offTime { Default::offTime }; // off_time
+    absl::optional<float> offShape {}; // off_shape
     absl::optional<uint32_t> notePolyphony {}; // note_polyphony
     uint32_t polyphony { config::maxVoices }; // polyphony
     SelfMask selfMask { Default::selfMask };

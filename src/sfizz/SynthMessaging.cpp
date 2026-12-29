@@ -140,6 +140,9 @@ void sfz::Synth::dispatchMessage(Client& client, int delay, const char* path, co
         MATCH("/region&/key_range", "") { m.reply(&Region::keyRange); } break;
         MATCH("/region&/off_time", "") { m.reply(&Region::offTime); } break;
         MATCH("/region&/off_time", "f") { m.set(&Region::offTime, Default::offTime); } break;
+        MATCH("/region&/off_shape", "") { m.reply(&Region::offShape); } break;
+        MATCH("/region&/off_shape", "f") { m.set(&Region::offShape, Default::egShape); } break;
+        MATCH("/region&/off_shape", "N") { m.set(&Region::offShape, Default::egShape); } break;
         MATCH("/region&/pitch_keycenter", "") { m.reply(&Region::pitchKeycenter); } break;
         MATCH("/region&/pitch_keycenter", "i") { m.set(&Region::pitchKeycenter, Default::key); } break;
         MATCH("/region&/vel_range", "") { m.reply(&Region::velocityRange); } break;

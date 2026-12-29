@@ -274,6 +274,9 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         offMode = OffMode::time;
         offTime = opcode.read(Default::offTime);
         break;
+    case hash("off_shape"):
+        offShape = opcode.readOptional(Default::egShape);
+        break;
     case hash("polyphony"):
         polyphony = opcode.read(Default::polyphony);
         break;
@@ -2589,6 +2592,7 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
     w.changed("off_time", Default::offTime, offTime);
     if (offMode != ref.offMode || offTime != ref.offTime)
         w.value("off_mode", Default::offMode, offMode);
+    w.optional("off_shape", Default::egShape, offShape);
     w.changed("polyphony", Default::polyphony, polyphony);
     w.optional("note_polyphony", Default::notePolyphony, notePolyphony);
     w.changed("note_selfmask", Default::selfMask, selfMask);

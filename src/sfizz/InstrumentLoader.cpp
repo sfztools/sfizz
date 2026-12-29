@@ -558,11 +558,17 @@ void InstrumentLoader::finalize(const Settings& settings)
     // a string representation used for OSC purposes
     building_->rootPath = u8EncodedString(rootDirectory);
 
-    // The CCs with an implicit target start at 0 once the file mentions them
     const bool legacyLevels = settings.legacyLevels;
-    for (int cc : Instrument::implicitCCs) {
-        if (!legacyLevels && building_->ccMentionedInFile.test(cc) && !building_->ccDefinedInFile.test(cc))
-            building_->setDefaultHdcc(cc, 0.0f);
+    building_->legacyLevels = legacyLevels;
+    if (legacyLevels) {
+        if (!building_->ccDefinedInFile.test(11))
+            building_->setDefaultHdcc(11, 1.0f);
+    } else {
+        // The CCs with an implicit target start at 0 once the file mentions them
+        for (int cc : Instrument::implicitCCs) {
+            if (building_->ccMentionedInFile.test(cc) && !building_->ccDefinedInFile.test(cc))
+                building_->setDefaultHdcc(cc, 0.0f);
+        }
     }
 
     // The set_ccN values, the MIDI state the layers start from and the

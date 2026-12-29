@@ -138,6 +138,14 @@ TEST_CASE("Set values", "[message]")
         REQUIRE( d.sendAndRead<float>("/region0/off_time", 0.1f) == 0.1f);
     }
 
+    SECTION("Off shape") {
+        d.load(R"( <region> sample=kick.wav )");
+        REQUIRE( d.read<OSC>("/region0/off_shape") == OSC::None);
+        REQUIRE( d.sendAndRead<float>("/region0/off_shape", -3.0f) == -3.0f);
+        d.send("/region0/off_shape", OSC::None);
+        REQUIRE( d.read<OSC>("/region0/off_shape") == OSC::None);
+    }
+
     SECTION("Velocity range") {
         d.load(R"( <region> sample=kick.wav )");
         std::vector<float> v {5_norm, 67_norm};

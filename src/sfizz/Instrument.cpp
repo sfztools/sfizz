@@ -99,16 +99,10 @@ void Instrument::startVoice(Layer* layer, int delay, const TriggerEvent& trigger
     }
 }
 
-void Instrument::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
+void Instrument::checkOffGroups(const Region* region, int delay, int number)
 {
     forEachActiveVoice([&](Voice& voice) {
-        if (voice.checkOffGroup(region, delay, number)) {
-            TriggerEvent event = voice.getTriggerEvent();
-            if (event.type == TriggerEventType::NoteOn && !chokedByCC) {
-                event.type = TriggerEventType::NoteOff;
-                noteOffDispatch(delay, event);
-            }
-        }
+        voice.checkOffGroup(region, delay, number);
     });
 }
 
@@ -241,7 +235,7 @@ void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedAr
             if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                 continue;
 
-            checkOffGroups(&region, delay, ccNumber, true);
+            checkOffGroups(&region, delay, ccNumber);
             startVoice(layer, delay, triggerEvent, ring);
         }
     }
@@ -577,7 +571,6 @@ void Instrument::resetDefaultCCValues()
     fill(absl::MakeSpan(defaultCCValues), 0.0f);
     setDefaultHdcc(7, normalizeCC(100));
     setDefaultHdcc(10, 0.5f);
-    setDefaultHdcc(11, 1.0f);
 
     ccLabels.set(7, "Volume");
     ccLabels.set(10, "Pan");

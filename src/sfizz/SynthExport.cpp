@@ -204,7 +204,7 @@ std::string Synth::exportSfz(const fs::path& directory, SfzExportMode mode) cons
         else if (cc == 10)
             loadedDefault = 0.5f;
         else if (cc == 11)
-            loadedDefault = 1.0f;
+            loadedDefault = instrument.legacyLevels ? 1.0f : 0.0f;
 
         // The other mentions of these may not be saved, such as a label
         const bool mentioned = absl::c_linear_search(Instrument::implicitCCs, cc) && instrument.ccMentionedInFile.test(cc);

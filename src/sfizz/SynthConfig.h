@@ -46,8 +46,8 @@ struct SynthConfig
     bool noteOffReleasesOldest { Default::noteOffReleasesOldest };
     /**
      * Levels of sfizz 1.2 and earlier: +3dB make-up gain per pan stage,
-     * equal-power width, CC11 connected to amplitude by default, and CC7 and
-     * CC10 controlling the volume and the pan unless a region uses them.
+     * equal-power width, CC11 connected to amplitude and starting at 1 by default,
+     * and CC7 and CC10 controlling the volume and the pan unless a region uses them.
      * Set by the host, kept across file loads.
      */
     bool legacyLevels { Default::legacyLevels };

@@ -827,10 +827,12 @@ void Voice::off(int delay, bool fast) noexcept
 void Voice::Impl::off(int delay, bool fast) noexcept
 {
     if (!region_->flexAmpEG) {
-        if (region_->offMode == OffMode::fast || fast) {
+        if (fast) {
             egAmplitude_.setReleaseTime(Default::offTime);
-        } else if (region_->offMode == OffMode::time) {
-            egAmplitude_.setReleaseTime(region_->offTime);
+        } else if (region_->offMode != OffMode::normal) {
+            const float offTime = (region_->offMode == OffMode::time)
+                ? region_->offTime : Default::offTime;
+            egAmplitude_.setReleaseTime(offTime, region_->offShape);
         }
         egAmplitude_.stopDynamicUpdates();
     }
@@ -1520,6 +1522,25 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
         return;
     }
 
+    const InterpolatorModel model = interpolatorForQuality(getCurrentSampleQuality());
+    const InterpolatorSupport support = interpolatorSupport(model);
+
+    // While the file is still streaming, the frames past those published are
+    // being written by the loader: stop early enough that the interpolator's
+    // taps stay within the published frames.
+    const int numPublished = static_cast<int>(source.getNumFrames());
+    const bool streaming = numPublished <= int(currentPromise_->information.end);
+    const int lastReadable = streaming ? numPublished - 1 - support.last : numPublished - 1;
+    const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), lastReadable));
+    const int64_t basePos = max(int64_t { 0 }, static_cast<int64_t>(sourcePosition_));
+
+    // An offset at or past the end of the sample mutes the voice (issue #1302).
+    // Later on, a voice can be on the last frame because its loop ends there.
+    if (firstFill_ && basePos >= sampleEnd) {
+        switchState(State::cleanMeUp);
+        return;
+    }
+
     BufferPool& bufferPool = resources_.getBufferPool();
     const CurveSet& curves = instrument_->curves;
 
@@ -1533,31 +1554,11 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
     const absl::Span<const int> indices = *indexBuffer;
     const absl::Span<const float> coeffs = *coeffBuffer;
     computePositions(*jumpBuffer, *indexBuffer, *coeffBuffer, oversampling);
-    const bool firstFill = firstFill_;
     firstFill_ = false;
 
     // Update loop characteristics with the current CC state
     updateLoopInformation();
     const auto loop = this->loop_;
-
-    const InterpolatorModel model = interpolatorForQuality(getCurrentSampleQuality());
-    const InterpolatorSupport support = interpolatorSupport(model);
-
-    // While the file is still streaming, the frames past those published are
-    // being written by the loader: stop early enough that the interpolator's
-    // taps stay within the published frames.
-    const int numPublished = static_cast<int>(source.getNumFrames());
-    const bool streaming = numPublished <= int(currentPromise_->information.end);
-    const int lastReadable = streaming ? numPublished - 1 - support.last : numPublished - 1;
-    const auto sampleEnd = max(0, min(int(sampleEnd_), int(currentPromise_->information.end), lastReadable));
-    const int64_t basePos = max(int64_t { 0 }, static_cast<int64_t>(sourcePosition_));
-
-    // An offset at or past the end of the sample mutes the voice (issue #1302)
-    const bool offsetPastEnd = basePos >= sampleEnd;
-    if (offsetPastEnd && firstFill) {
-        switchState(State::cleanMeUp);
-        return;
-    }
 
     // Looping logic
     const bool hasLoopSamples = loop.size > 0 && loop.start >= 0
@@ -1566,7 +1567,7 @@ void Voice::Impl::fillWithData(AudioSpan<float> buffer, int oversampling) noexce
     const bool loopCountReached = region_->loopCount && loop_.restarts >= *region_->loopCount;
     const bool loopContinuous = (region_->loopMode == LoopMode::loop_continuous);
     const bool loopSustain = (region_->loopMode == LoopMode::loop_sustain) && !released();
-    const bool shouldLoop = !offsetPastEnd && hasLoopSamples && (loopSustain || loopContinuous) && !loopCountReached;
+    const bool shouldLoop = hasLoopSamples && (loopSustain || loopContinuous) && !loopCountReached;
     const bool shouldCrossfade = shouldLoop && loop.xfSize > 0;
 
     /*
@@ -2228,9 +2229,7 @@ bool Voice::checkOffGroup(const Region* other, int delay, int noteNumber) noexce
         return false;
 
     const bool cakewalkSelfChoke = impl.instrument_->selfChokeMode == SelfChokeMode::Cakewalk;
-    if ((impl.triggerEvent_.type == TriggerEventType::NoteOn
-            ||  impl.triggerEvent_.type == TriggerEventType::CC)
-        && region->offBy && *region->offBy == other->group
+    if (region->offBy && *region->offBy == other->group
         && (!cakewalkSelfChoke
             || region->group != other->group || !layer->ccSwitched_.all() || noteNumber != impl.triggerEvent_.number)) {
         off(delay);
