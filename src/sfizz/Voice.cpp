@@ -2204,9 +2204,7 @@ bool Voice::checkOffGroup(const Region* other, int delay, int noteNumber) noexce
         return false;
 
     const bool cakewalkSelfChoke = impl.instrument_->selfChokeMode == SelfChokeMode::Cakewalk;
-    if ((impl.triggerEvent_.type == TriggerEventType::NoteOn
-            ||  impl.triggerEvent_.type == TriggerEventType::CC)
-        && region->offBy && *region->offBy == other->group
+    if (region->offBy && *region->offBy == other->group
         && (!cakewalkSelfChoke
             || region->group != other->group || !layer->ccSwitched_.all() || noteNumber != impl.triggerEvent_.number)) {
         off(delay);

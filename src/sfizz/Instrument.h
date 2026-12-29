@@ -332,7 +332,7 @@ struct Instrument {
      * @param noteNumber
      * @param velocity
      */
-    void noteOffDispatch(int delay, int noteNumber, float velocity, bool selfChoke = false) noexcept;
+    void noteOffDispatch(int delay, int noteNumber, float velocity) noexcept;
 
     /**
      * @brief Check all regions and start voices for cc events. This does not
@@ -459,7 +459,7 @@ private:
      * @param delay
      * @param number
      */
-    void checkOffGroups(const Region* region, int delay, int number, bool chokedByCC = false, uint64_t noteOnId = 0);
+    void checkOffGroups(const Region* region, int delay, int number);
 
     Resources& resources_;
 

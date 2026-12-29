@@ -99,18 +99,14 @@ void Instrument::startVoice(Layer* layer, int delay, const TriggerEvent& trigger
     }
 }
 
-void Instrument::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC, uint64_t noteOnId)
+void Instrument::checkOffGroups(const Region* region, int delay, int number)
 {
     forEachActiveVoice([&](Voice& voice) {
-        if (voice.checkOffGroup(region, delay, number)) {
-            const TriggerEvent& event = voice.getTriggerEvent();
-            if (event.type == TriggerEventType::NoteOn && !chokedByCC)
-                noteOffDispatch(delay, event.number, event.value, event.noteOnId == noteOnId);
-        }
+        voice.checkOffGroup(region, delay, number);
     });
 }
 
-void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity, bool selfChoke) noexcept
+void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
 {
     const auto randValue = resources_.getRandom().eventValue(0.0f, 1.0f);
     SisterVoiceRingBuilder ring;
@@ -129,9 +125,6 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity, bool
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
         for (Layer* layer : activations.forNote(noteNumber)) {
             const Region& region = layer->getRegion();
-            if (selfChoke && region.trigger == Trigger::release && !region.rtDead)
-                continue;
-
             if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
                 if (region.trigger == Trigger::release && !region.rtDead && !voiceManager.playingAttackVoice(&region))
                     continue;
@@ -170,7 +163,7 @@ void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity, uint6
                 if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                     continue;
 
-                checkOffGroups(&region, delay, noteNumber, false, noteOnId);
+                checkOffGroups(&region, delay, noteNumber);
                 TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity, noteOnId };
                 startVoice(layer, delay, triggerEvent, ring);
             }
@@ -244,7 +237,7 @@ void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedAr
             if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                 continue;
 
-            checkOffGroups(&region, delay, ccNumber, true);
+            checkOffGroups(&region, delay, ccNumber);
             startVoice(layer, delay, triggerEvent, ring);
         }
     }
