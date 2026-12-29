@@ -58,15 +58,15 @@ api::Synth::Stereo renderStep(const std::string& opcodes)
 api::Synth::Stereo renderLfoDepthNote(const std::string& opcodes, int cc117, int cc118)
 {
     INFO( opcodes );
+    constexpr int framesPerBlock = 480;
     api::Synth synth;
-    synth.setSamplesPerBlock(480);
+    synth.setSamplesPerBlock(framesPerBlock);
     synth.load("<region> sample=*sine key=60 " + opcodes);
     synth.cc(0, 117, cc117);
     synth.cc(0, 118, cc118);
-    synth.render(50);
+    synth.render(api::Synth::sampleRate / (2 * framesPerBlock));
     synth.noteOn(0, 60, 100);
-    const api::Synth::Stereo output = synth.renderStereo(200);
-    synth.noteOff(0, 60, 0);
+    const api::Synth::Stereo output = synth.renderStereo(2 * api::Synth::sampleRate / framesPerBlock);
     REQUIRE( api::allFinite(output) );
     REQUIRE( api::peak(output) > 0.01f );
     return output;

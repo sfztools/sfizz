@@ -337,7 +337,7 @@ ModKey ModKey::getSourceDepthKey(const ModKey& source, const ModKey& target)
             return ModKey::createNXYZ(ModId::EGEqFrequencyDepth, region, sp.N, tp.N);
         case ModId::EqBandwidth:
             return ModKey::createNXYZ(ModId::EGEqBandwidthDepth, region, sp.N, tp.N);
-        case ModId:: LFOFrequency:
+        case ModId::LFOFrequency:
             return ModKey::createNXYZ(ModId::EGLFOFreqDepth, region, sp.N, tp.N);
         default:
             break;
