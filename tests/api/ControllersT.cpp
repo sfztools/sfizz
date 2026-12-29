@@ -8,6 +8,7 @@
 
 #include "ApiHelpers.h"
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,20 +16,20 @@ using namespace api::literals;
 
 namespace {
 
-api::Synth::Stereo renderCC11(const std::string& sfz, int cc11 = -1, bool legacyLevels = false)
+constexpr int cc11BlocksPerSecond = 100;
+
+api::Synth::Stereo renderCC11(const std::string& sfz, std::optional<int> cc11 = std::nullopt, bool legacyLevels = false)
 {
     api::Synth synth;
-    synth.setSamplesPerBlock(480);
+    synth.setSamplesPerBlock(api::Synth::sampleRate / cc11BlocksPerSecond);
     synth.setOption("/legacy_levels", legacyLevels);
     synth.load(sfz);
-    if (cc11 >= 0)
-        synth.cc(0, 11, cc11);
+    if (cc11)
+        synth.cc(0, 11, *cc11);
 
-    synth.renderSeconds(0.5f);
+    synth.render(cc11BlocksPerSecond / 2);
     synth.noteOn(0, 60, 100);
-    auto output = synth.renderStereo(200);
-    synth.noteOff(0, 60);
-    return output;
+    return synth.renderStereo(2 * cc11BlocksPerSecond);
 }
 
 double stereoRms(const api::Synth::Stereo& output)
@@ -308,12 +309,12 @@ TEST_CASE("[CC] Initial values of CC", "[cc]") // #421, #1007
 
 TEST_CASE("[CC] CC11 starts at zero unless the file or host sets it", "[cc]")
 {
-    const std::string plain = "<region> sample=*sine key=60 gain_cc11=12";
+    const std::string mapped = "<region> sample=*sine key=60 gain_cc11=12";
 
     SECTION("No file or host value")
     {
         api::Synth synth;
-        synth.load(plain);
+        synth.load(mapped);
         synth.render();
         REQUIRE(synth.read<float>("/cc11/value") == 0.0f);
         REQUIRE(synth.read<float>("/cc11/default") == 0.0f);
@@ -324,7 +325,7 @@ TEST_CASE("[CC] CC11 starts at zero unless the file or host sets it", "[cc]")
         for (int value : { 0, 64, 127 }) {
             CAPTURE(value);
             api::Synth synth;
-            synth.load("<control> set_cc11=" + std::to_string(value) + " " + plain);
+            synth.load("<control> set_cc11=" + std::to_string(value) + " " + mapped);
             synth.render();
             REQUIRE(synth.read<float>("/cc11/value") == Approx(value / 127.0f));
             REQUIRE(synth.read<float>("/cc11/default") == Approx(value / 127.0f));
@@ -334,16 +335,45 @@ TEST_CASE("[CC] CC11 starts at zero unless the file or host sets it", "[cc]")
     SECTION("Host values")
     {
         api::Synth synth;
-        synth.loadAs("host.sfz", plain);
+        synth.loadAs("host.sfz", mapped);
         synth.cc(0, 11, 64);
         synth.render();
-        REQUIRE(synth.read<float>("/cc11/value") == Approx(64.0f / 127));
+        REQUIRE(synth.read<float>("/cc11/value") == Approx(64_norm));
         REQUIRE(synth.read<float>("/cc11/default") == 0.0f);
 
-        synth.loadAs("host.sfz", plain);
+        synth.loadAs("host.sfz", mapped);
         synth.render();
-        REQUIRE(synth.read<float>("/cc11/value") == Approx(64.0f / 127));
-        synth.loadAs("other.sfz", plain);
+        REQUIRE(synth.read<float>("/cc11/value") == Approx(64_norm));
+        synth.loadAs("other.sfz", mapped);
+        synth.render();
+        REQUIRE(synth.read<float>("/cc11/value") == 0.0f);
+        REQUIRE(synth.read<float>("/cc11/default") == 0.0f);
+    }
+
+    SECTION("CC conditions")
+    {
+        api::Synth synth;
+        synth.load("<region> sample=*sine locc11=1 hicc11=127 <region> sample=*saw locc11=0 hicc11=0");
+        synth.noteOn(0, 60, 100);
+        REQUIRE(synth.playingSamples() == std::vector<std::string> { "*saw" });
+    }
+
+    SECTION("Legacy levels")
+    {
+        api::Synth synth;
+        synth.loadAs("levels.sfz", mapped);
+        synth.render();
+        REQUIRE(synth.read<float>("/cc11/value") == 0.0f);
+        REQUIRE(synth.read<float>("/cc11/default") == 0.0f);
+
+        synth.setOption("/legacy_levels", true);
+        synth.loadAs("levels.sfz", mapped);
+        synth.render();
+        REQUIRE(synth.read<float>("/cc11/value") == 1.0f);
+        REQUIRE(synth.read<float>("/cc11/default") == 1.0f);
+
+        synth.setOption("/legacy_levels", false);
+        synth.loadAs("levels.sfz", mapped);
         synth.render();
         REQUIRE(synth.read<float>("/cc11/value") == 0.0f);
         REQUIRE(synth.read<float>("/cc11/default") == 0.0f);
@@ -367,15 +397,11 @@ TEST_CASE("[CC] CC11 modulation uses zero when no initial value is supplied", "[
 
         CHECK(api::maxDifference(noEvent, zero) == 0.0f);
         CHECK(20.0 * std::log10(stereoRms(noEvent) / plainRms) == Approx(0.0).margin(0.05));
-        CHECK(20.0 * std::log10(stereoRms(zero) / plainRms) == Approx(0.0).margin(0.05));
-        CHECK(20.0 * std::log10(stereoRms(sixtyFour) / plainRms) == Approx(12.0 * 64.0 / 127.0).margin(0.05));
+        CHECK(20.0 * std::log10(stereoRms(sixtyFour) / plainRms) == Approx(12.0 * 64_norm).margin(0.05));
         CHECK(20.0 * std::log10(stereoRms(full) / plainRms) == Approx(12.0).margin(0.05));
-
-        for (int value : { 0, 64, 127 }) {
-            CAPTURE(value);
-            const auto fromFile = renderCC11("<control> set_cc11=" + std::to_string(value) + " " + sfz);
-            CHECK(api::maxDifference(fromFile, renderCC11(sfz, value)) == 0.0f);
-        }
+        CHECK(api::maxDifference(renderCC11("<control> set_cc11=0 " + sfz), zero) == 0.0f);
+        CHECK(api::maxDifference(renderCC11("<control> set_cc11=64 " + sfz), sixtyFour) == 0.0f);
+        CHECK(api::maxDifference(renderCC11("<control> set_cc11=127 " + sfz), full) == 0.0f);
     }
 
     SECTION("Amplitude")
@@ -388,33 +414,30 @@ TEST_CASE("[CC] CC11 modulation uses zero when no initial value is supplied", "[
 
         CHECK(api::maxDifference(noEvent, zero) == 0.0f);
         CHECK(stereoRms(noEvent) < 1e-12);
-        CHECK(stereoRms(zero) < 1e-12);
         REQUIRE(stereoRms(full) > 0.0);
         CHECK(20.0 * std::log10(stereoRms(sixtyFour) / stereoRms(full))
-            == Approx(20.0 * std::log10(64.0 / 127.0)).margin(0.05));
+            == Approx(20.0 * std::log10(64_norm)).margin(0.05));
         CHECK(stereoRms(full) == Approx(plainRms).epsilon(0.01));
-
-        for (int value : { 0, 64, 127 }) {
-            CAPTURE(value);
-            const auto fromFile = renderCC11("<control> set_cc11=" + std::to_string(value) + " " + sfz);
-            CHECK(api::maxDifference(fromFile, renderCC11(sfz, value)) == 0.0f);
-        }
+        CHECK(api::maxDifference(renderCC11("<control> set_cc11=0 " + sfz), zero) == 0.0f);
+        CHECK(api::maxDifference(renderCC11("<control> set_cc11=64 " + sfz), sixtyFour) == 0.0f);
+        CHECK(api::maxDifference(renderCC11("<control> set_cc11=127 " + sfz), full) == 0.0f);
     }
 }
 
 TEST_CASE("[CC] Legacy levels keep the implicit CC11 expression default", "[cc]")
 {
     const std::string sfz = "<region> sample=*sine key=60";
-    const auto noEvent = renderCC11(sfz, -1, true);
-    const auto zero = renderCC11(sfz, 0, true);
-    const auto full = renderCC11(sfz, 127, true);
+    const bool legacyLevels = true;
+    const auto noEvent = renderCC11(sfz, std::nullopt, legacyLevels);
+    const auto zero = renderCC11(sfz, 0, legacyLevels);
+    const auto full = renderCC11(sfz, 127, legacyLevels);
 
     REQUIRE(stereoRms(noEvent) > 0.0);
     CHECK(api::maxDifference(noEvent, full) == 0.0f);
     CHECK(stereoRms(zero) < 1e-12);
 
     api::Synth synth;
-    synth.setOption("/legacy_levels", true);
+    synth.setOption("/legacy_levels", legacyLevels);
     synth.loadAs("legacy.sfz", sfz);
     synth.render();
     REQUIRE(synth.read<float>("/cc11/value") == 1.0f);
@@ -422,12 +445,12 @@ TEST_CASE("[CC] Legacy levels keep the implicit CC11 expression default", "[cc]"
 
     synth.loadAs("legacy-set.sfz", "<control> set_cc11=64 " + sfz);
     synth.render();
-    REQUIRE(synth.read<float>("/cc11/value") == Approx(64.0f / 127));
-    REQUIRE(synth.read<float>("/cc11/default") == Approx(64.0f / 127));
+    REQUIRE(synth.read<float>("/cc11/value") == Approx(64_norm));
+    REQUIRE(synth.read<float>("/cc11/default") == Approx(64_norm));
     synth.cc(0, 11, 127);
     synth.render();
     REQUIRE(synth.read<float>("/cc11/value") == 1.0f);
-    REQUIRE(synth.read<float>("/cc11/default") == Approx(64.0f / 127));
+    REQUIRE(synth.read<float>("/cc11/default") == Approx(64_norm));
 }
 
 TEST_CASE("[CC] Send CC vs. Automate CC", "[cc]") // #547

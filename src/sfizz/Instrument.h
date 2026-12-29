@@ -158,6 +158,7 @@ struct Instrument {
 
     // CCs: the set_cc values, the ones the regions and effects use, and the
     // ones the file sets (so that omitted effect CCs keep the processor defaults)
+    bool legacyLevels { false };
     std::array<float, config::numCCs> defaultCCValues {};
     BitArray<config::numCCs> usedCCs;
     BitArray<128> sustainOrSostenuto;

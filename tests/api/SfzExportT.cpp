@@ -123,6 +123,37 @@ TEST_CASE("[SfzExport] CC11 defaults round-trip in both levels modes", "[export]
     }
 }
 
+TEST_CASE("[SfzExport] CC11 export uses the load-time levels mode", "[export]")
+{
+    SECTION("Toggle after load")
+    {
+        const std::string sfz = "<region> sample=*sine";
+        for (bool loadedLegacy : { false, true }) {
+            CAPTURE(loadedLegacy);
+            api::Synth synth;
+            synth.setOption("/legacy_levels", loadedLegacy);
+            synth.load(sfz);
+            synth.setOption("/legacy_levels", !loadedLegacy);
+            REQUIRE(synth.exportSfz(SFIZZ_EXPORT_FLAT) == sfz + "\n");
+        }
+    }
+
+    SECTION("Empty instrument")
+    {
+        api::Synth synth;
+        synth.setOption("/legacy_levels", true);
+        REQUIRE(synth.exportSfz(SFIZZ_EXPORT_FLAT).empty());
+    }
+
+    SECTION("Failed load")
+    {
+        api::Synth synth;
+        synth.setOption("/legacy_levels", true);
+        REQUIRE_FALSE(synth.tryLoad("empty.sfz", "<control> label_cc1=Foo"));
+        REQUIRE(synth.exportSfz(SFIZZ_EXPORT_FLAT).empty());
+    }
+}
+
 TEST_CASE("[SfzExport] Sample paths are relative to the saved file", "[export]") // #1383
 {
     api::Synth synth;
