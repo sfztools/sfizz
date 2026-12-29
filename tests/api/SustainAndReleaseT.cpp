@@ -304,20 +304,28 @@ TEST_CASE("[Sustain] Self-choke leaves independent attacks eligible", "[sustain]
     REQUIRE( api::numReleaseVoices(synth) == 2 );
 }
 
-TEST_CASE("[Sustain] Fast release layer order preserves independent attack dispatch", "[sustain][release]")
+TEST_CASE("[Sustain] Release layer order preserves independent attack dispatch", "[sustain][release]")
 {
-    for (bool reverse : { false, true }) {
-        CAPTURE( reverse );
-        const std::string first = "<region> sample=*saw key=60 group=2 off_by=3 trigger=release off_mode=fast ampeg_release=0.05\n";
-        const std::string second = "<region> sample=*square key=60 group=3 off_by=2 trigger=release off_mode=fast ampeg_release=0.05\n";
-        api::Synth synth;
-        synth.load(repeatRegion(2, "<region> sample=*sine key=60 group=1 off_by=2 off_mode=fast ampeg_release=0.05")
-            + (reverse ? second + first : first + second));
-        synth.noteOn(0, 60, 64);
-        synth.render();
-        synth.noteOff(0, 60, 64);
-        synth.settle();
-        REQUIRE( api::numReleaseVoices(synth) == 1 );
+    for (const char* offMode : { "fast", "normal" }) {
+        for (bool reverse : { false, true }) {
+            CAPTURE( offMode );
+            CAPTURE( reverse );
+            const std::string mode = offMode;
+            const std::string first = "<region> sample=*saw key=60 group=2 trigger=release ampeg_release=1\n";
+            const std::string second = "<region> sample=*square key=60 group=3 trigger=release ampeg_release=1\n";
+            api::Synth synth;
+            synth.load(repeatRegion(2, "<region> sample=*sine key=60 group=1 off_by=2 off_mode=" + mode + " ampeg_release=1")
+                + (reverse ? second + first : first + second));
+            synth.noteOn(0, 60, 64);
+            synth.render();
+            synth.noteOff(0, 60, 64);
+            synth.render();
+            REQUIRE( api::numReleaseVoices(synth) == (mode == "normal" ? 4 : 2) );
+            const auto expectedSamples = mode == "normal"
+                ? std::vector<std::string> { "*saw", "*saw", "*square", "*square" }
+                : std::vector<std::string> { "*saw", "*square" };
+            REQUIRE( synth.playingSamples() == expectedSamples );
+        }
     }
 }
 

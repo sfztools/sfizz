@@ -25,6 +25,7 @@ Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBl
     : modMatrix(new ModMatrix(resources, voiceManager, curves))
     , resources_(resources)
 {
+    releaseEvents_.reserve(config::maxVoices);
     voiceManager.setLogger(&resources.getLogger());
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
     settingsPerVoice.samplesPerBlock = samplesPerBlock;
@@ -208,6 +209,9 @@ void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity, uint6
 void Instrument::startDelayedReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring,
     std::vector<std::pair<int, float>>& delayedReleases) noexcept
 {
+    if (delayedReleases.empty())
+        return;
+
     const Region& region = layer->getRegion();
     const MidiState& midiState = resources_.getMidiState();
 
@@ -330,7 +334,6 @@ void Instrument::collectPreloads()
     releaseLayers_.clear();
     releaseLayers_.reserve(layers.size());
     releaseEvents_.clear();
-    releaseEvents_.reserve(config::maxVoices);
     preloads.clear();
     absl::flat_hash_map<FileId, size_t> indices;
     for (const LayerPtr& layer : layers) {
