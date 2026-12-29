@@ -127,6 +127,148 @@ TEST_CASE("[Choke] Off by same note and group with hint_self_choke=cakewalk", "[
     REQUIRE( synth.numPlayingVoices() == 2 );
 }
 
+static int numReleaseVoices(api::Synth& synth)
+{
+    const auto voices = synth.voices();
+    return static_cast<int>(std::count_if(voices.begin(), voices.end(), [](const api::Voice& voice) {
+        return voice.trigger == "note_off";
+    }));
+}
+
+TEST_CASE("[Choke] Self-choke does not start release regions before note-off", "[choke][release]")
+{
+    api::Synth synth;
+
+    synth.load(R"(
+        <region> sample=*saw key=60 group=1 off_by=1 trigger=first
+        <region> sample=*triangle key=60 group=1 off_by=1 trigger=first
+        <region> sample=*sine key=60 group=2 off_by=1 trigger=release loop_mode=one_shot
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.render();
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*triangle" } );
+    REQUIRE( numReleaseVoices(synth) == 0 );
+
+    synth.noteOff(0, 60, 85);
+    synth.render();
+    REQUIRE( numReleaseVoices(synth) == 1 );
+}
+
+TEST_CASE("[Choke] Cross-note choke keeps its release trigger", "[choke][release]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <region> sample=*saw key=60 group=1 off_by=2
+        <region> sample=*triangle key=62 group=2
+        <region> sample=*sine key=60 trigger=release
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.render();
+    REQUIRE( numReleaseVoices(synth) == 0 );
+
+    synth.noteOn(0, 62, 85);
+    synth.render();
+    REQUIRE( numReleaseVoices(synth) == 1 );
+}
+
+TEST_CASE("[Choke] Same-note retrigger keeps its release trigger", "[choke][release]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <region> sample=*saw key=60 group=1 off_by=1 ampeg_release=1
+        <region> sample=*sine key=60 trigger=release
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.render();
+    REQUIRE( numReleaseVoices(synth) == 0 );
+
+    synth.noteOff(0, 60, 85);
+    synth.render();
+    REQUIRE( numReleaseVoices(synth) == 1 );
+
+    synth.noteOn(0, 60, 85);
+    synth.render();
+    REQUIRE( numReleaseVoices(synth) == 2 );
+}
+
+TEST_CASE("[Choke] CC-initiated choke does not synthesize a note-off", "[choke][release][cc]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <region> sample=*saw key=60 group=1 off_by=2
+        <region> sample=*triangle hikey=-1 on_locc67=127 on_hicc67=127 group=2
+        <region> sample=*sine key=60 trigger=release
+    )");
+    synth.noteOn(0, 60, 85);
+    synth.render();
+    synth.cc(0, 67, 127);
+    synth.render();
+    REQUIRE( numReleaseVoices(synth) == 0 );
+}
+
+static std::vector<float> makeChokeSample(float frequency)
+{
+    constexpr float pi = 3.14159265358979323846f;
+    std::vector<float> frames(2 * api::Synth::sampleRate);
+    for (size_t i = 0; i < frames.size(); ++i) {
+        const float t = static_cast<float>(i) / api::Synth::sampleRate;
+        const float envelope = std::min(1.0f, t / 0.02f) * std::min(1.0f, (2.0f - t) / 0.10f);
+        frames[i] = 0.5f * std::sin(2.0f * pi * frequency * t) * envelope;
+    }
+
+    return frames;
+}
+
+static std::vector<float> renderSelfChokeRelease(bool releaseTrigger)
+{
+    api::Synth synth;
+    synth.addSample("sustain-e5.wav", makeChokeSample(660.0f));
+    synth.addSample("sustain-e6.wav", makeChokeSample(1320.0f));
+    synth.addSample("release.wav", makeChokeSample(310.0f));
+    synth.load(std::string(R"(
+        <region> sample=sustain-e5.wav lokey=76 hikey=76 pitch_keycenter=76 group=1 off_by=1 trigger=first
+        <region> sample=sustain-e6.wav lokey=76 hikey=76 pitch_keycenter=76 group=1 off_by=1 trigger=first
+        <region> sample=release.wav lokey=74 hikey=76 pitch_keycenter=76 group=2 off_by=1 trigger=)")
+        + (releaseTrigger ? "release" : "legato") + " loop_mode=one_shot");
+
+    constexpr int numBlocks = 94;
+    std::vector<float> output;
+    output.reserve(numBlocks * api::Synth::blockSize);
+    for (int block = 0; block < numBlocks; ++block) {
+        if (block == 23)
+            synth.noteOn(448, 76, 64);
+
+        if (block == 70)
+            synth.noteOff(320, 76, 64);
+
+        const auto stereo = synth.renderStereo();
+        for (int i = 0; i < api::Synth::blockSize; ++i)
+            output.push_back(0.5f * (stereo.left[i] + stereo.right[i]));
+    }
+
+    return output;
+}
+
+TEST_CASE("[Choke] Self-choke release starts at the real note-off in rendered audio", "[choke][release]")
+{
+    const auto original = renderSelfChokeRelease(true);
+    const auto control = renderSelfChokeRelease(false);
+    REQUIRE( original.size() == control.size() );
+
+    constexpr size_t noteOnFrame = 24000;
+    constexpr size_t noteOffFrame = 72000;
+    float earlyDifference = 0.0f;
+    for (size_t i = noteOnFrame; i < noteOffFrame; ++i)
+        earlyDifference = std::max(earlyDifference, std::abs(original[i] - control[i]));
+
+    float releaseDifference = 0.0f;
+    for (size_t i = noteOffFrame; i < original.size(); ++i)
+        releaseDifference = std::max(releaseDifference, std::abs(original[i] - control[i]));
+
+    REQUIRE( earlyDifference < 1e-6f );
+    REQUIRE( releaseDifference > 1e-6f );
+}
+
 TEST_CASE("[Choke] Off by with CC switches", "[choke][polyphony][cc]") // #413
 {
     api::Synth synth;

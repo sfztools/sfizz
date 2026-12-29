@@ -99,18 +99,18 @@ void Instrument::startVoice(Layer* layer, int delay, const TriggerEvent& trigger
     }
 }
 
-void Instrument::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC)
+void Instrument::checkOffGroups(const Region* region, int delay, int number, bool chokedByCC, uint64_t noteOnId)
 {
     forEachActiveVoice([&](Voice& voice) {
         if (voice.checkOffGroup(region, delay, number)) {
             const TriggerEvent& event = voice.getTriggerEvent();
             if (event.type == TriggerEventType::NoteOn && !chokedByCC)
-                noteOffDispatch(delay, event.number, event.value);
+                noteOffDispatch(delay, event.number, event.value, event.noteOnId == noteOnId);
         }
     });
 }
 
-void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noexcept
+void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity, bool selfChoke) noexcept
 {
     const auto randValue = resources_.getRandom().eventValue(0.0f, 1.0f);
     SisterVoiceRingBuilder ring;
@@ -129,6 +129,9 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity) noex
     if (resources_.getTuning().isKeyMapped(noteNumber)) {
         for (Layer* layer : activations.forNote(noteNumber)) {
             const Region& region = layer->getRegion();
+            if (selfChoke && region.trigger == Trigger::release && !region.rtDead)
+                continue;
+
             if (layer->registerNoteOff(noteNumber, velocity, randValue)) {
                 if (region.trigger == Trigger::release && !region.rtDead && !voiceManager.playingAttackVoice(&region))
                     continue;
@@ -167,7 +170,7 @@ void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity, uint6
                 if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                     continue;
 
-                checkOffGroups(&region, delay, noteNumber);
+                checkOffGroups(&region, delay, noteNumber, false, noteOnId);
                 TriggerEvent triggerEvent { TriggerEventType::NoteOn, noteNumber, velocity, noteOnId };
                 startVoice(layer, delay, triggerEvent, ring);
             }
