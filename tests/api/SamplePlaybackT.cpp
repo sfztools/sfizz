@@ -10,7 +10,9 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 TEST_CASE("[Sample] Short empty files are turned into *silence", "[sample]") // #831
@@ -797,4 +799,152 @@ TEST_CASE("[Sample] A held loop goes on when a block ends on its last frame", "[
     const auto output = synth.render(500);
     REQUIRE( synth.numVoices() == 1 );
     REQUIRE( *std::min_element(output.begin(), output.end()) > 0.99f * level );
+}
+
+namespace {
+
+int sourcePosition(const std::string& opcodes, const std::vector<std::pair<int, int>>& ccValues = {})
+{
+    api::Synth synth;
+    synth.addConstantSample("sample.wav", 1.0f);
+    synth.load("<region> sample=sample.wav key=60 pitch_keycenter=60 " + opcodes);
+    for (const auto& cc : ccValues)
+        synth.cc(0, cc.first, cc.second);
+
+    synth.noteOn(0, 60, 89);
+    return synth.readVoice<int32_t>("source_position");
+}
+
+const std::vector<float>& offsetCurveFrames()
+{
+    static const std::vector<float> frames = [] {
+        constexpr double pi = 3.14159265358979323846;
+        std::vector<float> frames(api::Synth::sampleRate);
+        for (int i = 0; i < api::Synth::sampleRate; ++i)
+            frames[i] = static_cast<float>(0.2 * std::sin(2.0 * pi * 440.0 * i / api::Synth::sampleRate));
+
+        return frames;
+    }();
+    return frames;
+}
+
+std::vector<float> renderOffset(int cc, const std::string& opcodes, bool withCurve)
+{
+    api::Synth synth;
+    synth.addSample("offset-curve.wav", offsetCurveFrames());
+    std::string sfz = "<control> set_cc110=" + std::to_string(cc) + "\n";
+    if (withCurve)
+        sfz += "<global> offset_curvecc110=11\n";
+
+    sfz += "<region> sample=offset-curve.wav key=60 pitch_keycenter=60 pan=-100 amp_veltrack=0\n";
+    sfz += "<region> sample=offset-curve.wav key=60 pitch_keycenter=60 pan=-100 amp_veltrack=0 " + opcodes + "\n";
+    if (withCurve)
+        sfz += "<curve> curve_index=11 v000=0 v067=0 v127=1\n";
+
+    synth.load(sfz);
+    synth.noteOn(0, 60, 89);
+    return synth.render(2);
+}
+
+}
+
+TEST_CASE("[Sample] Static offsets remain exact", "[sample][offset]")
+{
+    const int offset = GENERATE(1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 114, 230, 476);
+    CAPTURE(offset);
+    CHECK(sourcePosition("offset=" + std::to_string(offset)) == offset);
+}
+
+TEST_CASE("[Sample] Offset bounds are applied before integer conversion", "[sample][offset]")
+{
+    const std::string opcodes = GENERATE(
+        std::string("offset=1500000000 offset_cc1=1500000000"),
+        std::string("offset=2147483647 offset_random=10"),
+        std::string("offset=2147483647 offset_cc1=2147483647 offset_curvecc1=7 <curve> curve_index=7 v000=1e16 v127=1e16"));
+    CAPTURE(opcodes);
+
+    CHECK(sourcePosition(opcodes, { { 1, 127 } }) == std::numeric_limits<int32_t>::max());
+}
+
+TEST_CASE("[Sample] CC-modulated offsets round to the nearest sample", "[sample][offset]")
+{
+    const std::pair<int, int> test = GENERATE(
+        std::make_pair(2, 1),
+        std::make_pair(4, 2),
+        std::make_pair(8, 4),
+        std::make_pair(16, 8),
+        std::make_pair(100, 50),
+        std::make_pair(233, 116),
+        std::make_pair(240, 119));
+    CAPTURE(test.first, test.second);
+
+    CHECK(sourcePosition("offset_cc110=" + std::to_string(test.first), { { 110, 63 } }) == test.second);
+}
+
+TEST_CASE("[Sample] Offset rounding follows the normalized CC value", "[sample][offset]")
+{
+    const std::pair<int, int> test = GENERATE(
+        std::make_pair(1, 1),
+        std::make_pair(62, 49),
+        std::make_pair(63, 50),
+        std::make_pair(64, 50),
+        std::make_pair(126, 99),
+        std::make_pair(127, 100));
+    CAPTURE(test.first, test.second);
+
+    CHECK(sourcePosition("offset_cc110=100", { { 110, test.first } }) == test.second);
+}
+
+TEST_CASE("[Sample] Offset contributions are summed before rounding", "[sample][offset]")
+{
+    CHECK(sourcePosition("offset=5 offset_cc1=1 offset_cc2=1", { { 1, 76 }, { 2, 76 } }) == 6);
+}
+
+TEST_CASE("[Sample] Exact half-sample offset ties round upward", "[sample][offset]")
+{
+    const std::pair<int, int> test = GENERATE(
+        std::make_pair(1, 1),
+        std::make_pair(3, 2),
+        std::make_pair(7, 4));
+    CAPTURE(test.first, test.second);
+
+    api::Synth synth;
+    synth.addConstantSample("sample.wav", 1.0f);
+    synth.load("<region> sample=sample.wav key=60 offset_cc1=" + std::to_string(test.first));
+    synth.hdcc(0, 1, 0.5f);
+    synth.noteOn(0, 60, 89);
+
+    CHECK(synth.readVoice<int32_t>("source_position") == test.second);
+}
+
+TEST_CASE("[Sample] Offset curves replace normalized CC as the modulation multiplier", "[sample][offset][curve]")
+{
+    const std::pair<int, std::string> test = GENERATE(
+        std::make_pair(0, std::string("offset=0")),
+        std::make_pair(63, std::string("offset=0")),
+        std::make_pair(67, std::string("offset=0")),
+        std::make_pair(97, std::string("offset=500")),
+        std::make_pair(127, std::string("offset=1000")));
+    CAPTURE(test.first);
+
+    const std::vector<float> curved = renderOffset(test.first, "offset_cc110=1000", true);
+    const std::vector<float> expected = renderOffset(test.first, test.second, false);
+    CHECK(api::maxDifference(curved, expected) == Approx(0.0f).margin(1e-6f));
+}
+
+TEST_CASE("[Sample] Offset modulation remains linear without an explicit curve", "[sample][offset][curve]")
+{
+    const std::vector<float> modulated = renderOffset(63, "offset_cc110=1000", false);
+    const std::vector<float> expected = renderOffset(63, "offset=496", false);
+    CHECK(api::maxDifference(modulated, expected) == Approx(0.0f).margin(1e-6f));
+}
+
+TEST_CASE("[Sample] Curve zero is evaluated only when explicitly selected", "[sample][offset][curve]")
+{
+    const std::pair<std::string, int> test = GENERATE(
+        std::make_pair(std::string("offset_cc1=1000 offset_curvecc1=0"), 0),
+        std::make_pair(std::string("offset_cc1=1000"), 1000));
+    CAPTURE(test.first);
+
+    CHECK(sourcePosition(test.first + " <curve> curve_index=0 v000=0 v127=0", { { 1, 127 } }) == test.second);
 }

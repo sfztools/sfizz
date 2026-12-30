@@ -115,7 +115,7 @@ uint32_t sfz::Region::getMaxOffset() const noexcept
 {
     uint64_t sumOffsetCC = offset + offsetRandom;
     for (const auto& offsets : offsetCC)
-        sumOffsetCC += offsets.data;
+        sumOffsetCC += offsets.data.modifier;
 
     return static_cast<uint32_t>(Default::offsetMod.bounds.clamp(sumOffsetCC));
 }
@@ -159,10 +159,17 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         delay = opcode.read(Default::delay);
         break;
     case hash("delay_oncc&"): // also delay_cc&
-        if (opcode.parameters.back() > config::numCCs)
+        if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
 
-        delayCC[opcode.parameters.back()] = opcode.read(Default::delayMod);
+        delayCC[opcode.parameters.back()].modifier = opcode.read(Default::delayMod);
+        break;
+    case hash("delay_curvecc&"):
+        if (opcode.parameters.back() >= config::numCCs)
+            return ParseResult::UnknownOpcode;
+
+        delayCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
+        delayCC[opcode.parameters.back()].curveExplicit = true;
         break;
     case hash("delay_random"):
         delayRandom = opcode.read(Default::delayRandom);
@@ -174,10 +181,17 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         offsetRandom = opcode.read(Default::offsetRandom);
         break;
     case hash("offset_oncc&"): // also offset_cc&
-        if (opcode.parameters.back() > config::numCCs)
+        if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
 
-        offsetCC[opcode.parameters.back()] = opcode.read(Default::offsetMod);
+        offsetCC[opcode.parameters.back()].modifier = opcode.read(Default::offsetMod);
+        break;
+    case hash("offset_curvecc&"):
+        if (opcode.parameters.back() >= config::numCCs)
+            return ParseResult::UnknownOpcode;
+
+        offsetCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
+        offsetCC[opcode.parameters.back()].curveExplicit = true;
         break;
     case hash("sync_beats"):
         syncBeats = opcode.read(Default::syncBeats);
@@ -2155,7 +2169,7 @@ public:
         for (const auto& item : map) {
             if (item.data.modifier != reference.modifier)
                 value(absl::StrCat(modifierPrefix, item.cc), spec, item.data.modifier);
-            if (item.data.curve != reference.curve)
+            if (item.data.curve != reference.curve || item.data.curveExplicit)
                 value(absl::StrCat(curvePrefix, item.cc), Default::curveCC, item.data.curve);
         }
     }
@@ -2530,11 +2544,13 @@ void sfz::Region::generateOpcodes(std::vector<Opcode>& opcodes) const
         w.text("direction", "reverse");
     w.optional("sample_quality", Default::sampleQuality, sampleQuality);
     w.changed("delay", Default::delay, delay);
-    w.ccMap("delay_oncc", "", Default::delayMod, delayCC, static_cast<float>(Default::delayMod));
+    w.modifierCurveMap("delay_oncc", "delay_curvecc", Default::delayMod, delayCC,
+        ModifierCurvePair<float> { Default::delayMod, Default::curveCC });
     w.changed("delay_random", Default::delayRandom, delayRandom);
     w.changed("offset", Default::offset, offset);
     w.changed("offset_random", Default::offsetRandom, offsetRandom);
-    w.ccMap("offset_oncc", "", Default::offsetMod, offsetCC, static_cast<int64_t>(Default::offsetMod));
+    w.modifierCurveMap("offset_oncc", "offset_curvecc", Default::offsetMod, offsetCC,
+        ModifierCurvePair<int64_t> { Default::offsetMod, Default::curveCC });
     w.changed("sync_beats", Default::syncBeats, syncBeats);
     w.changed("sync_offset", Default::syncOffset, syncOffset);
     if (sampleEnd < fileSampleEnd && sampleEnd != ref.sampleEnd)

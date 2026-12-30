@@ -49,12 +49,14 @@ TEST_CASE("Read values", "[message]")
     {
         d.load(R"(
             <region> sample=kick.wav
-            <region> sample=kick.wav delay_cc12=1.5
+            <region> sample=kick.wav delay_cc12=1.5 delay_curvecc12=7
             <region> sample=kick.wav delay_cc12=-1.5
             <region> sample=kick.wav delay_cc14=3 delay_cc12=2 delay_cc12=-12
         )");
         REQUIRE( d.read<float>("/region0/delay_cc12") == 0 );
+        REQUIRE( d.read<int32_t>("/region0/delay_curvecc12") == 0 );
         REQUIRE( d.read<float>("/region1/delay_cc12") == 1.5 );
+        REQUIRE( d.read<int32_t>("/region1/delay_curvecc12") == 7 );
         REQUIRE( d.read<float>("/region2/delay_cc12") == -1.5 );
         REQUIRE( d.read<float>("/region3/delay_cc14") == 3 );
         REQUIRE( d.read<float>("/region3/delay_cc12") == -12 );
@@ -105,12 +107,14 @@ TEST_CASE("Read values", "[message]")
     {
         d.load(R"(
             <region> sample=kick.wav
-            <region> sample=kick.wav offset_cc12=12
+            <region> sample=kick.wav offset_cc12=12 offset_curvecc12=7
             <region> sample=kick.wav offset_cc12=-12
             <region> sample=kick.wav offset_cc14=14 offset_cc12=12 offset_cc12=-12
         )");
         REQUIRE(d.read<int64_t>("/region0/offset_cc12") == 0);
+        REQUIRE(d.read<int32_t>("/region0/offset_curvecc12") == 0);
         REQUIRE(d.read<int64_t>("/region1/offset_cc12") == 12);
+        REQUIRE(d.read<int32_t>("/region1/offset_curvecc12") == 7);
         REQUIRE(d.read<int64_t>("/region2/offset_cc12") == -12);
         REQUIRE(d.read<int64_t>("/region3/offset_cc14") == 14);
         REQUIRE(d.read<int64_t>("/region3/offset_cc12") == -12);

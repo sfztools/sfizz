@@ -45,6 +45,35 @@ TEST_CASE("[Synth] Region by identifier")
     REQUIRE(nullptr == synth.getRegionById(NumericId<sfz::Region>{}));
 }
 
+TEST_CASE("[Synth] Sample modulation CC indices are bounds checked")
+{
+    const int invalidCC = sfz::config::numCCs;
+    const int validCC = invalidCC - 1;
+    const std::string invalid = std::to_string(invalidCC);
+    const std::string valid = std::to_string(validCC);
+
+    sfz::Synth synth;
+    synth.loadSfzString(testFile("ccBounds.sfz"),
+        "<region> sample=*sine delay_oncc" + invalid + "=1 delay_curvecc" + invalid + "=7 offset_oncc" + invalid + "=1 offset_curvecc" + invalid + "=7\n"
+        "<region> sample=*sine delay_oncc" + valid + "=1 delay_curvecc" + valid + "=7 offset_oncc" + valid + "=1 offset_curvecc" + valid + "=7");
+    REQUIRE(synth.getNumRegions() == 2);
+
+    const sfz::Region* invalidRegion = synth.getRegionView(0);
+    const sfz::Region* validRegion = synth.getRegionView(1);
+    REQUIRE(invalidRegion != nullptr);
+    REQUIRE(validRegion != nullptr);
+    CHECK(invalidRegion->delayCC.empty());
+    CHECK(invalidRegion->offsetCC.empty());
+    REQUIRE(validRegion->delayCC.contains(validCC));
+    REQUIRE(validRegion->offsetCC.contains(validCC));
+    CHECK(validRegion->delayCC.getWithDefault(validCC).modifier == 1.0f);
+    CHECK(validRegion->delayCC.getWithDefault(validCC).curve == 7);
+    CHECK(validRegion->delayCC.getWithDefault(validCC).curveExplicit);
+    CHECK(validRegion->offsetCC.getWithDefault(validCC).modifier == 1);
+    CHECK(validRegion->offsetCC.getWithDefault(validCC).curve == 7);
+    CHECK(validRegion->offsetCC.getWithDefault(validCC).curveExplicit);
+}
+
 TEST_CASE("[Synth] Sister voices")
 {
     sfz::Synth synth;

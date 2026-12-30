@@ -6,8 +6,22 @@
 
 #include "RegionStateful.h"
 #include "ModifierHelpers.h"
+#include <cmath>
 
 namespace sfz {
+
+namespace {
+
+float ccMultiplier(int cc, uint8_t curveIndex, bool curveExplicit, const MidiState& midiState, const CurveSet& curveSet) noexcept
+{
+    const float value = midiState.getCCValue(cc);
+    if (curveIndex == Default::curveCC && !curveExplicit)
+        return value;
+
+    return curveSet.getCurve(curveIndex).evalCC(cc, value);
+}
+
+}
 
 float baseVolumedB(const Region& region, const MidiState& midiState, int noteNumber, RandomGenerators& random) noexcept
 {
@@ -21,20 +35,24 @@ float baseVolumedB(const Region& region, const MidiState& midiState, int noteNum
 }
 
 
-uint64_t sampleOffset(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept
+uint64_t sampleOffset(const Region& region, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept
 {
-    int64_t finalOffset = region.offset + random.eventInteger(0, region.offsetRandom);
-    for (const auto& mod: region.offsetCC)
-        finalOffset += static_cast<int64_t>(mod.data * midiState.getCCValue(mod.cc));
-    return Default::offset.bounds.clamp(finalOffset);
+    double finalOffset = region.offset + random.eventInteger(0, region.offsetRandom);
+    for (const auto& mod : region.offsetCC)
+        finalOffset += static_cast<double>(mod.data.modifier) * ccMultiplier(mod.cc, mod.data.curve, mod.data.curveExplicit, midiState, curveSet);
+
+    const double clampedOffset = clamp(finalOffset,
+        static_cast<double>(Default::offset.bounds.getStart()),
+        static_cast<double>(Default::offset.bounds.getEnd()));
+    return static_cast<uint64_t>(std::llround(clampedOffset));
 }
 
-float regionDelay(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept
+float regionDelay(const Region& region, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept
 {
     float finalDelay { region.delay };
     finalDelay += random.eventValue(0.0f, region.delayRandom);
-    for (const auto& mod: region.delayCC)
-        finalDelay += mod.data * midiState.getCCValue(mod.cc);
+    for (const auto& mod : region.delayCC)
+        finalDelay += mod.data.modifier * ccMultiplier(mod.cc, mod.data.curve, mod.data.curveExplicit, midiState, curveSet);
 
     return Default::delay.bounds.clamp(finalDelay);
 }

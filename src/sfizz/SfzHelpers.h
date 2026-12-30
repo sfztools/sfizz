@@ -29,6 +29,7 @@ struct ModifierCurvePair
     : modifier(modifier), curve(curve) {}
     T modifier {};
     uint8_t curve {};
+    bool curveExplicit { false };
 };
 
 template <class T>
