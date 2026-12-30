@@ -197,7 +197,7 @@ public:
 // Windowed sinc
 
 namespace SincInterpolatorDetail {
-    // See sfizz wiki page "Resampling".
+    // See docs/resampling.md.
     constexpr size_t PointsMin = 8;
     constexpr size_t PointsMax = 72;
 

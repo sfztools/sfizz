@@ -126,7 +126,7 @@ The sfizz library also uses in some subprojects:
 [miniaudio]:             https://github.com/mackron/miniaudio/
 [libsndfile]:            http://www.mega-nerd.com/libsndfile/
 [our website]:           https://sfztools.github.io/sfizz/
-[developer notes]:       https://sfztools.github.io/sfizz-wiki/
+[developer notes]:       docs/README.md
 [nightly build]:         https://github.com/sfztools/sfizz/releases?q=nightly
 [releases]:              https://github.com/sfztools/sfizz/releases/
 [API]:                   https://sfztools.github.io/sfizz/api/
