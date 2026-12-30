@@ -44,7 +44,6 @@ This project tries to adhere to [Semantic Versioning][2].
   (`sfizz_create_memory_file_source`). Each load has its own source.
 - `/num_missing_files` and `/missing_file&` via `sfizz_query_instrument`, for the
   paths of the included files and samples that a load did not find.
-- [invoke.hpp](https://github.com/BlackMATov/invoke.hpp/) dependency/Git submodule.
 - CI: build timeouts.
 - `*-portable` CMake presets, which build `sfizz_render`, `sfizz_ui`,
   `sfizz_unrandomize`, `sfizz_importer` and `sfizz_preprocessor` so that they run
@@ -90,6 +89,35 @@ This project tries to adhere to [Semantic Versioning][2].
   region already has: a value for a CC, a filter, an EQ or an envelope that the
   file doesn't give it is ignored. Adding these, and changing its keys,
   keyswitches, trigger, pedal CCs or group, needs the file to be loaded again.
+- Keyboard mapping (KBM) files, which go with the Scala tunings:
+  `sfizz_load_kbm_file`, `sfizz_load_kbm_string` and `sfizz_should_reload_kbm`.
+  The keys that the mapping leaves out don't play (#1344).
+- The effects of the MDA family in `<effect>` headers, as in ARIA, with types such
+  as `com.mda.Ambience` or `com.mda.Leslie`. `param_offset` gives the first of
+  the CCs which control their parameters (#1419).
+- `ampeg_attack_shape`, `ampeg_decay_shape` and `ampeg_release_shape`, and the same
+  for `pitcheg` and `fileg`, for the curves of the envelope segments. The `hold`
+  and `sustain` shapes are read too, but these segments stay flat (#1422).
+- `off_shape`: the release curve of a voice choked with `off_mode=fast` or
+  `off_mode=time`, which doesn't follow `ampeg_release_shape` (#1510).
+- `sync_beats` and `sync_offset`: while the host plays, a region waits for the
+  next multiple of this number of beats to start (#1411).
+- `eqN_keytrack` and `eqN_keycenter` (#1413).
+- `fileg_depthccN` and `pitcheg_depthccN`, the other names of
+  `fileg_depth_onccN` and `pitcheg_depth_onccN` (#1451).
+- The `apf_1p` filter type, which was disabled as it was not stable (#1414).
+- The note names `B#`, `E#`, `Cb` and `Fb`. A note name which cannot be read now
+  gives a warning in the log (#1437).
+- `hint_transpose_keyswitches` (`<control>`): set it to 1 for `note_offset` and
+  `octave_offset` to move the keyswitches too, as before (#1336).
+- `sfizz_render`: `--channel-sfz` and `--percussion-sfz` play some MIDI channels
+  with other SFZ files (#1335), and `--float` writes a 32-bit float WAV file
+  (#1431). The program changes of the MIDI file now reach the synth.
+- `sfizz_unrandomize`, a program which removes the random opcodes from an SFZ file,
+  so that it plays the same each time. It can also keep a single region of each
+  round robin (#1402, #1406, #1499).
+- `sfizz_jack` has `--num_outputs` for the number of stereo outputs (#1283 by
+  @lucianoiam).
 
 ### Changed
 
@@ -165,9 +193,10 @@ This project tries to adhere to [Semantic Versioning][2].
 - Default levels: the library's default master volume is now 0 dB instead of
   -7.35 dB, the pan stage no longer adds make-up gain at center (a centered
   region is -3 dB, a hard-panned one is unity), `width` mixes the channels
-  linearly, and CC11 is no longer connected to amplitude by default. Hosts can
-  restore the previous pan, width and CC11 behaviour for existing projects with
-  `sfizz_set_option` and `/legacy_levels`.
+  linearly, and CC11 is no longer connected to amplitude by default. CC11 also
+  starts at 0 instead of 127 when neither the file nor the host sets it (#1514).
+  Hosts can restore the previous pan, width and CC11 behaviour for existing
+  projects with `sfizz_set_option` and `/legacy_levels`.
 - CC7 and CC10 only control the volume and the pan of the files which don't
   mention them, as in ARIA. Any opcode ending in `cc7` or `cc10`, such as
   `set_cc7` or `label_cc7`, makes it an ordinary controller, which starts at 0
@@ -194,8 +223,46 @@ This project tries to adhere to [Semantic Versioning][2].
   from the KKQ-KKQ fork).
 - The vendored tuning library has its own namespace, so that sfizz can be linked
   in the same program as Surge (#1424, from the michiel-dewilde fork).
-- Updated abseil-cpp to 20240116.0.
+- Updated abseil-cpp to 20260817.0.
 - Usual little CI improvements.
+- A `trigger=release` region starts one voice for each attack voice of the note
+  which still plays, as when several regions are layered, instead of a single
+  one. The release samples of such instruments get louder (#1519).
+- `off_by` also chokes the voices started by a note-off, such as release
+  samples (#1518).
+- `note_offset` and `octave_offset` no longer move the keyswitches, as in ARIA
+  (#1336).
+- The default `ampeg_release` is 0.03 s instead of 0.001 s, and `ampeg_release=0`
+  stops the note at once instead of fading it out over 50 ms (#1436).
+- The decays and releases without a shape fall by 90 dB over their time instead of
+  78 dB, as in ARIA, so they sound shorter (#1429).
+- The filters match ARIA more closely:
+  - The resonance of the 2, 4 and 6-pole filters is damped as the cutoff rises, and
+    is at least 0.5 dB (#1495).
+  - `resonance` is 1 dB by default instead of 0. It is the slope of the `lsh` and
+    `hsh` shelves, and the bandwidth of `peq` in octaves (#1501).
+  - `lpf_1p` and `hpf_1p` have the response of the ones of ARIA (#1496).
+  - The cutoffs and the EQ frequencies are limited relative to the sample rate,
+    instead of to 20 kHz (#1432, #1495, #1501).
+- The amplitude envelope, the crossfades and the pan apply after the filters and
+  EQs, so that a sudden change of gain no longer makes a resonant filter ring
+  (#1362).
+- A MIDI CC keeps its value until the time of its event, then moves to the new one
+  in about 3 ms. It used to move from the start of the block (#1363).
+- The alternate CC, CC137, starts at 1 instead of 0 (#1415).
+- `_smoothccN`, `_stepccN` and `_curveccN` do nothing without the `_onccN` of the
+  same CC, as in ARIA. `amplitude_smoothccN` alone used to silence the region
+  (#1342).
+- The velocity crossfades limit the velocity range of their region, so that it no
+  longer uses voices which cannot be heard (#1339).
+- The `$` variables of `#define` can hold any part of the file, such as a whole
+  opcode with its `=`, and their names follow the rules of ARIA (#1352).
+- Faster rendering, in particular of the sample playback, and of the filters and
+  EQs when nothing modulates them (#1361, #1364, #1366, #1408).
+- sfizz needs a C++17 compiler, CMake 3.19 and, on Apple systems, macOS 10.15 or
+  iOS 13. CMake downloads the dependencies with CPM, or finds them on the system,
+  and there are no Git submodules anymore. `generic.mk`, `dpf.mk` and `rack.mk` now
+  call CMake. See `BUILDING.md` (#1332).
 
 ### Removed
 
@@ -262,6 +329,29 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- With several LFOs or flex envelopes in a region, a CC on the depth of one of them
+  could change the depth of the others (#1513).
+- Choking a note by another one with `off_by` started its `trigger=release` regions,
+  as if its key was released. They now only start at its note-off (#1518).
+- Notes with `ampeg_dynamic=1` and an `ampeg_delay` never stopped (#1338), and an
+  `ampeg_hold` started again all the time (#1358).
+- Some notes never stopped after their note-off, and very short loops could crash
+  (#1252 by @KKQ-KKQ).
+- `loccN` and `hiccN` did not work with the extended CCs that the notes set, such as
+  CC131 for the velocity and CC133 for the key (#1337). `lohdccN` and `hihdccN`
+  now accept the whole range of CC128, CC136, CC140 and CC141 (#1358).
+- A very high pitch, for instance with an envelope, could crash (#1334).
+- A region whose `offset` is past the end of its sample is now silent, instead of
+  playing its loop (#1345).
+- A voice which could not start could crash (#1321 by @geraintluff).
+- The `_sv` filters were not stable at high cutoffs (#1414).
+- On Windows, samples whose path is longer than 260 characters, has characters out
+  of the system code page or differs by its case were not found (#1346).
+- AIFF files had a sample rate of 0 in optimized GCC builds (#1459).
+- `sfizz_render` wrote silence as -1 instead of 0 in 16-bit files (#1410).
+- `sfizz_jack` looped forever at the end of its standard input (#1274 by @acli,
+  #1284 by @KKQ-KKQ).
+- The priority of the background threads on Android (#1280 by @chucknology).
 - After a key was struck again before its note-off, the regions with
   `trigger=first`, `trigger=legato` or a condition on CC134 played as if a note
   was still held.
@@ -272,7 +362,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - A `/voice&` message with an index above 2147483647 no longer reads out of
   bounds.
 - Loading a file or string again with a relative path looked for its samples and
-  includes from the directory of the previous one, and dropped the regions
+  includes from the directory of the previous one, and dropped the regions whose
+  samples were not there (#1478)
 - SFZ files starting with a UTF-8 byte order mark lost their first directive or
   header (sfztools/sfizz-plugins#160)
 - The modulations by CC132 used the velocity of the note-on instead of the note-off.
