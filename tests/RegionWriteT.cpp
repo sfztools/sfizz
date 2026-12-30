@@ -106,6 +106,18 @@ TEST_CASE("[RegionWrite] The getter list is found")
     REQUIRE(expandTemplate("/region&/ampeg_vel&attack", 0, {}).front() == "/region0/ampeg_vel2attack");
 }
 
+TEST_CASE("[RegionWrite] Explicit curve zero is preserved")
+{
+    Synth synth;
+    synth.loadSfzString(testFile("explicitCurveZero.sfz"), R"(
+        <region> sample=*sine delay_oncc1=1 delay_curvecc1=0 offset_oncc1=1 offset_curvecc1=0
+    )");
+
+    const std::string flat = writeFlatSfz(synth);
+    CHECK(flat.find("delay_curvecc1=0") != std::string::npos);
+    CHECK(flat.find("offset_curvecc1=0") != std::string::npos);
+}
+
 // Embedded <sample> headers are not part of a region, so they are left to the
 // file writer and its tests
 TEST_CASE("[RegionWrite] Snippets from the other tests")

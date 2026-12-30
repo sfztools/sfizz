@@ -210,10 +210,10 @@ struct Region {
     absl::optional<int> sampleQuality {};
     float delay { Default::delay }; // delay
     float delayRandom { Default::delayRandom }; // delay_random
-    CCMap<float> delayCC { Default::delayMod };
+    CCMap<ModifierCurvePair<float>> delayCC { ModifierCurvePair<float> { Default::delayMod, Default::curveCC } };
     int64_t offset { Default::offset }; // offset
     int64_t offsetRandom { Default::offsetRandom }; // offset_random
-    CCMap<int64_t> offsetCC { Default::offsetMod };
+    CCMap<ModifierCurvePair<int64_t>> offsetCC { ModifierCurvePair<int64_t> { Default::offsetMod, Default::curveCC } };
     float syncBeats { Default::syncBeats }; // sync_beats
     float syncOffset { Default::syncOffset }; // sync_offset
     int64_t sampleEnd { Default::sampleEnd }; // end

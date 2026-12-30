@@ -328,7 +328,10 @@ public:
     void set(ModifierCurvePair<T>& modCurve, ModParam which, Args&&... args)
     {
         switch (which) {
-        case ModParam::Curve: modCurve.curve = request_args[0].i; break;
+        case ModParam::Curve:
+            modCurve.curve = request_args[0].i;
+            modCurve.curveExplicit = true;
+            break;
         default: set(modCurve.modifier, args...); break;
         }
     }
