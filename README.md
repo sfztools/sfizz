@@ -8,7 +8,7 @@
 [![ARIA Status Image]](https://sfztools.github.io/sfizz/development/status/opcodes/?v=aria)
 
 SFZ parser and synth library with a C API, a JACK client and command line programs.
-Please check [our website] for more details, or [our wiki] for further information.
+Please check [our website] for more details, or the [developer notes] on filters, curves, effects and resampling.
 
 The plugins (CLAP, VST3, AU, LV2 and Pure Data) and the standalone application are in
 the [sfizz-plugins] repository, which downloads this one when it is configured.
@@ -126,7 +126,7 @@ The sfizz library also uses in some subprojects:
 [miniaudio]:             https://github.com/mackron/miniaudio/
 [libsndfile]:            http://www.mega-nerd.com/libsndfile/
 [our website]:           https://sfztools.github.io/sfizz/
-[our wiki]:              https://sfztools.github.io/sfizz-wiki/
+[developer notes]:       https://sfztools.github.io/sfizz-wiki/
 [nightly build]:         https://github.com/sfztools/sfizz/releases?q=nightly
 [releases]:              https://github.com/sfztools/sfizz/releases/
 [API]:                   https://sfztools.github.io/sfizz/api/
