@@ -36,7 +36,8 @@ resonance=10.0
 ## The biquad
 
 The filters of 2, 4 or 6 poles kind are provided as biquad filters. A biquad is an IIR filter of the second order. 4-pole and 6-pole are obtained by cascading.
-The `_sv` types are not biquads but state-variable filters with the Sallen-Key topology, in `sallenkey_modulable.dsp`.
+The other kinds are the 1-pole filters in `filters_modulable.dsp`, the pink filter, and the `_sv` types, which are state-variable
+filters with the Sallen-Key topology in `sallenkey_modulable.dsp`.
 
 The transfer function of the generic biquad is:
 
@@ -72,20 +73,39 @@ as `rbj_filters.dsp`.
 
 The first comparisons are in [#30](https://github.com/sfztools/sfizz/issues/30).
 
-### From the opcodes to Q
+### From the opcodes to the coefficients
 
-`resonance` is not the Q of the RBJ formulas in the reference engine. For the 2-pole low-pass, high-pass,
-band-pass and notch, and their cascades, it sets a bandwidth of `sqrt(2)/Q` octaves, where `Q` is `resonance`
-as a linear gain. The Q of the biquad comes from this bandwidth with the correction of the cookbook for
-the bilinear transform, which damps the filter as the cutoff rises. The resonance is at least 0.5 dB, and the
-cutoff at most 0.39 times the sample rate. See `QRbj` in `sfz_filters.dsp`.
+The meaning of `resonance` depends on the type of filter. It is 1 by default.
 
-`resonance` has another meaning for some types:
+| Types | `resonance` |
+| ----- | ----------- |
+| `lpf`, `hpf`, `bpf` and `brf` with 2, 4 or 6 poles, `brf_1p` | A gain in dB, which sets a bandwidth |
+| `_sv` types | A gain in dB, which is the Q of the filter once it is linear |
+| `lsh`, `hsh` | The slope of the shelf |
+| `peq` | The bandwidth in octaves |
+| Other 1-pole types, `pink` | Not used |
 
-- `lsh` and `hsh`: the slope of the shelf
-- `peq`: the bandwidth in octaves. The filter does nothing if it is not positive.
+For the first ones, the reference engine doesn't take `resonance` as the Q of the RBJ formulas. It sets a bandwidth of
+`sqrt(2)/Q` octaves, where `Q` is `resonance` as a linear gain, of at least 0.5 dB. The Q of the biquad comes from this bandwidth
+with the correction of the cookbook for the bilinear transform, which damps the filter as the cutoff rises.
+See `QRbj` in `sfz_filters.dsp`.
 
-The equalizers (`eqN_bw`) have a bandwidth in octaves, with the same correction.
+`peq` and the equalizers (`eqN_bw`) use the same correction for their bandwidth.
+`peq` leaves the sound as it is if `resonance` is not positive.
+
+Over some slope, which depends on the gain, a shelf has no real solution. The Q of the shelves is limited to 10 near and over it.
+
+The cutoff has a limit relative to the sample rate: 0.39 for the biquads and the 1-pole low-pass and high-pass, 0.3 for the 1-pole
+all-pass, and 0.45 for the `_sv` types.
+
+### 1-pole filters
+
+The low-pass and the high-pass have their pole at `p = (1 - 2*f/fs)^2`, as the reference engine:
+
+- low-pass: `y[n] = (1-p)*x[n] + p*y[n-1]`
+- high-pass: `y[n] = p*(x[n] - x[n-1]) + p*y[n-1]`
+
+`bpf_1p` is one after the other. `brf_1p` is the same as `brf_2p`, because Sforzando does this.
 
 ### Cakewalk peak filters
 
@@ -112,7 +132,7 @@ It can be defined like this:
 
 - constant: a value which never varies
 - a-rate: a value which updates at the audio rate, once per frame
-- k-rate: a value which updates at the control rate, once per `process` call
+- k-rate: a value which updates at the control rate, once per call to the generated `compute`
 
 When you have a filter which can modulate dynamically its response, there is potentially expensive computation involved.
 For instance, formulas of RBJ biquads involve trigonometry.
@@ -186,10 +206,12 @@ This is what is special regarding this wrapper:
 - it holds a single filter, of the current type and number of channels, in a union which has room for any of them;
 - when there is a change of type, the new filter starts with a memory of zeros, to avoid any glitches; theoretically a type change may cause discontinuity, but not in SFZ, since filter type is always fixed.
 - when the filter is not subject to modulations, the function call `process` is optimal;
-- when it is modulated, invoke `processModulated`. In this case, the filter updates will occur at a fixed interval of frames, `config::filterControlInterval`, to limit the frequency of updates. It's a latency-performance compromise. The coefficients are only computed if a control has changed.
+- when it is modulated, invoke `processModulated`. In this case, the filter updates will occur at a fixed interval of frames, `config::filterControlInterval`, to limit the frequency of updates. It's a latency-performance compromise.
 
 ## Relation of controls to SFZ opcodes
 
 - `cutoff`: it's the opcode `cutoffN` (Hz)
-- `q`: it's the opcode `resonanceN` (dB, slope or octaves, depending on the type)
+- `q`: it's the opcode `resonanceN`, see [the table above](#from-the-opcodes-to-the-coefficients)
 - `pksh`: it's the opcode `filN_gain` (dB), for `peq`, `lsh` and `hsh`
+
+For `FilterEq`, they are `eqN_freq` (Hz), `eqN_bw` (octaves) and `eqN_gain` (dB).
