@@ -33,7 +33,10 @@ void Layer::initializeActivations()
 {
     const Region& region = region_;
 
-    keySwitched_ = !region.usesKeySwitches();
+    lastKeySwitched_ = !region.lastKeyswitch && !region.lastKeyswitchRange;
+    downKeySwitched_ = !region.downKeyswitch;
+    upKeySwitched_ = true;
+    updateKeySwitched();
     previousKeySwitched_ = !region.usesPreviousKeySwitches();
     sequenceSwitched_ = !region.usesSequenceSwitches;
     pitchSwitched_ = true;

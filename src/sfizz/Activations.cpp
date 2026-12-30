@@ -22,10 +22,28 @@ namespace {
             lists[key].push_back(&layer);
     }
 
-    void switchLayers(const LayerViewVector& list, bool switched) noexcept
+    void switchLastKeyswitch(const LayerViewVector& list, bool switched) noexcept
     {
-        for (Layer* layer : list)
-            layer->keySwitched_ = switched;
+        for (Layer* layer : list) {
+            layer->lastKeySwitched_ = switched;
+            layer->updateKeySwitched();
+        }
+    }
+
+    void switchDownKeyswitch(const LayerViewVector& list, bool switched) noexcept
+    {
+        for (Layer* layer : list) {
+            layer->downKeySwitched_ = switched;
+            layer->updateKeySwitched();
+        }
+    }
+
+    void switchUpKeyswitch(const LayerViewVector& list, bool switched) noexcept
+    {
+        for (Layer* layer : list) {
+            layer->upKeySwitched_ = switched;
+            layer->updateKeySwitched();
+        }
     }
 
 } // namespace
@@ -88,22 +106,14 @@ void Activations::resetKeyswitches(Layer& layer, const MidiState* pressedKeys) n
     layer.previousKeySwitched_ = !region.previousKeyswitch || region.previousKeyswitch == previousNote_;
 
     const bool usesLastKeyswitch = region.lastKeyswitchRange || region.lastKeyswitch;
-    if (usesLastKeyswitch && currentSwitch_) {
-        layer.keySwitched_ = region.lastKeyswitchRange
-            ? region.lastKeyswitchRange->containsWithEnd(*currentSwitch_)
-            : region.lastKeyswitch == currentSwitch_;
-        return;
-    }
-
-    layer.keySwitched_ = !usesLastKeyswitch && !region.downKeyswitch;
-    if (pressedKeys == nullptr)
-        return;
-
-    if (region.downKeyswitch && pressedKeys->isNotePressed(*region.downKeyswitch))
-        layer.keySwitched_ = true;
-
-    if (region.upKeyswitch && pressedKeys->isNotePressed(*region.upKeyswitch))
-        layer.keySwitched_ = false;
+    layer.lastKeySwitched_ = !usesLastKeyswitch || (currentSwitch_ && (region.lastKeyswitchRange
+        ? region.lastKeyswitchRange->containsWithEnd(*currentSwitch_)
+        : region.lastKeyswitch == currentSwitch_));
+    layer.downKeySwitched_ = !region.downKeyswitch
+        || (pressedKeys && pressedKeys->isNotePressed(*region.downKeyswitch));
+    layer.upKeySwitched_ = !region.upKeyswitch
+        || !(pressedKeys && pressedKeys->isNotePressed(*region.upKeyswitch));
+    layer.updateKeySwitched();
 }
 
 bool Activations::noteOn(int note) noexcept
@@ -115,14 +125,14 @@ bool Activations::noteOn(int note) noexcept
 
     if (newSwitch) {
         if (currentSwitch_)
-            switchLayers(lastKeyswitch_[*currentSwitch_], false);
+            switchLastKeyswitch(lastKeyswitch_[*currentSwitch_], false);
 
         currentSwitch_ = static_cast<uint8_t>(note);
     }
 
-    switchLayers(lastKeyswitch_[note], true);
-    switchLayers(upKeyswitch_[note], false);
-    switchLayers(downKeyswitch_[note], true);
+    switchLastKeyswitch(lastKeyswitch_[note], true);
+    switchUpKeyswitch(upKeyswitch_[note], false);
+    switchDownKeyswitch(downKeyswitch_[note], true);
     return newSwitch;
 }
 
@@ -135,8 +145,8 @@ void Activations::setPreviousNote(int note) noexcept
 
 void Activations::noteOff(int note) noexcept
 {
-    switchLayers(upKeyswitch_[note], true);
-    switchLayers(downKeyswitch_[note], false);
+    switchUpKeyswitch(upKeyswitch_[note], true);
+    switchDownKeyswitch(downKeyswitch_[note], false);
 }
 
 } // namespace sfz

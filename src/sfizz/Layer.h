@@ -164,6 +164,9 @@ public:
 
     const MidiState& midiState_;
     bool keySwitched_ {};
+    bool lastKeySwitched_ {};
+    bool downKeySwitched_ {};
+    bool upKeySwitched_ {};
     bool previousKeySwitched_ {};
     bool sequenceSwitched_ {};
     bool pitchSwitched_ {};
@@ -176,6 +179,15 @@ public:
     int index_ { 0 };
 
     Region region_;
+
+    /**
+     * @brief Combine the individual keyswitch conditions. All the keyswitch
+     * opcodes of a region must be satisfied at the same time.
+     */
+    void updateKeySwitched() noexcept
+    {
+        keySwitched_ = lastKeySwitched_ && downKeySwitched_ && upKeySwitched_;
+    }
 
     LEAK_DETECTOR(Layer);
 };
