@@ -191,18 +191,6 @@ sfzEqHshelf = fm.smoothBiquadTf2(smoothCoefs, b0, b1, b2, a1, a2) with {
 };
 
 //==============================================================================
-// Utility
-
-// a common function that computes the EQ shelf parameter
-sfzGetQFromSlope(slope) = 1.0/sqrt((A+1.0/A)*(1.0/S-1.0)+2.0) with {
-  // note(jpc) slope is a 0-1 control that is reduced into a domain of validity,
-  //   and clamped to avoid the extremes at both sides.
-  S = (slope*root) : max(1e-2) : min(root-1e-2);
-  A = 10^(pkShGain/40);
-  root = (A*A+1)/((A-1)*(A-1)); // the root of the expression under sqrt()
-};
-
-//==============================================================================
 // Filters (stereo)
 
 sfz2chLpf1p = par(i,2,sfzLpf1p);
@@ -256,9 +244,7 @@ QRbj = 1./(2.*ma.sinh(0.5*log(2)*bw*w0/sin(w0))) with {
 };
 
 pkShGain = vslider("[03] Peak/shelf gain [unit:dB]", 0.0, 0.0, 40.0, 0.1) : max(-120.0) : min(60.0);
-bandwidthOrSlope = vslider("[04] Bandwidth [unit:octave]", 1.0, 0.1, 10.0, 0.01);
-bandwidth = bandwidthOrSlope : max(1e-2) : min(12.0);
-slope = bandwidthOrSlope; // limited further down in code
+bandwidth = vslider("[04] Bandwidth [unit:octave]", 1.0, 0.1, 10.0, 0.01) : max(1e-2) : min(12.0);
 
 // smoothing function to prevent fast changes of filter coefficients
 // The basic si.smoo is a bit longish and creates strange modulation sounds
