@@ -68,7 +68,7 @@ This project tries to adhere to [Semantic Versioning][2].
   store it themselves. Based on work by Jesse Chappell, in the essej fork.
 - `egN_curveX`: a segment of a flex envelope can follow a curve from a `<curve>`
   header. `egN_shapeX` wins if both are set (#1376, from the KKQ-KKQ fork).
-- ARIA raw audio files, without a header, whose name gives the format:
+- Raw audio files, without a header, whose name gives the format:
   `<name>_CCCCBBRR.audio` (#1380, from the KKQ-KKQ fork).
 - `/minimum_note_duration` option: a note released earlier than this lasts until
   then, so that very short notes can be heard. 0 by default (#1378, from the
@@ -92,9 +92,9 @@ This project tries to adhere to [Semantic Versioning][2].
 - Keyboard mapping (KBM) files, which go with the Scala tunings:
   `sfizz_load_kbm_file`, `sfizz_load_kbm_string` and `sfizz_should_reload_kbm`.
   The keys that the mapping leaves out don't play (#1344).
-- The effects of the MDA family in `<effect>` headers, as in ARIA, with types such
-  as `com.mda.Ambience` or `com.mda.Leslie`. `param_offset` gives the first of
-  the CCs which control their parameters (#1419).
+- The effects of the MDA family in `<effect>` headers, with types such as
+  `com.mda.Ambience` or `com.mda.Leslie`. `param_offset` gives the first of the
+  CCs which control their parameters (#1419).
 - `ampeg_attack_shape`, `ampeg_decay_shape` and `ampeg_release_shape`, and the same
   for `pitcheg` and `fileg`, for the curves of the envelope segments. The `hold`
   and `sustain` shapes are read too, but these segments stay flat (#1422).
@@ -183,8 +183,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - `sfizz_ui` and `sfizz_jack` keep playing while they load a file or change the
   number of voices or the preload size, instead of going silent.
 - Same-note retriggers in a self-choke group (`group=N off_by=N`) now choke
-  the playing voice, matching ARIA: banks that use self-choke groups to keep
-  retriggers from accumulating (e.g. drum libraries) no longer stack tails.
+  the playing voice: banks that use self-choke groups to keep retriggers from
+  accumulating (e.g. drum libraries) no longer stack tails.
   The previous behavior, which exempts a same-note retrigger while the
   region's CC switch conditions hold (Cakewalk/RGC, sfizz behavior since
   863a08c4), stays available per file with the new `<control>` opcode
@@ -198,11 +198,11 @@ This project tries to adhere to [Semantic Versioning][2].
   Hosts can restore the previous pan, width and CC11 behaviour for existing
   projects with `sfizz_set_option` and `/legacy_levels`.
 - CC7 and CC10 only control the volume and the pan of the files which don't
-  mention them, as in ARIA. Any opcode ending in `cc7` or `cc10`, such as
+  mention them. Any opcode ending in `cc7` or `cc10`, such as
   `set_cc7` or `label_cc7`, makes it an ordinary controller, which starts at 0
   without a `set_ccN`. The `/legacy_levels` option restores the previous behaviour,
   where only the regions using them mattered and they started at 100 and 0.5.
-- Support the ARIA `pan_law=mma|balance` region opcode.
+- Support the `pan_law=mma|balance` region opcode.
 - New `width_law=linear|power` region opcode (sfizz extension) to choose the
   width mixing law per region. The linear width is no longer clamped, so
   `width` beyond +/-100 widens the stereo image.
@@ -230,18 +230,18 @@ This project tries to adhere to [Semantic Versioning][2].
   one. The release samples of such instruments get louder (#1519).
 - `off_by` also chokes the voices started by a note-off, such as release
   samples (#1518).
-- `note_offset` and `octave_offset` no longer move the keyswitches, as in ARIA
-  (#1336).
+- `note_offset` and `octave_offset` no longer move the keyswitches (#1336).
 - The default `ampeg_release` is 0.03 s instead of 0.001 s, and `ampeg_release=0`
   stops the note at once instead of fading it out over 50 ms (#1436).
 - The decays and releases without a shape fall by 90 dB over their time instead of
-  78 dB, as in ARIA, so they sound shorter (#1429).
-- The filters match ARIA more closely:
+  78 dB, so they sound shorter (#1429).
+- The response of the filters changes:
   - The resonance of the 2, 4 and 6-pole filters is damped as the cutoff rises, and
     is at least 0.5 dB (#1495).
   - `resonance` is 1 dB by default instead of 0. It is the slope of the `lsh` and
     `hsh` shelves, and the bandwidth of `peq` in octaves (#1501).
-  - `lpf_1p` and `hpf_1p` have the response of the ones of ARIA (#1496).
+  - `lpf_1p` and `hpf_1p` have a new response, with a cutoff of at most 0.39 times
+    the sample rate (#1496).
   - The cutoffs and the EQ frequencies are limited relative to the sample rate,
     instead of to 20 kHz (#1432, #1495, #1501).
 - The amplitude envelope, the crossfades and the pan apply after the filters and
@@ -251,12 +251,11 @@ This project tries to adhere to [Semantic Versioning][2].
   in about 3 ms. It used to move from the start of the block (#1363).
 - The alternate CC, CC137, starts at 1 instead of 0 (#1415).
 - `_smoothccN`, `_stepccN` and `_curveccN` do nothing without the `_onccN` of the
-  same CC, as in ARIA. `amplitude_smoothccN` alone used to silence the region
-  (#1342).
+  same CC. `amplitude_smoothccN` alone used to silence the region (#1342).
 - The velocity crossfades limit the velocity range of their region, so that it no
   longer uses voices which cannot be heard (#1339).
 - The `$` variables of `#define` can hold any part of the file, such as a whole
-  opcode with its `=`, and their names follow the rules of ARIA (#1352).
+  opcode with its `=`, and their names can have any character but spaces (#1352).
 - Faster rendering, in particular of the sample playback, and of the filters and
   EQs when nothing modulates them (#1361, #1364, #1366, #1408).
 - sfizz needs a C++17 compiler, CMake 3.19 and, on Apple systems, macOS 10.15 or
