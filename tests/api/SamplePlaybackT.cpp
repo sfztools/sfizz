@@ -10,6 +10,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -821,6 +822,7 @@ const std::vector<float>& offsetCurveFrames()
         std::vector<float> frames(api::Synth::sampleRate);
         for (int i = 0; i < api::Synth::sampleRate; ++i)
             frames[i] = static_cast<float>(0.2 * std::sin(2.0 * pi * 440.0 * i / api::Synth::sampleRate));
+
         return frames;
     }();
     return frames;
@@ -851,6 +853,17 @@ TEST_CASE("[Sample] Static offsets remain exact", "[sample][offset]")
     const int offset = GENERATE(1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 114, 230, 476);
     CAPTURE(offset);
     CHECK(sourcePosition("offset=" + std::to_string(offset)) == offset);
+}
+
+TEST_CASE("[Sample] Offset bounds are applied before integer conversion", "[sample][offset]")
+{
+    const std::string opcodes = GENERATE(
+        std::string("offset=1500000000 offset_cc1=1500000000"),
+        std::string("offset=2147483647 offset_random=10"),
+        std::string("offset=2147483647 offset_cc1=2147483647 offset_curvecc1=7 <curve> curve_index=7 v000=1e16 v127=1e16"));
+    CAPTURE(opcodes);
+
+    CHECK(sourcePosition(opcodes, { { 1, 127 } }) == std::numeric_limits<int32_t>::max());
 }
 
 TEST_CASE("[Sample] CC-modulated offsets round to the nearest sample", "[sample][offset]")
@@ -891,7 +904,8 @@ TEST_CASE("[Sample] Exact half-sample offset ties round upward", "[sample][offse
 {
     const std::pair<int, int> test = GENERATE(
         std::make_pair(1, 1),
-        std::make_pair(3, 2));
+        std::make_pair(3, 2),
+        std::make_pair(7, 4));
     CAPTURE(test.first, test.second);
 
     api::Synth synth;
@@ -909,6 +923,7 @@ TEST_CASE("[Sample] Offset curves replace normalized CC as the modulation multip
         std::make_pair(0, std::string("offset=0")),
         std::make_pair(63, std::string("offset=0")),
         std::make_pair(67, std::string("offset=0")),
+        std::make_pair(97, std::string("offset=500")),
         std::make_pair(127, std::string("offset=1000")));
     CAPTURE(test.first);
 
@@ -922,4 +937,14 @@ TEST_CASE("[Sample] Offset modulation remains linear without an explicit curve",
     const std::vector<float> modulated = renderOffset(63, "offset_cc110=1000", false);
     const std::vector<float> expected = renderOffset(63, "offset=496", false);
     CHECK(api::maxDifference(modulated, expected) == Approx(0.0f).margin(1e-6f));
+}
+
+TEST_CASE("[Sample] Curve zero is evaluated only when explicitly selected", "[sample][offset][curve]")
+{
+    const std::pair<std::string, int> test = GENERATE(
+        std::make_pair(std::string("offset_cc1=1000 offset_curvecc1=0"), 0),
+        std::make_pair(std::string("offset_cc1=1000"), 1000));
+    CAPTURE(test.first);
+
+    CHECK(sourcePosition(test.first + " <curve> curve_index=0 v000=0 v127=0", { { 1, 127 } }) == test.second);
 }

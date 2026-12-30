@@ -110,6 +110,7 @@ TEST_CASE("[Voice] Delay curves replace normalized CC as the modulation multipli
 {
     const std::pair<int, std::string> test = GENERATE(
         std::make_pair(0, std::string("delay=0.02")),
+        std::make_pair(30, std::string("delay=0.01")),
         std::make_pair(60, std::string("delay=0")),
         std::make_pair(63, std::string("delay=0")),
         std::make_pair(127, std::string("delay=0")));
@@ -126,4 +127,19 @@ TEST_CASE("[Voice] Delay modulation remains linear without an explicit curve", "
     const std::string expectedDelay = "delay=" + delayInSeconds(960.0 * 63.0 / 127.0);
     const std::vector<float> expected = renderDelay(63, expectedDelay, false);
     CHECK(api::maxDifference(modulated, expected) == Approx(0.0f).margin(1e-6f));
+}
+
+TEST_CASE("[Voice] Curve zero is evaluated only when explicitly selected", "[sample][delay][curve]")
+{
+    const std::pair<std::string, int> test = GENERATE(
+        std::make_pair(std::string("delay_oncc110=0.02 delay_curvecc110=0"), 0),
+        std::make_pair(std::string("delay_oncc110=0.02"), 960));
+    CAPTURE(test.first);
+
+    api::Synth synth;
+    synth.load("<control> set_cc110=127\n<region> sample=*sine key=60 " + test.first
+        + "\n<curve> curve_index=0 v000=0 v127=0");
+    synth.noteOn(0, 60, 89);
+
+    CHECK(synth.readVoice<int32_t>("remaining_delay") == test.second);
 }

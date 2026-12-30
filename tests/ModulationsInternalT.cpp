@@ -6,7 +6,6 @@
 
 #include "sfizz/modulations/ModId.h"
 #include "sfizz/modulations/ModKey.h"
-#include "sfizz/ModifierHelpers.h"
 #include "Catch.h"
 
 TEST_CASE("[Modulations] Identifiers")
@@ -141,16 +140,4 @@ TEST_CASE("[Modulations] Source depth keys identify their connections")
             CHECK( sfz::ModKey::getSourceDepthKey(source, target) == expected );
         }
     }
-}
-
-TEST_CASE("[Modulations] Sample positions use nearest-integer rounding")
-{
-    CHECK(sfz::roundSamplePosition(3.5) == 4);
-    CHECK(sfz::roundSamplePosition(3.51) == 4);
-    CHECK(sfz::roundSamplePosition(7.51) == 8);
-    CHECK(sfz::roundSamplePosition(112.0) == 112);
-    CHECK(sfz::roundSamplePosition(114.292913) == 114);
-    CHECK(sfz::roundSamplePosition(115.51) == 116);
-    CHECK(sfz::roundSamplePosition(230.51) == 231);
-    CHECK(sfz::roundSamplePosition(562.5) == 563);
 }

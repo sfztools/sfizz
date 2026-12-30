@@ -159,16 +159,17 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         delay = opcode.read(Default::delay);
         break;
     case hash("delay_oncc&"): // also delay_cc&
-        if (opcode.parameters.back() > config::numCCs)
+        if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
 
         delayCC[opcode.parameters.back()].modifier = opcode.read(Default::delayMod);
         break;
     case hash("delay_curvecc&"):
-        if (opcode.parameters.back() > config::numCCs)
+        if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
 
         delayCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
+        delayCC[opcode.parameters.back()].curveExplicit = true;
         break;
     case hash("delay_random"):
         delayRandom = opcode.read(Default::delayRandom);
@@ -180,16 +181,17 @@ sfz::Region::ParseResult sfz::Region::parseOpcode(const Opcode& rawOpcode, bool 
         offsetRandom = opcode.read(Default::offsetRandom);
         break;
     case hash("offset_oncc&"): // also offset_cc&
-        if (opcode.parameters.back() > config::numCCs)
+        if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
 
         offsetCC[opcode.parameters.back()].modifier = opcode.read(Default::offsetMod);
         break;
     case hash("offset_curvecc&"):
-        if (opcode.parameters.back() > config::numCCs)
+        if (opcode.parameters.back() >= config::numCCs)
             return ParseResult::UnknownOpcode;
 
         offsetCC[opcode.parameters.back()].curve = opcode.read(Default::curveCC);
+        offsetCC[opcode.parameters.back()].curveExplicit = true;
         break;
     case hash("sync_beats"):
         syncBeats = opcode.read(Default::syncBeats);
@@ -2167,7 +2169,7 @@ public:
         for (const auto& item : map) {
             if (item.data.modifier != reference.modifier)
                 value(absl::StrCat(modifierPrefix, item.cc), spec, item.data.modifier);
-            if (item.data.curve != reference.curve)
+            if (item.data.curve != reference.curve || item.data.curveExplicit)
                 value(absl::StrCat(curvePrefix, item.cc), Default::curveCC, item.data.curve);
         }
     }

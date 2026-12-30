@@ -10,15 +10,8 @@
 #include "Defaults.h"
 #include "SfzHelpers.h"
 #include "absl/types/span.h"
-#include <cmath>
 
 namespace sfz {
-
-inline int64_t roundSamplePosition(double position) noexcept
-{
-    return std::lround(position);
-}
-
 /**
  * @brief Compute a crossfade in value with respect to a crossfade range (note, velocity, cc, ...)
  */

@@ -606,7 +606,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.triggerDelay_ = delay;
     impl.firstFill_ = true;
     const double delaySamples = static_cast<double>(regionDelay(region, midiState, curveSet, random)) * impl.sampleRate_;
-    impl.initialDelay_ = delay + static_cast<int>(roundSamplePosition(delaySamples));
+    impl.initialDelay_ = delay + static_cast<int>(std::llround(delaySamples));
     if (region.syncBeats > 0.0f) {
         const BeatClock& beatClock = resources.getBeatClock();
         if (beatClock.isPlaying()) {
