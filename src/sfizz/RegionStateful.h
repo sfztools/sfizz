@@ -43,7 +43,7 @@ float baseVolumedB(const Region& region, const MidiState& midiState, int noteNum
  * @param random   for offset_random
  * @return uint32_t
  */
-uint64_t sampleOffset(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept;
+uint64_t sampleOffset(const Region& region, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept;
 /**
  * @brief Get the region delay in seconds
  *
@@ -52,7 +52,7 @@ uint64_t sampleOffset(const Region& region, const MidiState& midiState, RandomGe
  * @param random   for delay_random
  * @return float
  */
-float regionDelay(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept;
+float regionDelay(const Region& region, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept;
 /**
  * @brief Get the index of the sample end, either natural end or forced
  * loop.

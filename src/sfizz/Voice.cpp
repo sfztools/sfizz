@@ -605,7 +605,8 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
 
     impl.triggerDelay_ = delay;
     impl.firstFill_ = true;
-    impl.initialDelay_ = delay + static_cast<int>(regionDelay(region, midiState, random) * impl.sampleRate_);
+    const double delaySamples = static_cast<double>(regionDelay(region, midiState, curveSet, random)) * impl.sampleRate_;
+    impl.initialDelay_ = delay + static_cast<int>(roundSamplePosition(delaySamples));
     if (region.syncBeats > 0.0f) {
         const BeatClock& beatClock = resources.getBeatClock();
         if (beatClock.isPlaying()) {
@@ -674,7 +675,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
         }
         impl.updateLoopInformation();
         impl.speedRatio_ = static_cast<float>(impl.currentPromise_->information.sampleRate / impl.sampleRate_);
-        impl.sourcePosition_ = sampleOffset(region, midiState, random);
+        impl.sourcePosition_ = sampleOffset(region, midiState, curveSet, random);
         if (instrument.oversampling > 1) {
             for (Downsampler& downsampler : impl.downsamplers_)
                 downsampler.clear();

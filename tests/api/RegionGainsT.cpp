@@ -220,7 +220,7 @@ TEST_CASE("[Region] Offsets with CCs", "[gain][cc]") // #385
     };
     REQUIRE( offset(0) == 10 );
     REQUIRE( offset(127) == 265 );
-    REQUIRE( offset(100) == 210 );
+    REQUIRE( offset(100) == 211 );
     REQUIRE( offset(10) == 30 );
     REQUIRE( offset(0) == 10 );
 }

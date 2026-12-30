@@ -69,17 +69,19 @@ TEST_CASE("Set values", "[message]")
     }
 
     SECTION("Delay") {
-        d.load(R"( <region> sample=kick.wav delay_oncc1=1 )");
+        d.load(R"( <region> sample=kick.wav delay_oncc1=1 delay_curvecc1=7 )");
         REQUIRE( d.sendAndRead("/region0/delay", 10.0f) == 10.0f);
         REQUIRE( d.sendAndRead("/region0/delay_random", 10.0f) == 10.0f);
         REQUIRE( d.sendAndRead("/region0/delay_cc1", 10.0f) == 10.0f);
+        REQUIRE( d.sendAndRead("/region0/delay_curvecc1", 9) == 9);
     }
 
     SECTION("Offset") {
-        d.load(R"( <region> sample=kick.wav offset_oncc1=1 )");
+        d.load(R"( <region> sample=kick.wav offset_oncc1=1 offset_curvecc1=7 )");
         REQUIRE( d.sendAndRead<int64_t>("/region0/offset", 10) == 10);
         REQUIRE( d.sendAndRead<int64_t>("/region0/offset_random", 10) == 10);
         REQUIRE( d.sendAndRead<int64_t>("/region0/offset_cc1", 10) == 10);
+        REQUIRE( d.sendAndRead("/region0/offset_curvecc1", 9) == 9);
     }
 
     SECTION("End") {

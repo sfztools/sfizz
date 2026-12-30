@@ -21,20 +21,29 @@ float baseVolumedB(const Region& region, const MidiState& midiState, int noteNum
 }
 
 
-uint64_t sampleOffset(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept
+uint64_t sampleOffset(const Region& region, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept
 {
-    int64_t finalOffset = region.offset + random.eventInteger(0, region.offsetRandom);
-    for (const auto& mod: region.offsetCC)
-        finalOffset += static_cast<int64_t>(mod.data * midiState.getCCValue(mod.cc));
-    return Default::offset.bounds.clamp(finalOffset);
+    double finalOffset = region.offset + random.eventInteger(0, region.offsetRandom);
+    for (const auto& mod : region.offsetCC) {
+        const float value = midiState.getCCValue(mod.cc);
+        const float multiplier = mod.data.curve == Default::curveCC
+            ? value : curveSet.getCurve(mod.data.curve).evalCC(mod.cc, value);
+        finalOffset += static_cast<double>(mod.data.modifier) * multiplier;
+    }
+
+    return Default::offset.bounds.clamp(roundSamplePosition(finalOffset));
 }
 
-float regionDelay(const Region& region, const MidiState& midiState, RandomGenerators& random) noexcept
+float regionDelay(const Region& region, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept
 {
     float finalDelay { region.delay };
     finalDelay += random.eventValue(0.0f, region.delayRandom);
-    for (const auto& mod: region.delayCC)
-        finalDelay += mod.data * midiState.getCCValue(mod.cc);
+    for (const auto& mod : region.delayCC) {
+        const float value = midiState.getCCValue(mod.cc);
+        const float multiplier = mod.data.curve == Default::curveCC
+            ? value : curveSet.getCurve(mod.data.curve).evalCC(mod.cc, value);
+        finalDelay += mod.data.modifier * multiplier;
+    }
 
     return Default::delay.bounds.clamp(finalDelay);
 }
