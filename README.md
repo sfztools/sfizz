@@ -7,36 +7,21 @@
 [![SFZv2 Status Image]](https://sfztools.github.io/sfizz/development/status/opcodes/?v=2)
 [![ARIA Status Image]](https://sfztools.github.io/sfizz/development/status/opcodes/?v=aria)
 
-SFZ parser and synth c++ library and JACK standalone client,
-please check [our website] for more details, or [our wiki] for further information.
+SFZ parser and synth library with a C API, a JACK client and command line programs.
+Please check [our website] for more details, or [our wiki] for further information.
 
-## Repository reorganization
-
-> **Warning**
->
-> On 2023/05/08 the project was divided into 2 repositories:
-> this contains only the library required by third-party applications,
-> and [sfizz-plugins] (formerly `sfizz-ui`) for the plugins and the standalone application.
-
-[sfizz-plugins]: https://github.com/sfztools/sfizz-plugins
-
-So if you are looking for plugins, use the `sfizz-plugins` repository instead,
-which downloads this one when it is configured.
+The plugins (CLAP, VST3, AU, LV2 and Pure Data) and the standalone application are in
+the [sfizz-plugins] repository, which downloads this one when it is configured.
 
 ## Using sfizz
 
-Sfizz can be used most easily within an LV2 host such as [Carla] or [Ardour].
-It can also be integrated as a library within your own program; check out our [API] bindings for C and C++.
-Our [releases] are an immediate way to get a working library for Windows and Mac.
+sfizz can be integrated as a library in your own program, through its C [API].
+Our [releases] have the library for Windows and Mac.
 The [nightly build] has the programs, such as `sfizz_render` and the debug UI, from
 the development version for Linux, Windows and Mac.
-On any operating system, you might prefer to [build from source] (see [BUILDING.md](BUILDING.md) for CMake presets, mobile cross-compilation, distro packaging, and embedding).
+On any operating system, you might prefer to build from source: see [BUILDING.md](BUILDING.md).
 
-### Consuming `libsfizz` in a CMake project
-
-The public headers (`sfizz.h`, `sfizz_message.h`) have zero third-party header dependencies, and `sfizz` requires **CMake 3.19+** and **C++17** with **no Git submodules**.
-
-**Recommended — via [`CPM.cmake`](cmake/CPM.cmake)** (builds statically from source by default; packagers can pass `-DCPM_USE_LOCAL_PACKAGES=ON` to use a pre-installed `sfizz` instead):
+With [`CPM.cmake`](cmake/CPM.cmake), a CMake project can use it this way:
 
 ```cmake
 project(my_plugin LANGUAGES C CXX) # Enable CXX even if your sources are C-only
@@ -54,33 +39,21 @@ CPMAddPackage(
 target_link_libraries(my_plugin PRIVATE sfizz::static)
 ```
 
-Other supported integration paths (documented in detail in [BUILDING.md](BUILDING.md#3-consuming-sfizz-in-another-cmake-project)):
-- **CMake `FetchContent` or `add_subdirectory()`** (vendored / Git submodule): link `sfizz::static` (or `sfizz::sfizz`).
-- **Pre-installed `libsfizz`**: `find_package(sfizz 1.2 CONFIG REQUIRED)` and link `sfizz::static` (bundled static archive), `sfizz::shared`, or `sfizz::sfizz` (shared when installed, static when in-tree); or use `pkg-config` (`sfizz.pc`).
-- **Audio plugins (LV2 / VST3 / AU / CLAP):** link `sfizz::static` explicitly for self-contained binaries, enable `CXX` in `project(...)` even for C-only targets, and restrict exported symbols to your plugin entry points (e.g. `-Wl,--exclude-libs,ALL` on Linux).
+[BUILDING.md](BUILDING.md#3-consuming-sfizz-in-another-cmake-project) has the requirements, the other
+ways to use the library (`FetchContent`, `add_subdirectory()`, `find_package` and `pkg-config`),
+and advice for audio plugins.
 
 ## Contributing to sfizz
 
-There is actually many things anyone can do, programming-related or music-related.
+There are many things anyone can do, programming-related or music-related.
 Please check out the [CONTRIBUTING] document for information about filing bug reports or feature requests,
-and helping the development of sfizz
+and helping the development of sfizz.
 
 ## Donating to sfizz
 
-Sfizz and the work in the SFZ tools organization is purely driven by hobbyists
-who choose to use their free time to benefit this project.
-We firmly believe in the honesty and goodwill of users as a whole,
-and we want to promote a healthy relationship to software and to the cost of producing quality software.
-
-No financial returns is explicitely required from using sfizz in any shape.
-However, if you feel that sfizz produces value for you or your products,
-and if you find that your financial situation allows for it, we put together ways to donate to the project.
-You are never compelled to do so, the [CONTRIBUTING] file contains different ways to contribute.
-
-In all of sfizz's governance model, we strive to live in the open.
-Finances are no different, and we put in place a process so that the use of donations
-is as transparent as possible through our [Open Collective].
-We invite you to check out the [GOVERNANCE] file to see how the organization is governed and how are donations handled.
+sfizz is made by hobbyists in their free time, and you are never required to pay for it.
+If it is useful to you and you can afford it, you can donate through our [Open Collective].
+The [GOVERNANCE] file tells how the organization is governed and how donations are handled.
 
 ## Dependencies and licenses
 
@@ -90,9 +63,16 @@ audio libraries, which is now the default option, or `libsndfile`.
 - [dr_libs] is licensed under the MIT No Attribution license
 - [libsndfile] is licensed under the GNU Lesser General Public License v2.1
 
+With `dr_libs`, it also uses for the other formats:
+
+- [stb_vorbis] by Sean Barrett, in the public domain or licensed under the MIT license
+- [libaiff] by Marco Trillo, licensed under the MIT license
+- [WavPack] by David Bryant, licensed under the BSD 3-Clause license
+
 The sfizz library makes primary use of:
 
 - [Abseil], licensed under the Apache License 2.0
+- [SIMDe], licensed under the MIT license
 - [atomic_queue] by Maxim Egorushkin, licensed under the MIT license
 - [hiir] by Laurent de Soras, licensed under the WTFPL v2 license
 - [KISS FFT] by Mark Borgerding, licensed under the BSD 3-Clause license
@@ -100,6 +80,7 @@ The sfizz library makes primary use of:
 - [pugixml] by Arseny Kapoulkine, licensed under the MIT license
 - [cephes] by Stephen Moshier, licensed under the BSD 3-Clause license
 - [cpuid] by Steinwurf ApS, licensed under the BSD 3-Clause license
+- [MDA] effects by Paul Kellett, licensed under the MIT license
 - [faust-libraries] by GRAME, Julius O. Smith III and Eric Tarr,
   licensed under the STK-4.3 license and a permissive variant of the LGPL license
 
@@ -111,6 +92,9 @@ The sfizz library also uses in some subprojects:
 - [cxxopts] by Jarryd Beck, licensed under the MIT license
 - [fmidi] by Jean Pierre Cimalando, licensed under the Boost Software License 1.0
 - [libsamplerate], licensed under the BSD 2-Clause license
+- [Dear ImGui] by Omar Cornut, licensed under the MIT license
+- [GLFW], licensed under the zlib license
+- [miniaudio] by David Reid, in the public domain or licensed under the MIT No Attribution license
 
 
 [CONTRIBUTING]:          CONTRIBUTING.md
@@ -119,7 +103,6 @@ The sfizz library also uses in some subprojects:
 [atomic_queue]:          https://github.com/max0x7ba/atomic_queue/
 [benchmark]:             https://github.com/google/benchmark/
 [Catch2]:                https://github.com/catchorg/Catch2/
-[filesystem]:            https://github.com/gulrak/filesystem/
 [Surge tuning]:          https://surge-synth-team.org/tuning-library/
 [pugixml]:               https://pugixml.org/
 [cephes]:                https://www.netlib.org/cephes/
@@ -132,21 +115,24 @@ The sfizz library also uses in some subprojects:
 [cxxopts]:               https://github.com/jarro2783/cxxopts/
 [fmidi]:                 https://github.com/jpcima/fmidi/
 [libsamplerate]:         http://www.mega-nerd.com/SRC/
+[stb_vorbis]:            https://github.com/nothings/stb/
+[libaiff]:               https://github.com/sfztools/libaiff/
+[WavPack]:               https://www.wavpack.com/
+[SIMDe]:                 https://github.com/simd-everywhere/simde/
+[MDA]:                   https://github.com/pluginguru/mda-effects/
+[sfizz-plugins]:         https://github.com/sfztools/sfizz-plugins/
+[Dear ImGui]:            https://github.com/ocornut/imgui/
+[GLFW]:                  https://www.glfw.org/
+[miniaudio]:             https://github.com/mackron/miniaudio/
 [libsndfile]:            http://www.mega-nerd.com/libsndfile/
 [our website]:           https://sfztools.github.io/sfizz/
 [our wiki]:              https://sfztools.github.io/sfizz-wiki/
 [nightly build]:         https://github.com/sfztools/sfizz/releases?q=nightly
 [releases]:              https://github.com/sfztools/sfizz/releases/
-[Carla]:                 https://kx.studio/Applications:Carla
-[Ardour]:                https://ardour.org/
 [API]:                   https://sfztools.github.io/sfizz/api/
 [Open Collective]:       https://opencollective.com/sfztools
-[build from source]:     https://sfztools.github.io/sfizz/development/build/
 [Discord Badge Image]:   https://img.shields.io/discord/587748534321807416?label=discord&logo=discord
 [build actions]:         https://github.com/sfztools/sfizz/actions/workflows/build.yml/badge.svg?branch=main
 [SFZv1 Status Image]:    https://sfztools.github.io/assets/img/sfizz/badge_sfzv1.svg
 [SFZv2 Status Image]:    https://sfztools.github.io/assets/img/sfizz/badge_sfzv2.svg
 [ARIA Status Image]:     https://sfztools.github.io/assets/img/sfizz/badge_aria.svg
-
-[AppVeyor Build Status]: https://img.shields.io/appveyor/ci/sfztools/sfizz.svg?label=Windows&style=popout&logo=appveyor
-[Travis Build Status]:   https://img.shields.io/travis/com/sfztools/sfizz.svg?label=Linux&style=popout&logo=travis
