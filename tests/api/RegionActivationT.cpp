@@ -217,6 +217,120 @@ TEST_CASE("[Keyswitches] sw_up, out of range", "[trigger][keyswitch]") // #526
     REQUIRE(synth.numVoices() == 2);
 }
 
+TEST_CASE("[Keyswitches] sw_last and sw_down are cumulative", "[trigger][keyswitch]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <global> sw_default=40
+        <region> sw_last=40 key=60 sample=*sine
+        <region> sw_last=40 sw_down=45 key=60 sample=*saw
+        <region> sw_last=41 key=60 sample=*tri
+    )");
+
+    SECTION("sw_default active, sw_down never pressed") {
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*sine" });
+    }
+
+    SECTION("sw_down pressed and released while sw_last is active") {
+        synth.noteOn(0, 45, 64);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*saw", "*sine" });
+        synth.noteOff(0, 45);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*sine" });
+    }
+
+    SECTION("sw_down held while sw_last is inactive, then sw_last pressed") {
+        synth.noteOn(0, 41, 64);
+        synth.noteOn(0, 45, 64);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*tri" });
+        synth.noteOn(0, 40, 64);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*saw", "*sine" });
+    }
+
+    SECTION("Switching sw_last away while sw_down is held") {
+        synth.noteOn(0, 45, 64);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*saw", "*sine" });
+        synth.noteOn(0, 41, 64);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*tri" });
+    }
+}
+
+TEST_CASE("[Keyswitches] sw_last and sw_up are cumulative", "[trigger][keyswitch]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <global> sw_default=40
+        <region> sw_last=40 key=60 sample=*sine
+        <region> sw_last=40 sw_up=45 key=60 sample=*saw
+        <region> sw_last=41 key=60 sample=*tri
+    )");
+
+    SECTION("sw_up never pressed") {
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*saw", "*sine" });
+    }
+
+    SECTION("sw_up held and released while sw_last is active") {
+        synth.noteOn(0, 45, 64);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*sine" });
+        synth.noteOff(0, 45);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*saw", "*sine" });
+    }
+
+    SECTION("sw_up released while sw_last is inactive") {
+        synth.noteOn(0, 41, 64);
+        synth.noteOn(0, 45, 64);
+        synth.noteOff(0, 45);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*tri" });
+    }
+}
+
+TEST_CASE("[Keyswitches] sw_last range and sw_down are cumulative", "[trigger][keyswitch]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <region> sw_lolast=40 sw_hilast=42 sw_down=45 key=60 sample=*sine
+        <region> sw_last=43 key=60 sample=*tri
+    )");
+
+    SECTION("sw_down alone does not activate") {
+        synth.noteOn(0, 45, 64);
+        REQUIRE(api::samplesOfNote(synth, 60).empty());
+    }
+
+    SECTION("sw_last range alone does not activate") {
+        synth.noteOn(0, 41, 64);
+        REQUIRE(api::samplesOfNote(synth, 60).empty());
+    }
+
+    SECTION("Both sw_last range and sw_down active") {
+        synth.noteOn(0, 45, 64);
+        synth.noteOn(0, 41, 64);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*sine" });
+        synth.noteOn(0, 43, 64);
+        REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*tri" });
+    }
+}
+
+TEST_CASE("[Keyswitches] sw_down and sw_up are cumulative", "[trigger][keyswitch]")
+{
+    api::Synth synth;
+    synth.load(R"(
+        <region> sw_down=40 sw_up=41 key=60 sample=*sine
+    )");
+
+    REQUIRE(api::samplesOfNote(synth, 60).empty());
+    synth.noteOn(0, 41, 64);
+    synth.noteOff(0, 41);
+    REQUIRE(api::samplesOfNote(synth, 60).empty());
+    synth.noteOn(0, 40, 64);
+    REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*sine" });
+    synth.noteOn(0, 41, 64);
+    REQUIRE(api::samplesOfNote(synth, 60).empty());
+    synth.noteOff(0, 41);
+    REQUIRE(api::samplesOfNote(synth, 60) == std::vector<std::string> { "*sine" });
+    synth.noteOff(0, 40);
+    REQUIRE(api::samplesOfNote(synth, 60).empty());
+}
+
 TEST_CASE("[Keyswitches] sw_default is not affected by octave_offset", "[trigger][keyswitch]") // #1336
 {
     api::Synth synth;

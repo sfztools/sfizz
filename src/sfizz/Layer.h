@@ -163,7 +163,9 @@ public:
     bool isNoteSostenutoed(int noteNumber) const noexcept;
 
     const MidiState& midiState_;
-    bool keySwitched_ {};
+    bool lastKeySwitched_ {};
+    bool downKeySwitched_ {};
+    bool upKeySwitched_ {};
     bool previousKeySwitched_ {};
     bool sequenceSwitched_ {};
     bool pitchSwitched_ {};
