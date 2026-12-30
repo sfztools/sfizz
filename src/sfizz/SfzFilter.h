@@ -18,8 +18,8 @@ enum FilterType : int;
    Available for mono and stereo. (channels=1, channels=2)
 
    Parameters:
-     `cutoff`: it's the opcode `filN_cutoff` (Hz)
-     `q`: it's the opcode `filN_resonance` (dB, shelf slope, or octaves by type)
+     `cutoff`: it's the opcode `cutoffN` (Hz)
+     `q`: it's the opcode `resonanceN` (dB, shelf slope, or octaves by type)
      `pksh`: it's the opcode `filN_gain` (dB)
  */
 class Filter {
@@ -123,7 +123,7 @@ enum EqType : int;
    Available for mono and stereo. (channels=1, channels=2)
 
    Parameters:
-     `cutoff`: it's the opcode `egN_freq` (Hz)
+     `cutoff`: it's the opcode `eqN_freq` (Hz)
      `bw`: it's the opcode `eqN_bw` (octave)
      `pksh`: it's the opcode `eqN_gain` (dB)
  */
