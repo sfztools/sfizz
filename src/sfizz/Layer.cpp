@@ -36,7 +36,6 @@ void Layer::initializeActivations()
     lastKeySwitched_ = !region.lastKeyswitch && !region.lastKeyswitchRange;
     downKeySwitched_ = !region.downKeyswitch;
     upKeySwitched_ = true;
-    updateKeySwitched();
     previousKeySwitched_ = !region.usesPreviousKeySwitches();
     sequenceSwitched_ = !region.usesSequenceSwitches;
     pitchSwitched_ = true;
@@ -64,7 +63,8 @@ void Layer::reserveDelayedReleases()
 
 bool Layer::isSwitchedOn() const noexcept
 {
-    return keySwitched_ && previousKeySwitched_ && sequenceSwitched_ && pitchSwitched_
+    return lastKeySwitched_ && downKeySwitched_ && upKeySwitched_
+        && previousKeySwitched_ && sequenceSwitched_ && pitchSwitched_
         && programSwitched_ && bpmSwitched_ && aftertouchSwitched_ && ccSwitched_.all();
 }
 
