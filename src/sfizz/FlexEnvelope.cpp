@@ -118,6 +118,11 @@ void FlexEnvelope::start(unsigned triggerDelay)
     Impl& impl = *impl_;
     impl.delayFramesLeft_ = triggerDelay;
     impl.currentFramesUntilRelease_ = absl::nullopt;
+    if (impl.desc_->sustain < 0
+        || static_cast<size_t>(impl.desc_->sustain) >= impl.desc_->points.size()) {
+        impl.currentStageNumber_ = impl.desc_->points.size();
+        return;
+    }
     impl.advanceToStage(0);
 }
 
