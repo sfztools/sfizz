@@ -406,6 +406,7 @@ SFIZZ_EXPORTED_API bool sfizz_load_scala_string(sfizz_synth_t* synth, const char
 
 /**
  * @brief Sets the keyboard mapping from a KBM file loaded from the file system.
+ * @since 2.0.0
  *
  * It can run while the audio thread renders. The new notes use the tuning
  * from the next @b RT call, and the notes that play keep their pitch.
@@ -423,6 +424,7 @@ SFIZZ_EXPORTED_API bool sfizz_load_kbm_file(sfizz_synth_t* synth, const char* pa
 
 /**
  * @brief Sets the keyboard mapping from a KBM file loaded from memory.
+ * @since 2.0.0
  *
  * It can run while the audio thread renders. The new notes use the tuning
  * from the next @b RT call, and the notes that play keep their pitch.
@@ -1034,6 +1036,7 @@ SFIZZ_EXPORTED_API bool sfizz_should_reload_scala(sfizz_synth_t* synth);
 
 /**
  * @brief Check if the KBM file should be reloaded.
+ * @since 2.0.0
  *
  * Depending on the platform this can create file descriptors.
  *

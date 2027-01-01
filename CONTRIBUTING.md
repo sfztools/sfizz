@@ -69,7 +69,7 @@ See **[BUILDING.md](BUILDING.md)** for full instructions covering:
 
 ### Forking and creating pull requests
 
-We do development on the git `main` branch, and the releases are tags of this branch.
+We do development on the git `main` branch, and the releases are tags of this branch, see [RELEASING.md](RELEASING.md).
 We mostly avoid directly committing to the `main` branch and go through pull requests and issues for development-related discussion and choices.
 Try to have public and private discussion about development, and if such discussion happen on Discord, try to sum them up in a pull request or an issue that we can then refer to.
 Obviously, light technical questions can be asked freely in private, but the goal is to open the discussion for everyone to see.

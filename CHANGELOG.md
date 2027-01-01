@@ -109,6 +109,8 @@ This project tries to adhere to [Semantic Versioning][2].
 - `sync_beats` and `sync_offset`: while the host plays, a region waits for the
   next multiple of this number of beats to start (#1411).
 - `eqN_keytrack` and `eqN_keycenter` (#1413).
+- `delay_curveccN` and `offset_curveccN`, for the curves of `delay_onccN` and
+  `offset_onccN` (#1521).
 - `fileg_depthccN` and `pitcheg_depthccN`, the other names of
   `fileg_depth_onccN` and `pitcheg_depth_onccN` (#1451).
 - The `apf_1p` filter type, which was disabled as it was not stable (#1414).
@@ -264,6 +266,10 @@ This project tries to adhere to [Semantic Versioning][2].
   opcode with its `=`, and their names can have any character but spaces (#1352).
 - Faster rendering, in particular of the sample playback, and of the filters and
   EQs when nothing modulates them (#1361, #1364, #1366, #1408).
+- The delays, and the offsets modulated by CCs, are rounded to the closest sample
+  instead of the previous one (#1521).
+- The development is now on the `main` branch, which replaces `develop` and
+  `master`. Use a tag for the releases (#1507).
 - sfizz needs a C++17 compiler, CMake 3.19 and, on Apple systems, macOS 10.15 or
   iOS 13. CMake downloads the dependencies with CPM, or finds them on the system,
   and there are no Git submodules anymore. `generic.mk`, `dpf.mk` and `rack.mk` now
@@ -334,6 +340,8 @@ This project tries to adhere to [Semantic Versioning][2].
 
 ### Fixed
 
+- A region with several of `sw_last`, `sw_down` and `sw_up` only followed the one that
+  changed last. It now plays when all of them allow it (#1522).
 - With several LFOs or flex envelopes in a region, a CC on the depth of one of them
   could change the depth of the others (#1513).
 - Choking a note by another one with `off_by` started its `trigger=release` regions,

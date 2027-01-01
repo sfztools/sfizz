@@ -210,59 +210,70 @@ void Instrument::noteOnDispatch(int delay, const TriggerEvent& triggerEvent) noe
     activations.setPreviousNote(key);
 }
 
-void Instrument::startDelayedReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring,
-    std::vector<TriggerEvent>& delayedReleases) noexcept
+void Instrument::startDelayedReleases(int delay, SisterVoiceRingBuilder& ring) noexcept
 {
-    if (delayedReleases.empty())
+    if (delayedReleases_.empty())
         return;
 
-    const Region& region = layer->getRegion();
     const MidiState& midiState = resources_.getMidiState();
-
-    if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate)) {
-        delayedReleases.clear();
-        return;
-    }
-
-    if (region.rtDead) {
-        for (const TriggerEvent& noteOff : delayedReleases)
-            startVoice(layer, delay, noteOff, ring);
-
-        delayedReleases.clear();
-        return;
-    }
-
     releaseEvents_.clear();
     forEachActiveVoice([&](Voice& voice) {
-        TriggerEvent attackEvent = voice.getTriggerEvent();
-        if (attackEvent.type != TriggerEventType::NoteOn || !voice.eligibleForRelease()
-            || !region.keyRange.containsWithEnd(attackEvent.key)
-            || !region.velocityRange.containsWithEnd(attackEvent.value)) {
-            return;
-        }
-
-        const auto noteOff = std::find_if(delayedReleases.begin(), delayedReleases.end(), [&](const TriggerEvent& event) {
-            return event.number == attackEvent.number && event.key == attackEvent.key;
-        });
-        if (noteOff != delayedReleases.end()) {
-            // The pitch of the note can have changed since its start
-            attackEvent.pitch = noteOff->pitch;
+        const TriggerEvent attackEvent = voice.getTriggerEvent();
+        if (attackEvent.type == TriggerEventType::NoteOn && voice.eligibleForRelease())
             releaseEvents_.push_back(attackEvent);
-        }
     });
 
     std::sort(releaseEvents_.begin(), releaseEvents_.end(), [](const TriggerEvent& a, const TriggerEvent& b) {
         return a.noteOnId < b.noteOnId;
     });
-    for (const TriggerEvent& attackEvent : releaseEvents_) {
-        SisterVoiceRingBuilder attackRing;
-        const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, attackEvent.number, attackEvent.value,
-            attackEvent.key, attackEvent.pitch };
-        startVoice(layer, delay, noteOffEvent, attackRing);
+
+    size_t writeIdx = 0;
+    for (DelayedRelease& entry : delayedReleases_) {
+        const Region& region = entry.layer->getRegion();
+        if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate)) {
+            entry.notes->clear();
+            continue;
+        }
+
+        if (region.rtDead) {
+            for (const TriggerEvent& noteOff : *entry.notes)
+                startVoice(entry.layer, delay, noteOff, ring);
+
+            entry.notes->clear();
+            continue;
+        }
+
+        delayedReleases_[writeIdx++] = entry;
     }
 
+    delayedReleases_.resize(writeIdx);
+
+    for (const TriggerEvent& attackEvent : releaseEvents_) {
+        SisterVoiceRingBuilder attackRing;
+        for (const DelayedRelease& entry : delayedReleases_) {
+            const Region& region = entry.layer->getRegion();
+            if (!region.keyRange.containsWithEnd(attackEvent.key)
+                || !region.velocityRange.containsWithEnd(attackEvent.value)) {
+                continue;
+            }
+
+            const auto noteOff = std::find_if(entry.notes->begin(), entry.notes->end(), [&](const TriggerEvent& event) {
+                return event.number == attackEvent.number && event.key == attackEvent.key;
+            });
+            if (noteOff != entry.notes->end()) {
+                // The pitch of the note can have changed since its start
+                const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, attackEvent.number, attackEvent.value,
+                    attackEvent.key, noteOff->pitch };
+                startVoice(entry.layer, delay, noteOffEvent, attackRing);
+            }
+        }
+    }
+
+    for (DelayedRelease& entry : delayedReleases_)
+        entry.notes->clear();
+
+    delayedReleases_.clear();
     releaseEvents_.clear();
-    delayedReleases.clear();
 }
 
 void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedArg) noexcept
@@ -271,23 +282,29 @@ void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedAr
     TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
     const auto randValue = resources_.getRandom().eventValue(0.0f, 1.0f);
     MidiState& midiState = resources_.getMidiState();
+    delayedReleases_.clear();
     for (Layer* layer : activations.forCC(ccNumber)) {
         const Region& region = layer->getRegion();
-
-        if (region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold)
-            startDelayedReleases(layer, delay, ring, layer->delayedSustainReleases_);
+        const bool releaseSustain = region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold;
+        if (releaseSustain && !layer->delayedSustainReleases_.empty())
+            delayedReleases_.push_back({ layer, &layer->delayedSustainReleases_ });
 
         if (region.checkSostenuto && ccNumber == region.sostenutoCC && value < region.sostenutoThreshold) {
-            if (layer->sustainPressed_) {
+            if (layer->sustainPressed_ && !releaseSustain) {
                 for (const TriggerEvent& noteOff : layer->delayedSostenutoReleases_)
                     layer->delaySustainRelease(noteOff);
 
                 layer->delayedSostenutoReleases_.clear();
-            } else {
-                startDelayedReleases(layer, delay, ring, layer->delayedSostenutoReleases_);
+            } else if (!layer->delayedSostenutoReleases_.empty()) {
+                delayedReleases_.push_back({ layer, &layer->delayedSostenutoReleases_ });
             }
         }
+    }
 
+    startDelayedReleases(delay, ring);
+
+    for (Layer* layer : activations.forCC(ccNumber)) {
+        const Region& region = layer->getRegion();
         if (layer->registerCC(ccNumber, value, randValue, extendedArg)) {
             if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
                 continue;
@@ -340,6 +357,8 @@ void Instrument::collectPreloads()
     releaseLayers_.clear();
     releaseLayers_.reserve(layers.size());
     releaseEvents_.clear();
+    delayedReleases_.clear();
+    delayedReleases_.reserve(2 * layers.size());
     preloads.clear();
     absl::flat_hash_map<FileId, size_t> indices;
     for (const LayerPtr& layer : layers) {

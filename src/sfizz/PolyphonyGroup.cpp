@@ -11,6 +11,12 @@ void sfz::PolyphonyGroup::setPolyphonyLimit(unsigned limit) noexcept
     polyphonyLimit = limit;
 }
 
+void sfz::PolyphonyGroup::setNotePolyphonyRegion(const Region* region) noexcept
+{
+    if (notePolyphonyRegion_ == nullptr)
+        notePolyphonyRegion_ = region;
+}
+
 void sfz::PolyphonyGroup::registerVoice(Voice* voice) noexcept
 {
     if (absl::c_find(voices, voice) == voices.end())

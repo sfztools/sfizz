@@ -46,6 +46,8 @@ public:
      * @return unsigned
      */
     unsigned getPolyphonyLimit() const noexcept { return polyphonyLimit; }
+    void setNotePolyphonyRegion(const Region* region) noexcept;
+    const Region* getNotePolyphonyRegion() const noexcept { return notePolyphonyRegion_; }
     /**
      * @brief Returns the number of playing (unreleased) voices
      */
@@ -71,6 +73,7 @@ private:
     unsigned polyphonyLimit { config::maxVoices };
     std::vector<Voice*> voices;
     unsigned mostRecentStartStamp_ { 0 };
+    const Region* notePolyphonyRegion_ { nullptr };
 };
 
 }

@@ -150,6 +150,36 @@ TEST_CASE("[Activations] The keyswitches follow the notes")
         activations.setPreviousNote(51);
         CHECK(!layer.isSwitchedOn());
     }
+
+    SECTION("Combined keyswitches")
+    {
+        sfz::Layer other { 1, "", midiState };
+        region.lastKeyswitch = 30;
+        region.downKeyswitch = 35;
+        region.upKeyswitch = 36;
+        other.getRegion().lastKeyswitch = 31;
+        activations.setCurrentSwitch(30);
+        activations.add(layer);
+        activations.add(other);
+        CHECK(!layer.isSwitchedOn());
+
+        midiState.noteOnEvent(0, 35, 1.0f);
+        activations.resetKeyswitches(layer, &midiState);
+        CHECK(layer.isSwitchedOn());
+
+        midiState.noteOnEvent(0, 36, 1.0f);
+        activations.resetKeyswitches(layer, &midiState);
+        CHECK(!layer.isSwitchedOn());
+
+        midiState.noteOffEvent(0, 36, 0.0f);
+        activations.resetKeyswitches(layer, &midiState);
+        CHECK(layer.isSwitchedOn());
+
+        activations.noteOn(31);
+        CHECK(!layer.isSwitchedOn());
+        activations.resetKeyswitches(layer, &midiState);
+        CHECK(!layer.isSwitchedOn());
+    }
 }
 
 TEST_CASE("[Activations] The keyswitches of the previous version of a file")

@@ -162,6 +162,66 @@ TEST_CASE("[Polyphony] note_polyphony counts the regions of the same polyphony g
     REQUIRE( synth.velocities() == (sameGroup ? Velocities { 63 } : Velocities { 63, 63 }) );
 }
 
+TEST_CASE("[Polyphony] note_polyphony of the first region applies to later regions of the same note", "[polyphony]")
+{
+    const bool sameGroup = GENERATE(true, false);
+    CAPTURE(sameGroup);
+    api::Synth synth { std::string(R"(<region> sample=*sine key=60 group=1 note_polyphony=1
+<region> sample=*saw key=60 group=)") + (sameGroup ? "1" : "2") };
+    synth.noteOn(0, 60, 64);
+    synth.settle();
+    if (sameGroup)
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    else
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+}
+
+TEST_CASE("[Polyphony] note_polyphony of a later region does not steal earlier regions of the same note", "[polyphony]")
+{
+    api::Synth synth { R"(<region> sample=*sine key=60
+<region> sample=*saw key=60 note_polyphony=1)" };
+    synth.noteOn(0, 60, 64);
+    synth.settle();
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+}
+
+TEST_CASE("[Polyphony] note_polyphony of a middle region does not steal earlier regions of the same note", "[polyphony]")
+{
+    api::Synth synth { R"(<region> sample=*sine key=60
+<region> sample=*sine key=60 transpose=12 note_polyphony=1
+<region> sample=*sine key=60 transpose=24)" };
+    synth.noteOn(0, 60, 64);
+    synth.settle();
+    REQUIRE( synth.numPlayingVoices() == 3 );
+}
+
+TEST_CASE("[Polyphony] note_selfmask of the first region applies to later regions and earlier notes", "[polyphony]")
+{
+    const bool selfMask = GENERATE(true, false);
+    CAPTURE(selfMask);
+    api::Synth synth { std::string(R"(<group> key=60 ampeg_release=5
+<region> sample=*sine note_polyphony=1 note_selfmask=)") + (selfMask ? "on" : "off") + R"(
+<region> sample=*saw note_selfmask=)" + (selfMask ? "off" : "on") };
+    synth.noteOn(0, 60, 64);
+    synth.render();
+    synth.noteOn(0, 60, 20);
+    synth.settle();
+    if (selfMask)
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*saw" } );
+    else
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+}
+
+TEST_CASE("[Polyphony] note_polyphony of an end=-1 first region applies to later regions", "[polyphony]")
+{
+    api::Synth synth { R"(<region> sample=*silence key=60 end=-1 note_polyphony=1 note_selfmask=off
+<region> sample=*sine key=60
+<region> sample=*saw key=60)" };
+    synth.noteOn(0, 60, 64);
+    synth.settle();
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+}
+
 TEST_CASE("[Polyphony] note_polyphony counts the regions of other keyswitches, in the same polyphony group", "[polyphony][keyswitch]") // #352
 {
     const bool sameGroup = GENERATE(true, false);
@@ -204,7 +264,7 @@ TEST_CASE("[Polyphony] note_polyphony applies to the release voices that the sus
 {
     api::Synth synth { R"(
         <region> key=48 sample=*sine
-        <region> key=48 note_polyphony=1 sample=*saw trigger=release ampeg_attack=1 ampeg_decay=1
+        <region> key=48 group=1 note_polyphony=1 sample=*saw trigger=release ampeg_attack=1 ampeg_decay=1
     )" };
     const bool louder = GENERATE(true, false);
     CAPTURE(louder);
@@ -224,6 +284,296 @@ TEST_CASE("[Polyphony] note_polyphony applies to the release voices that the sus
         REQUIRE( synth.voices() == Voices { { "note_off", 48, 63 } } );
     else
         REQUIRE( synth.voices() == Voices { { "note_off", 48, 61 }, { "note_off", 48, 62 }, { "note_off", 48, 63 } } );
+}
+
+TEST_CASE("[Polyphony] note_polyphony of the first region in a group applies to release_key voices", "[polyphony][release]")
+{
+    SECTION("First region limited")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*sine trigger=release_key note_polyphony=1 note_selfmask=off
+            <region> sample=*saw trigger=release_key
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.noteOff(10, 60);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
+
+    SECTION("Last region limited")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*sine trigger=release_key
+            <region> sample=*saw trigger=release_key note_polyphony=1 note_selfmask=off
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.noteOff(10, 60);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+    }
+
+    SECTION("Separate groups")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*sine trigger=release_key group=1 note_polyphony=1 note_selfmask=off
+            <region> sample=*saw trigger=release_key group=2
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.noteOff(10, 60);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+    }
+}
+
+TEST_CASE("[Polyphony] note_polyphony of the first region in a group applies to release voices", "[polyphony][release][sustain]")
+{
+    const bool sustain = GENERATE(false, true);
+    CAPTURE(sustain);
+    const auto playRelease = [sustain](api::Synth& synth) {
+        if (sustain)
+            synth.cc(0, 64, 127);
+
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.noteOff(0, 60);
+        if (sustain) {
+            synth.render();
+            synth.cc(0, 64, 0);
+        }
+
+        synth.settle();
+    };
+
+    SECTION("Unlimited attack region first in group 0 leaves releases unlimited")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*silence
+            <region> sample=*sine trigger=release note_polyphony=1 note_selfmask=off
+            <region> sample=*saw trigger=release
+        )" };
+        playRelease(synth);
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+    }
+
+    SECTION("Limited attack region first in group 0 limits releases")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*silence note_polyphony=1 note_selfmask=off
+            <region> sample=*sine trigger=release
+            <region> sample=*saw trigger=release
+        )" };
+        playRelease(synth);
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
+
+    SECTION("Attack in another group does not override release group's first region")
+    {
+        api::Synth limited { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*silence group=2
+            <region> sample=*sine trigger=release group=1 note_polyphony=1 note_selfmask=off
+            <region> sample=*saw trigger=release group=1
+        )" };
+        playRelease(limited);
+        REQUIRE( limited.playingSamples() == std::vector<std::string> { "*saw" } );
+
+        api::Synth unlimited { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*silence group=2
+            <region> sample=*sine trigger=release group=1
+            <region> sample=*saw trigger=release group=1 note_polyphony=1 note_selfmask=off
+        )" };
+        playRelease(unlimited);
+        REQUIRE( unlimited.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+    }
+}
+
+TEST_CASE("[Polyphony] Unmatched first region sets note_polyphony and note_selfmask for its group", "[polyphony]")
+{
+    SECTION("Attack unmatched by key (limited)")
+    {
+        api::Synth synth { R"(
+            <region> sample=*silence key=70 note_polyphony=1 note_selfmask=off
+            <region> sample=*sine key=60
+            <region> sample=*saw key=60
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
+
+    SECTION("Attack unmatched by velocity (limited)")
+    {
+        api::Synth synth { R"(
+            <region> sample=*silence key=60 lovel=1 hivel=10 note_polyphony=1 note_selfmask=off
+            <region> sample=*sine key=60
+            <region> sample=*saw key=60
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
+
+    SECTION("Attack unmatched by key (unlimited)")
+    {
+        api::Synth synth { R"(
+            <region> sample=*silence key=70
+            <region> sample=*sine key=60 note_polyphony=1 note_selfmask=off
+            <region> sample=*saw key=60
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+    }
+
+    SECTION("Attack unmatched first region sets note_selfmask")
+    {
+        const bool mask = GENERATE(true, false);
+        CAPTURE(mask);
+        api::Synth masked { R"(
+            <group> ampeg_release=5 off_mode=fast
+            <region> sample=*silence key=70 note_polyphony=1 note_selfmask=on
+            <region> sample=*sine key=60 note_selfmask=off
+        )" };
+        api::Synth unmasked { R"(
+            <group> ampeg_release=5 off_mode=fast
+            <region> sample=*silence key=70 note_polyphony=1 note_selfmask=off
+            <region> sample=*sine key=60 note_selfmask=on
+        )" };
+        api::Synth& synth = mask ? masked : unmasked;
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.noteOn(0, 60, 20);
+        synth.settle();
+        REQUIRE( synth.velocities() == (mask ? Velocities { 20, 64 } : Velocities { 20 }) );
+    }
+
+    SECTION("Release_key unmatched first region sets note_selfmask")
+    {
+        const bool mask = GENERATE(true, false);
+        CAPTURE(mask);
+        api::Synth masked { R"(
+            <group> ampeg_release=5 off_mode=fast
+            <region> sample=*silence key=70 note_polyphony=1 note_selfmask=on
+            <region> sample=*sine key=60 trigger=release_key note_selfmask=off
+        )" };
+        api::Synth unmasked { R"(
+            <group> ampeg_release=5 off_mode=fast
+            <region> sample=*silence key=70 note_polyphony=1 note_selfmask=off
+            <region> sample=*sine key=60 trigger=release_key note_selfmask=on
+        )" };
+        api::Synth& synth = mask ? masked : unmasked;
+        synth.noteOn(0, 60, 64);
+        synth.noteOff(10, 60);
+        synth.render();
+        synth.noteOn(0, 60, 20);
+        synth.noteOff(10, 60);
+        synth.settle();
+        REQUIRE( synth.velocities() == (mask ? Velocities { 20, 64 } : Velocities { 20 }) );
+    }
+}
+
+TEST_CASE("[Polyphony] Empty group header does not set note_polyphony for later regions", "[polyphony]")
+{
+    SECTION("Empty header is ignored")
+    {
+        api::Synth synth { R"(
+            <group> group=1 note_polyphony=1 note_selfmask=off
+            <group> key=60 group=1 ampeg_release=5 off_mode=fast
+            <region> sample=*sine
+            <region> sample=*saw
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+    }
+
+    SECTION("First region across two group headers with the same ID wins")
+    {
+        api::Synth synth { R"(
+            <group> key=60 group=1 ampeg_release=5 off_mode=fast note_polyphony=1 note_selfmask=off
+            <region> sample=*sine
+            <group> key=60 group=1 ampeg_release=5 off_mode=fast
+            <region> sample=*saw
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
+}
+
+TEST_CASE("[Polyphony] First region note_polyphony numeric limit wins over later regions", "[polyphony]")
+{
+    SECTION("Limit 2 before limit 1 keeps 2")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*sine trigger=release_key note_polyphony=2 note_selfmask=off
+            <region> sample=*saw trigger=release_key note_polyphony=1 note_selfmask=off
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.noteOff(10, 60);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+    }
+
+    SECTION("Limit 1 before limit 2 keeps 1")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*sine trigger=release_key note_polyphony=1 note_selfmask=off
+            <region> sample=*saw trigger=release_key note_polyphony=2 note_selfmask=off
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.noteOff(10, 60);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
+}
+
+TEST_CASE("[Polyphony] note_polyphony of the first region in a group applies to CC triggers", "[polyphony][cc]")
+{
+    SECTION("First CC region limited")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*sine on_locc20=127 on_hicc20=127 note_polyphony=1 note_selfmask=off
+            <region> sample=*saw on_locc20=127 on_hicc20=127
+        )" };
+        synth.cc(0, 20, 127);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
+
+    SECTION("Last CC region limited")
+    {
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast
+            <region> sample=*sine on_locc20=127 on_hicc20=127
+            <region> sample=*saw on_locc20=127 on_hicc20=127 note_polyphony=1 note_selfmask=off
+        )" };
+        synth.cc(0, 20, 127);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+    }
+
+    SECTION("Unmatched first region limits CC regions")
+    {
+        api::Synth synth { R"(
+            <group> ampeg_release=5 off_mode=fast
+            <region> sample=*silence key=70 note_polyphony=1 note_selfmask=off
+            <region> sample=*sine key=60 on_locc20=127 on_hicc20=127
+            <region> sample=*saw key=60 on_locc20=127 on_hicc20=127
+        )" };
+        synth.cc(0, 20, 127);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
 }
 
 TEST_CASE("[Polyphony] A note and its release voice choke each other", "[polyphony][choke]") // #634
