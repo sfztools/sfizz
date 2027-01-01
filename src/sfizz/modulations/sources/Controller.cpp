@@ -141,7 +141,7 @@ bool ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceI
         }
     case ExtendedCCs::keyboardNoteNumber: {
             const auto voice = impl_->voiceManager_->getVoiceById(voiceId);
-            const float fillValue = voice ? normalize7Bits(voice->getTriggerEvent().number) : 0.0f;
+            const float fillValue = voice ? normalize7Bits(voice->getTriggerEvent().key) : 0.0f;
             sfz::fill(buffer, quantize(transformValue(fillValue)));
             canShortcut = true;
             break;
@@ -210,6 +210,32 @@ bool ControllerSource::generate(const ModKey& sourceKey, NumericId<Voice> voiceI
     }
 
     return canShortcut;
+}
+
+bool ControllerSource::generatePerNote(const ModKey& sourceKey, NumericId<Voice> voiceId, absl::Span<float> buffer, bool& constant)
+{
+    const MidiState& midiState = impl_->res_->getMidiState();
+    if (!midiState.hasPerNoteCCs())
+        return false;
+
+    const Voice* voice = impl_->voiceManager_->getVoiceById(voiceId);
+    if (!voice)
+        return false;
+
+    const ModKey::Parameters p = sourceKey.parameters();
+    const EventVector* events = midiState.getPerNoteCCEvents(voice->getTriggerEvent().perNoteNumber(), p.cc);
+    if (!events)
+        return false;
+
+    if (p.cc == ExtendedCCs::pitchBend || p.cc == ExtendedCCs::channelAftertouch) {
+        linearEnvelope(*events, buffer, [](float x) { return x; }, p.step);
+    } else {
+        const Curve& curve = impl_->curves_->getCurve(p.curve);
+        linearEnvelope(*events, buffer, [&curve, &p](float x) { return curve.evalCC(p.cc, x); }, p.step);
+    }
+
+    constant = events->size() == 1;
+    return true;
 }
 
 } // namespace sfz

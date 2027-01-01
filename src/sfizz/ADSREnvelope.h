@@ -31,8 +31,10 @@ public:
      * @param curveSet the curves of the instrument the region belongs to
      * @param delay
      * @param velocity
+     * @param sampleRate
+     * @param perNoteNumber the note whose per-note CCs apply, or -1
      */
-    void reset(const EGDescription& desc, const Region& region, const CurveSet& curveSet, int delay, float velocity, float sampleRate) noexcept;
+    void reset(const EGDescription& desc, const Region& region, const CurveSet& curveSet, int delay, float velocity, float sampleRate, int perNoteNumber = -1) noexcept;
     /**
      * @brief Reset the envelope to idle and release references to the instrument.
      */
@@ -134,6 +136,7 @@ private:
     const MidiState& midiState_;
     const CurveSet* curveSet_ { nullptr };
     float triggerVelocity_ { 0.0f };
+    int perNoteNumber_ { -1 };
     bool dynamic_ { false };
     int delay { 0 };
     Float attackStep { 0 };

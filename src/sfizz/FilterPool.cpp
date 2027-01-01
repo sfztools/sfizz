@@ -24,7 +24,7 @@ void sfz::FilterHolder::reset()
     prepared = false;
 }
 
-void sfz::FilterHolder::setup(ModMatrix& modMatrix, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber, float velocity)
+void sfz::FilterHolder::setup(ModMatrix& modMatrix, const CurveSet& curves, const Region& region, unsigned filterId, int noteNumber, float velocity, int perNoteNumber)
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
     ASSERT(filterId < region.filters.size());
@@ -42,10 +42,11 @@ void sfz::FilterHolder::setup(ModMatrix& modMatrix, const CurveSet& curves, cons
     const auto keytrack = description->keytrack * float(noteNumber - description->keycenter);
     baseCutoff *= centsFactor(keytrack);
 
+    const VoiceCCs ccs { resources.getMidiState(), perNoteNumber };
     auto veltrack = description->veltrack;
     for (const auto& mod : description->veltrackCC) {
         const auto& curve = curves.getCurve(mod.data.curve);
-        const float value = resources.getMidiState().getCCValue(mod.cc);
+        const float value = ccs.getCCValue(mod.cc);
         veltrack += curve.evalCC(mod.cc, value) * mod.data.modifier;
     }
     baseCutoff *= centsFactor(veltrack * velocity);

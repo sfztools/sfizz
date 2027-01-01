@@ -592,6 +592,14 @@ TEST_CASE("[RTSafety] Synth MIDI events and renderBlock are RT-safe")
         synth.noteOn(0, 66, 100);
         synth.hdcc(0, 7, 0.8f);
         synth.pitchWheel(0, 1024);
+        synth.hdNoteOnWithPitch(0, 5, 60.5f, 1.0f);
+        // More than the room for a note, for the CCs and for their events
+        for (int delay = 0; delay < 200; ++delay) {
+            synth.hdNoteBasePitch(delay, 5, 61.0f);
+            synth.hdPerNotePitchWheel(delay, 5, 0.5f);
+            for (int cc = 1; cc < 40; ++cc)
+                synth.perNoteHdcc(delay, 5, cc, 0.5f);
+        }
         for (int block = 0; block < 8; ++block)
             synth.renderBlock(buffer);
 

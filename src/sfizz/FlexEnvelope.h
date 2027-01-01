@@ -47,8 +47,10 @@ public:
 
     /**
        Start processing an EG as a region is triggered.
+
+       @param perNoteNumber the note whose per-note CCs apply, or -1
      */
-    void start(unsigned triggerDelay);
+    void start(unsigned triggerDelay, int perNoteNumber = -1);
 
     /**
        Release the EG.

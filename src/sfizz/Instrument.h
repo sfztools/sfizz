@@ -318,22 +318,19 @@ struct Instrument {
      * @brief Check all regions and start voices for note on events
      *
      * @param delay
-     * @param noteNumber
-     * @param velocity
-     * @param noteOnId the serial number of the note, see TriggerEvent::noteOnId
+     * @param triggerEvent
      */
-    void noteOnDispatch(int delay, int noteNumber, float velocity, uint64_t noteOnId) noexcept;
+    void noteOnDispatch(int delay, const TriggerEvent& triggerEvent) noexcept;
 
     /**
      * @brief Check all regions and start voices for note off events. This does
      * not release the voices of the note.
      *
      * @param delay
-     * @param noteNumber
-     * @param velocity
+     * @param triggerEvent
      * @param wasPressed whether the key was pressed before this event
      */
-    void noteOffDispatch(int delay, int noteNumber, float velocity, bool wasPressed) noexcept;
+    void noteOffDispatch(int delay, const TriggerEvent& triggerEvent, bool wasPressed) noexcept;
 
     /**
      * @brief Check all regions and start voices for cc events. This does not
@@ -454,7 +451,7 @@ private:
 
     struct DelayedRelease {
         Layer* layer { nullptr };
-        std::vector<std::pair<int, float>>* notes { nullptr };
+        std::vector<TriggerEvent>* notes { nullptr };
     };
 
     Resources& resources_;

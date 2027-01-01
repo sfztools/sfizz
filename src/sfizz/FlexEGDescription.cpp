@@ -96,7 +96,7 @@ void FlexEGs::clearUnusedCurves()
 }
 
 ///
-float FlexEGPoint::getTime(const MidiState& state, int delay) const noexcept
+float FlexEGPoint::getTime(const VoiceCCs& state, int delay) const noexcept
 {
     float returnedValue { time };
     for (const CCData<float>& mod : ccTime)
@@ -104,7 +104,7 @@ float FlexEGPoint::getTime(const MidiState& state, int delay) const noexcept
     return returnedValue;
 }
 
-float FlexEGPoint::getLevel(const MidiState& state, int delay) const noexcept
+float FlexEGPoint::getLevel(const VoiceCCs& state, int delay) const noexcept
 {
     float returnedValue { level };
     for (const CCData<float>& mod : ccLevel)

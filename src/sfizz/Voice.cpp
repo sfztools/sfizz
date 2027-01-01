@@ -299,6 +299,13 @@ struct Voice::Impl
      * @return true if the pitch is constant over the block
      */
     bool pitchEnvelope(absl::Span<float> pitchSpan) noexcept;
+    /**
+     * @brief Add the changes of the pitch of the note since its start, in cents
+     *
+     * @param pitchSpan
+     * @return whether the change is constant over the span
+     */
+    bool addGlide(absl::Span<float> pitchSpan) noexcept;
 
     /**
      * @brief Initialize frequency and gain coefficients for the oscillators.
@@ -396,6 +403,11 @@ struct Voice::Impl
     float baseGain_ { 1.0 };
     float baseFrequency_ { 440.0 };
     uint8_t pitchKeycenter_ { Default::key };
+
+    // The pitch of the note can change after its start
+    float startPitch_ { 0.0 };
+    float glideInCents_ { 0.0 };
+    unsigned noteOnCount_ { 0 };
 
     float floatPositionOffset_ { 0.0f };
     int sourcePosition_ { 0 };
@@ -588,8 +600,13 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
     impl.region_ = &region;
 
     impl.triggerEvent_ = event;
-    if (impl.triggerEvent_.type == TriggerEventType::CC)
+    if (impl.triggerEvent_.type == TriggerEventType::CC) {
         impl.triggerEvent_.number = region.pitchKeycenter;
+        impl.triggerEvent_.key = region.pitchKeycenter;
+    }
+
+    const int perNoteNumber = impl.triggerEvent_.perNoteNumber();
+    const VoiceCCs ccs { midiState, perNoteNumber };
 
     if (region.velocityOverride == VelocityOverride::previous)
         impl.triggerEvent_.value = midiState.getVelocityOverride();
@@ -605,7 +622,7 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
 
     impl.triggerDelay_ = delay;
     impl.firstFill_ = true;
-    const double delaySamples = static_cast<double>(regionDelay(region, midiState, curveSet, random)) * impl.sampleRate_;
+    const double delaySamples = static_cast<double>(regionDelay(region, ccs, curveSet, random)) * impl.sampleRate_;
     impl.initialDelay_ = delay + static_cast<int>(std::llround(delaySamples));
     if (region.syncBeats > 0.0f) {
         const BeatClock& beatClock = resources.getBeatClock();
@@ -675,45 +692,53 @@ bool Voice::startVoice(Instrument& instrument, Layer& layer, int delay, const Tr
         }
         impl.updateLoopInformation();
         impl.speedRatio_ = static_cast<float>(impl.currentPromise_->information.sampleRate / impl.sampleRate_);
-        impl.sourcePosition_ = sampleOffset(region, midiState, curveSet, random);
+        impl.sourcePosition_ = sampleOffset(region, ccs, curveSet, random);
         if (instrument.oversampling > 1) {
             for (Downsampler& downsampler : impl.downsamplers_)
                 downsampler.clear();
         }
     }
 
-    // do Scala retuning and reconvert the frequency into a 12TET key number
+    // do Scala retuning and reconvert the frequency into a 12TET key number,
+    // unless the note has its own pitch
     Tuning& tuning = resources.getTuning();
-    const float numberRetuned = tuning.getKeyFractional12TET(impl.triggerEvent_.number);
+    const absl::optional<float> notePitch = impl.triggerEvent_.pitch;
+    const float numberRetuned = notePitch ? *notePitch : tuning.getKeyFractional12TET(impl.triggerEvent_.key);
+    impl.startPitch_ = numberRetuned;
+    impl.noteOnCount_ = midiState.getNoteOnCount(perNoteNumber);
+    impl.glideInCents_ = 0.0f;
 
-    impl.pitchRatio_ = basePitchVariation(region, numberRetuned, impl.triggerEvent_.value, midiState, curveSet, random);
+    impl.pitchRatio_ = basePitchVariation(region, numberRetuned, impl.triggerEvent_.value, ccs, curveSet, random);
 
     // apply stretch tuning if set
-    if (absl::optional<StretchTuning>& stretch = resources.getStretch())
+    absl::optional<StretchTuning>& stretch = resources.getStretch();
+    if (stretch && !notePitch)
         impl.pitchRatio_ *= stretch->getRatioForFractionalKey(numberRetuned);
 
     impl.pitchKeycenter_ = region.pitchKeycenter;
     impl.baseVolumedB_ = baseVolumedB(region, midiState, impl.triggerEvent_.number, random);
     impl.baseGain_ = region.getBaseGain();
     if (impl.triggerEvent_.type != TriggerEventType::CC || region.velocityOverride == VelocityOverride::previous)
-        impl.baseGain_ *= noteGain(region, impl.triggerEvent_.number, impl.triggerEvent_.value, midiState, curveSet);
+        impl.baseGain_ *= noteGain(region, impl.triggerEvent_.key, impl.triggerEvent_.value, ccs, curveSet);
 
     impl.gainSmoother_.reset();
     impl.resetCrossfades();
 
     for (unsigned i = 0; i < region.filters.size(); ++i) {
-        impl.filters_[i].setup(*instrument.modMatrix, instrument.curves, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.filters_[i].setup(*instrument.modMatrix, instrument.curves, region, i, impl.triggerEvent_.key, impl.triggerEvent_.value, perNoteNumber);
     }
 
     for (unsigned i = 0; i < region.equalizers.size(); ++i) {
-        impl.equalizers_[i].setup(*instrument.modMatrix, region, i, impl.triggerEvent_.number, impl.triggerEvent_.value);
+        impl.equalizers_[i].setup(*instrument.modMatrix, region, i, impl.triggerEvent_.key, impl.triggerEvent_.value);
     }
 
-    impl.baseFrequency_ = tuning.getFrequencyOfKey(impl.triggerEvent_.number);
-    impl.sampleEnd_ = int(sampleEnd(region, midiState));
+    impl.baseFrequency_ = notePitch
+        ? 440.0f * centsFactor(config::centPerSemitone * (*notePitch - 69.0f))
+        : tuning.getFrequencyOfKey(impl.triggerEvent_.key);
+    impl.sampleEnd_ = int(sampleEnd(region, ccs));
     impl.sampleSize_ = impl.sampleEnd_- impl.sourcePosition_ - 1;
     impl.bendSmoother_.setSmoothing(region.bendSmooth, impl.sampleRate_);
-    impl.bendSmoother_.reset(region.getBendInCents(midiState.getPitchBend()));
+    impl.bendSmoother_.reset(region.getBendInCents(midiState.getPitchBend() + midiState.getPerNotePitchBend(perNoteNumber)));
 
     instrument.modMatrix->initVoice(impl.id_, region.getId(), impl.initialDelay_);
     impl.saveModulationTargets(&region);
@@ -1054,15 +1079,15 @@ void Voice::Impl::resetCrossfades() noexcept
     float xfadeValue { 1.0f };
     const auto xfCurve = region_->crossfadeCCCurve;
 
-    MidiState& midiState = resources_.getMidiState();
+    const VoiceCCs ccs { resources_.getMidiState(), triggerEvent_.perNoteNumber() };
 
     for (const auto& mod : region_->crossfadeCCInRange) {
-        const auto value = midiState.getCCValue(mod.cc);
+        const auto value = ccs.getCCValue(mod.cc);
         xfadeValue *= crossfadeIn(mod.data, value, xfCurve);
     }
 
     for (const auto& mod : region_->crossfadeCCOutRange) {
-        const auto value = midiState.getCCValue(mod.cc);
+        const auto value = ccs.getCCValue(mod.cc);
         xfadeValue *= crossfadeOut(mod.data, value, xfCurve);
     }
 
@@ -1091,7 +1116,7 @@ bool Voice::Impl::applyCrossfades(absl::Span<float> modulationSpan) noexcept
 
     bool canShortcut = true;
     for (const auto& mod : region_->crossfadeCCInRange) {
-        const auto& events = midiState.getCCEvents(mod.cc);
+        const auto& events = midiState.getCCEvents(mod.cc, triggerEvent_.perNoteNumber());
         canShortcut &= (events.size() == 1);
         linearEnvelope(events, *tempSpan, [&](float x) {
             return crossfadeIn(mod.data, x, xfCurve);
@@ -1100,7 +1125,7 @@ bool Voice::Impl::applyCrossfades(absl::Span<float> modulationSpan) noexcept
     }
 
     for (const auto& mod : region_->crossfadeCCOutRange) {
-        const auto& events = midiState.getCCEvents(mod.cc);
+        const auto& events = midiState.getCCEvents(mod.cc, triggerEvent_.perNoteNumber());
         canShortcut &= (events.size() == 1);
         linearEnvelope(events, *tempSpan, [&](float x) {
             return crossfadeOut(mod.data, x, xfCurve);
@@ -2300,12 +2325,12 @@ void Voice::Impl::updateLoopInformation() noexcept
         return;
 
     const Region& region = *region_;
-    MidiState& midiState = resources_.getMidiState();
+    const VoiceCCs ccs { resources_.getMidiState(), triggerEvent_.perNoteNumber() };
     const FileInformation& info = currentPromise_->information;
     const double rate = info.sampleRate;
 
-    const int64_t start = static_cast<int64_t>(loopStart(region, midiState));
-    const int64_t end = max(static_cast<int64_t>(loopEnd(region, midiState)), start);
+    const int64_t start = static_cast<int64_t>(loopStart(region, ccs));
+    const int64_t end = max(static_cast<int64_t>(loopEnd(region, ccs)), start);
     const int64_t size = end + 1 - start;
     const int64_t maxInt = std::numeric_limits<int>::max();
 
@@ -2555,7 +2580,7 @@ bool Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
     const size_t numFrames = pitchSpan.size();
 
     const MidiState& midiState = resources_.getMidiState();
-    const EventVector& events = midiState.getPitchEvents();
+    const EventVector& events = midiState.getPitchEvents(triggerEvent_.perNoteNumber());
     const auto bendLambda = [this](float bend) {
         return region_->getBendInCents(bend);
     };
@@ -2566,6 +2591,7 @@ bool Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
         linearEnvelope(events, pitchSpan, bendLambda);
     const bool constantBend = events.size() == 1;
     const bool copied = bendSmoother_.process(pitchSpan, pitchSpan, constantBend);
+    const bool constantGlide = addGlide(pitchSpan);
 
     ModMatrix& mm = *instrument_->modMatrix;
 
@@ -2573,7 +2599,36 @@ bool Voice::Impl::pitchEnvelope(absl::Span<float> pitchSpan) noexcept
     if (mod)
         add<float>(mod.span(numFrames), pitchSpan);
 
-    return constantBend && copied && mod.constant;
+    return constantBend && copied && constantGlide && mod.constant;
+}
+
+bool Voice::Impl::addGlide(absl::Span<float> pitchSpan) noexcept
+{
+    const MidiState& midiState = resources_.getMidiState();
+    const int note = triggerEvent_.perNoteNumber();
+
+    // Once the note starts again, its pitch is the one of the new voices
+    if (midiState.getNotePitch(note) && midiState.getNoteOnCount(note) == noteOnCount_) {
+        const EventVector& events = midiState.getNotePitchEvents(note);
+        const auto toCents = [this](float pitch) {
+            return region_->pitchKeytrack * (pitch - startPitch_);
+        };
+
+        glideInCents_ = toCents(events.back().value);
+        if (events.size() > 1) {
+            auto glide = resources_.getBufferPool().getBuffer(pitchSpan.size());
+            if (glide) {
+                linearEnvelope(events, *glide, toCents);
+                add<float>(*glide, pitchSpan);
+                return false;
+            }
+        }
+    }
+
+    if (glideInCents_ != 0.0f)
+        add1<float>(glideInCents_, pitchSpan);
+
+    return true;
 }
 
 void Voice::Impl::resetSmoothers() noexcept

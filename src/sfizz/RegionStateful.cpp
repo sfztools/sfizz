@@ -12,9 +12,9 @@ namespace sfz {
 
 namespace {
 
-float ccMultiplier(int cc, uint8_t curveIndex, bool curveExplicit, const MidiState& midiState, const CurveSet& curveSet) noexcept
+float ccMultiplier(int cc, uint8_t curveIndex, bool curveExplicit, const VoiceCCs& ccs, const CurveSet& curveSet) noexcept
 {
-    const float value = midiState.getCCValue(cc);
+    const float value = ccs.getCCValue(cc);
     if (curveIndex == Default::curveCC && !curveExplicit)
         return value;
 
@@ -35,11 +35,11 @@ float baseVolumedB(const Region& region, const MidiState& midiState, int noteNum
 }
 
 
-uint64_t sampleOffset(const Region& region, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept
+uint64_t sampleOffset(const Region& region, const VoiceCCs& ccs, const CurveSet& curveSet, RandomGenerators& random) noexcept
 {
     double finalOffset = region.offset + random.eventInteger(0, region.offsetRandom);
     for (const auto& mod : region.offsetCC)
-        finalOffset += static_cast<double>(mod.data.modifier) * ccMultiplier(mod.cc, mod.data.curve, mod.data.curveExplicit, midiState, curveSet);
+        finalOffset += static_cast<double>(mod.data.modifier) * ccMultiplier(mod.cc, mod.data.curve, mod.data.curveExplicit, ccs, curveSet);
 
     const double clampedOffset = clamp(finalOffset,
         static_cast<double>(Default::offset.bounds.getStart()),
@@ -47,47 +47,47 @@ uint64_t sampleOffset(const Region& region, const MidiState& midiState, const Cu
     return static_cast<uint64_t>(std::llround(clampedOffset));
 }
 
-float regionDelay(const Region& region, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept
+float regionDelay(const Region& region, const VoiceCCs& ccs, const CurveSet& curveSet, RandomGenerators& random) noexcept
 {
     float finalDelay { region.delay };
     finalDelay += random.eventValue(0.0f, region.delayRandom);
     for (const auto& mod : region.delayCC)
-        finalDelay += mod.data.modifier * ccMultiplier(mod.cc, mod.data.curve, mod.data.curveExplicit, midiState, curveSet);
+        finalDelay += mod.data.modifier * ccMultiplier(mod.cc, mod.data.curve, mod.data.curveExplicit, ccs, curveSet);
 
     return Default::delay.bounds.clamp(finalDelay);
 }
 
-uint32_t sampleEnd(const Region& region, MidiState& midiState) noexcept
+uint32_t sampleEnd(const Region& region, const VoiceCCs& ccs) noexcept
 {
     int64_t end = region.sampleEnd;
     for (const auto& mod: region.endCC)
-        end += static_cast<int64_t>(mod.data * midiState.getCCValue(mod.cc));
+        end += static_cast<int64_t>(mod.data * ccs.getCCValue(mod.cc));
 
     end = clamp(end, int64_t { 0 }, region.sampleEnd);
     return static_cast<uint32_t>(end);
 }
 
-uint32_t loopStart(const Region& region, MidiState& midiState) noexcept
+uint32_t loopStart(const Region& region, const VoiceCCs& ccs) noexcept
 {
     auto start = region.loopRange.getStart();
     for (const auto& mod: region.loopStartCC)
-        start += static_cast<int64_t>(mod.data * midiState.getCCValue(mod.cc));
+        start += static_cast<int64_t>(mod.data * ccs.getCCValue(mod.cc));
 
     start = clamp(start, int64_t { 0 }, region.sampleEnd);
     return static_cast<uint32_t>(start);
 }
 
-uint32_t loopEnd(const Region& region, MidiState& midiState) noexcept
+uint32_t loopEnd(const Region& region, const VoiceCCs& ccs) noexcept
 {
     auto end = region.loopRange.getEnd();
     for (const auto& mod: region.loopEndCC)
-        end += static_cast<int64_t>(mod.data * midiState.getCCValue(mod.cc));
+        end += static_cast<int64_t>(mod.data * ccs.getCCValue(mod.cc));
 
     end = clamp(end, int64_t { 0 }, region.sampleEnd);
     return static_cast<uint32_t>(end);
 }
 
-float noteGain(const Region& region, int noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet) noexcept
+float noteGain(const Region& region, int noteNumber, float velocity, const VoiceCCs& ccs, const CurveSet& curveSet) noexcept
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
 
@@ -101,7 +101,7 @@ float noteGain(const Region& region, int noteNumber, float velocity, const MidiS
     baseGain *= crossfadeOut(region.crossfadeKeyOutRange, noteNumber, region.crossfadeKeyCurve);
 
     // Amplitude velocity tracking
-    baseGain *= velocityCurve(region, velocity, midiState, curveSet);
+    baseGain *= velocityCurve(region, velocity, ccs, curveSet);
 
     // Crossfades related to velocity
     baseGain *= crossfadeIn(region.crossfadeVelInRange, velocity, region.crossfadeVelCurve);
@@ -110,7 +110,7 @@ float noteGain(const Region& region, int noteNumber, float velocity, const MidiS
     return baseGain;
 }
 
-float velocityCurve(const Region& region, float velocity, const MidiState& midiState, const CurveSet& curveSet) noexcept
+float velocityCurve(const Region& region, float velocity, const VoiceCCs& ccs, const CurveSet& curveSet) noexcept
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
 
@@ -124,7 +124,7 @@ float velocityCurve(const Region& region, float velocity, const MidiState& midiS
 
     for (const auto& mod : region.ampVeltrackCC) {
         const auto& curve = curveSet.getCurve(mod.data.curve);
-        const float value = midiState.getCCValue(mod.cc);
+        const float value = ccs.getCCValue(mod.cc);
         veltrack += curve.evalCC(mod.cc, value) * mod.data.modifier;
     }
 
@@ -134,7 +134,7 @@ float velocityCurve(const Region& region, float velocity, const MidiState& midiS
     return gain;
 }
 
-float basePitchVariation(const Region& region, float noteNumber, float velocity, const MidiState& midiState, const CurveSet& curveSet, RandomGenerators& random) noexcept
+float basePitchVariation(const Region& region, float noteNumber, float velocity, const VoiceCCs& ccs, const CurveSet& curveSet, RandomGenerators& random) noexcept
 {
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
 
@@ -146,7 +146,7 @@ float basePitchVariation(const Region& region, float noteNumber, float velocity,
 
     for (const auto& mod : region.pitchVeltrackCC) {
         const auto& curve = curveSet.getCurve(mod.data.curve);
-        const float value = midiState.getCCValue(mod.cc);
+        const float value = ccs.getCCValue(mod.cc);
         veltrack += curve.evalCC(mod.cc, value) * mod.data.modifier;
     }
 

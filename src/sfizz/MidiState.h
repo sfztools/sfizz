@@ -10,6 +10,7 @@
 #include <limits>
 #include "CCMap.h"
 #include "Range.h"
+#include "TriggerEvent.h"
 
 namespace sfz
 {
@@ -28,6 +29,15 @@ public:
      * @param random the generators of the synth, which have to outlive this
      */
     explicit MidiState(RandomGenerators& random);
+
+    /**
+     * @brief Set the pitch of a note, before its note on event
+     *
+     * @param noteNumber
+     * @param pitch the pitch in fractional MIDI keys, or none if it is the one
+     *      of the note number
+     */
+    void startNote(int noteNumber, absl::optional<float> pitch) noexcept;
 
     /**
      * @brief Update the state after a note on event
@@ -262,6 +272,83 @@ public:
     float getCCValueAt(int ccNumber, int delay) const noexcept;
 
     /**
+     * @brief Get the key that a note plays, from its pitch when it started
+     */
+    int getNoteKey(int noteNumber) const noexcept;
+
+    /**
+     * @brief Get the current pitch of a note in fractional MIDI keys, or none
+     * if the note has no pitch of its own
+     */
+    absl::optional<float> getNotePitch(int noteNumber) const noexcept;
+
+    /**
+     * @brief Count the starts of a note, to tell its voices from the ones of a
+     * later note with the same number
+     */
+    unsigned getNoteOnCount(int noteNumber) const noexcept;
+
+    /**
+     * @brief Get the event which releases a note
+     */
+    TriggerEvent getNoteOffEvent(int noteNumber) const noexcept;
+
+    /**
+     * @brief Change the pitch of a note
+     *
+     * @param delay
+     * @param noteNumber
+     * @param pitch the new pitch in fractional MIDI keys
+     * @param previousPitch the pitch until then, if the note had none of its own
+     */
+    void notePitchEvent(int delay, int noteNumber, float pitch, float previousPitch) noexcept;
+
+    /**
+     * @brief Register a pitch bend event for a single note, which adds to the
+     * common one
+     */
+    void perNotePitchBendEvent(int delay, int noteNumber, float pitchBendValue) noexcept;
+
+    /**
+     * @brief Register a CC event for a single note, which adds to the common CC.
+     *
+     * The first event of a CC sets its value from the start of the block.
+     */
+    void perNoteCCEvent(int delay, int noteNumber, int ccNumber, float ccValue) noexcept;
+
+    /**
+     * @brief Forget the per-note CCs and pitch bend of a note
+     */
+    void resetPerNoteControllers(int noteNumber) noexcept;
+    void resetPerNoteControllers() noexcept;
+
+    /**
+     * @brief Check if any note has a CC of its own
+     */
+    bool hasPerNoteCCs() const noexcept { return totalPerNoteCCs != 0; }
+
+    /**
+     * @brief Get the CC value of a single note, 0 if it has none. The note
+     * number can be -1, for no note.
+     */
+    float getPerNoteCCValue(int noteNumber, int ccNumber) const noexcept;
+    float getPerNoteCCValueAt(int noteNumber, int ccNumber, int delay) const noexcept;
+    float getPerNotePitchBend(int noteNumber) const noexcept;
+
+    /**
+     * @brief Get the CC events of a single note, or null if it has none
+     */
+    const EventVector* getPerNoteCCEvents(int noteNumber, int ccNumber) const noexcept;
+    const EventVector& getNotePitchEvents(int noteNumber) const noexcept;
+
+    /**
+     * @brief Get the common events with the ones of a note added. The result is
+     * valid until the next call of either function.
+     */
+    const EventVector& getCCEvents(int ccNumber, int noteNumber) const noexcept;
+    const EventVector& getPitchEvents(int noteNumber) const noexcept;
+
+    /**
      * @brief Reset the midi note states
      *
      */
@@ -311,6 +398,13 @@ private:
      */
     int clampDelay(int delay) const noexcept;
 
+    void flushPerNoteEvents(int numSamples) noexcept;
+
+    /**
+     * @brief Add two event vectors into mergedEvents
+     */
+    const EventVector& mergeEvents(const EventVector& lhs, const EventVector& rhs) const noexcept;
+
     int activeNotes { 0 };
 
     /**
@@ -350,9 +444,10 @@ private:
     float velocityOverride;
 
     /**
-     * @brief Last note played
+     * @brief Last note played, and its key
      */
     int lastNotePlayed { -1 };
+    int lastKeyPlayed { -1 };
 
     /**
      * @brief Current known values for the CCs.
@@ -391,6 +486,24 @@ private:
     std::bitset<numFlushIndices> markedForFlush;
 
     /**
+     * @brief What the events for a single note set
+     */
+    struct PerNoteState {
+        int key { 0 };
+        bool hasPitch { false };
+        unsigned noteOnCount { 0 };
+        EventVector pitchEvents;
+        EventVector pitchBendEvents;
+        int numCCs { 0 };
+        std::array<uint16_t, config::maxPerNoteCCs> ccNumbers;
+        std::array<EventVector, config::maxPerNoteCCs> ccEvents;
+    };
+    std::array<PerNoteState, 128> perNoteStates;
+    std::bitset<128> perNoteToFlush;
+    int totalPerNoteCCs { 0 };
+    mutable EventVector mergedEvents;
+
+    /**
      * @brief Current midi program
      */
     int currentProgram { 0 };
@@ -401,5 +514,30 @@ private:
     float alternate { 1.0f };
     unsigned internalClock { 0 };
     RandomGenerators& random;
+};
+
+/**
+ * @brief The CC values that a voice reads: the common ones, plus the ones of
+ * its note
+ */
+class VoiceCCs
+{
+public:
+    VoiceCCs(const MidiState& state, int noteNumber = -1) noexcept
+        : state_(state), noteNumber_(noteNumber) {}
+
+    float getCCValue(int ccNumber) const noexcept
+    {
+        return state_.getCCValue(ccNumber) + state_.getPerNoteCCValue(noteNumber_, ccNumber);
+    }
+
+    float getCCValueAt(int ccNumber, int delay) const noexcept
+    {
+        return state_.getCCValueAt(ccNumber, delay) + state_.getPerNoteCCValueAt(noteNumber_, ccNumber, delay);
+    }
+
+private:
+    const MidiState& state_;
+    int noteNumber_;
 };
 }

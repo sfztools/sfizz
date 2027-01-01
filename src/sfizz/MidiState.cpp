@@ -15,9 +15,31 @@
 sfz::MidiState::MidiState(RandomGenerators& random)
     : random(random)
 {
+    for (PerNoteState& note : perNoteStates) {
+        // Room for the current value and the end of a ramp too
+        constexpr size_t capacity = config::maxPerNoteEvents + 2;
+        note.pitchEvents.reserve(capacity);
+        note.pitchBendEvents.reserve(capacity);
+        for (EventVector& events : note.ccEvents)
+            events.reserve(capacity);
+    }
+
     setSamplesPerBlock(samplesPerBlock);
     resetEventStates();
     resetNoteStates();
+}
+
+void sfz::MidiState::startNote(int noteNumber, absl::optional<float> pitch) noexcept
+{
+    ASSERT(noteNumber >= 0 && noteNumber <= 127);
+    if (noteNumber < 0 || noteNumber > 127)
+        return;
+
+    PerNoteState& note = perNoteStates[noteNumber];
+    note.noteOnCount++;
+    note.hasPitch = pitch.has_value();
+    note.key = pitch ? static_cast<int>(std::lround(clamp(*pitch, 0.0f, 127.0f))) : noteNumber;
+    note.pitchEvents.assign(1, { 0, pitch.value_or(static_cast<float>(noteNumber)) });
 }
 
 void sfz::MidiState::noteOnEvent(int delay, int noteNumber, float velocity) noexcept
@@ -26,19 +48,21 @@ void sfz::MidiState::noteOnEvent(int delay, int noteNumber, float velocity) noex
     ASSERT(velocity >= 0 && velocity <= 1.0);
 
     if (noteNumber >= 0 && noteNumber < 128) {
+        const int key = getNoteKey(noteNumber);
         float keydelta { 0 };
 
         if (lastNotePlayed >= 0) {
-            keydelta = static_cast<float>(noteNumber - lastNotePlayed);
+            keydelta = static_cast<float>(key - lastKeyPlayed);
             velocityOverride = lastNoteVelocities[lastNotePlayed];
         }
 
         lastNoteVelocities[noteNumber] = velocity;
         noteOnTimes[noteNumber] = internalClock + static_cast<unsigned>(delay);
         lastNotePlayed = noteNumber;
+        lastKeyPlayed = key;
         heldNotes[noteNumber]++;
         ccEvent(delay, ExtendedCCs::noteOnVelocity, velocity);
-        ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(noteNumber));
+        ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(key));
         ccEvent(delay, ExtendedCCs::unipolarRandom, random.ccValue(0.0f, 1.0f));
         ccEvent(delay, ExtendedCCs::bipolarRandom, random.ccValue(-1.0f, 1.0f));
         ccEvent(delay, ExtendedCCs::keyboardNoteGate, activeNotes > 0 ? 1.0f : 0.0f);
@@ -61,7 +85,7 @@ void sfz::MidiState::noteOffEvent(int delay, int noteNumber, float velocity, boo
         lastNoteOffVelocities[noteNumber] = velocity;
         noteOffTimes[noteNumber] = internalClock + static_cast<unsigned>(delay);
         ccEvent(delay, ExtendedCCs::noteOffVelocity, velocity);
-        ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(noteNumber));
+        ccEvent(delay, ExtendedCCs::keyboardNoteNumber, normalize7Bits(getNoteKey(noteNumber)));
         ccEvent(delay, ExtendedCCs::unipolarRandom, random.ccValue(0.0f, 1.0f));
         ccEvent(delay, ExtendedCCs::bipolarRandom, random.ccValue(-1.0f, 1.0f));
         const int released = oldestOnly ? std::min(heldNotes[noteNumber], 1) : heldNotes[noteNumber];
@@ -101,6 +125,19 @@ float valueAt(const sfz::EventVector& events, int delay) noexcept
     const auto prev = next - 1;
     const auto t = static_cast<float>(delay - prev->delay) / (next->delay - prev->delay);
     return prev->value + t * (next->value - prev->value);
+}
+
+/**
+ * @brief Value of a CC at a given frame: for a ramp, the value it is heading
+ * to once its event has happened
+ */
+float eventValueAt(const sfz::EventVector& events, int ccNumber, int delay) noexcept
+{
+    const auto next = ccNumber < 128
+        ? absl::c_upper_bound(events, delay,
+              [](int d, const sfz::MidiEvent& e) { return d < e.delay; })
+        : absl::c_lower_bound(events, delay, sfz::MidiEventDelayComparator {});
+    return next != events.end() ? next->value : events.back().value;
 }
 }
 
@@ -163,6 +200,8 @@ void sfz::MidiState::flushEvents(int numSamples) noexcept
         else if (flushEvents(events, numSamples))
             markForFlush(index, events);
     }
+
+    flushPerNoteEvents(numSamples);
 }
 
 void sfz::MidiState::flushEvents() noexcept
@@ -172,6 +211,27 @@ void sfz::MidiState::flushEvents() noexcept
 
     numToFlush = 0;
     markedForFlush.reset();
+    flushPerNoteEvents(std::numeric_limits<int>::max());
+}
+
+void sfz::MidiState::flushPerNoteEvents(int numSamples) noexcept
+{
+    if (perNoteToFlush.none())
+        return;
+
+    for (size_t i = 0; i < perNoteStates.size(); ++i) {
+        if (!perNoteToFlush.test(i))
+            continue;
+
+        PerNoteState& note = perNoteStates[i];
+        flushEventVector(note.pitchEvents);
+        flushEventVector(note.pitchBendEvents);
+        bool inProgress = false;
+        for (int j = 0; j < note.numCCs; ++j)
+            inProgress |= flushEvents(note.ccEvents[j], numSamples);
+
+        perNoteToFlush.set(i, inProgress);
+    }
 }
 
 sfz::EventVector& sfz::MidiState::eventVectorAt(size_t flushIndex) noexcept
@@ -214,6 +274,7 @@ void sfz::MidiState::setSamplesPerBlock(int samplesPerBlock) noexcept
 
     updateEventBufferSize(pitchEvents);
     updateEventBufferSize(channelAftertouchEvents);
+    mergedEvents.reserve(eventCapacity(samplesPerBlock) + config::maxPerNoteEvents + 2);
 }
 
 float sfz::MidiState::getNoteDuration(int noteNumber, int delay) const
@@ -343,6 +404,11 @@ void sfz::MidiState::ccEvent(EventVector& events, int delay, int ccNumber, float
     delay = clampDelay(delay);
     const float current = valueAt(events, delay);
     events.erase(absl::c_lower_bound(events, delay, MidiEventDelayComparator {}), events.end());
+    if (events.size() + 2 > events.capacity()) {
+        // As in insertEventInVector(). Only the per-note events can get there.
+        events.back().value = ccValue;
+        return;
+    }
     events.push_back({ delay, current });
     events.push_back({ delay + ccRampFrames, ccValue });
 }
@@ -376,19 +442,7 @@ float sfz::MidiState::getCCValue(int ccNumber) const noexcept
 float sfz::MidiState::getCCValueAt(int ccNumber, int delay) const noexcept
 {
     ASSERT(ccNumber >= 0 && ccNumber < config::numCCs);
-    if (ccNumber < 128) {
-        // The value a ramp is heading to, once its event has happened
-        const auto& events = ccEvents[ccNumber];
-        const auto next = absl::c_upper_bound(events, delay,
-            [](int d, const MidiEvent& e) { return d < e.delay; });
-        return next != events.end() ? next->value : events.back().value;
-    }
-    const auto ccEvent = absl::c_lower_bound(
-        ccEvents[ccNumber], delay, MidiEventDelayComparator {});
-    if (ccEvent != ccEvents[ccNumber].end())
-        return ccEvent->value;
-    else
-        return ccEvents[ccNumber].back().value;
+    return eventValueAt(ccEvents[ccNumber], ccNumber, delay);
 }
 
 void sfz::MidiState::resetNoteStates() noexcept
@@ -401,6 +455,7 @@ void sfz::MidiState::resetNoteStates() noexcept
     activeNotes = 0;
     internalClock = 0;
     lastNotePlayed = -1;
+    lastKeyPlayed = -1;
     alternate = 1.0f;
 
     auto setEvents = [] (EventVector& events, float value) {
@@ -418,6 +473,9 @@ void sfz::MidiState::resetNoteStates() noexcept
     absl::c_fill(heldNotes, 0);
     absl::c_fill(noteOnTimes, 0);
     absl::c_fill(noteOffTimes, 0);
+
+    for (int note = 0; note < 128; ++note)
+        startNote(note, absl::nullopt);
 }
 
 void sfz::MidiState::resetEventStates() noexcept
@@ -435,6 +493,7 @@ void sfz::MidiState::resetEventStates() noexcept
 
     clearEvents(pitchEvents);
     clearEvents(channelAftertouchEvents);
+    resetPerNoteControllers();
     numToFlush = 0;
     markedForFlush.reset();
 }
@@ -475,4 +534,177 @@ void sfz::MidiState::programChangeEvent(int delay, int program) noexcept
     UNUSED(delay);
     ASSERT(program >= 0 && program <= 127);
     currentProgram = program;
+}
+
+int sfz::MidiState::getNoteKey(int noteNumber) const noexcept
+{
+    if (noteNumber < 0 || noteNumber > 127)
+        return noteNumber;
+
+    return perNoteStates[noteNumber].key;
+}
+
+absl::optional<float> sfz::MidiState::getNotePitch(int noteNumber) const noexcept
+{
+    if (noteNumber < 0 || noteNumber > 127 || !perNoteStates[noteNumber].hasPitch)
+        return absl::nullopt;
+
+    return perNoteStates[noteNumber].pitchEvents.back().value;
+}
+
+unsigned sfz::MidiState::getNoteOnCount(int noteNumber) const noexcept
+{
+    return noteNumber < 0 || noteNumber > 127 ? 0 : perNoteStates[noteNumber].noteOnCount;
+}
+
+sfz::TriggerEvent sfz::MidiState::getNoteOffEvent(int noteNumber) const noexcept
+{
+    return { TriggerEventType::NoteOff, noteNumber, getNoteVelocity(noteNumber),
+        getNoteKey(noteNumber), getNotePitch(noteNumber) };
+}
+
+void sfz::MidiState::notePitchEvent(int delay, int noteNumber, float pitch, float previousPitch) noexcept
+{
+    if (noteNumber < 0 || noteNumber > 127)
+        return;
+
+    PerNoteState& note = perNoteStates[noteNumber];
+    if (!note.hasPitch) {
+        note.hasPitch = true;
+        note.pitchEvents.assign(1, { 0, previousPitch });
+    }
+
+    insertEventInVector(note.pitchEvents, delay, pitch);
+    perNoteToFlush.set(noteNumber);
+}
+
+void sfz::MidiState::perNotePitchBendEvent(int delay, int noteNumber, float pitchBendValue) noexcept
+{
+    ASSERT(pitchBendValue >= -1.0f && pitchBendValue <= 1.0f);
+    if (noteNumber < 0 || noteNumber > 127)
+        return;
+
+    insertEventInVector(perNoteStates[noteNumber].pitchBendEvents, delay, pitchBendValue);
+    perNoteToFlush.set(noteNumber);
+}
+
+void sfz::MidiState::perNoteCCEvent(int delay, int noteNumber, int ccNumber, float ccValue) noexcept
+{
+    ASSERT(ccNumber >= 0 && ccNumber < config::numCCs);
+    if (noteNumber < 0 || noteNumber > 127 || ccNumber < 0 || ccNumber >= config::numCCs)
+        return;
+
+    PerNoteState& note = perNoteStates[noteNumber];
+    int index = 0;
+    while (index < note.numCCs && note.ccNumbers[index] != ccNumber)
+        ++index;
+
+    if (index < note.numCCs) {
+        ccEvent(note.ccEvents[index], delay, ccNumber, ccValue);
+        perNoteToFlush.set(noteNumber);
+    } else if (index < config::maxPerNoteCCs) {
+        // There is no value to start a ramp from: 0 would silence a note on
+        // the first event of its volume
+        note.ccNumbers[index] = static_cast<uint16_t>(ccNumber);
+        note.ccEvents[index].assign(1, { 0, ccValue });
+        note.numCCs++;
+        totalPerNoteCCs++;
+    }
+}
+
+void sfz::MidiState::resetPerNoteControllers(int noteNumber) noexcept
+{
+    if (noteNumber < 0 || noteNumber > 127)
+        return;
+
+    totalPerNoteCCs -= perNoteStates[noteNumber].numCCs;
+    perNoteStates[noteNumber].numCCs = 0;
+    perNoteStates[noteNumber].pitchBendEvents.assign(1, { 0, 0.0f });
+}
+
+void sfz::MidiState::resetPerNoteControllers() noexcept
+{
+    for (int note = 0; note < 128; ++note)
+        resetPerNoteControllers(note);
+}
+
+float sfz::MidiState::getPerNoteCCValue(int noteNumber, int ccNumber) const noexcept
+{
+    const EventVector* events = getPerNoteCCEvents(noteNumber, ccNumber);
+    return events ? events->back().value : 0.0f;
+}
+
+float sfz::MidiState::getPerNoteCCValueAt(int noteNumber, int ccNumber, int delay) const noexcept
+{
+    const EventVector* events = getPerNoteCCEvents(noteNumber, ccNumber);
+    return events ? eventValueAt(*events, ccNumber, delay) : 0.0f;
+}
+
+float sfz::MidiState::getPerNotePitchBend(int noteNumber) const noexcept
+{
+    if (noteNumber < 0 || noteNumber > 127)
+        return 0.0f;
+
+    return perNoteStates[noteNumber].pitchBendEvents.back().value;
+}
+
+const sfz::EventVector* sfz::MidiState::getPerNoteCCEvents(int noteNumber, int ccNumber) const noexcept
+{
+    if (noteNumber < 0 || noteNumber > 127)
+        return nullptr;
+
+    const PerNoteState& note = perNoteStates[noteNumber];
+    for (int i = 0; i < note.numCCs; ++i) {
+        if (note.ccNumbers[i] == ccNumber)
+            return &note.ccEvents[i];
+    }
+
+    return nullptr;
+}
+
+const sfz::EventVector& sfz::MidiState::getNotePitchEvents(int noteNumber) const noexcept
+{
+    if (noteNumber < 0 || noteNumber > 127)
+        return nullEvent;
+
+    return perNoteStates[noteNumber].pitchEvents;
+}
+
+const sfz::EventVector& sfz::MidiState::getCCEvents(int ccNumber, int noteNumber) const noexcept
+{
+    const EventVector& events = getCCEvents(ccNumber);
+    const EventVector* noteEvents = getPerNoteCCEvents(noteNumber, ccNumber);
+    return noteEvents ? mergeEvents(events, *noteEvents) : events;
+}
+
+const sfz::EventVector& sfz::MidiState::getPitchEvents(int noteNumber) const noexcept
+{
+    if (noteNumber < 0 || noteNumber > 127)
+        return pitchEvents;
+
+    const EventVector& noteEvents = perNoteStates[noteNumber].pitchBendEvents;
+    if (noteEvents.size() == 1 && noteEvents.front().value == 0.0f)
+        return pitchEvents;
+
+    return mergeEvents(pitchEvents, noteEvents);
+}
+
+const sfz::EventVector& sfz::MidiState::mergeEvents(const EventVector& lhs, const EventVector& rhs) const noexcept
+{
+    mergedEvents.clear();
+    auto left = lhs.begin();
+    auto right = rhs.begin();
+    while (left != lhs.end() || right != rhs.end()) {
+        const int delay = right == rhs.end() ? left->delay
+            : left == lhs.end()              ? right->delay
+                                             : min(left->delay, right->delay);
+        mergedEvents.push_back({ delay, valueAt(lhs, delay) + valueAt(rhs, delay) });
+        if (left != lhs.end() && left->delay == delay)
+            ++left;
+
+        if (right != rhs.end() && right->delay == delay)
+            ++right;
+    }
+
+    return mergedEvents;
 }

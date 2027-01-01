@@ -76,13 +76,15 @@ void Layer::setSequenceCounter(int numNotes) noexcept
         sequenceSwitched_ = ((numNotes - 1) % region_.sequenceLength) == region_.sequencePosition - 1;
 }
 
-bool Layer::registerNoteOn(int noteNumber, float velocity, float randValue) noexcept
+bool Layer::registerNoteOn(const TriggerEvent& event, float randValue) noexcept
 {
+    const int noteNumber = event.number;
+    float velocity = event.value;
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
 
     const Region& region = region_;
 
-    const bool keyOk = region.keyRange.containsWithEnd(noteNumber);
+    const bool keyOk = region.keyRange.containsWithEnd(event.key);
     if (keyOk) {
         // Sequence activation
         sequenceSwitched_ =
@@ -110,8 +112,10 @@ bool Layer::registerNoteOn(int noteNumber, float velocity, float randValue) noex
     return keyOk && velOk && randOk && (attackTrigger || firstLegatoNote || notFirstLegatoNote);
 }
 
-bool Layer::registerNoteOff(int noteNumber, float velocity, float randValue) noexcept
+bool Layer::registerNoteOff(const TriggerEvent& event, float randValue) noexcept
 {
+    const int noteNumber = event.number;
+    const float velocity = event.value;
     ASSERT(velocity >= 0.0f && velocity <= 1.0f);
 
     const Region& region = region_;
@@ -127,7 +131,7 @@ bool Layer::registerNoteOff(int noteNumber, float velocity, float randValue) noe
 
     // Prerequisites
 
-    const bool keyOk = region.keyRange.containsWithEnd(noteNumber);
+    const bool keyOk = region.keyRange.containsWithEnd(event.key);
     const bool velOk = region.velocityRange.containsWithEnd(velocity);
     const bool randOk = region.randRange.contains(randValue) || (randValue >= 1.0f && region.randRange.isValid() && region.randRange.getEnd() >= 1.0f);
 
@@ -142,15 +146,18 @@ bool Layer::registerNoteOff(int noteNumber, float velocity, float randValue) noe
     if (region.trigger == Trigger::release) {
         const bool sostenutoed = isNoteSostenutoed(noteNumber);
 
+        TriggerEvent delayedRelease = event;
+        delayedRelease.value = midiState_.getNoteVelocity(noteNumber);
+
         if (sostenutoed && !sostenutoPressed_) {
             removeFromSostenutoReleases(noteNumber);
             if (sustainPressed_)
-                delaySustainRelease(noteNumber, midiState_.getNoteVelocity(noteNumber));
+                delaySustainRelease(delayedRelease);
         }
 
         if (!sostenutoPressed_ || !sostenutoed) {
             if (sustainPressed_)
-                delaySustainRelease(noteNumber, midiState_.getNoteVelocity(noteNumber));
+                delaySustainRelease(delayedRelease);
             else
                 return true;
         }
@@ -258,26 +265,26 @@ void Layer::registerTempo(float beatsPerMinute) noexcept
     bpmSwitched_ = region_.bpmRange.containsWithEnd(beatsPerMinute);
 }
 
-void Layer::delaySustainRelease(int noteNumber, float velocity) noexcept
+void Layer::delaySustainRelease(const TriggerEvent& noteOff) noexcept
 {
     if (delayedSustainReleases_.size() == delayedSustainReleases_.capacity())
         return;
 
-    delayedSustainReleases_.emplace_back(noteNumber, velocity);
+    delayedSustainReleases_.push_back(noteOff);
 }
 
-void Layer::delaySostenutoRelease(int noteNumber, float velocity) noexcept
+void Layer::delaySostenutoRelease(const TriggerEvent& noteOff) noexcept
 {
     if (delayedSostenutoReleases_.size() == delayedSostenutoReleases_.capacity())
         return;
 
-    delayedSostenutoReleases_.emplace_back(noteNumber, velocity);
+    delayedSostenutoReleases_.push_back(noteOff);
 }
 
 void Layer::removeFromSostenutoReleases(int noteNumber) noexcept
 {
-    swapAndPopFirst(delayedSostenutoReleases_, [=](const std::pair<int, float>& p) {
-        return p.first == noteNumber;
+    swapAndPopFirst(delayedSostenutoReleases_, [=](const TriggerEvent& noteOff) {
+        return noteOff.number == noteNumber;
     });
 }
 
@@ -285,24 +292,24 @@ void Layer::storeSostenutoNotes() noexcept
 {
     ASSERT(delayedSostenutoReleases_.empty());
     const Region& region = region_;
-    for (int note = region.keyRange.getStart(); note <= region.keyRange.getEnd(); ++note) {
-        if (midiState_.isNotePressed(note))
-            delaySostenutoRelease(note, midiState_.getNoteVelocity(note));
+    for (int note = 0; note < 128; ++note) {
+        if (midiState_.isNotePressed(note) && region.keyRange.containsWithEnd(midiState_.getNoteKey(note)))
+            delaySostenutoRelease(midiState_.getNoteOffEvent(note));
     }
 }
 
 
 bool Layer::isNoteSustained(int noteNumber) const noexcept
 {
-    return absl::c_find_if(delayedSustainReleases_, [=](const std::pair<int, float>& p) {
-        return p.first == noteNumber;
+    return absl::c_find_if(delayedSustainReleases_, [=](const TriggerEvent& noteOff) {
+        return noteOff.number == noteNumber;
     }) != delayedSustainReleases_.end();
 }
 
 bool Layer::isNoteSostenutoed(int noteNumber) const noexcept
 {
-    return absl::c_find_if(delayedSostenutoReleases_, [=](const std::pair<int, float>& p) {
-        return p.first == noteNumber;
+    return absl::c_find_if(delayedSostenutoReleases_, [=](const TriggerEvent& noteOff) {
+        return noteOff.number == noteNumber;
     }) != delayedSostenutoReleases_.end();
 }
 

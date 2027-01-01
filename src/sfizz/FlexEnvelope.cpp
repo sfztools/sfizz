@@ -34,6 +34,7 @@ namespace sfz {
 
 struct FlexEnvelope::Impl {
     const MidiState* midiState_ { nullptr };
+    int perNoteNumber_ { -1 };
     const FlexEGDescription* desc_ { nullptr };
     const CurveSet* curves_ { nullptr };
     float samplePeriod_ { 1.0 / config::defaultSampleRate };
@@ -113,9 +114,10 @@ void FlexEnvelope::clear() noexcept
     impl.freeRunning_ = false;
 }
 
-void FlexEnvelope::start(unsigned triggerDelay)
+void FlexEnvelope::start(unsigned triggerDelay, int perNoteNumber)
 {
     Impl& impl = *impl_;
+    impl.perNoteNumber_ = perNoteNumber;
     impl.delayFramesLeft_ = triggerDelay;
     impl.currentFramesUntilRelease_ = absl::nullopt;
     if (impl.desc_->sustain < 0
@@ -474,9 +476,9 @@ void FlexEnvelope::Impl::updateCurrentTimeAndLevel(int delay)
         return;
 
     const FlexEGPoint& point = desc.points[currentStageNumber_];
-    const MidiState& midiState = *midiState_;
-    stageTargetLevel_ = point.getLevel(midiState, delay);
-    stageTime_ = point.getTime(midiState, delay);
+    const VoiceCCs ccs { *midiState_, perNoteNumber_ };
+    stageTargetLevel_ = point.getLevel(ccs, delay);
+    stageTime_ = point.getTime(ccs, delay);
 }
 
 } // namespace sfz

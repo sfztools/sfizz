@@ -390,3 +390,41 @@ TEST_CASE("[MidiState] Event vectors do not grow past their reserved capacity")
     CHECK(state.getCCEvents(200).capacity() == plain);
     CHECK(state.getPitchEvents().capacity() == pitch);
 }
+
+TEST_CASE("[MidiState] Per-note events add to the common ones")
+{
+    sfz::RandomGenerators random;
+    sfz::MidiState state { random };
+    state.setSampleRate(48000.0f);
+    state.resetCC(74, 0.25f);
+    REQUIRE( &state.getCCEvents(74, 60) == &state.getCCEvents(74) );
+    REQUIRE( &state.getPitchEvents(60) == &state.getPitchEvents() );
+
+    state.perNoteCCEvent(0, 60, 74, 0.5f);
+    REQUIRE( state.getCCEvents(74, 60).size() == 1 );
+    REQUIRE( state.getCCEvents(74, 60).front().value == 0.75f );
+    REQUIRE( state.getCCEvents(74, 61).front().value == 0.25f );
+
+    // A ramp on one side, and a constant on the other
+    state.perNoteCCEvent(100, 60, 74, 0.0f);
+    const auto& merged = state.getCCEvents(74, 60);
+    REQUIRE( merged.size() == 3 );
+    REQUIRE( merged[1].delay == 100 );
+    REQUIRE( merged[1].value == 0.75f );
+    REQUIRE( merged[2].delay == 100 + 128 );
+    REQUIRE( merged[2].value == 0.25f );
+
+    // The ramp goes on in the next block
+    state.advanceTime(164);
+    REQUIRE( state.getCCEvents(74, 60).front().value == Approx(0.5f) );
+    REQUIRE( state.getCCEvents(74, 60).back().value == 0.25f );
+    state.advanceTime(164);
+    REQUIRE( state.getCCEvents(74, 60).size() == 1 );
+
+    state.pitchBendEvent(10, 0.5f);
+    state.perNotePitchBendEvent(20, 60, -0.5f);
+    const auto& bend = state.getPitchEvents(60);
+    REQUIRE( bend.size() == 3 );
+    REQUIRE( bend[1].value == Approx(0.25f) );
+    REQUIRE( bend[2].value == 0.0f );
+}

@@ -149,6 +149,7 @@ add_executable(sfizz_api_tests
     api/ModConstantT.cpp
     api/ModulationsT.cpp
     api/OptionsT.cpp
+    api/PerNoteT.cpp
     api/PolyphonyT.cpp
     api/RandomT.cpp
     api/RegionActivationT.cpp

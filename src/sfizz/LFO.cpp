@@ -89,12 +89,12 @@ void LFO::clear() noexcept
     impl.fadePosition_ = 0;
 }
 
-void LFO::start(unsigned triggerDelay)
+void LFO::start(unsigned triggerDelay, int perNoteNumber)
 {
     Impl& impl = *impl_;
     const LFODescription& desc = *impl.desc_;
     const float sampleRate = impl.sampleRate_;
-    const MidiState& state = impl.resources_.getMidiState();
+    const VoiceCCs state { impl.resources_.getMidiState(), perNoteNumber };
 
     impl.subPhases_.fill(0.0f);
     impl.sampleHoldMem_.fill(0.0f);
