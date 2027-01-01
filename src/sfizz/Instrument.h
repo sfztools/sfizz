@@ -435,15 +435,12 @@ private:
     void startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
-     * @brief Start all delayed release voices of the region if necessary
+     * @brief Start all collected delayed release voices
      *
-     * @param layer
      * @param delay
      * @param ring
-     * @param delayedReleases
      */
-    void startDelayedReleases(Layer* layer, int delay, SisterVoiceRingBuilder& ring,
-        std::vector<std::pair<int, float>>& delayedReleases) noexcept;
+    void startDelayedReleases(int delay, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
      * @brief Check if we have to kill any voice when starting a new one
@@ -455,9 +452,15 @@ private:
      */
     void checkOffGroups(const Region* region, int delay, int number);
 
+    struct DelayedRelease {
+        Layer* layer { nullptr };
+        std::vector<std::pair<int, float>>* notes { nullptr };
+    };
+
     Resources& resources_;
     std::vector<Layer*> releaseLayers_;
     std::vector<TriggerEvent> releaseEvents_;
+    std::vector<DelayedRelease> delayedReleases_;
 
     // How many times each note played since the file was first loaded. The
     // layers count the notes of their key range for their round robin, so this
