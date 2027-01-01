@@ -162,6 +162,66 @@ TEST_CASE("[Polyphony] note_polyphony counts the regions of the same polyphony g
     REQUIRE( synth.velocities() == (sameGroup ? Velocities { 63 } : Velocities { 63, 63 }) );
 }
 
+TEST_CASE("[Polyphony] note_polyphony of the first region applies to later regions of the same note", "[polyphony]")
+{
+    const bool sameGroup = GENERATE(true, false);
+    CAPTURE(sameGroup);
+    api::Synth synth { std::string(R"(<region> sample=*sine key=60 group=1 note_polyphony=1
+<region> sample=*saw key=60 group=)") + (sameGroup ? "1" : "2") };
+    synth.noteOn(0, 60, 64);
+    synth.settle();
+    if (sameGroup)
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    else
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+}
+
+TEST_CASE("[Polyphony] note_polyphony of a later region does not steal earlier regions of the same note", "[polyphony]")
+{
+    api::Synth synth { R"(<region> sample=*sine key=60
+<region> sample=*saw key=60 note_polyphony=1)" };
+    synth.noteOn(0, 60, 64);
+    synth.settle();
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*sine" } );
+}
+
+TEST_CASE("[Polyphony] note_polyphony of a middle region does not steal earlier regions of the same note", "[polyphony]")
+{
+    api::Synth synth { R"(<region> sample=*sine key=60
+<region> sample=*sine key=60 transpose=12 note_polyphony=1
+<region> sample=*sine key=60 transpose=24)" };
+    synth.noteOn(0, 60, 64);
+    synth.settle();
+    REQUIRE( synth.numPlayingVoices() == 3 );
+}
+
+TEST_CASE("[Polyphony] note_selfmask of the first region applies to later regions and earlier notes", "[polyphony]")
+{
+    const bool selfMask = GENERATE(true, false);
+    CAPTURE(selfMask);
+    api::Synth synth { std::string(R"(<group> key=60 ampeg_release=5
+<region> sample=*sine note_polyphony=1 note_selfmask=)") + (selfMask ? "on" : "off") + R"(
+<region> sample=*saw note_selfmask=)" + (selfMask ? "off" : "on") };
+    synth.noteOn(0, 60, 64);
+    synth.render();
+    synth.noteOn(0, 60, 20);
+    synth.settle();
+    if (selfMask)
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw", "*saw" } );
+    else
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+}
+
+TEST_CASE("[Polyphony] note_polyphony of an end=-1 first region applies to later regions", "[polyphony]")
+{
+    api::Synth synth { R"(<region> sample=*silence key=60 end=-1 note_polyphony=1 note_selfmask=off
+<region> sample=*sine key=60
+<region> sample=*saw key=60)" };
+    synth.noteOn(0, 60, 64);
+    synth.settle();
+    REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+}
+
 TEST_CASE("[Polyphony] note_polyphony counts the regions of other keyswitches, in the same polyphony group", "[polyphony][keyswitch]") // #352
 {
     const bool sameGroup = GENERATE(true, false);

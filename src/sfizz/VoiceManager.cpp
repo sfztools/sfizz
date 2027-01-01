@@ -250,7 +250,14 @@ void VoiceManager::checkRegionPolyphony(const Region* region, int delay) noexcep
 
 void VoiceManager::checkNotePolyphony(const Region* region, int delay, const TriggerEvent& triggerEvent) noexcept
 {
-    if (!region->notePolyphony)
+    const Region* polyphonyRegion = region;
+    if (triggerEvent.type == TriggerEventType::NoteOn) {
+        const auto group = polyphonyGroups_.find(region->group);
+        if (group != polyphonyGroups_.end())
+            polyphonyRegion = group->second.getOrInitNotePolyphonyRegion(triggerEvent.noteOnId, region);
+    }
+
+    if (!polyphonyRegion->notePolyphony)
         return;
 
     unsigned notePolyphonyCounter { 0 };
@@ -262,18 +269,18 @@ void VoiceManager::checkNotePolyphony(const Region* region, int delay, const Tri
             && voice->getRegion()->group == region->group
             && voiceTriggerEvent.number == triggerEvent.number) {
             notePolyphonyCounter += 1;
-            if (region->selfMask == SelfMask::dontMask || voiceTriggerEvent.value <= triggerEvent.value)
+            if (polyphonyRegion->selfMask == SelfMask::dontMask || voiceTriggerEvent.value <= triggerEvent.value)
                 temp_.push_back(voice);
         }
     }
 
-    if (region->selfMask == SelfMask::mask) {
+    if (polyphonyRegion->selfMask == SelfMask::mask) {
         absl::c_sort(temp_, [](const Voice* lhs, const Voice* rhs) {
             const auto lhsTrigger = lhs->getTriggerEvent();
             const auto rhsTrigger = rhs->getTriggerEvent();
             return lhsTrigger.value < rhsTrigger.value;
         });
-    } else if (region->selfMask == SelfMask::dontMask) {
+    } else if (polyphonyRegion->selfMask == SelfMask::dontMask) {
         absl::c_sort(temp_, [](const Voice* lhs, const Voice* rhs) {
             return lhs->getAge() > rhs->getAge();
         });
@@ -282,7 +289,7 @@ void VoiceManager::checkNotePolyphony(const Region* region, int delay, const Tri
     }
 
     auto it = temp_.begin();
-    unsigned targetPolyphony { *region->notePolyphony - 1 };
+    unsigned targetPolyphony { *polyphonyRegion->notePolyphony - 1 };
     while (notePolyphonyCounter > targetPolyphony && it < temp_.end()) {
         Voice* voice = *it;
         if (!voice->offedOrFree())
