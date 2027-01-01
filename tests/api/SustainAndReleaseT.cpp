@@ -1113,3 +1113,27 @@ TEST_CASE("[Sustain] hint_sustain_cancels_release only lasts for its file", "[su
     CHECK(!pedalHolds("off.sfz", "<control> hint_sustain_cancels_release=0"));
     CHECK(pedalHolds("plain.sfz", ""));
 }
+
+TEST_CASE("[Sustain] Delayed release layers do not steal the attack voice from later layers", "[sustain][sostenuto][release][polyphony]")
+{
+    for (int pedalCC : { 64, 66 }) {
+        CAPTURE(pedalCC);
+        api::Synth synth { R"(
+            <group> key=60 ampeg_release=5 off_mode=fast note_polyphony=1 note_selfmask=off
+            <region> sample=*silence
+            <region> sample=*sine trigger=release
+            <region> sample=*saw trigger=release
+        )" };
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.cc(0, pedalCC, 127);
+        synth.render();
+        synth.noteOff(0, 60);
+        synth.render();
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
+
+        synth.cc(0, pedalCC, 0);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
+    }
+}

@@ -776,8 +776,12 @@ void InstrumentLoader::finalize(const Settings& settings)
         resources_.getLogger().log(LogMessage::Debug, "Disabled %zu out of %zu regions",
             numMissingSamples, building_->layers.size());
     }
-    for (const Instrument::LayerPtr& layer : building_->layers)
+    for (const Instrument::LayerPtr& layer : building_->layers) {
+        const Region& region = layer->getRegion();
         building_->activations.add(*layer);
+        if (!region.sampleMissing)
+            building_->voiceManager.setGroupNotePolyphonyRegion(static_cast<int>(region.group), &region);
+    }
 
     building_->collectPreloads();
 

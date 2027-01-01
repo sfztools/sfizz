@@ -66,6 +66,15 @@ struct VoiceManager final : public Voice::StateListener, public LoggerMixin
     void setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept;
 
     /**
+     * @brief Record the first region that defines note_polyphony and
+     * note_selfmask for a given group.
+     *
+     * @param groupIdx
+     * @param region
+     */
+    void setGroupNotePolyphonyRegion(int groupIdx, const Region* region) noexcept;
+
+    /**
      * @brief Get a view into a given polyphony group
      *
      * @param idx

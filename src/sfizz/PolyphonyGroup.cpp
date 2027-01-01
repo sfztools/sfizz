@@ -11,14 +11,10 @@ void sfz::PolyphonyGroup::setPolyphonyLimit(unsigned limit) noexcept
     polyphonyLimit = limit;
 }
 
-const sfz::Region* sfz::PolyphonyGroup::getOrInitNotePolyphonyRegion(uint64_t noteOnId, const Region* region) noexcept
+void sfz::PolyphonyGroup::setNotePolyphonyRegion(const Region* region) noexcept
 {
-    if (noteOnId_ != noteOnId) {
-        noteOnId_ = noteOnId;
+    if (notePolyphonyRegion_ == nullptr)
         notePolyphonyRegion_ = region;
-    }
-
-    return notePolyphonyRegion_;
 }
 
 void sfz::PolyphonyGroup::registerVoice(Voice* voice) noexcept

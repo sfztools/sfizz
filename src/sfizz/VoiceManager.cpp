@@ -83,6 +83,12 @@ void VoiceManager::setGroupPolyphony(int groupIdx, unsigned polyphony) noexcept
     polyphonyGroups_[groupIdx].setPolyphonyLimit(polyphony);
 }
 
+void VoiceManager::setGroupNotePolyphonyRegion(int groupIdx, const Region* region) noexcept
+{
+    ensureNumPolyphonyGroups(groupIdx);
+    polyphonyGroups_[groupIdx].setNotePolyphonyRegion(region);
+}
+
 
 const PolyphonyGroup* VoiceManager::getPolyphonyGroupView(int idx) const noexcept
 {
@@ -251,14 +257,16 @@ void VoiceManager::checkRegionPolyphony(const Region* region, int delay) noexcep
 void VoiceManager::checkNotePolyphony(const Region* region, int delay, const TriggerEvent& triggerEvent) noexcept
 {
     const Region* polyphonyRegion = region;
-    if (triggerEvent.type == TriggerEventType::NoteOn) {
-        const auto group = polyphonyGroups_.find(region->group);
-        if (group != polyphonyGroups_.end())
-            polyphonyRegion = group->second.getOrInitNotePolyphonyRegion(triggerEvent.noteOnId, region);
-    }
+    const auto group = polyphonyGroups_.find(static_cast<int>(region->group));
+    if (group != polyphonyGroups_.end() && group->second.getNotePolyphonyRegion() != nullptr)
+        polyphonyRegion = group->second.getNotePolyphonyRegion();
 
     if (!polyphonyRegion->notePolyphony)
         return;
+
+    const int triggerNumber = (triggerEvent.type == TriggerEventType::CC)
+        ? static_cast<int>(region->pitchKeycenter)
+        : triggerEvent.number;
 
     unsigned notePolyphonyCounter { 0 };
     temp_.clear();
@@ -267,7 +275,7 @@ void VoiceManager::checkNotePolyphony(const Region* region, int delay, const Tri
         const TriggerEvent& voiceTriggerEvent = voice->getTriggerEvent();
         if (!voice->offedOrFree()
             && voice->getRegion()->group == region->group
-            && voiceTriggerEvent.number == triggerEvent.number) {
+            && voiceTriggerEvent.number == triggerNumber) {
             notePolyphonyCounter += 1;
             if (polyphonyRegion->selfMask == SelfMask::dontMask || voiceTriggerEvent.value <= triggerEvent.value)
                 temp_.push_back(voice);
