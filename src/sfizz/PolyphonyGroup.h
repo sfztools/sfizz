@@ -46,7 +46,17 @@ public:
      * @return unsigned
      */
     unsigned getPolyphonyLimit() const noexcept { return polyphonyLimit; }
+    /**
+     * @brief Record the first region that defines note_polyphony and
+     * note_selfmask for this polyphony group. Subsequent calls have no effect.
+     *
+     * @param region
+     */
     void setNotePolyphonyRegion(const Region* region) noexcept;
+    /**
+     * @brief Get the region that defines note_polyphony and note_selfmask
+     * for this polyphony group, or nullptr if none has been recorded.
+     */
     const Region* getNotePolyphonyRegion() const noexcept { return notePolyphonyRegion_; }
     /**
      * @brief Returns the number of playing (unreleased) voices

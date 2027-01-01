@@ -256,10 +256,13 @@ void VoiceManager::checkRegionPolyphony(const Region* region, int delay) noexcep
 
 void VoiceManager::checkNotePolyphony(const Region* region, int delay, const TriggerEvent& triggerEvent) noexcept
 {
-    const Region* polyphonyRegion = region;
     const auto group = polyphonyGroups_.find(static_cast<int>(region->group));
-    if (group != polyphonyGroups_.end() && group->second.getNotePolyphonyRegion() != nullptr)
-        polyphonyRegion = group->second.getNotePolyphonyRegion();
+    if (group == polyphonyGroups_.end())
+        return;
+
+    const Region* polyphonyRegion = group->second.getNotePolyphonyRegion();
+    if (polyphonyRegion == nullptr)
+        polyphonyRegion = region;
 
     if (!polyphonyRegion->notePolyphony)
         return;
@@ -271,10 +274,9 @@ void VoiceManager::checkNotePolyphony(const Region* region, int delay, const Tri
     unsigned notePolyphonyCounter { 0 };
     temp_.clear();
 
-    for (Voice* voice : activeVoices_) {
+    for (Voice* voice : group->second.getActiveVoices()) {
         const TriggerEvent& voiceTriggerEvent = voice->getTriggerEvent();
         if (!voice->offedOrFree()
-            && voice->getRegion()->group == region->group
             && voiceTriggerEvent.number == triggerNumber) {
             notePolyphonyCounter += 1;
             if (polyphonyRegion->selfMask == SelfMask::dontMask || voiceTriggerEvent.value <= triggerEvent.value)
