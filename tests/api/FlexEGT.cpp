@@ -220,3 +220,25 @@ TEST_CASE("[FlexEG] Segment curves with egN_curveX", "[envelope]") // #1376
         0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f, 0.3f, 0.2f, 0.1f, 0.0f
     }, 0.02f);
 }
+
+TEST_CASE("[FlexEG] Out-of-range sustain outputs zero", "[envelope]")
+{
+    const auto render = [](const std::string& opcodes) {
+        api::Synth synth { "<region> sample=*sine key=60 " + opcodes };
+        synth.noteOn(0, 60, 100);
+        constexpr int blocks = (api::Synth::sampleRate + api::Synth::blockSize - 1) / api::Synth::blockSize;
+        return synth.renderStereo(blocks);
+    };
+    const std::string points { "eg1_level0=-1 eg1_level1=0.5 eg1_time1=0.72 " };
+    const auto plain = render("");
+
+    const auto validPitch = render("eg1_pitch=300 " + points + "eg1_sustain=1");
+    const auto invalidPitch = render("eg1_pitch=300 " + points + "eg1_sustain=2");
+    REQUIRE( api::maxDifference(validPitch, plain) > 0.01f );
+    CHECK( api::maxDifference(invalidPitch, plain) == 0.0f );
+
+    const auto validAmplitude = render("eg1_amplitude=100 " + points + "eg1_sustain=1");
+    const auto invalidAmplitude = render("eg1_amplitude=100 " + points + "eg1_sustain=2");
+    REQUIRE( api::peak(validAmplitude) > 0.01f );
+    CHECK( api::peak(invalidAmplitude) == 0.0f );
+}
