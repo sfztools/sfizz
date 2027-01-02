@@ -118,12 +118,10 @@ void FlexEnvelope::start(unsigned triggerDelay)
     Impl& impl = *impl_;
     impl.delayFramesLeft_ = triggerDelay;
     impl.currentFramesUntilRelease_ = absl::nullopt;
-    if (impl.desc_->sustain < 0
-        || static_cast<size_t>(impl.desc_->sustain) >= impl.desc_->points.size()) {
-        impl.currentStageNumber_ = impl.desc_->points.size();
-        return;
-    }
-    impl.advanceToStage(0);
+    // As ARIA, output nothing if the sustain point does not exist
+    const auto numPoints = static_cast<unsigned>(impl.desc_->points.size());
+    const bool sustainExists = static_cast<unsigned>(impl.desc_->sustain) < numPoints;
+    impl.advanceToStage(sustainExists ? 0 : numPoints);
 }
 
 void FlexEnvelope::setFreeRunning(bool freeRunning)

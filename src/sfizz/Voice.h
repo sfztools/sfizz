@@ -227,6 +227,11 @@ public:
      */
     bool noteIsOff() const noexcept;
     /**
+     * @brief Does the key of the voice still hold it? After its note-off, a voice
+     * sustained by a pedal is held again if the same key is played again.
+     */
+    bool isHeldByKey() const noexcept;
+    /**
      * @brief Get the event that triggered the voice
      *
      * @return int

@@ -435,12 +435,23 @@ private:
     void startVoice(Layer* layer, int delay, const TriggerEvent& triggerEvent, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
-     * @brief Start all collected delayed release voices
+     * @brief Check if the time since the last voice of the region's group lets
+     * the region play, for lotimer and hitimer
+     *
+     * @param region
+     * @param delay
+     */
+    bool isWithinTimer(const Region& region, int delay) const noexcept;
+
+    /**
+     * @brief Start the voices of pendingReleases_, for a note-off or for a pedal
+     * which goes up: one for each attack voice that its key does not hold
+     * any more, and for each layer, in the order of the file.
      *
      * @param delay
-     * @param ring
+     * @param ring for the rt_dead releases of the notes which do not sound any more
      */
-    void startDelayedReleases(int delay, SisterVoiceRingBuilder& ring) noexcept;
+    void startPendingReleases(int delay, SisterVoiceRingBuilder& ring) noexcept;
 
     /**
      * @brief Check if we have to kill any voice when starting a new one
@@ -452,15 +463,16 @@ private:
      */
     void checkOffGroups(const Region* region, int delay, int number);
 
-    struct DelayedRelease {
+    /// A trigger=release layer, with the keys and velocities of the notes to release
+    struct PendingRelease {
         Layer* layer { nullptr };
-        std::vector<std::pair<int, float>>* notes { nullptr };
+        absl::Span<const std::pair<int, float>> notes;
+        absl::optional<bool> withinTimer {};
     };
 
     Resources& resources_;
-    std::vector<Layer*> releaseLayers_;
-    std::vector<TriggerEvent> releaseEvents_;
-    std::vector<DelayedRelease> delayedReleases_;
+    std::vector<PendingRelease> pendingReleases_;
+    std::vector<Voice*> attackVoices_;
 
     // How many times each note played since the file was first loaded. The
     // layers count the notes of their key range for their round robin, so this

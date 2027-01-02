@@ -47,17 +47,18 @@ public:
      */
     unsigned getPolyphonyLimit() const noexcept { return polyphonyLimit; }
     /**
-     * @brief Record the first region that defines note_polyphony and
-     * note_selfmask for this polyphony group. Subsequent calls have no effect.
+     * @brief Add a region to this polyphony group, in the order of the file.
+     * The group only keeps the first one.
      *
      * @param region
      */
-    void setNotePolyphonyRegion(const Region* region) noexcept;
+    void addRegion(const Region& region) noexcept;
     /**
-     * @brief Get the region that defines note_polyphony and note_selfmask
-     * for this polyphony group, or nullptr if none has been recorded.
+     * @brief Get the first region of this polyphony group, or nullptr if it has
+     * none. Its note_polyphony and note_selfmask apply to the whole group, even
+     * if it does not set them.
      */
-    const Region* getNotePolyphonyRegion() const noexcept { return notePolyphonyRegion_; }
+    const Region* getFirstRegion() const noexcept { return firstRegion_; }
     /**
      * @brief Returns the number of playing (unreleased) voices
      */
@@ -83,7 +84,7 @@ private:
     unsigned polyphonyLimit { config::maxVoices };
     std::vector<Voice*> voices;
     unsigned mostRecentStartStamp_ { 0 };
-    const Region* notePolyphonyRegion_ { nullptr };
+    const Region* firstRegion_ { nullptr };
 };
 
 }

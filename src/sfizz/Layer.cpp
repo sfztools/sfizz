@@ -163,8 +163,11 @@ void Layer::updateCCState(int ccNumber, float ccValue) noexcept
 {
     const Region& region = region_;
 
-    if (ccNumber == region.sustainCC)
+    if (ccNumber == region.sustainCC) {
         sustainPressed_ = region.checkSustain && ccValue >= region.sustainThreshold;
+        if (!sustainPressed_)
+            delayedSustainReleases_.clear();
+    }
 
     if (ccNumber == region.sostenutoCC) {
         const bool newState = region.checkSostenuto && ccValue >= region.sostenutoThreshold;
