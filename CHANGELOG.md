@@ -230,6 +230,11 @@ This project tries to adhere to [Semantic Versioning][2].
 - A `trigger=release` region starts one voice for each attack voice of the note
   which still plays, as when several regions are layered, instead of a single
   one. The release samples of such instruments get louder (#1519).
+- The same goes for `rt_dead=on` regions, which still start a single voice once the note
+  does not sound any more. Each release voice takes the velocity of its attack voice.
+- `note_polyphony` and `note_selfmask` come from the first region of each polyphony
+  group in the file, and apply to the whole group. The regions without `group` are all
+  in the same one, so set a `group` to limit only some of them (#1529).
 - `off_by` also chokes the voices started by a note-off, such as release
   samples (#1518).
 - `note_offset` and `octave_offset` no longer move the keyswitches (#1336).
@@ -338,6 +343,14 @@ This project tries to adhere to [Semantic Versioning][2].
   changed last. It now plays when all of them allow it (#1522).
 - With several LFOs or flex envelopes in a region, a CC on the depth of one of them
   could change the depth of the others (#1513).
+- The `trigger=release` regions that a sustain or sostenuto pedal held back now start as
+  they do at a note-off: in the order of the file, and choking other notes with
+  `off_by`. All the layers play with `note_polyphony`, and they also play if both pedals
+  have the same CC (#1529).
+- A pedal no longer releases a note whose key is still held, such as one played again
+  while the pedal was down. Its `trigger=release` regions play at the note-off.
+- A flex envelope whose `egN_sustain` is not one of its points now outputs nothing
+  (#1527).
 - Choking a note by another one with `off_by` started its `trigger=release` regions,
   as if its key was released. They now only start at its note-off (#1518).
 - Notes with `ampeg_dynamic=1` and an `ampeg_delay` never stopped (#1338), and an

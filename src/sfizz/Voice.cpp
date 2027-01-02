@@ -899,7 +899,7 @@ void Voice::registerCC(int delay, int ccNumber, float ccValue) noexcept
     const bool sostenutoPedalReleaseCondition = !region.checkSostenuto
         || (impl.sostenutoState_ != Impl::SostenutoState::Sustaining);
 
-    if (impl.noteIsOff_ && region.loopMode != LoopMode::one_shot
+    if (!isHeldByKey() && region.loopMode != LoopMode::one_shot
         && sostenutoPedalReleaseCondition && sustainPedalReleaseCondition)
         release(delay);
 
@@ -2358,6 +2358,18 @@ bool Voice::eligibleForRelease() const noexcept
 {
     Impl& impl = *impl_;
     return impl.state_ == State::playing && !impl.fastOffed_;
+}
+
+bool Voice::isHeldByKey() const noexcept
+{
+    Impl& impl = *impl_;
+    if (!impl.noteIsOff_)
+        return true;
+
+    // The next note-off of the key releases all its notes, unless each one
+    // only releases the oldest
+    return !impl.resources_.getSynthConfig().noteOffReleasesOldest
+        && impl.resources_.getMidiState().isNotePressed(impl.triggerEvent_.number);
 }
 
 bool Voice::noteIsOff() const noexcept

@@ -16,6 +16,7 @@
 #include "SIMDHelpers.h"
 #include "Tuning.h"
 #include "utility/Debug.h"
+#include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
 #include <algorithm>
 
@@ -25,7 +26,7 @@ Instrument::Instrument(Resources& resources, double sampleRate, int samplesPerBl
     : modMatrix(new ModMatrix(resources, voiceManager, curves))
     , resources_(resources)
 {
-    releaseEvents_.reserve(config::maxVoices);
+    attackVoices_.reserve(config::maxVoices);
     voiceManager.setLogger(&resources.getLogger());
     settingsPerVoice.sampleRate = static_cast<float>(sampleRate);
     settingsPerVoice.samplesPerBlock = samplesPerBlock;
@@ -122,55 +123,33 @@ void Instrument::noteOffDispatch(int delay, int noteNumber, float velocity, bool
     }
 
     activations.noteOff(noteNumber);
-    releaseLayers_.clear();
 
-    const auto triggerLayer = [&](Layer* layer, SisterVoiceRingBuilder& targetRing) {
+    if (!resources_.getTuning().isKeyMapped(noteNumber))
+        return;
+
+    const std::pair<int, float> note { noteNumber, velocity };
+    pendingReleases_.clear();
+    for (Layer* layer : activations.forNote(noteNumber)) {
         const Region& region = layer->getRegion();
-        if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
-            return;
+        if (!wasPressed && region.trigger != Trigger::release_key)
+            continue;
+
+        if (!layer->registerNoteOff(noteNumber, velocity, randValue))
+            continue;
+
+        if (region.trigger == Trigger::release) {
+            pendingReleases_.push_back({ layer, absl::MakeConstSpan(&note, 1) });
+            continue;
+        }
+
+        if (!isWithinTimer(region, delay))
+            continue;
 
         checkOffGroups(&region, delay, noteNumber);
-        startVoice(layer, delay, triggerEvent, targetRing);
-    };
-
-    if (resources_.getTuning().isKeyMapped(noteNumber)) {
-        for (Layer* layer : activations.forNote(noteNumber)) {
-            const Region& region = layer->getRegion();
-            if (!wasPressed && region.trigger != Trigger::release_key)
-                continue;
-
-            if (!layer->registerNoteOff(noteNumber, velocity, randValue))
-                continue;
-
-            if (region.trigger == Trigger::release && !region.rtDead) {
-                releaseLayers_.push_back(layer);
-                continue;
-            }
-
-            triggerLayer(layer, ring);
-        }
-
-        if (!releaseLayers_.empty()) {
-            forEachActiveVoice([&](Voice& voice) {
-                const TriggerEvent attackEvent = voice.getTriggerEvent();
-                if (attackEvent.type != TriggerEventType::NoteOn
-                    || attackEvent.number != noteNumber || !voice.eligibleForRelease()) {
-                    return;
-                }
-
-                SisterVoiceRingBuilder attackRing;
-                for (Layer* layer : releaseLayers_) {
-                    const Region& region = layer->getRegion();
-                    if (!region.velocityRange.containsWithEnd(attackEvent.value))
-                        continue;
-
-                    triggerLayer(layer, attackRing);
-                }
-            });
-        }
+        startVoice(layer, delay, triggerEvent, ring);
     }
 
-    releaseLayers_.clear();
+    startPendingReleases(delay, ring);
 }
 
 void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity, uint64_t noteOnId) noexcept
@@ -194,7 +173,7 @@ void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity, uint6
         for (Layer* layer : activations.forNote(noteNumber)) {
             if (layer->registerNoteOn(noteNumber, velocity, randValue)) {
                 const Region& region = layer->getRegion();
-                if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
+                if (!isWithinTimer(region, delay))
                     continue;
 
                 checkOffGroups(&region, delay, noteNumber);
@@ -207,70 +186,80 @@ void Instrument::noteOnDispatch(int delay, int noteNumber, float velocity, uint6
     activations.setPreviousNote(noteNumber);
 }
 
-void Instrument::startDelayedReleases(int delay, SisterVoiceRingBuilder& ring) noexcept
+bool Instrument::isWithinTimer(const Region& region, int delay) const noexcept
 {
-    if (delayedReleases_.empty())
+    if (!region.useTimerRange)
+        return true;
+
+    const unsigned timestamp = resources_.getMidiState().getInternalClock() + delay;
+    return voiceManager.withinValidTimerRange(&region, timestamp, settingsPerVoice.sampleRate);
+}
+
+void Instrument::startPendingReleases(int delay, SisterVoiceRingBuilder& ring) noexcept
+{
+    if (pendingReleases_.empty())
         return;
 
-    const MidiState& midiState = resources_.getMidiState();
-    releaseEvents_.clear();
+    const auto isAttack = [](const Voice& voice) {
+        return voice.getTriggerEvent().type == TriggerEventType::NoteOn && voice.eligibleForRelease();
+    };
+
+    const auto startRelease = [&](PendingRelease& release, int key, float velocity, SisterVoiceRingBuilder& targetRing) {
+        const Region& region = release.layer->getRegion();
+        // Check the timer once per event, as the first voice restarts it
+        if (!release.withinTimer)
+            release.withinTimer = isWithinTimer(region, delay);
+
+        if (!*release.withinTimer)
+            return;
+
+        checkOffGroups(&region, delay, key);
+        startVoice(release.layer, delay, { TriggerEventType::NoteOff, key, velocity }, targetRing);
+    };
+
+    attackVoices_.clear();
     forEachActiveVoice([&](Voice& voice) {
-        const TriggerEvent attackEvent = voice.getTriggerEvent();
-        if (attackEvent.type == TriggerEventType::NoteOn && voice.eligibleForRelease())
-            releaseEvents_.push_back(attackEvent);
+        if (isAttack(voice))
+            attackVoices_.push_back(&voice);
+    });
+    absl::c_sort(attackVoices_, [](const Voice* lhs, const Voice* rhs) {
+        return lhs->getTriggerEvent().noteOnId < rhs->getTriggerEvent().noteOnId;
     });
 
-    std::sort(releaseEvents_.begin(), releaseEvents_.end(), [](const TriggerEvent& a, const TriggerEvent& b) {
-        return a.noteOnId < b.noteOnId;
-    });
-
-    size_t writeIdx = 0;
-    for (DelayedRelease& entry : delayedReleases_) {
-        const Region& region = entry.layer->getRegion();
-        if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate)) {
-            entry.notes->clear();
+    // With rt_dead, a note whose attack voices all ended starts one release
+    const MidiState& midiState = resources_.getMidiState();
+    const bool releasesWholeKey = !resources_.getSynthConfig().noteOffReleasesOldest;
+    for (PendingRelease& release : pendingReleases_) {
+        if (!release.layer->getRegion().rtDead)
             continue;
+
+        for (const auto& [key, velocity] : release.notes) {
+            const bool held = releasesWholeKey && midiState.isNotePressed(key);
+            const bool sounds = absl::c_any_of(attackVoices_, [key = key](const Voice* voice) {
+                return voice->getTriggerEvent().number == key;
+            });
+            if (!held && !sounds)
+                startRelease(release, key, velocity, ring);
         }
-
-        if (region.rtDead) {
-            for (const auto& note : *entry.notes) {
-                const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, note.first, note.second };
-                startVoice(entry.layer, delay, noteOffEvent, ring);
-            }
-
-            entry.notes->clear();
-            continue;
-        }
-
-        delayedReleases_[writeIdx++] = entry;
     }
 
-    delayedReleases_.resize(writeIdx);
+    for (const Voice* voice : attackVoices_) {
+        // The releases of a previous attack can choke this one, or even reuse its voice
+        if (!isAttack(*voice) || voice->isHeldByKey())
+            continue;
 
-    for (const TriggerEvent& attackEvent : releaseEvents_) {
+        const TriggerEvent attackEvent = voice->getTriggerEvent();
         SisterVoiceRingBuilder attackRing;
-        for (const DelayedRelease& entry : delayedReleases_) {
-            const Region& region = entry.layer->getRegion();
-            if (!region.keyRange.containsWithEnd(attackEvent.number)
-                || !region.velocityRange.containsWithEnd(attackEvent.value)) {
-                continue;
-            }
-
-            const bool delayed = std::any_of(entry.notes->begin(), entry.notes->end(), [&](const auto& note) {
+        for (PendingRelease& release : pendingReleases_) {
+            const bool released = absl::c_any_of(release.notes, [&](const auto& note) {
                 return note.first == attackEvent.number;
             });
-            if (delayed) {
-                const TriggerEvent noteOffEvent { TriggerEventType::NoteOff, attackEvent.number, attackEvent.value };
-                startVoice(entry.layer, delay, noteOffEvent, attackRing);
-            }
+            if (released && release.layer->getRegion().velocityRange.containsWithEnd(attackEvent.value))
+                startRelease(release, attackEvent.number, attackEvent.value, attackRing);
         }
     }
 
-    for (DelayedRelease& entry : delayedReleases_)
-        entry.notes->clear();
-
-    delayedReleases_.clear();
-    releaseEvents_.clear();
+    pendingReleases_.clear();
 }
 
 void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedArg) noexcept
@@ -278,32 +267,32 @@ void Instrument::ccDispatch(int delay, int ccNumber, float value, int extendedAr
     SisterVoiceRingBuilder ring;
     TriggerEvent triggerEvent { TriggerEventType::CC, ccNumber, value };
     const auto randValue = resources_.getRandom().eventValue(0.0f, 1.0f);
-    MidiState& midiState = resources_.getMidiState();
-    delayedReleases_.clear();
+    pendingReleases_.clear();
     for (Layer* layer : activations.forCC(ccNumber)) {
         const Region& region = layer->getRegion();
-        const bool releaseSustain = region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold;
-        if (releaseSustain && !layer->delayedSustainReleases_.empty())
-            delayedReleases_.push_back({ layer, &layer->delayedSustainReleases_ });
+        const bool sustainUp = region.checkSustain && ccNumber == region.sustainCC && value < region.sustainThreshold;
+        if (sustainUp && !layer->delayedSustainReleases_.empty())
+            pendingReleases_.push_back({ layer, layer->delayedSustainReleases_ });
 
-        if (region.checkSostenuto && ccNumber == region.sostenutoCC && value < region.sostenutoThreshold) {
-            if (layer->sustainPressed_ && !releaseSustain) {
-                for (const auto& v : layer->delayedSostenutoReleases_)
-                    layer->delaySustainRelease(v.first, v.second);
+        const bool sostenutoUp = region.checkSostenuto && ccNumber == region.sostenutoCC && value < region.sostenutoThreshold;
+        if (!sostenutoUp || layer->delayedSostenutoReleases_.empty())
+            continue;
 
-                layer->delayedSostenutoReleases_.clear();
-            } else if (!layer->delayedSostenutoReleases_.empty()) {
-                delayedReleases_.push_back({ layer, &layer->delayedSostenutoReleases_ });
-            }
+        if (layer->sustainPressed_ && !sustainUp) {
+            for (const auto& [key, velocity] : layer->delayedSostenutoReleases_)
+                layer->delaySustainRelease(key, velocity);
+        } else {
+            pendingReleases_.push_back({ layer, layer->delayedSostenutoReleases_ });
         }
     }
 
-    startDelayedReleases(delay, ring);
+    startPendingReleases(delay, ring);
 
+    // This also clears the delayed releases of the pedals which are up
     for (Layer* layer : activations.forCC(ccNumber)) {
         const Region& region = layer->getRegion();
         if (layer->registerCC(ccNumber, value, randValue, extendedArg)) {
-            if (region.useTimerRange && !voiceManager.withinValidTimerRange(&region, midiState.getInternalClock() + delay, settingsPerVoice.sampleRate))
+            if (!isWithinTimer(region, delay))
                 continue;
 
             checkOffGroups(&region, delay, ccNumber);
@@ -351,11 +340,9 @@ std::vector<Voice> Instrument::makeVoices(int first, int last)
 
 void Instrument::collectPreloads()
 {
-    releaseLayers_.clear();
-    releaseLayers_.reserve(layers.size());
-    releaseEvents_.clear();
-    delayedReleases_.clear();
-    delayedReleases_.reserve(2 * layers.size());
+    pendingReleases_.clear();
+    // The sustain and sostenuto pedals can have the same CC
+    pendingReleases_.reserve(2 * layers.size());
     preloads.clear();
     absl::flat_hash_map<FileId, size_t> indices;
     for (const LayerPtr& layer : layers) {

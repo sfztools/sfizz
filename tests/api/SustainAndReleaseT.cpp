@@ -7,6 +7,7 @@
 // What a note-off does: the release regions, the sustain and sostenuto pedals
 
 #include "ApiHelpers.h"
+#include <catch2/generators/catch_generators.hpp>
 #include <string>
 #include <utility>
 #include <vector>
@@ -204,6 +205,8 @@ TEST_CASE("[Sustain] Other release paths keep their dispatch rules", "[sustain][
 
     for (const char* trigger : { "release_key", "release rt_dead=on" }) {
         CAPTURE( trigger );
+        // release_key does not depend on the attack voices
+        const int numReleases = std::string(trigger) == "release_key" ? 1 : 3;
         api::Synth synth;
         load(synth, "<region> sample=*saw key=60 trigger=" + std::string(trigger) + " ampeg_release=1\n");
         synth.noteOn(0, 60, 64);
@@ -213,7 +216,7 @@ TEST_CASE("[Sustain] Other release paths keep their dispatch rules", "[sustain][
 
         synth.noteOff(0, 60, 64);
         synth.render();
-        REQUIRE( api::numReleaseVoices(synth) == 1 );
+        REQUIRE( api::numReleaseVoices(synth) == numReleases );
     }
 
     for (int ccNumber : { 64, 66 }) {
@@ -1136,4 +1139,227 @@ TEST_CASE("[Sustain] Delayed release layers do not steal the attack voice from l
         synth.settle();
         REQUIRE( synth.playingSamples() == std::vector<std::string> { "*saw" } );
     }
+}
+
+namespace {
+
+/// Plays the key 60 for 0.2 s, and releases it: directly if the CC is 0, or with the
+/// sustain or the sostenuto pedal
+void releaseThroughPedal(api::Synth& synth, int pedalCC, int velocity = 64)
+{
+    synth.noteOn(0, 60, velocity);
+    synth.render();
+    if (pedalCC != 0)
+        synth.cc(0, pedalCC, 127);
+
+    synth.render(8);
+    synth.noteOff(0, 60);
+    if (pedalCC != 0) {
+        synth.render();
+        REQUIRE( api::numReleaseVoices(synth) == 0 );
+        synth.cc(0, pedalCC, 0);
+    }
+
+    synth.settle();
+}
+
+using Samples = std::vector<std::string>;
+
+} // namespace
+
+TEST_CASE("[Sustain] The pedals start the releases in the order of the file, as a note-off", "[sustain][sostenuto][release][polyphony]")
+{
+    const int pedalCC = GENERATE(0, 64, 66);
+    CAPTURE(pedalCC);
+
+    SECTION("rt_dead last")
+    {
+        api::Synth synth { R"(
+            <group> key=60 off_mode=fast note_polyphony=1 note_selfmask=off
+            <region> sample=*silence
+            <region> sample=*sine trigger=release
+            <region> sample=*saw trigger=release rt_dead=on
+        )" };
+        releaseThroughPedal(synth, pedalCC);
+        REQUIRE( synth.playingSamples() == Samples { "*saw" } );
+    }
+
+    SECTION("rt_dead first")
+    {
+        api::Synth synth { R"(
+            <group> key=60 off_mode=fast note_polyphony=1 note_selfmask=off
+            <region> sample=*silence
+            <region> sample=*saw trigger=release rt_dead=on
+            <region> sample=*sine trigger=release
+        )" };
+        releaseThroughPedal(synth, pedalCC);
+        REQUIRE( synth.playingSamples() == Samples { "*sine" } );
+    }
+
+    SECTION("The release of an attack chokes the next one")
+    {
+        api::Synth synth { R"(
+            <group> key=60 off_mode=fast note_polyphony=2 note_selfmask=off
+            <region> sample=*silence
+            <region> sample=*silence
+            <region> sample=*sine trigger=release
+        )" };
+        releaseThroughPedal(synth, pedalCC);
+        REQUIRE( synth.playingSamples() == Samples { "*sine" } );
+    }
+}
+
+TEST_CASE("[Sustain] The releases of the pedals choke other notes with off_by", "[sustain][sostenuto][release][choke]")
+{
+    const int pedalCC = GENERATE(0, 64, 66);
+    const char* rtDead = GENERATE("", " rt_dead=on");
+    CAPTURE(pedalCC, rtDead);
+    api::Synth synth { std::string(R"(
+        <region> key=60 sample=*silence
+        <region> key=62 sample=*triangle group=5 off_by=7 off_mode=fast
+        <region> key=60 sample=*sine group=7 trigger=release)") + rtDead };
+    synth.noteOn(0, 62, 64);
+    releaseThroughPedal(synth, pedalCC);
+    REQUIRE( synth.playingSamples() == Samples { "*sine" } );
+}
+
+TEST_CASE("[Sustain] lotimer and hitimer follow the previous release layers, for a pedal as for a note-off", "[sustain][sostenuto][release][trigger]")
+{
+    const int pedalCC = GENERATE(0, 64, 66);
+    CAPTURE(pedalCC);
+
+    SECTION("lotimer")
+    {
+        api::Synth synth { R"(
+            <group> key=60
+            <region> sample=*silence
+            <region> sample=*sine trigger=release
+            <region> sample=*saw trigger=release lotimer=0.1
+        )" };
+        releaseThroughPedal(synth, pedalCC);
+        REQUIRE( synth.playingSamples() == Samples { "*sine" } );
+    }
+
+    SECTION("hitimer")
+    {
+        api::Synth synth { R"(
+            <group> key=60
+            <region> sample=*silence
+            <region> sample=*sine trigger=release
+            <region> sample=*saw trigger=release hitimer=0.1
+        )" };
+        releaseThroughPedal(synth, pedalCC);
+        REQUIRE( synth.playingSamples() == Samples { "*saw", "*sine" } );
+    }
+}
+
+TEST_CASE("[Sustain] lotimer lets a pedal release all the notes of a chord", "[sustain][release][trigger]")
+{
+    api::Synth synth { R"(
+        <region> sample=*silence
+        <region> sample=*sine trigger=release lotimer=0.1
+    )" };
+    synth.cc(0, 64, 127);
+    for (int key : { 60, 64, 67 })
+        synth.noteOn(0, key, 64);
+
+    synth.render(8);
+    for (int key : { 60, 64, 67 })
+        synth.noteOff(0, key);
+
+    synth.cc(1, 64, 0);
+    synth.render();
+    REQUIRE( api::numReleaseVoices(synth) == 3 );
+}
+
+TEST_CASE("[Sustain] A pedal does not release a note whose key is held", "[sustain][sostenuto][release]")
+{
+    const int pedalCC = GENERATE(64, 66);
+    const char* rtDead = GENERATE("", " rt_dead=on");
+    CAPTURE(pedalCC, rtDead);
+    api::Synth synth { std::string(R"(
+        <region> key=60 sample=*sine
+        <region> key=60 sample=*saw trigger=release)") + rtDead };
+
+    SECTION("Held since before the pedal")
+    {
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.cc(0, pedalCC, 127);
+        synth.render();
+        synth.cc(0, pedalCC, 0);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == Samples { "*sine" } );
+
+        synth.noteOff(0, 60);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == Samples { "*saw" } );
+    }
+
+    SECTION("Played again with the pedal down")
+    {
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.cc(0, pedalCC, 127);
+        synth.render();
+        synth.noteOff(0, 60);
+        synth.render();
+        synth.noteOn(0, 60, 64);
+        synth.render();
+        synth.cc(0, pedalCC, 0);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == Samples { "*sine", "*sine" } );
+
+        synth.noteOff(0, 60);
+        synth.settle();
+        REQUIRE( synth.playingSamples() == Samples { "*saw", "*saw" } );
+    }
+}
+
+TEST_CASE("[Sustain] A pedal releases the notes which are off with /note_off_releases_oldest", "[sustain][release]")
+{
+    api::Synth synth { R"(
+        <region> key=60 sample=*sine
+        <region> key=60 sample=*saw trigger=release
+    )" };
+    synth.setOption("/note_off_releases_oldest", true);
+    synth.cc(0, 64, 127);
+    synth.noteOn(0, 60, 64);
+    synth.render();
+    synth.noteOff(0, 60);
+    synth.render();
+    synth.noteOn(0, 60, 64);
+    synth.render();
+    synth.cc(0, 64, 0);
+    synth.settle();
+    REQUIRE( synth.playingSamples() == Samples { "*saw", "*sine" } );
+
+    synth.noteOff(0, 60);
+    synth.settle();
+    REQUIRE( synth.playingSamples() == Samples { "*saw", "*saw" } );
+}
+
+TEST_CASE("[Sustain] The releases take the velocity of their attack", "[sustain][sostenuto][release]")
+{
+    const int pedalCC = GENERATE(0, 64, 66);
+    const char* rtDead = GENERATE("", " rt_dead=on");
+    CAPTURE(pedalCC, rtDead);
+    api::Synth synth { std::string(R"(
+        <region> key=60 sample=*silence
+        <region> key=60 sample=*sine trigger=release)") + rtDead };
+    synth.noteOn(0, 60, 100);
+    synth.render();
+    releaseThroughPedal(synth, pedalCC, 40);
+    REQUIRE( synth.voices() == std::vector<api::Voice> { { "note_off", 60, 40 }, { "note_off", 60, 100 } } );
+}
+
+TEST_CASE("[Sustain] The sustain and sostenuto pedals can have the same CC", "[sustain][sostenuto][release]")
+{
+    api::Synth synth { R"(
+        <global> sustain_cc=64 sostenuto_cc=64
+        <region> key=60 sample=*silence
+        <region> key=60 sample=*sine trigger=release
+    )" };
+    releaseThroughPedal(synth, 64);
+    REQUIRE( synth.playingSamples() == Samples { "*sine" } );
 }

@@ -780,7 +780,7 @@ void InstrumentLoader::finalize(const Settings& settings)
         const Region& region = layer->getRegion();
         building_->activations.add(*layer);
         if (!region.sampleMissing)
-            building_->voiceManager.setGroupNotePolyphonyRegion(static_cast<int>(region.group), &region);
+            building_->voiceManager.addRegionToGroup(region);
     }
 
     building_->collectPreloads();
